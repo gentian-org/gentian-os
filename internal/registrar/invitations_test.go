@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -170,6 +171,8 @@ type arriving struct {
 	tenants  map[string]registrar.Tenant
 	realms   map[string]bool
 	accounts map[string]bool
+	// noClient is a realm that does not have the client a link names yet.
+	noClient bool
 	// mailed is the address of every activation that was asked for, and
 	// requestIDs the request id each carried.
 	mailed     []string
@@ -218,6 +221,9 @@ func (a *arriving) FindUser(_ context.Context, _ identity.Realm, username string
 func (a *arriving) ActivateAccount(ctx context.Context, _ identity.Realm, _, email string, _ bool, _, _ string) (identity.Activation, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.noClient {
+		return identity.Activation{}, fmt.Errorf("%w: gentian-edge-newco", identity.ErrNoSuchClient)
+	}
 	a.mailed = append(a.mailed, email)
 	a.requestIDs = append(a.requestIDs, identity.RequestIDFrom(ctx))
 	return identity.Activation{Mailed: true, Email: email, Actions: []string{"UPDATE_PASSWORD"}}, nil
@@ -330,6 +336,10 @@ func TestTheInvitationIsSentWhenTheTenantBecomesReady(t *testing.T) {
 		{"before the tenant exists", func() {}},
 		{"with the tenant and no credential for its realm", func() { a.tenants["newco"] = ownRealm("newco") }},
 		{"with the credential and no administrator account", func() { a.realms["newco"] = true }},
+		{"with the account and no client for the link to name", func() {
+			a.accounts[login] = true
+			a.noClient = true
+		}},
 	} {
 		a.set(step.arrives)
 		h.clock.advance(time.Minute)
@@ -342,7 +352,7 @@ func TestTheInvitationIsSentWhenTheTenantBecomesReady(t *testing.T) {
 		}
 	}
 
-	a.set(func() { a.accounts[login] = true })
+	a.set(func() { a.noClient = false })
 	h.clock.advance(time.Minute)
 	h.registrar.SendInvitations(ctx)
 	if sent := a.sent(); len(sent) != 1 || sent[0] != owner {
