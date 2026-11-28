@@ -714,6 +714,12 @@ func (c *Client) ActivateAccount(ctx context.Context, r Realm, id, email string,
 		if err == nil {
 			return Activation{Mailed: true, Email: mailTo, Actions: actions}, nil
 		}
+		// A link names a client, and a realm that does not have it yet could
+		// not issue one to show either. That is no mail failure: the caller
+		// waits for the client.
+		if errors.Is(err, ErrNoSuchClient) {
+			return Activation{}, err
+		}
 		// What Keycloak answered, and not a guess at it: a realm with no
 		// relay and a relay that refuses the login are repaired in different
 		// places.

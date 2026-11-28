@@ -754,6 +754,41 @@ func TestAMailOnlyActivationMakesNoLinkWhenTheMailFails(t *testing.T) {
 	}
 }
 
+// A realm that does not have the client a link names yet is not a realm that
+// cannot mail: the activation fails with ErrNoSuchClient, mail-only or not,
+// and no link is asked for either, since it would name the same client.
+func TestAnActivationForAClientTheRealmLacksIsNotAMailFailure(t *testing.T) {
+	f, srv := newFake(t)
+	f.users["demo"] = []userRep{{ID: "abc123", Username: "admin@demo.k.example", Enabled: true}}
+	f.status["PUT /users/abc123/execute-actions-email"] = http.StatusBadRequest
+	f.message = map[string]string{"PUT /users/abc123/execute-actions-email": "Client doesn't exist"}
+	c := clientFor(t, srv, StaticSource{"demo": {Realm: "demo", ClientID: "a", ClientSecret: "s"}})
+	r, _ := c.Realm("demo")
+
+	for what, ctx := range map[string]context.Context{
+		"somebody waits": context.Background(),
+		"nobody waits":   WithMailOnly(context.Background()),
+	} {
+		a, err := c.ActivateAccount(ctx, r, "abc123", "owner@example.org", true, "gentian-edge-demo", "")
+		if !errors.Is(err, ErrNoSuchClient) {
+			t.Fatalf("%s: %+v, %v; want ErrNoSuchClient", what, a, err)
+		}
+		if !strings.Contains(err.Error(), "HTTP 400: Client doesn't exist") {
+			t.Fatalf("%s: the error should carry the realm's answer: %v", what, err)
+		}
+	}
+	if links := f.callsTo(http.MethodPost, "/link"); len(links) != 0 {
+		t.Fatalf("no link is asked for a client the realm lacks: %+v", links)
+	}
+
+	// Any other 400 on the mail is still a mail that could not go.
+	f.message["PUT /users/abc123/execute-actions-email"] = "Invalid redirect uri."
+	a, err := c.ActivateAccount(WithMailOnly(context.Background()), r, "abc123", "owner@example.org", true, "gentian-edge-demo", "")
+	if err != nil || a.MailError == "" {
+		t.Fatalf("another refusal: %+v, %v", a, err)
+	}
+}
+
 func TestDevicePasswordsAreMadeListedAndRevoked(t *testing.T) {
 	f, srv := newFake(t)
 	f.users["demo"] = []userRep{{ID: "abc123", Username: "ada", Enabled: true}}

@@ -398,8 +398,31 @@ func statusError(status int, method, path string, body []byte) error {
 	if detail == "" {
 		detail = strings.TrimSpace(string(body))
 	}
-	return fmt.Errorf("keycloak %s %s: HTTP %d: %s", method, path, status, detail)
+	err := fmt.Errorf("keycloak %s %s: HTTP %d: %s", method, path, status, detail)
+	if status == http.StatusBadRequest && detail == noSuchClientMessage {
+		return &realmError{err: err, is: ErrNoSuchClient}
+	}
+	return err
 }
+
+// ErrNoSuchClient means a call named a client the realm does not have. A
+// realm's clients are created some time after the realm and its accounts, so
+// for a tenant that is being provisioned this is "not yet", not a failure.
+var ErrNoSuchClient = errors.New("the realm does not have this client")
+
+// noSuchClientMessage is what Keycloak answers, with 400, to an action link
+// asked for a client it does not know. The registrar holds no right to list a
+// realm's clients, so the answer is how it learns that one is missing.
+const noSuchClientMessage = "Client doesn't exist"
+
+// realmError is Keycloak's answer in its own words, and what it means.
+type realmError struct {
+	err error
+	is  error
+}
+
+func (e *realmError) Error() string { return e.err.Error() }
+func (e *realmError) Unwrap() error { return e.is }
 
 // ClientID is the client the registrar authenticates as, in every realm it
 // speaks for. One name everywhere, so an operator reading a realm can tell
