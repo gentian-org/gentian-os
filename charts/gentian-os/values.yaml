@@ -57,6 +57,13 @@ dnsProvider: cloudflare
 # only when tenant zones are hosted somewhere the kernel zone is not.
 tenantDNS01ClusterIssuer: ""
 
+# edgeCertificates is who issues the certificates tenants and the TURN edge are
+# served under: "gardener" where the DNS provider's entry in
+# kernel/platforms.yaml says its shoot issues them (certificates: gardener),
+# anything else cert-manager through tenantDNS01ClusterIssuer. Plumbed as
+# EDGE_CERTIFICATES.
+edgeCertificates: ""
+
 # backupRecipients are age public keys (age1...) that tenant export bundles are
 # encrypted to. Plumbed as BACKUP_AGE_RECIPIENTS.
 #
@@ -332,8 +339,9 @@ desktop:
   chart:
     repository: oci://ghcr.io/gentian-org/charts
     name: gentian-portal
-    # A moving prerelease per branch on a dev cluster; a release pins one.
-    version: 0.1.0-develop
+    # Empty: the release's on a release, else the build the release
+    # reconciler names (gentian-os.componentChartVersion).
+    version: ""
   # Values the profile carries as its own. The chart's objects are named
   # after the component, not the Release (which carries the namespace too),
   # so that the profile's exposures can name the Services.
@@ -348,27 +356,21 @@ adminConsole:
   chart:
     repository: oci://ghcr.io/gentian-org/charts
     name: admin-console
-    # An immutable version. gentian-apps publishes the console's chart twice:
-    # a moving prerelease per branch and an immutable one per commit, whose
-    # version the moving chart names in appVersion. The installer resolves the
-    # first into the second and pins it here, because provider-helm never
-    # upgrades a release whose version string has not changed -- so a moving
-    # version installs the first build and then stays on it for ever.
-    version: "0.1.1-main"
+    # Empty: named as the desktop's is.
+    version: ""
   # Values the profile carries as its own, merged over what it sets already.
   extraValues: {}
 
 # The home sync: keeps the calendars and contacts the tenant's apps keep of
 # their own equal to the tenant's home, in every tenant. Off by default; the
-# v5 bootstrap turns it on. Its chart is this repository's, published per
-# branch and per commit with the image it runs, and the installer pins the
-# commit's.
+# v5 bootstrap turns it on. Its chart is this repository's, published with
+# the image it runs under the version of the build.
 homesync:
   enabled: false
   chart:
     repository: oci://ghcr.io/gentian-org/charts
     name: homesync
-    # Empty: the chart published with image.tag (componentprofile-homesync.yaml).
+    # Empty: named as the desktop's is.
     version: ""
 
 # The porter: the platform's file dialog, one per tenant (internal/porter).
@@ -378,7 +380,7 @@ porter:
   chart:
     repository: oci://ghcr.io/gentian-org/charts
     name: porter
-    # Empty: the chart published with image.tag (componentprofile-porter.yaml).
+    # Empty: named as the desktop's is.
     version: ""
 
 # The liaison: a person's sign-ins at services outside the cluster
@@ -389,20 +391,19 @@ liaison:
   chart:
     repository: oci://ghcr.io/gentian-org/charts
     name: liaison
-    # Empty: the chart published with image.tag (componentprofile-liaison.yaml).
+    # Empty: named as the desktop's is.
     version: ""
 
 # The concierge: the page on the cluster's bare domain, a component of the
 # platform tenant published from its DMZ. Off by default; the v5 bootstrap
-# turns it on. Like the consoles it comes from gentian-ui as a moving chart
-# per branch and an immutable one per commit, and the installer pins the
-# immutable one.
+# turns it on. Like the consoles it comes from gentian-ui.
 concierge:
   enabled: false
   chart:
     repository: oci://ghcr.io/gentian-org/charts
     name: concierge
-    version: "0.1.0-develop"
+    # Empty: named as the desktop's is.
+    version: ""
   extraValues: {}
 
 # The ext-auth bouncer: L2 of the edge, run in the edge namespace from this
@@ -550,6 +551,12 @@ leaderElectionNamespace: ""
 
 # Log level: debug, info, warn, error
 logLevel: info
+
+# Go's profiles (/debug/pprof) of the operator, served on the pod's loopback
+# (127.0.0.1:6060) and nowhere else: an administrator reads them with
+# kubectl port-forward. Off by default; the endpoint has no sign-in.
+profiling:
+  enabled: false
 
 # Which edge ingress this cluster runs — a key in kernel/platforms.yaml's
 # edgeIngress table ("cf-tunnel", "none"). Empty follows networkMode below,
@@ -929,6 +936,9 @@ appLifecycle:
   deployments:
     repo: https://git.example.domain/gentian-deployments
     cluster: default-cluster
+    # The branch the director clones and pushes: the one this cluster's
+    # Argo CD follows. Empty, the repository's default branch.
+    branch: ""
     # The Secret the director authenticates to the repository with, and what
     # it holds. Under basic it has one key, .git-credentials: the repository's
     # URL with the login in it. Under bearer it has one key, token, which git

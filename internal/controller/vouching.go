@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/vouchingkey"
 )
 
 // Vouching (requires.services.vouching): a component signs a statement that
@@ -33,8 +34,8 @@ import (
 func VouchingAlias(profile string) string { return "vouch-" + profile }
 
 // VouchingIssuer is what the component's statements name as their issuer.
-// It is a name and is never fetched: the keys are read from where the
-// profile says they are published.
+// It is a name and is never fetched: the realm is given the key the
+// statements are signed with (keepVouchingIdentity).
 func VouchingIssuer(tenantNamespace, profile string) string {
 	return "https://" + VouchingAlias(profile) + "." + tenantNamespace + ".svc"
 }
@@ -43,12 +44,26 @@ func VouchingIssuer(tenantNamespace, profile string) string {
 // is told what it has to know in.
 func VouchingSecretName(profile string) string { return "vouching-" + profile }
 
+// VouchingKeySecretName is the Secret of the tenant's namespace that holds
+// the key the platform issued a component that signs statements. The
+// operator alone writes it.
+func VouchingKeySecretName(profile string) string { return "vouching-key-" + profile }
+
+// vouchingKeyLabel marks a Secret that holds an issued key, and names the
+// profile it was issued to: what pruneVouchingKeys finds them by.
+const vouchingKeyLabel = "gentianos.io/vouching-key"
+
 // The entries of that Secret.
 const (
 	VouchingIssuerKey       = "VOUCHING_ISSUER"
 	VouchingClientIDKey     = "VOUCHING_CLIENT_ID"
 	VouchingClientSecretKey = "VOUCHING_CLIENT_SECRET" //nolint:gosec // Secret key name, not a credential.
 	VouchingTokenURLKey     = "VOUCHING_TOKEN_URL"     //nolint:gosec // Secret key name, not a credential.
+	// The key the platform issues a component that signs statements
+	// (internal/vouchingkey), and the id its statements name it by: the
+	// entries of the Secret VouchingKeySecretName names.
+	VouchingSigningKeyKey = "VOUCHING_SIGNING_KEY" //nolint:gosec // Secret key name, not a credential.
+	VouchingKeyIDKey      = "VOUCHING_KEY_ID"
 )
 
 func wantsVouching(profile *gentianov1alpha1.ComponentProfile) bool {
@@ -56,20 +71,81 @@ func wantsVouching(profile *gentianov1alpha1.ComponentProfile) bool {
 	return services != nil && services.Vouching != nil
 }
 
+// keepVouchingIdentity keeps what a signing component signs as and with
+// equal to what its profile says now, and returns the public half of its key
+// as the realm takes it (a JWKS).
+//
+// The key is in a Secret of its own, VouchingKeySecretName, which the
+// operator alone writes. Not in the Secret the Composition makes: External
+// Secrets owns that one and writes it again whenever it holds anything it
+// did not put there, so a key added to it is gone a moment later. While the
+// profile says the component signs statements (names keys) the key's Secret
+// exists, made here as soon as the component does; while it only exchanges,
+// there is none.
+//
+// A key is made once, and again only when it is gone or is not one the
+// platform issues. Deleting the Secret is therefore how a key is replaced;
+// the realm is given the new public half on the same reconcile. The
+// component mounts both Secrets into one directory and reads them when it
+// signs, so a change reaches it without a restart.
+//
+// The issuer follows the profile in the Composition's Secret, as before.
+func (r *TileProjectionReconciler) keepVouchingIdentity(ctx context.Context, namespace, tenant, profile string, signs bool) (string, error) {
+	if err := r.keepVouchingIssuer(ctx, namespace, profile, signs); err != nil {
+		return "", err
+	}
+	name := types.NamespacedName{Namespace: namespace, Name: VouchingKeySecretName(profile)}
+	secret := &corev1.Secret{}
+	err := r.Get(ctx, name, secret)
+	found := err == nil
+	if err != nil && !errors.IsNotFound(err) {
+		return "", err
+	}
+	if !signs {
+		if !found {
+			return "", nil
+		}
+		if err := r.Delete(ctx, secret); client.IgnoreNotFound(err) != nil {
+			return "", fmt.Errorf("remove the signing key %s/%s: %w", namespace, name.Name, err)
+		}
+		return "", nil
+	}
+	key, err := vouchingkey.Parse(secret.Data[VouchingSigningKeyKey])
+	current := found && err == nil && string(secret.Data[VouchingKeyIDKey]) == key.ID()
+	if err != nil {
+		issued, genErr := vouchingkey.Generate()
+		if genErr != nil {
+			return "", fmt.Errorf("make the signing key %s/%s: %w", namespace, name.Name, genErr)
+		}
+		if key, err = vouchingkey.Parse(issued); err != nil {
+			return "", fmt.Errorf("read the signing key just made for %s/%s: %w", namespace, name.Name, err)
+		}
+		secret.Data = map[string][]byte{VouchingSigningKeyKey: issued}
+	}
+	if !current {
+		secret.Name, secret.Namespace = name.Name, name.Namespace
+		secret.Labels = map[string]string{managedByLabel: managedByValue, tenantLabel: tenant, vouchingKeyLabel: profile}
+		secret.Data[VouchingKeyIDKey] = []byte(key.ID())
+		if found {
+			err = r.Update(ctx, secret)
+		} else {
+			err = r.Create(ctx, secret)
+		}
+		if err != nil {
+			return "", fmt.Errorf("keep the signing key %s/%s: %w", namespace, name.Name, err)
+		}
+	}
+	set, err := key.JWKS()
+	if err != nil {
+		return "", fmt.Errorf("the public half of the signing key %s/%s: %w", namespace, name.Name, err)
+	}
+	return string(set), nil
+}
+
 // keepVouchingIssuer keeps VOUCHING_ISSUER in the component's Secret equal to
 // what its profile says now: present while it signs statements (names
-// keys), absent while it only exchanges.
-//
-// The Composition writes the Secret once, with the issuer where the profile
-// named keys then, and never again: the client secret in it must not change.
-// A profile that starts or stops publishing keys later would otherwise leave
-// the component without the issuer it signs as, or with one the realm no
-// longer trusts. Only this one key is touched; the issuer is no secret, and
-// the component reads the Secret mounted, so the change reaches it without
-// a restart.
-//
-// A Secret not made yet is left to the Composition, whose template writes
-// the issuer as this would.
+// keys), absent while it only exchanges. A Secret not made yet is left to
+// the Composition, whose template writes the issuer as this would.
 func (r *TileProjectionReconciler) keepVouchingIssuer(ctx context.Context, namespace, profile string, signs bool) error {
 	secret := &corev1.Secret{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: VouchingSecretName(profile)}, secret); err != nil {
@@ -95,6 +171,30 @@ func (r *TileProjectionReconciler) keepVouchingIssuer(ctx context.Context, names
 	}
 	if err := r.Patch(ctx, secret, client.MergeFrom(before)); err != nil {
 		return fmt.Errorf("keep the issuer in %s/%s: %w", namespace, secret.Name, err)
+	}
+	return nil
+}
+
+// pruneVouchingKeys removes the issued keys nobody signs with any more: of a
+// profile that no longer vouches at all, or of a component that is gone.
+// Listed tenant namespace by tenant namespace, as the operator reads Secrets
+// everywhere. signers are, per namespace, the profiles that sign statements
+// now.
+func (r *TileProjectionReconciler) pruneVouchingKeys(ctx context.Context, namespaces []string, signers map[string]map[string]bool) error {
+	for _, ns := range namespaces {
+		keys := &corev1.SecretList{}
+		if err := r.List(ctx, keys, client.InNamespace(ns), client.HasLabels{vouchingKeyLabel}); err != nil {
+			return err
+		}
+		for i := range keys.Items {
+			secret := &keys.Items[i]
+			if secret.Labels[managedByLabel] != managedByValue || signers[ns][secret.Labels[vouchingKeyLabel]] {
+				continue
+			}
+			if err := r.Delete(ctx, secret); client.IgnoreNotFound(err) != nil {
+				return fmt.Errorf("remove the signing key %s/%s: %w", ns, secret.Name, err)
+			}
+		}
 	}
 	return nil
 }

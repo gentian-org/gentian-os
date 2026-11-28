@@ -165,6 +165,14 @@ func (r *TenantReconciler) resolveOIDCAppConfig(ctx context.Context, tenant *gen
 		return oidcAppConfig{}, refuseOIDCClient(
 			"ComponentProfile %s: requires.services.identity.oidc.requestParameter needs a release the client is rendered with, which an API entry does not have", profileName)
 	}
+	// A bridge signs nobody in and asks the realm for nothing: the token a
+	// call carries is obtained by the component that vouches for the
+	// person. Admission refuses a bridge that declares a client; this holds
+	// for an entry admitted before it did.
+	if profile.Spec.Bridge != nil {
+		return oidcAppConfig{}, refuseOIDCClient(
+			"ComponentProfile %s: a bridge has no client of its own (requires.services.identity.oidc)", profileName)
+	}
 	redirects, err := r.resolveOIDCRedirectURIs(ctx, tenant, profile, profileName, oidcSpec.RedirectURIs, oidcSpec.RequestParameter != nil)
 	if err != nil {
 		return oidcAppConfig{}, err

@@ -485,6 +485,12 @@ func (r *RunsReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Re
 		if len(runs.callers) == 0 {
 			continue
 		}
+		// A tenant that is asleep starts no run: it is not in the table, so
+		// the dispatcher refuses one asked for instead of making a pod its
+		// namespace would not admit (hibernation.go).
+		if sleeps(tenant) {
+			continue
+		}
 		entry := dispatcher.Tenant{Tenant: tenant.Name, Namespace: namespace}
 		for _, action := range runs.actions {
 			// What a run takes and returns goes into the table as the
@@ -569,6 +575,7 @@ func (r *RunsReconciler) ensureRunNamespace(ctx context.Context, runs *tenantRun
 		// A run is somebody's code started on somebody's word: it runs
 		// under the strictest standard, and no profile can ask for less.
 		"pod-security.kubernetes.io/enforce": "restricted",
+		layout.LabelAPIServiceHostOptOut:     layout.APIServiceHostOptOut,
 	}}}
 	if err := r.Create(ctx, ns); err != nil && !errors.IsAlreadyExists(err) {
 		return err
@@ -842,7 +849,7 @@ func runPolicy(name, namespace string, labels map[string]string, pods map[string
 // installed action is given the egress granted to that action; and a run is
 // let through to the component that started it, on the port it calls back
 // to. No rule reaches an agent bridge, an engine or the kernel.
-func runNamespacePolicies(runs *tenantRuns, namespace, tenantNamespace string, labels map[string]string, dns []corev1.Service, now time.Time) []*networkingv1.NetworkPolicy {
+func runNamespacePolicies(runs *tenantRuns, namespace, tenantNamespace string, labels map[string]string, dns netpolicy.ClusterDNS, now time.Time) []*networkingv1.NetworkPolicy {
 	tcp := corev1.ProtocolTCP
 	deny := runPolicy(runsDefaultDeny, namespace, labels, nil)
 	deny.Spec.PolicyTypes = []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress}

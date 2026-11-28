@@ -80,6 +80,9 @@ spec:
             - --leader-election-namespace={{ .Values.leaderElectionNamespace }}
             {{- end }}
             - --zap-log-level={{ .Values.logLevel }}
+            {{- if .Values.profiling.enabled }}
+            - --pprof-bind-address=127.0.0.1:6060
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "gentian-os.fullname" . }}-config
@@ -162,6 +165,8 @@ spec:
               value: {{ if hasKey (.Values.handover | default dict) "gateTenants" }}{{ .Values.handover.gateTenants | quote }}{{ else }}"true"{{ end }}
             - name: TENANT_DNS01_CLUSTER_ISSUER
               value: {{ include "gentian.tenantDNS01ClusterIssuer" . | quote }}
+            - name: EDGE_CERTIFICATES
+              value: {{ .Values.edgeCertificates | default "" | quote }}
             - name: KERNEL_REALM
               value: {{ .Values.kernelRealm | default "kernel" | quote }}
             {{- if .Values.backupRecipients }}

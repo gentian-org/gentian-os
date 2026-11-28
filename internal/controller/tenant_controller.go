@@ -154,6 +154,7 @@ var xTenantGVK = schema.GroupVersionKind{
 // +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=limitranges,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=cilium.io,resources=ciliumlocalredirectpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gentianos.io,resources=componentprofiles,verbs=get;list;watch
 // +kubebuilder:rbac:groups=postgresql.cnpg.io,resources=databases,verbs=get;list;watch;create;update;patch;delete
@@ -180,6 +181,7 @@ var xTenantGVK = schema.GroupVersionKind{
 //
 // cert-manager Certificates for tenant edge TLS (tenant_edge_tls.go).
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=cert.gardener.cloud,resources=certificates,verbs=get;list;watch;create;update;patch;delete
 //
 // Crossplane composites read by tenant_xr_status.go and applifecycle/service.go.
 // list+watch are required even though the code only calls Get: the manager's
@@ -315,6 +317,11 @@ type TenantReconciler struct {
 	// per-tenant wildcard certificates (*.<effectiveDomain>). Defaults to
 	// letsencrypt-dns01-cloudflare when unset. Sourced from TENANT_DNS01_CLUSTER_ISSUER.
 	TenantDNS01ClusterIssuer string
+	// EdgeCertificates is who issues the certificates a tenant is served
+	// under: EdgeCertificatesGardener for a Gardener shoot's certificate
+	// service, anything else cert-manager through TenantDNS01ClusterIssuer.
+	// Sourced from EDGE_CERTIFICATES.
+	EdgeCertificates string
 	// KernelRealm is the name of the shared Keycloak realm for platform identity.
 	// Sourced from the KERNEL_REALM env var at startup.
 	KernelRealm string
@@ -659,12 +666,28 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, nil
 	}
 
+	// A tenant that is asleep is reconciled no further: what it has is kept
+	// as it is until it wakes (hibernation.go).
+	sleep, err := r.reconcileHibernation(ctx, tenant)
+	if err != nil {
+		reconcileErrors.WithLabelValues("tenant").Inc()
+		return ctrl.Result{}, err
+	}
+	if sleep.asleep {
+		return sooner(ctrl.Result{}, sleep.within), nil
+	}
+
 	r.resolveTenantDomain(ctx, tenant)
 
-	return r.runTenantReconcileStages(ctx, &tenantReconcileState{
+	result, err := r.runTenantReconcileStages(ctx, &tenantReconcileState{
 		tenant: tenant,
 		start:  start,
 	})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	// A tenant kept awake until a time is looked at again when it has come.
+	return sooner(result, sleep.within), nil
 }
 
 // validateTenantPrerequisites checks that all requested ComponentProfiles exist.
@@ -713,6 +736,14 @@ func (r *TenantReconciler) tenantGoneFromAPI(ctx context.Context, name types.Nam
 // reconcileDelete handles Tenant deletion based on deletionPolicy.
 func (r *TenantReconciler) reconcileDelete(ctx context.Context, tenant *gentianov1alpha1.Tenant) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
+
+	// A tenant deleted in its sleep: the Jobs that take its stores away are
+	// admitted again. Nothing is scaled back up; the workloads go first.
+	if sleeps(tenant) {
+		if err := r.admitPods(ctx, tenant); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 
 	// awaitJob wraps each delete helper: if the helper returns errDeleteJobPending
 	// the reconciler requeues rather than treating it as a hard error.

@@ -74,6 +74,35 @@ gentian_issuer_mode() {
 # kernel/platforms.yaml.
 gentian_dns_provider() { echo "${DNS_PROVIDER:-cloudflare}"; }
 
+# gentian_dns_provider_solves — whether this cluster's DNS provider answers
+# DNS-01: its entry in kernel/platforms.yaml carries a solver. none and
+# gardener do not; their certificates come by HTTP-01, one per host, and
+# nothing writes an _acme-challenge record. Read from the entry, so a provider
+# is never recognized by its name.
+gentian_dns_provider_solves() {
+    local n
+    n="$(yq_get ".dnsProviders.\"$(gentian_dns_provider)\".solver | length" \
+        "$(gentian_platforms_values)" 2>/dev/null || true)"
+    [[ -n "${n}" && "${n}" != "0" ]]
+}
+
+# gentian_dns_provider_certificates — who issues the edge's certificates when
+# it is not cert-manager: the provider entry's `certificates` (gardener: the
+# shoot's certificate service), or nothing.
+gentian_dns_provider_certificates() {
+    local v
+    v="$(yq_get ".dnsProviders.\"$(gentian_dns_provider)\".certificates // \"\"" \
+        "$(gentian_platforms_values)" 2>/dev/null || true)"
+    [[ "${v}" == "null" ]] && v=""
+    printf '%s\n' "${v}"
+}
+
+# gentian_kernel_wildcard_issued_by_gardener — the kernel wildcard is a
+# cert.gardener.cloud Certificate rather than cert-manager's.
+gentian_kernel_wildcard_issued_by_gardener() {
+    [[ "$(gentian_dns_provider_certificates)" == "gardener" ]]
+}
+
 # ACME_ENV: production (default) or staging (Let's Encrypt staging API).
 # Staging avoids production rate limits; certs are not browser-trusted.
 #
@@ -159,16 +188,33 @@ gentian_platforms_values() { echo "${SCRIPT_DIR}/kernel/platforms.yaml"; }
 # One parser, three callers: platformParams, dnsParams and the free-form
 # lbAnnotations all arrive in the same shape, and each having its own loop is
 # how the third one came to skip the malformed-entry warning.
+#
+# A piece without "=" continues the value before it, so a value may hold a
+# comma (dns.gardener.cloud/dnsnames=a.example,*.a.example). Helm reads a dot
+# in a --set key as nesting and a comma in a value as the next assignment, so
+# both are escaped: an annotation key (loadbalancer.openstack.org/...) reaches
+# the map as one key.
 gentian_set_args_from_pairs() {
-    local prefix="$1" pairs="${2:-}" pair
-    while IFS= read -r pair; do
-        [[ -z "${pair}" ]] && continue
-        if [[ "${pair}" != *=* ]]; then
-            warn "Ignoring malformed ${prefix} entry: ${pair}"
-            continue
+    local prefix="$1" pairs="${2:-}" piece key="" value=""
+    local -a keys=() values=()
+    while IFS= read -r piece; do
+        [[ -z "${piece}" ]] && continue
+        if [[ "${piece}" == *=* ]]; then
+            keys+=("${piece%%=*}")
+            values+=("${piece#*=}")
+        elif ((${#keys[@]} > 0)); then
+            values[${#values[@]}-1]+=",${piece}"
+        else
+            warn "Ignoring malformed ${prefix} entry: ${piece}"
         fi
-        printf -- '--set-string\n%s.%s=%s\n' "${prefix}" "${pair%%=*}" "${pair#*=}"
     done < <(printf '%s\n' "${pairs}" | tr ',' '\n')
+    local i
+    for i in "${!keys[@]}"; do
+        key="${keys[i]//./\\.}"
+        value="${values[i]//\\/\\\\}"
+        value="${value//,/\\,}"
+        printf -- '--set-string\n%s.%s=%s\n' "${prefix}" "${key}" "${value}"
+    done
 }
 
 gentian_cluster_issuers_manifest() {
@@ -357,11 +403,11 @@ apply_envoy_gateway_crds() {
         error "Applying the CRDs of Envoy Gateway ${version} failed."
         return "${rc}"
     fi
-    kubectl wait --for=condition=Established --timeout=120s \
-        crd/securitypolicies.gateway.envoyproxy.io \
-        crd/envoyproxies.gateway.envoyproxy.io \
-        crd/gateways.gateway.networking.k8s.io \
-        crd/httproutes.gateway.networking.k8s.io >/dev/null
+    wait_crds_established 120 \
+        securitypolicies.gateway.envoyproxy.io \
+        envoyproxies.gateway.envoyproxy.io \
+        gateways.gateway.networking.k8s.io \
+        httproutes.gateway.networking.k8s.io
 }
 
 # envoy_gateway_crds_current — check() half: the cluster's SecurityPolicy
@@ -480,6 +526,8 @@ apply_edge_envoyproxy() {
         --set-string "controllerName=${GENTIAN_GATEWAY_CONTROLLER_NAME}" \
         --set-string "nodeIp=${NODE_IP:-}" \
         --set-string "platform=${PLATFORM:-}" \
+        --set-string "dnsProvider=$(gentian_dns_provider)" \
+        --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
         --set-string "addressRef=${EDGE_ADDRESS_REF:-}" \
         --set-string "envoy.serviceType=LoadBalancer" \
         "${extra[@]+"${extra[@]}"}" \
@@ -751,8 +799,12 @@ install_kernel_wildcard() {
         return
     fi
     local dns_provider; dns_provider="$(gentian_dns_provider)"
-    if [[ "${dns_provider}" == "none" ]]; then
-        info "No DNS provider for this cluster; skipping the kernel wildcard Certificate."
+    if gentian_kernel_wildcard_issued_by_gardener; then
+        install_kernel_wildcard_gardener
+        return
+    fi
+    if ! gentian_dns_provider_solves; then
+        info "dnsProvider ${dns_provider} has no DNS-01; skipping the kernel wildcard Certificate."
         info "  Wildcards need DNS-01. Kernel hostnames are served by per-host"
         info "  certificates from the HTTP-01 issuer instead."
         return
@@ -884,6 +936,47 @@ install_kernel_wildcard() {
     propagate_kernel_wildcard
 }
 
+# install_kernel_wildcard_gardener — the kernel wildcard from a Gardener
+# shoot's certificate service, which solves DNS-01 with the shoot's own DNS
+# credential: the same names in the same Secret as cert-manager's, so the
+# copies and everything that reads them are unchanged. Not kept on this host:
+# the service has its own issuer and renews in the cluster.
+install_kernel_wildcard_gardener() {
+    local ns; ns="$(gentian_cert_manager_namespace)"
+    banner "Installing kernel wildcard Certificate (Gardener certificate service)"
+    kubectl apply -f - <<EOF_CERT
+apiVersion: cert.gardener.cloud/v1alpha1
+kind: Certificate
+metadata:
+  name: wildcard-kernel
+  namespace: ${ns}
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+spec:
+  commonName: ${KERNEL_DOMAIN}
+  dnsNames:
+    - "*.${KERNEL_DOMAIN}"
+  secretRef:
+    name: wildcard-kernel-tls
+    namespace: ${ns}
+EOF_CERT
+    local timeout="${GENTIAN_WILDCARD_WAIT_SECS:-900}"
+    local deadline=$(( SECONDS + timeout ))
+    info "Waiting for wildcard-kernel-tls to be issued by the shoot (max $(( timeout / 60 ))m)..."
+    until kernel_wildcard_current; do
+        (( SECONDS > deadline )) && break
+        sleep 5
+    done
+    if ! kernel_wildcard_current; then
+        warn "wildcard-kernel-tls not yet issued: $(kubectl get certificates.cert.gardener.cloud wildcard-kernel \
+            -n "${ns}" -o jsonpath='{.status.state}: {.status.message}' 2>/dev/null)"
+        warn "Re-run ./install.sh --only C-03 once it is Ready."
+        return
+    fi
+    success "Kernel wildcard issued by the shoot's certificate service."
+    propagate_kernel_wildcard
+}
+
 # =============================================================================
 # The kernel wildcard, kept on this host across purges
 # =============================================================================
@@ -911,6 +1004,15 @@ install_kernel_wildcard() {
 kernel_wildcard_current() {
     local ns want ready have
     ns="$(gentian_cert_manager_namespace)"
+    # Gardener's: Ready for the names asked now, and the Secret written.
+    if gentian_kernel_wildcard_issued_by_gardener; then
+        read -r want ready < <(kubectl get certificates.cert.gardener.cloud wildcard-kernel -n "${ns}" \
+            -o jsonpath='{.spec.commonName} {.status.state}' 2>/dev/null || true)
+        [[ "${want}" == "${KERNEL_DOMAIN:-}" && "${ready}" == "Ready" ]] || return 1
+        [[ -n "$(kubectl get secret wildcard-kernel-tls -n "${ns}" \
+            -o jsonpath='{.data.tls\.crt}' 2>/dev/null || true)" ]]
+        return
+    fi
     # `|| true` inside: the substitution runs in a subshell that inherits the
     # ERR trap, so a Certificate that is gone -- every purge after the edge
     # namespace went -- printed the installer's abort banner from in there,
@@ -934,6 +1036,8 @@ gentian_wildcard_cache_file() {
 # whether a Secret it finds is its own.
 save_kernel_wildcard() {
     [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
+    # The shoot keeps and renews its own; the copy here is cert-manager's.
+    gentian_kernel_wildcard_issued_by_gardener && return 0
     command -v jq >/dev/null 2>&1 || return 0
     # Only what the claim asks for: mid-reissue the Secret still holds the
     # previous issuer's certificate, and keeping that would keep the wrong one.

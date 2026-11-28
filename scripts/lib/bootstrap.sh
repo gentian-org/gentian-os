@@ -1707,8 +1707,18 @@ _claim_cluster_fields() {
         fi
         printf '    # dnsRecords:               records with nothing on the cluster behind\n'
         printf '    #                           them: "docs.example.org CNAME x.example.net"\n'
+    elif [[ "${im}" == "acme-http01" ]]; then
+        # Written, never left to the default: the claim's default is
+        # cloudflare, which would install external-dns and a DNS-01 issuer
+        # for a zone this cluster was never given a credential for.
+        printf '    # Who publishes the cluster'"'"'s names, with no DNS-01:\n'
+        printf '    #   gardener  the Gardener shoot'"'"'s DNS service, from annotations on\n'
+        printf '    #             the edge'"'"'s Service: the domain and *.<domain>\n'
+        printf '    #   none      nobody: keep <domain> and *.<domain> in the zone yourself\n'
+        printf '    dnsProvider: %s\n' "${DNS_PROVIDER:-none}"
     else
         printf '    # dnsProvider:              only read when issuerMode is acme-dns01\n'
+        printf '    #                           or acme-http01\n'
     fi
     if [[ "${im}" == "private-ca" ]]; then
         printf '    caBundleSecretRef:\n'
@@ -2239,6 +2249,35 @@ ensure_claim_release_section() {
     info "claims/cluster.yaml: spec.release added, naming $(gentian_os_ref); the claim declares the cluster's release from here on."
 }
 
+# ensure_claim_follows_no_release_branch <claim file>
+# A claim that follows main (spec.release.track: main) is made to name the
+# release it runs: main holds releases only, the operator refuses it as a
+# track, and no chart is published per commit of it. The version is the one
+# this run renders, the newest the release index of this checkout lists.
+ensure_claim_follows_no_release_branch() {
+    local claim="$1" version tmp
+    [[ -f "${claim}" ]] || return 0
+    grep -qE "^    track:[[:space:]]*[\"']?${GENTIAN_OS_RELEASE_BRANCH}[\"']?[[:space:]]*(#.*)?\$" "${claim}" || return 0
+    version="$(gentian_newest_release)"
+    if [[ -z "${version}" ]]; then
+        warn "claims/cluster.yaml follows ${GENTIAN_OS_RELEASE_BRANCH}, which is no track, and this checkout's release index names no release to put in its place."
+        return 0
+    fi
+    tmp="$(mktemp)"
+    sed -E "s/^    track:[[:space:]]*[\"']?${GENTIAN_OS_RELEASE_BRANCH}[\"']?[[:space:]]*(#.*)?\$/    version: ${version}/" "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
+    rm -f "${tmp}"
+    info "claims/cluster.yaml: spec.release.track ${GENTIAN_OS_RELEASE_BRANCH} is now version ${version}; ${GENTIAN_OS_RELEASE_BRANCH} holds releases and is not followed build by build."
+}
+
+# preview_claim_follows_no_release_branch <claim file> -- what
+# ensure_claim_follows_no_release_branch would do, without doing it.
+preview_claim_follows_no_release_branch() {
+    local claim="$1"
+    [[ -f "${claim}" ]] || return 0
+    grep -qE "^    track:[[:space:]]*[\"']?${GENTIAN_OS_RELEASE_BRANCH}[\"']?[[:space:]]*(#.*)?\$" "${claim}" || return 0
+    info "would turn spec.release.track ${GENTIAN_OS_RELEASE_BRANCH} in claims/cluster.yaml into version $(gentian_newest_release)"
+}
+
 # ensure_claim_names_no_role_group <claim file>
 # A claim that still says which Keycloak group holds a cluster role
 # (spec.platformRoles) has the section taken out, with the comment the
@@ -2504,7 +2543,10 @@ _claim_default_line() {
 gentian_sync_deployments_checkout() {
     resolve_deployments_path
     local mode="${1:-sync}" path="${GENTIAN_DEPLOYMENTS_PATH}" branch behind ahead dirty
-    [[ -d "${path}/.git" ]] || return 0   # scaffold_cluster_deployment reports this
+    if [[ ! -d "${path}/.git" ]]; then
+        _deployments_checkout_clone "${mode}" "${path}"
+        return
+    fi
     git -C "${path}" remote get-url origin >/dev/null 2>&1 || return 0
     branch="$(git -C "${path}" branch --show-current 2>/dev/null || true)"
     branch="${branch:-${GENTIAN_DEPLOYMENTS_BRANCH:-main}}"
@@ -2571,6 +2613,65 @@ _deployments_checkout_report() {
     _deployments_checkout_refuse "${path}" "${branch}" "behind" "${ahead}" "${dirty}"
 }
 
+# _deployments_checkout_clone <mode> <path> — make the checkout that is not there.
+#
+# Clones GENTIAN_DEPLOYMENTS_REPO into the path when the path does not exist
+# or is an empty directory, with the same git and the same credentials the
+# sync's fetch and step 0's push use. Anything else is left to
+# scaffold_cluster_deployment to report: a directory that holds files is not
+# a checkout and may be someone's, and with no repository named there is
+# nothing to clone. `check` only says what an install would clone.
+#
+# A branch origin does not have yet is started from the repository's default
+# branch, here in the checkout: step 0 pushes its signed commit to
+# HEAD:<branch>, and that push creates it on origin. Only a definite "no such
+# branch" from origin starts one. Where origin cannot be asked, the clone asks
+# for the branch as before and git says what went wrong.
+_deployments_checkout_clone() {
+    local mode="$1" path="$2" repo="${GENTIAN_DEPLOYMENTS_REPO:-}" branch="${GENTIAN_DEPLOYMENTS_BRANCH:-}"
+    [[ -n "${repo}" ]] || return 0
+    if [[ -e "${path}" ]]; then
+        [[ -d "${path}" && -z "$(ls -A "${path}" 2>/dev/null)" ]] || return 0
+    fi
+    local shown start="" rc=0
+    shown="$(_gentian_url_redact "${repo}")"
+    if [[ -n "${branch}" ]]; then
+        # --exit-code: 2 is "asked, and no such branch"; anything else but 0
+        # is a question that was not answered.
+        git ls-remote --exit-code --heads "${repo}" "refs/heads/${branch}" >/dev/null 2>&1 || rc=$?
+        (( rc == 2 )) && start="${branch}"
+    fi
+    if [[ "${mode}" == "check" ]]; then
+        if [[ -n "${start}" ]]; then
+            gentian_would "clone ${shown} into ${path} and start branch ${start} from its default branch"
+        else
+            gentian_would "clone ${shown}${branch:+ (branch ${branch})} into ${path}"
+        fi
+        return 0
+    fi
+    if [[ -n "${start}" ]]; then
+        info "No deployments checkout at ${path}; cloning ${shown}."
+        info "  It has no branch ${start} yet: it is started from the default branch, and step 0's push creates it."
+        if mkdir -p "$(dirname "${path}")" &&
+           git clone -q "${repo}" "${path}" &&
+           git -C "${path}" switch -q -c "${start}"; then
+            return 0
+        fi
+        error "Could not clone the deployments repository into ${path} and start branch ${start}."
+        error "  Do it by hand and run again:"
+        error "    git clone ${shown} ${path} && git -C ${path} switch -c ${start}"
+        return 1
+    fi
+    info "No deployments checkout at ${path}; cloning ${shown}${branch:+ (branch ${branch})}."
+    if ! mkdir -p "$(dirname "${path}")" ||
+       ! git clone -q ${branch:+--branch "${branch}"} "${repo}" "${path}"; then
+        error "Could not clone the deployments repository into ${path}."
+        error "  Clone it by hand and run again:"
+        error "    git clone ${branch:+--branch ${branch} }${shown} ${path}"
+        return 1
+    fi
+}
+
 # _deployments_checkout_refuse <path> <branch> <how far behind> <ahead> <dirty>
 _deployments_checkout_refuse() {
     local path="$1" branch="$2" behind="$3" ahead="$4" dirty="$5"
@@ -2599,10 +2700,15 @@ scaffold_cluster_deployment() {
     # The files are only useful inside the checkout they get committed from.
     # Writing them into a bare directory produces a tree nothing tracks, which
     # looks like success and installs nothing.
+    # The sync clones into a path that is missing or empty; what is left here
+    # is a directory that holds files, or no repository named to clone.
     if [[ ! -d "${GENTIAN_DEPLOYMENTS_PATH}/.git" ]]; then
         error "${GENTIAN_DEPLOYMENTS_PATH} is not a git checkout of gentian-deployments."
-        error "  Clone it there first:"
-        error "    git clone ${GENTIAN_DEPLOYMENTS_REPO:-<deployments-repo>} ${GENTIAN_DEPLOYMENTS_PATH}"
+        if [[ -z "${GENTIAN_DEPLOYMENTS_REPO:-}" ]]; then
+            error "  GENTIAN_DEPLOYMENTS_REPO names no repository to clone there."
+        else
+            error "  It holds files, so it was not cloned into. Move them away and run again."
+        fi
         error "  Or point GENTIAN_DEPLOYMENTS_PATH at an existing checkout."
         return 1
     fi
@@ -3610,12 +3716,14 @@ require_cluster_deployment() {
     if gentian_read_only; then
         preview_claim_catalogue_section "${claim}"
         preview_claim_release_section "${claim}"
+        preview_claim_follows_no_release_branch "${claim}"
         preview_claim_names_no_role_group "${claim}"
         preview_claim_store_catalogues "${claim}" "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/tenants"
         preview_default_profiles "${cluster}"
     else
         ensure_claim_catalogue_section "${claim}"
         ensure_claim_release_section "${claim}"
+        ensure_claim_follows_no_release_branch "${claim}"
         ensure_claim_names_no_role_group "${claim}"
         ensure_claim_store_catalogues "${claim}" "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/tenants"
     fi

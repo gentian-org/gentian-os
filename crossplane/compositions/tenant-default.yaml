@@ -59,8 +59,8 @@ spec:
             # an exchanged token, for the same reason it names the hosts: the
             # operator composes the routes that ask, so it is what knows. And
             # it names the components that vouch for people at the realm, with
-            # where each publishes its keys, because the operator is what
-            # reads their profiles.
+            # the public half of the key each signs with, because the operator
+            # is what reads their profiles and issues their keys.
             - kind: ConfigMap
               into: zoneHosts
               apiVersion: v1
@@ -188,6 +188,10 @@ spec:
                       gentianos.io/tenant: {{ $tenant }}
                       gentianos.io/managed-by: crossplane
                       app.kubernetes.io/managed-by: gentian-os
+                      # Gardener's opt-out from pointing pods at the API
+                      # server's public name, which the egress rules do not
+                      # admit; they use the kubernetes Service.
+                      apiserver-proxy.networking.gardener.cloud/inject: disable
 
             ---
             apiVersion: kubernetes.crossplane.io/v1alpha2
@@ -617,17 +621,24 @@ spec:
             {{- end }}
             {{- /* The components that vouch for people at this realm
                  (requires.services.vouching), from the same projection. One
-                 line each: the profile's name, then the Service, the port and
-                 the path its keys are published at, separated by spaces
-                 (zoneVouchingProfilesKey in the operator says why a space is
-                 safe), and, for a component of the platform tenant, what its
-                 tokens may do at the director, comma-separated. Among those
+                 line each: the profile's name, then "keys" for a component
+                 that signs statements and a hyphen for one that does not, a
+                 0, and the public half of the key the platform issued it (a
+                 JWKS in base64; a hyphen until it is issued), separated by
+                 spaces (zoneVouchingProfilesKey in the operator says why a
+                 space is safe), and, for a component of the platform tenant,
+                 what its tokens may do at the director, comma-separated. A
+                 key is read only from a line that says "keys": what an
+                 operator of an earlier build writes there is an address, and
+                 is no key. Among those
                  words, "narrow" marks a component below the platform's trust,
                  whose client is given no app scope, and each "home=<profile>"
-                 names a home granted to it, which it calls as the person. A line that
+                 names a home granted to it, which it calls as the person, and
+                 "mailbox" says its client may ask for the scope that opens
+                 mailboxes (see the vouching clients' optional scopes). A line that
                  is not four or five fields is not guessed at: it is left
                  out, and that component gets nothing rather than an issuer
-                 whose keys are fetched from somewhere half-read. A director
+                 made of something half-read. A director
                  scope this file does not know is dropped. */}}
             {{- $vouchingProfiles := list }}
             {{- $vouchingSeen     := list }}
@@ -639,11 +650,13 @@ spec:
             {{- $director := list }}
             {{- $exchanges := false }}
             {{- $narrow := false }}
+            {{- $mailbox := false }}
             {{- $homes := list }}
             {{- if eq (len $f) 5 }}
             {{- range $d := (splitList "," (index $f 4)) }}
             {{- if eq $d "exchange" }}{{- $exchanges = true }}{{- end }}
             {{- if eq $d "narrow" }}{{- $narrow = true }}{{- end }}
+            {{- if eq $d "mailbox" }}{{- $mailbox = true }}{{- end }}
             {{- if and (hasPrefix "home=" $d) (not (has (trimPrefix "home=" $d) $homes)) }}{{- $homes = append $homes (trimPrefix "home=" $d) }}{{- end }}
             {{- if and (has $d (list "plans-read" "plans-apply")) (not (has $d $director)) }}
             {{- $director = append $director $d }}
@@ -651,7 +664,11 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
-            {{- $vouchingProfiles = append $vouchingProfiles (dict "profile" (index $f 0) "service" (index $f 1) "port" (index $f 2) "path" (index $f 3) "director" $director "exchange" $exchanges "narrow" $narrow "homes" $homes "keyless" (eq (index $f 1) "-")) }}
+            {{- $jwks := "" }}
+            {{- if and (eq (index $f 1) "keys") (ne (index $f 3) "-") }}
+            {{- $jwks = b64dec (index $f 3) }}
+            {{- end }}
+            {{- $vouchingProfiles = append $vouchingProfiles (dict "profile" (index $f 0) "jwks" $jwks "director" $director "exchange" $exchanges "narrow" $narrow "mailbox" $mailbox "homes" $homes "keyless" (eq (index $f 1) "-")) }}
             {{- end }}
             {{- end }}
             {{- /* $presentCallers are the profiles among them that call a home
@@ -2106,12 +2123,15 @@ spec:
                  returns. It is a name no certificate can be had for, on
                  purpose: nothing could be served there.
 
-                 The keys are fetched, from the component's own Service in
-                 the tenant's namespace, at the address its profile gives.
-                 Over plain HTTP inside the cluster, as Keycloak reaches the
-                 kernel realm's keys further down. A component can therefore
-                 replace its keys by publishing new ones, and nothing here
-                 changes when it does.
+                 The key is given, not fetched: the platform issued it to
+                 the component, and its public half is written into the entry
+                 (publicKeySignatureVerifier, which takes a JWKS). The realm
+                 therefore asks the component nothing and reaches into no
+                 tenant's namespace, and whether the cluster's Service
+                 addresses count as private to Keycloak does not matter. Until
+                 the key is issued the entry holds none, and the realm
+                 verifies nothing against it. A key the platform replaces
+                 arrives here on the same reconcile.
 
                  providerId jwt-authorization-grant, through the one field of
                  the OIDC resource that says which implementation an entry
@@ -2126,10 +2146,10 @@ spec:
                  they point nowhere new.
 
                  jwtAuthorizationGrantEnabled is the switch itself, and has no
-                 field on the provider, so it is carried in extraConfig.
-                 useJwksUrl is not stated, for the reason given at the kernel
-                 realm's broker further down: the provider sets it from
-                 jwksUrl.
+                 field on the provider, so it is carried in extraConfig, as
+                 the key is. jwksUrl is left out, and the provider then sets
+                 useJwksUrl to false itself: the realm reads the key from the
+                 entry.
 
                  No tokens stored, no email trusted, nobody signed in by
                  default: nothing of a person comes from this issuer except
@@ -2169,11 +2189,13 @@ spec:
                 syncMode: IMPORT
                 validateSignature: true
                 issuer: {{ $vouchIssuer }}
-                jwksUrl: {{ printf "http://%s.%s.svc.cluster.local:%s%s" $v.service $ns $v.port $v.path | quote }}
                 authorizationUrl: {{ $vouchIssuer }}
                 tokenUrl: {{ $vouchIssuer }}
                 extraConfig:
                   jwtAuthorizationGrantEnabled: "true"
+                  {{- if $v.jwks }}
+                  publicKeySignatureVerifier: {{ $v.jwks | quote }}
+                  {{- end }}
                   {{- /* A component granted a home to call as the person has
                        the people who sign in to it linked here by the
                        platform's sign-in extension, which reads this mark
@@ -2252,7 +2274,11 @@ spec:
 
                  Written once, like the secret in it. The issuer alone is
                  kept current afterwards, by the operator (keepVouchingIssuer),
-                 for a profile that starts or stops naming keys. Anything else
+                 for a profile that starts or stops naming keys. The signing
+                 key the operator issues is not here: External Secrets owns
+                 this Secret and writes it again when it holds what it did
+                 not put there, so the key has a Secret of its own
+                 (VouchingKeySecretName). Anything else
                  that changes later -- a cluster that moves its Keycloak -- is
                  not followed: the Secret is deleted and made again, which is
                  also a new client secret, and the client below follows it.
@@ -2412,8 +2438,20 @@ spec:
             {{- /* A component below the platform's trust ("narrow") is given
                  no app scope: only the scopes of the homes granted to it,
                  which a platform component is given beside its app scopes. */}}
+            {{- /* And "mailbox", for a component whose line says so: the
+                 tenant has a bridge that opens a person's mailbox with the
+                 token a call to it carries, and this component obtains
+                 that token. It asks for the scope with the bridge's app
+                 scope, for such a call and no other; the mail server
+                 accepts a token with the scope from this client and from
+                 the sign-in clients of the apps that declare it, and from
+                 no other (mailboxTokenClients in the operator). Once the
+                 scope has been observed, as for every scope here. */}}
             {{- $optional := $exchangeScopes }}
             {{- if $v.narrow }}{{- $optional = list }}{{- end }}
+            {{- if and $v.mailbox (not $v.narrow) (dig "resources" "keycloak-mailbox-scope" "resource" "status" "atProvider" "id" "" $observed) }}
+            {{- $optional = append $optional "mailbox" }}
+            {{- end }}
             {{- range $h := $v.homes }}
             {{- if has (printf "home-%s" $h) $homeScopeNames }}
             {{- $optional = append $optional (printf "home-%s" $h) }}
@@ -2568,12 +2606,16 @@ spec:
                  token of the realm again
                  (TestNothingSwitchesTheIntrospectionAudienceCheckOff).
 
-                 The scope is given to no client here. app-default gives it,
-                 as an OPTIONAL scope, to the sign-in client of an app whose
-                 profile declares requires.services.mail.imap.tokenSignIn. So
-                 a token names the mail server only when such an app asked
-                 for "mailbox" at that sign-in; Keycloak refuses the request
-                 of a client that does not have the scope (invalid_scope).
+                 The scope is an OPTIONAL scope of two kinds of client and of
+                 no other. The app render gives it to the sign-in client of
+                 an app whose profile declares
+                 requires.services.mail.imap.tokenSignIn. And while the
+                 tenant has a bridge that declares it, the clients of the
+                 components that vouch for people have it (above): a bridge
+                 has no client, and is handed the token. So a token names
+                 the mail server only when one of those asked for "mailbox"
+                 with it; Keycloak refuses the request of a client that does
+                 not have the scope (invalid_scope).
                  Dovecot checks the scope as well as Keycloak the audience
                  (scope = mailbox in each realm's oauth2 settings).
 

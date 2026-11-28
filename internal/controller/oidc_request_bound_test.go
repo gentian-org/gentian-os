@@ -111,6 +111,33 @@ func TestARequestBoundClientNeedsNoRedirectURIs(t *testing.T) {
 	}
 }
 
+// A bridge has no client of its own: the token a call carries is obtained by
+// the component that vouches for the person. One that declares a client all
+// the same is refused, and gets no Job.
+func TestABridgesClientIsRefused(t *testing.T) {
+	for _, api := range []bool{false, true} {
+		bridge := oidcProfile("mail-bridge", &gentianov1alpha1.OIDCClientSpec{ClientID: "mail-bridge", AccessType: "CONFIDENTIAL"}, api)
+		bridge.Spec.Bridge = &gentianov1alpha1.BridgeSpec{}
+		r := oidcTestReconciler(t, bridge)
+		tenant := tenantWithApps("demo", "mail-bridge")
+
+		configs, refused, err := r.collectOIDCAppConfigs(context.Background(), tenant)
+		if err != nil {
+			t.Fatalf("collectOIDCAppConfigs: %v", err)
+		}
+		if len(configs) != 0 || len(refused) != 1 || !strings.Contains(refused[0], "no client of its own") {
+			t.Fatalf("configs = %+v, refused = %v; want the bridge's client refused", configs, refused)
+		}
+		jobs, _, err := r.buildTenantProvisioningJobs(context.Background(), tenant)
+		if err != nil {
+			t.Fatalf("buildTenantProvisioningJobs: %v", err)
+		}
+		if provisioningJobNames(jobs)[clientJobName("demo", "mail-bridge")] {
+			t.Fatal("a client Job was built for a bridge")
+		}
+	}
+}
+
 // One app's client that cannot be made as declared is that app's: it gets no
 // Job and is named, and the next app's client is provisioned as before.
 func TestOneAppsRefusedClientDoesNotStopTheOthers(t *testing.T) {

@@ -25,7 +25,7 @@ The steps, in the order you do them:
 
 | | Step | You are done when |
 |---|---|---|
-| — | [What you need](#what-you-need-before-you-start), and [on a machine that installed before](#on-a-machine-that-installed-before) | pre-flight passes |
+| — | [What you need](#what-you-need-before-you-start) | pre-flight passes |
 | 1–3 | Clone the deployments repository, write `install.env`, have the credentials ready | the two stage files are pushed and you hold the token and the master password |
 | 4 | `./install.sh` | it prints `Almost There: 1 step left` |
 | 5 | Handover: keep the kit, sign in | it prints `Install Complete` |
@@ -84,187 +84,41 @@ until it is done.
 
 ## What you need before you start
 
-- **A Kubernetes cluster you are an admin on, version 1.33 or newer.** The
-  installer does not create one, and pre-flight refuses an older one: the
-  edge it installs, Envoy Gateway 1.9, is tested on Kubernetes 1.33 to 1.36.
-  `kubectl version` shows the server's. It runs 100+ pods, so a laptop-sized
-  node pool will be tight.
+Pre-flight checks the cluster and the tools, and names anything missing. The
+guides in the last column get you there one step at a time, written for
+someone who knows basic IT but not Kubernetes.
 
-  - It needs cluster DNS, RBAC and a default StorageClass. On MicroK8s those
-    are the add-ons `dns`, `rbac` and `hostpath-storage` (or a StorageClass
-    of your own, named at the `storageClass` question in step 4). The
-    installer raises MicroK8s's limit of 110 pods per node to 220 itself,
-    which restarts MicroK8s once and asks for `sudo`.
-  - **An older MicroK8s is upgraded one minor version at a time**, never
-    across several — Kubernetes supports no other way. From 1.31, for
-    example, wait for the node to be `Ready` after each of:
+| You need | In detail | How to get it |
+|---|---|---|
+| **A Kubernetes cluster** | Version 1.33 to 1.36, and you are an admin on it; cluster DNS, RBAC and a default StorageClass; Secrets encrypted at rest; room for about 100 pods before any app (on MicroK8s `--max-pods=220`) | [microk8s.md](docs/guides/microk8s.md) on an Ubuntu machine or a Mac mini; [cluster-requirements.md](docs/guides/cluster-requirements.md) |
+| **The installer's tools** | `kubectl helm jq yq openssl curl git gpg crossplane python3 age age-keygen` on your `PATH`; `qrencode` optional | [microk8s.md §4](docs/guides/microk8s.md#4-the-tools-the-installer-runs); [The tools the installer runs](#the-tools-the-installer-runs) |
+| **A domain** | Its DNS at a provider the cluster can write to: Cloudflare (the default) or one that takes `rfc2136` updates | [cloudflare.md §1](docs/guides/cloudflare.md#1-a-cloudflare-account-and-a-domain); [The names that reach the cluster](#the-names-that-reach-the-cluster) |
+| **A way for traffic to reach the cluster:** a tunnel | A Cloudflare Tunnel, which needs no public address and no open port: `cloudflared` running in the cluster, its token in the Secret `cf-tunnel` (key `token`) or `tunnel-credentials` in the namespace `default`; Cloudflare as the DNS provider, with Total TLS on the zone for names two levels deep ([cloudflare.md §1.1](docs/guides/cloudflare.md#11-certificates-for-names-two-levels-deep)); one API token with Zone → Zone → Read, Zone → DNS → Edit and Account → Cloudflare One Connector: cloudflared → Edit | [cloudflare.md](docs/guides/cloudflare.md); [The two ways in](#the-two-ways-in) |
+| **or** a fixed IP address | An address the domain points at, and something that answers a `LoadBalancer` Service with it (MetalLB, or the cloud's load balancer); the platform's own mail needs this mode | [static-ip.md](docs/guides/static-ip.md); [The two ways in](#the-two-ways-in) |
+| **A deployments repository on GitHub, and a token that can write to it** | The cluster's definition lives in this repository as files: the installer commits the first version, and the cluster commits every later change (a new tenant, an installed app). An empty repository is enough; on GitHub the token is a fine-grained one with Contents: Read and write | [github-deployments.md](docs/guides/github-deployments.md) |
 
-    ```bash
-    sudo snap refresh microk8s --channel=1.32/stable && microk8s status --wait-ready
-    sudo snap refresh microk8s --channel=1.33/stable && microk8s status --wait-ready
-    kubectl get nodes        # VERSION reads v1.33.x
-    ```
-  - Use a `kubectl` no more than one minor version away from the cluster's.
-    An older one still works for most things and prints a warning about
-    version skew on every call.
-  - **Secrets encrypted at rest.** Kubernetes stores every Secret in etcd,
-    and without an encryption provider at the API server that is plain
-    base64 for anyone who holds an etcd snapshot. On your own control plane,
-    give the API server an `EncryptionConfiguration` before installing; on a
-    managed one, ask the provider and record the answer when step 0 asks for
-    `controlPlane.secretsAtRest`. Pre-flight warns until the claim says
-    `provider` or `cluster`, or the API server's flags show it. Switched on
-    after the fact, run `scripts/tools/rewrite-secrets.sh --apply` once: a
-    Secret written before stays plain until it is written again.
-- **These tools on your `PATH`:** `kubectl helm jq yq openssl curl git gpg
-  crossplane python3 age age-keygen`. Pre-flight checks and names any that are
-  missing, and refuses to start without them. `bao` (the OpenBao CLI) is the
-  one tool the installer fetches itself when it is missing: to `~/.local/bin`,
-  for Linux and macOS on x86_64 and arm64, and only after the archive matches
-  the release's own checksum list. On any other machine install `bao` first.
-
-  - `git` and `gpg` are needed before the cluster is touched: step 0 commits
-    this cluster's definition to `gentian-deployments`, and every commit to
-    that repository is signed — Argo CD refuses unsigned ones. The keys are
-    generated for you, in `~/.gentian/gnupg`, never in your own keyring.
-  - [`age`](https://age-encryption.org) ships both binaries — `sudo apt install
-    age`, `brew install age`, `apk add age`. It encrypts the recovery kit, and it
-    **generates this cluster's backup key** — the age key pair every scheduled
-    export encrypts to. Nothing else can make one; without it the install would
-    finish and every nightly backup would fail with `no age recipients
-    configured`, for as long as nobody looked.
-- **Optional:** [`qrencode`](https://fukuchi.org/works/qrencode/) — `sudo apt
-  install qrencode`, `brew install qrencode`, `apk add qrencode`. The recovery
-  kit prints the backup key as text either way; with `qrencode` it also prints
-  it as a QR code, which is what you keep on paper. Pre-flight warns if it is
-  missing, since the kit is written near the end of a long install.
-- **A domain**, for example `platform.example.com`. It does not have to be
-  publicly resolvable. On a public one, these names have to reach the
-  cluster, and their certificates are issued over DNS (step 3):
-
-  | Name | What answers there |
-  |---|---|
-  | `<domain>`, `www.<domain>` | the page that sends each person to their tenant |
-  | `platform.<domain>` | the platform admin's desktop |
-  | `admin.platform.<domain>` | the platform admin's console |
-  | `id.<domain>` | the identity provider, for every tenant |
-  | `*.<tenant>.<domain>` | multi-tenancy, one tenant: `desktop.`, `admin.`, `store.` and each app |
-  | `desktop.<domain>`, `admin.<domain>`, `store.<domain>`, `<app>.<domain>` | single-tenancy: the one tenant for users, which has no label of its own (step 7) |
-
-  With a DNS provider named in step 4 (Cloudflare by default) and its token
-  supplied, the cluster publishes these records itself and the install waits
-  for them. Without one you maintain them: `<domain>`, `*.<domain>`,
-  `*.platform.<domain>` and, on a multi-tenancy cluster, one
-  `*.<tenant>.<domain>` per tenant, pointing at the cluster.
-- **A way for traffic to reach the cluster**, which is the `networkMode`
-  question of step 4. The installer sets up neither:
-
-  - `tunnel` (the default) is a Cloudflare Tunnel. Create the tunnel in your
-    Cloudflare account and run `cloudflared` for it **in the cluster** before
-    the install: the platform does neither, and the tunnel's routes point at a
-    Service name only a pod in the cluster can resolve. The installer needs
-    the tunnel's id and has one source for it, the Secret `cloudflared` runs
-    with, in the namespace `default`:
-
-    ```bash
-    kubectl create secret generic cf-tunnel -n default \
-        --from-literal=token=<the tunnel's token>
-    # or, for a tunnel run from a credentials file:
-    kubectl create secret generic tunnel-credentials -n default \
-        --from-file=<tunnel-id>.json=<the tunnel's credentials file>
-    ```
-
-    The pre-flight stops the install when it finds neither, with these two
-    commands. Step `B-08` stores `<tunnel-id>.cfargotunnel.com` with the
-    Cloudflare DNS credential, so a tunnel cluster needs Cloudflare as its DNS
-    provider (`acme-dns01`, `cloudflare`). The operator then writes the
-    tunnel's routes itself and publishes every hostname as a record pointing at
-    the tunnel, through external-dns, which is installed on a tunnel cluster
-    too.
-    A tunnel carries HTTP and HTTPS only, so mail goes out through a relay
-    or a mail server outside the cluster.
-  - `static-ip` needs a fixed address that DNS points at and something that
-    answers a `LoadBalancer` Service with it: MetalLB on your own machines
-    (on MicroK8s the add-on `metallb`, given that address), or the cloud's
-    load balancer. The platform's own mail needs this mode, and a few
-    things at your provider before you install: an address to send from, its
-    reverse DNS, outbound port 25. [mail.md §9c](docs/concepts/mail.md#9c-installing-a-cluster-with-its-own-mail-what-is-yours-to-do)
-    has the list. Skip it if the cluster relays its mail.
-- **A token with write access to `gentian-deployments`.** The installer pushes
-  this cluster's definition with it, and the director on the cluster pushes
-  every later change — tenants, app installs — with it too. The installer asks
-  for it.
-
-### On a machine that installed before
-
-The installer renders the cluster from the files on this machine and reads
-back whatever an earlier install left. Five things carry over, and each of
-them quietly gives you the earlier cluster instead of the one you mean:
-
-1. **This checkout.** Bring it to the commit you want to install, and
-   reinstall the CLI from it:
-
-   ```bash
-   git pull --ff-only && git log --oneline -1
-   make install-plugin
-   ```
-2. **A pinned image in `install.env`.** A line `GENTIAN_OS_IMAGE_TAG=…` left
-   from an earlier run is used as it stands: the cluster runs that older
-   build under the current manifests. The installer warns only when the value is
-   a tag that moves (`develop`), not when it is an old build. Delete the line
-   (step 2).
-3. **A list of default profiles in `install.env`.** A line
-   `GENTIAN_DEFAULT_PROFILES=…` (or `GENTIAN_STORE_CATALOGUE_URL=…`) is used
-   in place of the default too, an empty value included. An entry that is a
-   local file — the form earlier installs used — is now refused and **stops
-   step 0**, and so does one whose catalog lists no digest for it; one whose
-   catalog cannot be reached is a warning, and the cluster then comes
-   without the profile. Delete the line; unset, step 0 places the Operations
-   Console from the catalog `GENTIAN_STORE_CATALOGUE_URL` names, only if the file hashes to the
-   digest that catalog's index lists
-   ([reference/install.md §4](docs/reference/install.md)).
-4. **The cluster's definition in the deployments repository.** If
-   `clusters/<cluster-id>/` exists there, step 0 asks nothing and rewrites
-   nothing: the domain, the tenancy mode, the catalog and the store are the
-   ones in `kernel/claims/cluster.yaml`, and every tenant directory under
-   `tenants/` comes back with the cluster. Read the claim before you start.
-   To change a setting, edit it in your deployments checkout and let
-   `./install.sh` commit it (never commit there yourself once the signing
-   keys exist). In particular, a claim written by an earlier installer may
-   name a store and a catalog that never served anything; the installer
-   warns about both, and the App Store stays empty until they read as a new
-   claim's do:
-
-   ```yaml
-   catalogue:
-     storeUrl: https://<store address>   # GENTIAN_STORE_URL
-     sources:
-       - name: gentian
-         url: https://gentian-org.github.io/gentian-apps/develop   # without /develop when installing a release
-   ```
-5. **The signing keys and the wildcard certificate** in `~/.gentian`. Keep
-   them: the keys are the ones the repository's history is signed with, and
-   the certificate saves one of the five a week Let's Encrypt issues for a
-   set of names. The installer looks the break-glass key up by the id the
-   repository records for this cluster (`signing/keys.env`). On a machine
-   whose keyring does not hold that key it **refuses to install**, before
-   writing anything: run `./install.sh --recover <kit>` there first, or
-   install from the machine that has the key. Only when the key is lost for
-   good, `./install.sh --rotate-break-glass-key` records a new one
-   ([reference/install.md §9](docs/reference/install.md)).
+Installed on this machine, or into this deployments repository, before? Read
+[Installing again on a machine that installed before](#installing-again-on-a-machine-that-installed-before)
+first.
 
 ---
 
 ## 1. Clone the deployments repository
 
 This cluster's configuration lives here, and the installer reads and writes it
-on your machine. Clone it to the default location:
+on your machine, by default in `~/.gentian/gentian-deployments`. To keep it
+somewhere else, set `GENTIAN_DEPLOYMENTS_PATH` in step 2.
+
+The install clones `GENTIAN_DEPLOYMENTS_REPO` there itself when that directory
+does not exist or is empty, with your own git credentials. A
+`GENTIAN_DEPLOYMENTS_BRANCH` the repository does not have yet is started from
+its default branch and created on the first push. A directory that holds
+other files is left alone. To make commits of your own before the
+first install (below), clone it now:
 
 ```bash
 git clone <your-gentian-deployments-url> ~/.gentian/gentian-deployments
 ```
-
-To keep it somewhere else, set `GENTIAN_DEPLOYMENTS_PATH` in step 2.
 
 An empty repository is enough: the install writes what it needs into it
 (step 4), including `profiles/_base.yaml` and `profiles/<stage>.yaml`, the two
@@ -293,12 +147,12 @@ Edit it. These are the values that matter for a first install:
 | `GENTIAN_DEPLOYMENTS_REPO` / `_BRANCH` | Your deployments repository |
 | `GENTIAN_DEPLOYMENTS_CLUSTER_ID` | This cluster's ID. It names the directory under `clusters/` and, with the stage, the Cluster claim — get it right before step 4, which pushes the tree it names |
 | `GENTIAN_DEPLOYMENTS_STAGE` | `dev`, `staging` or `prod` — it names `profiles/<stage>.yaml`, which the install writes if the repository has none |
-| `GENTIAN_OS_BRANCH` | Leave it unset to follow the branch this checkout is on (`git branch --show-current`). Set it to follow a release tag (`v1.2.3`): a checked-out tag has no branch to read, and the install stops and asks |
+| `GENTIAN_OS_BRANCH` | Leave it unset to follow the branch this checkout is on (`git branch --show-current`). Set it to follow a release tag (`v1.2.3`): a checked-out tag has no branch to read, and the install stops and asks. `main` installs the newest release |
 | `GENTIAN_DEPLOYMENTS_AUTH` | `basic`, the default: a user name and a token, which a private repository needs. `none` for a public one |
 
 Leave `GENTIAN_OS_IMAGE_TAG` and `GENTIAN_DEFAULT_PROFILES` unset, and remove
 either line if an earlier install left it
-([above](#on-a-machine-that-installed-before)). The installer then runs the
+([Installing again](#installing-again-on-a-machine-that-installed-before)). The installer then runs the
 build of exactly the commit you are installing from, and pre-flight says so
 if that build has not been published yet.
 
@@ -323,7 +177,7 @@ stops before touching the cluster if any fail.
 | `deployments-repository` | yes | Write access to the repository from step 1 |
 | `master-password` | yes | At least 16 characters |
 | `gentian-os-repository`, `gentian-ui-repository` | no | Only when the matching `GENTIAN_*_AUTH` in `install.env` is not `none` |
-| DNS provider credential | under `acme-dns01` | For the provider named in step 4. Cloudflare, the default: an API token with Zone → Zone → Read and Zone → DNS → Edit on the domain's zone — needed by the default issuer, see below. `rfc2136`: the TSIG key, base64 as the nameserver prints it; the installer checks its form, and the nameserver is first asked when the wildcard is ordered |
+| DNS provider credential | under `acme-dns01` | For the provider named in step 4. Cloudflare, the default: an API token with Zone → Zone → Read and Zone → DNS → Edit on the domain's zone — needed by the default issuer, see below. `rfc2136`: the TSIG key, base64 as the nameserver prints it. The installer checks its form and, when `dig` and `nsupdate` are installed, asks the nameserver for a zone transfer and a dynamic update (a TXT record it adds and removes) from this machine; `GENTIAN_TSIG_PROBE=0` skips that part when the server admits only the cluster's address |
 | Cloudflare Tunnel API token | under `networkMode: tunnel` | Account → Cloudflare One Connector: cloudflared → Edit. Not the tunnel's own token (that one is in the Secret `cloudflared` runs with). It is checked and stored in OpenBao at `gentian-os/kernel/edge/cf-tunnel`. **As installed, the operator writes the tunnel's routes with the DNS token, not with this one** — so on a tunnel cluster give the DNS token this permission too (one token with all three permissions, entered at both questions, is the simple case). To have the operator use this token instead, see below. Not asked on a `static-ip` cluster |
 
 To give the operator the tunnel token as a credential of its own, with the DNS
@@ -356,6 +210,11 @@ token as well. One Cloudflare token may hold both permissions; it is then
 entered twice, once at each question — see
 [routing.md](docs/concepts/routing.md) §3a for what to grant it.
 
+Whichever the provider, the DNS credential has to be allowed to write every
+record the cluster publishes, not only the certificate challenges:
+[cluster-requirements.md §4.1](docs/guides/cluster-requirements.md#41-what-the-credential-must-be-allowed-to-write)
+lists them.
+
 If a value is rejected, the installer names where it came from and asks for a
 replacement rather than aborting.
 
@@ -375,7 +234,7 @@ one. Every question shows its default; Enter takes it.
 | `networkMode` | `tunnel` | DNS points straight at a node — `static-ip`, which then asks for `nodeIp` |
 | `certificates.issuerMode` | `acme-dns01` | The domain is not publicly resolvable (`self-signed`), or port 80 is reachable but you have no DNS API token (`acme-http01`) |
 | `certificates.acmeEnv` | `production` | Never needed for rebuilds — a purge keeps the issued wildcard in `~/.gentian/certs` and the next install reuses it (only `--purge --cluster-infra` deletes it). `staging` breaks the kernel sign-in, which does not trust its chain |
-| `certificates.dnsProvider` | `cloudflare` | The zone is hosted elsewhere |
+| `certificates.dnsProvider` | `cloudflare` under `acme-dns01`; under `acme-http01` `gardener` on a Gardener shoot, else `none` | The zone is hosted elsewhere, or under `acme-http01` its records are kept by hand ([cluster-requirements.md §4](docs/guides/cluster-requirements.md#4-the-dns-provider)) |
 | `certificates.dnsParams` | unset | The provider needs more than its credential, and the installer then asks for each value. A zone on a nameserver of your own (`rfc2136`: BIND, Knot, PowerDNS) needs `nameserver` (its address as `IP` or `IP:port`, not a name), `zone` (the zone itself, which the kernel domain may sit below) and `tsigKeyName`; `tsigAlgorithm` is `HMACSHA512` unless set. The nameserver must accept dynamic updates and zone transfers (AXFR) signed with that key — on PowerDNS `dnsupdate=yes`, and on the zone the metadata `TSIG-ALLOW-DNSUPDATE`, `ALLOW-DNSUPDATE-FROM` and `TSIG-ALLOW-AXFR`, with the cluster's egress address in `allow-axfr-ips` |
 | `mail.serviceMode` | `relay` | Mail is on a mail server outside the cluster that holds the mailboxes (`external`; then `mail.imap.host` and `mail.host` are asked, [mail.md §8a](docs/concepts/mail.md#8a-mail-on-a-server-outside-the-cluster)), or you want the platform's own mail, in-cluster Postfix and Dovecot (`internal`; refused with `networkMode: tunnel`, so it needs `static-ip`, and not offered on a tunnel cluster). A cluster with its own mail needs things arranged at your provider before the install, and a second load-balancer address: [mail.md §9c](docs/concepts/mail.md#9c-installing-a-cluster-with-its-own-mail-what-is-yours-to-do) lists them. With a relay, none of it applies |
 | `mail.egressHost` | unset | `internal` mode: the name outbound mail leaves from, for example `mail-egress.<domain>`. Asked after the mail mode. It needs a floating IP of your own on one node, with its reverse DNS set to this name; the pre-flight stops the install when that is not so. Blank sends from the provider's shared address, which most receivers treat as spam ([mail.md §9c](docs/concepts/mail.md#9c-installing-a-cluster-with-its-own-mail-what-is-yours-to-do)) |
@@ -1051,6 +910,66 @@ differs is listed here, in the order you meet it.
 
 ---
 
+## Installing again on a machine that installed before
+
+The installer renders the cluster from the files on this machine and reads
+back whatever an earlier install left. Five things carry over, and each of
+them quietly gives you the earlier cluster instead of the one you mean:
+
+1. **This checkout.** Bring it to the commit you want to install, and
+   reinstall the CLI from it:
+
+   ```bash
+   git pull --ff-only && git log --oneline -1
+   make install-plugin
+   ```
+2. **A pinned image in `install.env`.** A line `GENTIAN_OS_IMAGE_TAG=…` left
+   from an earlier run is used as it stands: the cluster runs that older
+   build under the current manifests. The installer warns only when the value is
+   a tag that moves (`develop`), not when it is an old build. Delete the line
+   (step 2).
+3. **A list of default profiles in `install.env`.** A line
+   `GENTIAN_DEFAULT_PROFILES=…` (or `GENTIAN_STORE_CATALOGUE_URL=…`) is used
+   in place of the default too, an empty value included. An entry that is a
+   local file — the form earlier installs used — is now refused and **stops
+   step 0**, and so does one whose catalog lists no digest for it; one whose
+   catalog cannot be reached is a warning, and the cluster then comes
+   without the profile. Delete the line; unset, step 0 places the Operations
+   Console from the catalog `GENTIAN_STORE_CATALOGUE_URL` names, only if the file hashes to the
+   digest that catalog's index lists
+   ([reference/install.md §4](docs/reference/install.md)).
+4. **The cluster's definition in the deployments repository.** If
+   `clusters/<cluster-id>/` exists there, step 0 asks nothing and rewrites
+   nothing: the domain, the tenancy mode, the catalog and the store are the
+   ones in `kernel/claims/cluster.yaml`, and every tenant directory under
+   `tenants/` comes back with the cluster. Read the claim before you start.
+   To change a setting, edit it in your deployments checkout and let
+   `./install.sh` commit it (never commit there yourself once the signing
+   keys exist). In particular, a claim written by an earlier installer may
+   name a store and a catalog that never served anything; the installer
+   warns about both, and the App Store stays empty until they read as a new
+   claim's do:
+
+   ```yaml
+   catalogue:
+     storeUrl: https://<store address>   # GENTIAN_STORE_URL
+     sources:
+       - name: gentian
+         url: https://gentian-org.github.io/gentian-apps/develop   # without /develop when installing a release
+   ```
+5. **The signing keys and the wildcard certificate** in `~/.gentian`. Keep
+   them: the keys are the ones the repository's history is signed with, and
+   the certificate saves one of the five a week Let's Encrypt issues for a
+   set of names. The installer looks the break-glass key up by the id the
+   repository records for this cluster (`signing/keys.env`). On a machine
+   whose keyring does not hold that key it **refuses to install**, before
+   writing anything: run `./install.sh --recover <kit>` there first, or
+   install from the machine that has the key. Only when the key is lost for
+   good, `./install.sh --rotate-break-glass-key` records a new one
+   ([reference/install.md §9](docs/reference/install.md)).
+
+---
+
 ## Advanced install options
 
 None of this is needed for a normal install. Skip it unless one of the headings
@@ -1351,3 +1270,86 @@ key, or unsigned, sits at the head of the branch and stops every sync.
 
 On another machine, `./install.sh --recover <kit>` imports that key into
 `~/.gentian/gnupg` first.
+
+### The tools the installer runs
+
+**These tools on your `PATH`:** `kubectl helm jq yq openssl curl git gpg
+crossplane python3 age age-keygen`. Pre-flight checks and names any that are
+missing, and refuses to start without them. `bao` (the OpenBao CLI) is the
+one tool the installer fetches itself when it is missing: to `~/.local/bin`,
+for Linux and macOS on x86_64 and arm64, and only after the archive matches
+the release's own checksum list. On any other machine install `bao` first.
+
+- `git` and `gpg` are needed before the cluster is touched: step 0 commits
+  this cluster's definition to `gentian-deployments`, and every commit to
+  that repository is signed — Argo CD refuses unsigned ones. The keys are
+  generated for you, in `~/.gentian/gnupg`, never in your own keyring.
+- [`age`](https://age-encryption.org) ships both binaries — `sudo apt install
+  age`, `brew install age`, `apk add age`. It encrypts the recovery kit, and it
+  **generates this cluster's backup key** — the age key pair every scheduled
+  export encrypts to. Nothing else can make one; without it the install would
+  finish and every nightly backup would fail with `no age recipients
+  configured`, for as long as nobody looked.
+**Optional:** [`qrencode`](https://fukuchi.org/works/qrencode/) — `sudo apt
+install qrencode`, `brew install qrencode`, `apk add qrencode`. The recovery
+kit prints the backup key as text either way; with `qrencode` it also prints
+it as a QR code, which is what you keep on paper. Pre-flight warns if it is
+missing, since the kit is written near the end of a long install.
+
+### The names that reach the cluster
+
+**A domain**, for example `platform.example.com`. It does not have to be
+publicly resolvable. On a public one, these names have to reach the
+cluster, and their certificates are issued over DNS (step 3):
+
+| Name | What answers there |
+|---|---|
+| `<domain>`, `www.<domain>` | the page that sends each person to their tenant |
+| `platform.<domain>` | the platform admin's desktop |
+| `admin.platform.<domain>` | the platform admin's console |
+| `id.<domain>` | the identity provider, for every tenant |
+| `*.<tenant>.<domain>` | multi-tenancy, one tenant: `desktop.`, `admin.`, `store.` and each app |
+| `desktop.<domain>`, `admin.<domain>`, `store.<domain>`, `<app>.<domain>` | single-tenancy: the one tenant for users, which has no label of its own (step 7) |
+
+With a DNS provider named in step 4 (Cloudflare by default) and its token
+supplied, the cluster publishes these records itself and the install waits
+for them. Without one you maintain them: `<domain>`, `*.<domain>`,
+`*.platform.<domain>` and, on a multi-tenancy cluster, one
+`*.<tenant>.<domain>` per tenant, pointing at the cluster.
+
+### The two ways in
+
+**A way for traffic to reach the cluster**, which is the `networkMode`
+question of step 4. The installer sets up neither:
+
+- `tunnel` (the default) is a Cloudflare Tunnel. Create the tunnel in your
+  Cloudflare account and run `cloudflared` for it **in the cluster** before
+  the install: the platform does neither, and the tunnel's routes point at a
+  Service name only a pod in the cluster can resolve. The installer needs
+  the tunnel's id and has one source for it, the Secret `cloudflared` runs
+  with, in the namespace `default`:
+
+  ```bash
+  kubectl create secret generic cf-tunnel -n default \
+      --from-literal=token=<the tunnel's token>
+  # or, for a tunnel run from a credentials file:
+  kubectl create secret generic tunnel-credentials -n default \
+      --from-file=<tunnel-id>.json=<the tunnel's credentials file>
+  ```
+
+  The pre-flight stops the install when it finds neither, with these two
+  commands. Step `B-08` stores `<tunnel-id>.cfargotunnel.com` with the
+  Cloudflare DNS credential, so a tunnel cluster needs Cloudflare as its DNS
+  provider (`acme-dns01`, `cloudflare`). The operator then writes the
+  tunnel's routes itself and publishes every hostname as a record pointing at
+  the tunnel, through external-dns, which is installed on a tunnel cluster
+  too.
+  A tunnel carries HTTP and HTTPS only, so mail goes out through a relay
+  or a mail server outside the cluster.
+- `static-ip` needs a fixed address that DNS points at and something that
+  answers a `LoadBalancer` Service with it: MetalLB on your own machines
+  (on MicroK8s the add-on `metallb`, given that address), or the cloud's
+  load balancer. The platform's own mail needs this mode, and a few
+  things at your provider before you install: an address to send from, its
+  reverse DNS, outbound port 25. [mail.md §9c](docs/concepts/mail.md#9c-installing-a-cluster-with-its-own-mail-what-is-yours-to-do)
+  has the list. Skip it if the cluster relays its mail.

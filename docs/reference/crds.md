@@ -293,7 +293,7 @@ Component is an installed instance of a ComponentProfile.
 | `status.rollout.phase` | string |  | `Phase` is where the move to Target stands. |
 | `status.rollout.previous` | string |  | `Previous` is the build the instance ran before the last move to Digest. |
 | `status.rollout.reason` | string |  | `Reason` and Message say why a move was rolled back or failed. |
-| `status.rollout.startedAt` | string (date-time) |  | `StartedAt` is when the pinned build began rolling out; FinishedAt when the move ended, either way. |
+| `status.rollout.startedAt` | string (date-time) |  | `StartedAt` is when the pinned build began rolling out, absent while it waits for an approval; FinishedAt when the move ended, either way. |
 | `status.rollout.target` | string |  | `Target` is the build the move under way, or the last move, was to. |
 
 ## 8. ComponentProfile
@@ -306,7 +306,7 @@ Component is an installed instance of a ComponentProfile.
 | Plural | `componentprofiles` |
 | Short names | `cprof` |
 
-ComponentProfile is a catalog entry for a system service, an app or an agent. The cluster holds only the profiles something installed refers to. A bridge's own client signs nobody in: it only exchanges the token the chaperone hands the bridge, whose audience is the profile's name, so the client has to be called that, confidential and without a redirect.
+ComponentProfile is a catalog entry for a system service, an app or an agent. The cluster holds only the profiles something installed refers to. A bridge signs nobody in and asks the realm for nothing: the token a call to it carries is obtained by the component that vouches for the person, so a bridge has no client of its own.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -558,10 +558,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].kernelRequirements.vouching.director` | []string |  | `Director` names what a token the component obtains for a person may do at the platform's own API, beside the apps: plans-read reads the cluster's plans, its… |
 | `spec.extensions[].kernelRequirements.vouching.exchange` | boolean |  | `Exchange` lets the component's client also exchange a person's own token for one valid at a single app (RFC 8693), for the same scopes it may ask for when it… |
 | `spec.extensions[].kernelRequirements.vouching.homes` | boolean |  | `Homes` gives the component's client the scopes of the tenant's homes (home-\<profile> for the provider of calendar-store, contacts-store and file-store), and… |
-| `spec.extensions[].kernelRequirements.vouching.keys` | object |  | `Keys` says where the component publishes the keys its statements are signed with, as a JWKS. |
-| `spec.extensions[].kernelRequirements.vouching.keys.path` | string |  | `Path` is where the JWKS is served. |
-| `spec.extensions[].kernelRequirements.vouching.keys.port` | integer (int32) | yes | `Port` is the Service's port. |
-| `spec.extensions[].kernelRequirements.vouching.keys.service` | string | yes | `Service` is the name of the component's Service. |
+| `spec.extensions[].kernelRequirements.vouching.keys` | object |  | `Keys` says the component signs statements about people, with a key the platform issues it: written "keys: {}". |
 | `spec.extensions[].name` | string | yes | `Name` identifies the sidecar (e.g. |
 | `spec.extensions[].stableServiceName` | string |  | `StableServiceName` is the Kubernetes Service name the tenant ingress reconciler routes to (e.g. |
 | `spec.extensions[].stableServicePort` | integer (int32) |  | `StableServicePort` is the port on StableServiceName. |
@@ -876,10 +873,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.services.vouching.director` | []string |  | `Director` names what a token the component obtains for a person may do at the platform's own API, beside the apps: plans-read reads the cluster's plans, its… |
 | `spec.requires.services.vouching.exchange` | boolean |  | `Exchange` lets the component's client also exchange a person's own token for one valid at a single app (RFC 8693), for the same scopes it may ask for when it… |
 | `spec.requires.services.vouching.homes` | boolean |  | `Homes` gives the component's client the scopes of the tenant's homes (home-\<profile> for the provider of calendar-store, contacts-store and file-store), and… |
-| `spec.requires.services.vouching.keys` | object |  | `Keys` says where the component publishes the keys its statements are signed with, as a JWKS. |
-| `spec.requires.services.vouching.keys.path` | string |  | `Path` is where the JWKS is served. |
-| `spec.requires.services.vouching.keys.port` | integer (int32) | yes | `Port` is the Service's port. |
-| `spec.requires.services.vouching.keys.service` | string | yes | `Service` is the name of the component's Service. |
+| `spec.requires.services.vouching.keys` | object |  | `Keys` says the component signs statements about people, with a key the platform issues it: written "keys: {}". |
 | `spec.roles` | object |  | `Roles` are the roles people hold on this app: user and admin, which every app has, and the further ones it declares, each with what it is called inside the app. |
 | `spec.roles.admin` | object |  | `Admin` is what the role admin is called inside the app. |
 | `spec.roles.admin.inApp` | []string |  | `InApp` are the app's own names for the role: a group, a role, whatever the app reads from the claim. |
@@ -1479,10 +1473,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].kernelRequirements.vouching.director` | []string |  | `Director` names what a token the component obtains for a person may do at the platform's own API, beside the apps: plans-read reads the cluster's plans, its… |
 | `status.profileSpec.extensions[].kernelRequirements.vouching.exchange` | boolean |  | `Exchange` lets the component's client also exchange a person's own token for one valid at a single app (RFC 8693), for the same scopes it may ask for when it… |
 | `status.profileSpec.extensions[].kernelRequirements.vouching.homes` | boolean |  | `Homes` gives the component's client the scopes of the tenant's homes (home-\<profile> for the provider of calendar-store, contacts-store and file-store), and… |
-| `status.profileSpec.extensions[].kernelRequirements.vouching.keys` | object |  | `Keys` says where the component publishes the keys its statements are signed with, as a JWKS. |
-| `status.profileSpec.extensions[].kernelRequirements.vouching.keys.path` | string |  | `Path` is where the JWKS is served. |
-| `status.profileSpec.extensions[].kernelRequirements.vouching.keys.port` | integer (int32) | yes | `Port` is the Service's port. |
-| `status.profileSpec.extensions[].kernelRequirements.vouching.keys.service` | string | yes | `Service` is the name of the component's Service. |
+| `status.profileSpec.extensions[].kernelRequirements.vouching.keys` | object |  | `Keys` says the component signs statements about people, with a key the platform issues it: written "keys: {}". |
 | `status.profileSpec.extensions[].name` | string | yes | `Name` identifies the sidecar (e.g. |
 | `status.profileSpec.extensions[].stableServiceName` | string |  | `StableServiceName` is the Kubernetes Service name the tenant ingress reconciler routes to (e.g. |
 | `status.profileSpec.extensions[].stableServicePort` | integer (int32) |  | `StableServicePort` is the port on StableServiceName. |
@@ -1797,10 +1788,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.services.vouching.director` | []string |  | `Director` names what a token the component obtains for a person may do at the platform's own API, beside the apps: plans-read reads the cluster's plans, its… |
 | `status.profileSpec.requires.services.vouching.exchange` | boolean |  | `Exchange` lets the component's client also exchange a person's own token for one valid at a single app (RFC 8693), for the same scopes it may ask for when it… |
 | `status.profileSpec.requires.services.vouching.homes` | boolean |  | `Homes` gives the component's client the scopes of the tenant's homes (home-\<profile> for the provider of calendar-store, contacts-store and file-store), and… |
-| `status.profileSpec.requires.services.vouching.keys` | object |  | `Keys` says where the component publishes the keys its statements are signed with, as a JWKS. |
-| `status.profileSpec.requires.services.vouching.keys.path` | string |  | `Path` is where the JWKS is served. |
-| `status.profileSpec.requires.services.vouching.keys.port` | integer (int32) | yes | `Port` is the Service's port. |
-| `status.profileSpec.requires.services.vouching.keys.service` | string | yes | `Service` is the name of the component's Service. |
+| `status.profileSpec.requires.services.vouching.keys` | object |  | `Keys` says the component signs statements about people, with a key the platform issues it: written "keys: {}". |
 | `status.profileSpec.roles` | object |  | `Roles` are the roles people hold on this app: user and admin, which every app has, and the further ones it declares, each with what it is called inside the app. |
 | `status.profileSpec.roles.admin` | object |  | `Admin` is what the role admin is called inside the app. |
 | `status.profileSpec.roles.admin.inApp` | []string |  | `InApp` are the app's own names for the role: a group, a role, whatever the app reads from the claim. |
@@ -1963,6 +1951,10 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.grants[].grantedAt` | string (date-time) |  | `GrantedAt` is when. |
 | `spec.grants[].grantedBy` | string |  | `GrantedBy` is the Keycloak subject who granted it, set by the director from the caller's token, never supplied by a caller. |
 | `spec.grants[].reason` | string |  | `Reason` in the granter's words, where they gave one. |
+| `spec.hibernation` | object |  | `Hibernation` puts the tenant to sleep: no pod of it runs, and its namespaces, volumes, databases, buckets, realm and routes are kept, so that waking it is a… |
+| `spec.hibernation.asleep` | boolean |  | `Asleep` puts the tenant to sleep. |
+| `spec.hibernation.awakeUntil` | string (date-time) |  | `AwakeUntil` keeps a tenant that is asleep awake until this time; when it has passed the tenant sleeps again, with nothing written. |
+| `spec.hibernation.setBy` | string |  | `SetBy` names who last put the tenant to sleep or woke it. |
 | `spec.homes` | map[string]string |  | `Homes` names, per contract, the installed app that is the tenant's home for that kind of data (file-store, calendar-store, contacts-store): the provider every… |
 | `spec.isolation` | object |  | `Isolation` describes the workload isolation boundaries for this tenant. |
 | `spec.isolation.databasePrefix` | string |  | `DatabasePrefix` is the prefix for all database names belonging to this tenant. |
@@ -2088,6 +2080,10 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `status.conditions[].status` | string | yes | `status` of the condition, one of True, False, Unknown. |
 | `status.conditions[].type` | string | yes | `type` of condition in CamelCase or in foo.example.com/CamelCase. |
 | `status.domain` | string |  | `Domain` is the custom domain a TenantDomain binds this tenant to, copied here by the operator so every consumer of EffectiveDomain reads it from the tenant… |
+| `status.hibernation` | object |  | `Hibernation` is what the operator last did about the tenant's sleep; absent for a tenant that never slept. |
+| `status.hibernation.asleep` | boolean |  | `Asleep` is true from when the tenant was put to sleep until it has been woken. |
+| `status.hibernation.recorded` | boolean |  | `Recorded` is true once the tenant's usage history carries this change. |
+| `status.hibernation.since` | string (date-time) |  | `Since` is when it was put to sleep, or woken. |
 | `status.mail` | object |  | `Mail` holds the observed DNS record data produced by the mail reconciler. |
 | `status.mail.dkimPublicKey` | string |  | `DKIMPublicKey` is the RSA public key for DKIM signing, base64-encoded (PKIX DER). |
 | `status.mail.dmarcRecord` | string |  | `DMARCRecord` is the suggested DMARC TXT record value for _dmarc.\<mail domain>. |

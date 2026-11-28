@@ -670,6 +670,7 @@ spec:
       kind: Namespace
       metadata:
         labels:
+          apiserver-proxy.networking.gardener.cloud/inject: disable
           gentianos.io/cluster: dev-cluster
           gentianos.io/function: cache
           gentianos.io/managed-by: crossplane
@@ -700,6 +701,7 @@ spec:
       kind: Namespace
       metadata:
         labels:
+          apiserver-proxy.networking.gardener.cloud/inject: disable
           gentianos.io/cluster: dev-cluster
           gentianos.io/function: mariadb
           gentianos.io/managed-by: crossplane
@@ -730,6 +732,7 @@ spec:
       kind: Namespace
       metadata:
         labels:
+          apiserver-proxy.networking.gardener.cloud/inject: disable
           gentianos.io/cluster: dev-cluster
           gentianos.io/function: postgresql
           gentianos.io/managed-by: crossplane
@@ -760,6 +763,7 @@ spec:
       kind: Namespace
       metadata:
         labels:
+          apiserver-proxy.networking.gardener.cloud/inject: disable
           gentianos.io/cluster: dev-cluster
           gentianos.io/function: s3
           gentianos.io/managed-by: crossplane
@@ -788,7 +792,7 @@ spec:
   forProvider:
     chart:
       name: seaweedfs
-      repository: https://raw.githubusercontent.com/gentian-org/gentian-os/v0.5.2/charts/infra/packages
+      repository: https://raw.githubusercontent.com/gentian-org/gentian-os/v0.5.3/charts/infra/packages
       version: 4.48.0-gentian.1
     namespace: system-s3
     set:

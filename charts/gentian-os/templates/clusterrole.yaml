@@ -193,6 +193,15 @@ rules:
   - apiGroups:
     - batch
     resources:
+    - cronjobs
+    verbs:
+    - get
+    - list
+    - update
+    - patch
+  - apiGroups:
+    - batch
+    resources:
     - jobs
     verbs:
     - get
@@ -214,6 +223,26 @@ rules:
     - update
     - patch
     - delete
+  - apiGroups:
+    - cert.gardener.cloud
+    resources:
+    - certificates
+    verbs:
+    - get
+    - list
+    - watch
+    - create
+    - update
+    - patch
+    - delete
+  - apiGroups:
+    - cilium.io
+    resources:
+    - ciliumlocalredirectpolicies
+    verbs:
+    - get
+    - list
+    - watch
   - apiGroups:
     - client.keycloak.crossplane.io
     resources:

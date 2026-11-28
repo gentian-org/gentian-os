@@ -377,6 +377,33 @@ _kubectl_retry() {
         "transient API error" "$@"
 }
 
+# wait_crds_established <timeout-seconds> <crd-name...> -- every named CRD
+# Established, polled rather than left to `kubectl wait`.
+#
+# `kubectl wait --for=condition=Established` right after an apply fails at
+# once when it reads a CRD the API server has not yet given a status:
+#
+#   error: .status.conditions accessor error: <nil> is of the type <nil>,
+#   expected []interface{}
+#
+# That stopped a fresh install in A-05. Here a CRD that is missing or has no
+# status yet is simply not Established yet.
+wait_crds_established() {
+    local timeout="$1" crd deadline
+    shift
+    deadline=$((SECONDS + timeout))
+    for crd in "$@"; do
+        crd="${crd#crd/}"
+        until [[ "$(kubectl get crd "${crd}" -o jsonpath='{.status.conditions[?(@.type=="Established")].status}' 2>/dev/null)" == "True" ]]; do
+            if (( SECONDS > deadline )); then
+                error "CRD ${crd} is not Established after ${timeout}s."
+                return 1
+            fi
+            sleep 2
+        done
+    done
+}
+
 # _bao_retry <bao args...> -- bao, retried over a transient connection error.
 # The OpenBao Service resolved by gentian_service_addr answers a one-off
 # reachability probe and then, on this host at least, is not reliably
@@ -1286,7 +1313,7 @@ explain_issuer_mode() {
             ;;
         acme-http01)
             _decided "port 80 must reach this cluster from the internet; no wildcard certificate."
-            _decided "dnsProvider: not asked — only DNS-01 uses it."
+            _decided "dnsProvider: who publishes the cluster's names (none: you keep them in the zone)."
             ;;
         *)
             _decided "acmeEnv and dnsProvider: not asked — only the ACME issuers use them."
@@ -1547,6 +1574,40 @@ _dns_param() {
     return 1
 }
 
+# _dns_provider_names solving|publishing — the dnsProviders entries of
+# kernel/platforms.yaml with a DNS-01 solver, or without one, space-separated.
+_dns_provider_names() {
+    local want="$1" name n out=()
+    for name in $(yq_get '.dnsProviders | keys | .[]' \
+            "${GENTIAN_PLATFORMS_FILE:-${SCRIPT_DIR}/kernel/platforms.yaml}" 2>/dev/null); do
+        n="$(yq_get ".dnsProviders.\"${name}\".solver | length" \
+            "${GENTIAN_PLATFORMS_FILE:-${SCRIPT_DIR}/kernel/platforms.yaml}" 2>/dev/null || true)"
+        if [[ -n "${n}" && "${n}" != "0" ]]; then
+            [[ "${want}" == "solving" ]] && out+=("${name}")
+        else
+            [[ "${want}" == "publishing" ]] && out+=("${name}")
+        fi
+    done
+    printf '%s' "${out[*]}"
+}
+
+# _detect_dns_provider — the default answer under HTTP-01: the first entry
+# whose detectCRD the cluster serves (a Gardener shoot's dns.gardener.cloud),
+# else none. Like the platform from the nodes' providerID: a guess the
+# operator confirms, never a decision made for them.
+_detect_dns_provider() {
+    local file="${GENTIAN_PLATFORMS_FILE:-${SCRIPT_DIR}/kernel/platforms.yaml}" name crd
+    for name in $(yq_get '.dnsProviders | keys | .[]' "${file}" 2>/dev/null); do
+        crd="$(yq_get ".dnsProviders.\"${name}\".detectCRD" "${file}" 2>/dev/null || true)"
+        [[ -n "${crd}" ]] || continue
+        if kubectl get crd "${crd}" >/dev/null 2>&1; then
+            printf '%s' "${name}"
+            return 0
+        fi
+    done
+    printf 'none'
+}
+
 # _dns_provider_list <yq filter under the provider's entry> — one item a line.
 _dns_provider_list() {
     yq_get ".dnsProviders.\"${DNS_PROVIDER:-cloudflare}\"$1" \
@@ -1591,6 +1652,14 @@ prompt_dns_params() {
 check_dns_params() {
     [[ "${CERT_ISSUER_MODE:-acme-dns01}" == "acme-dns01" ]] || return 0
     local key value pattern failed=0
+    local solver
+    solver="$(_dns_provider_list '.solver | length')"
+    if [[ -z "${solver}" || "${solver}" == "0" ]]; then
+        error "issuerMode acme-dns01 needs a DNS provider that answers DNS-01;"
+        error "  dnsProvider ${DNS_PROVIDER:-cloudflare} does not. Choose acme-http01, or one of:"
+        error "  $(_dns_provider_names solving)"
+        exit 1
+    fi
     for key in $(_dns_provider_list '.requiredParams[]'); do
         if ! _dns_param "${key}" >/dev/null; then
             error "dnsProvider ${DNS_PROVIDER} requires certificates.dnsParams.${key}."
@@ -1662,9 +1731,17 @@ prompt_cluster_settings() {
             _decided "  a purge-and-reinstall orders no new certificate."
         fi
     fi
-    if [[ "${CERT_ISSUER_MODE:-acme-dns01}" == "acme-dns01" ]]; then
-        prompt_claim_value DNS_PROVIDER "certificates.dnsProvider" cloudflare \
-            "cloudflare route53 clouddns azuredns rfc2136 hetzner infomaniak"
+    if [[ "${CERT_ISSUER_MODE:-acme-dns01}" == acme-* ]]; then
+        # DNS-01 needs a provider that solves it; HTTP-01 is offered the ones
+        # that do not, which publish the cluster's names or leave them to
+        # you. Both lists are read from kernel/platforms.yaml.
+        if [[ "${CERT_ISSUER_MODE:-acme-dns01}" == "acme-dns01" ]]; then
+            prompt_claim_value DNS_PROVIDER "certificates.dnsProvider" cloudflare \
+                "$(_dns_provider_names solving)"
+        else
+            prompt_claim_value DNS_PROVIDER "certificates.dnsProvider" "$(_detect_dns_provider)" \
+                "$(_dns_provider_names publishing)"
+        fi
         prompt_dns_params
     fi
     # Written to the platform tenant, not the claim: the same spec.admin every
@@ -2770,7 +2847,33 @@ gentian_os_ref() {
         ref="$(git -C "${SCRIPT_DIR:-.}" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
         [[ "${ref}" != "HEAD" ]] || ref=""
     fi
+    gentian_release_of_ref "${ref}"
+}
+
+# gentian_release_of_ref <ref> -- <ref>, with the release branch read as the
+# newest release.
+#
+# main holds releases and nothing else, so it is no branch a cluster follows
+# build by build: a cluster installed from it runs a release, and which one
+# is what its claim then declares (spec.release.version). Whoever installs
+# says "main" and never has to look a version number up; the newest is read
+# from the release index of this checkout, which is the release these files
+# are. Where the index names none, the ref stays as it is.
+GENTIAN_OS_RELEASE_BRANCH="main"
+gentian_release_of_ref() {
+    local ref="$1" newest
+    if [[ "${ref}" == "${GENTIAN_OS_RELEASE_BRANCH}" ]]; then
+        newest="$(gentian_newest_release)"
+        [[ -z "${newest}" ]] || ref="${newest}"
+    fi
     printf '%s\n' "${ref}"
+}
+
+# gentian_newest_release -- the highest version the release index of this
+# checkout lists (docs/releases/index.yaml), or nothing.
+gentian_newest_release() {
+    sed -nE 's/^  - version: (v[0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p' \
+        "${SCRIPT_DIR:-.}/docs/releases/index.yaml" 2>/dev/null | sort -V | tail -n 1
 }
 
 # cluster_claim_path -- this cluster's Cluster claim in the deployments
@@ -2805,36 +2908,21 @@ claim_release_ref() {
     printf '%s\n' "${out}"
 }
 
-# The gentian-ui refs a cluster follows when install.env names none, each
-# with its one default here. GENTIAN_UI_BRANCH is the branch written to the
-# gentian-ui Repository claim: main. PORTAL_IMAGE_TAG is the branch whose
-# charts are installed: develop, the branch gentian-ui publishes charts from
-# (main publishes none; a release publishes under its tag).
+# The gentian-ui branch written to the gentian-ui Repository claim when
+# install.env names none: main. Which of its charts a cluster installs is not
+# a branch's to say: a release's are the release's, and a cluster that
+# follows a branch takes the newest build (scripts/steps/D-03-portal-login.sh).
 GENTIAN_UI_DEFAULT_BRANCH="main"
-GENTIAN_UI_DEFAULT_CHART_BRANCH="develop"
 gentian_ui_branch()        { printf '%s\n' "${GENTIAN_UI_BRANCH:-${GENTIAN_UI_DEFAULT_BRANCH}}"; }
-# The UI charts follow the release: a cluster on a release tag installs the
-# charts gentian-ui published under that tag, a cluster on a branch the
-# branch's. PORTAL_IMAGE_TAG overrides, for a cluster whose UIs are
-# deliberately elsewhere.
-gentian_ui_chart_branch() {
-    if [[ -n "${PORTAL_IMAGE_TAG:-}" ]]; then
-        printf '%s\n' "${PORTAL_IMAGE_TAG}"
-        return 0
-    fi
-    local ref
-    ref="$(claim_release_ref || true)"
-    case "${ref}" in
-        v[0-9]*.[0-9]*.[0-9]*) printf '%s\n' "${ref}" ;;
-        "") printf '%s\n' "${GENTIAN_UI_DEFAULT_CHART_BRANCH}" ;;
-        *) printf '%s\n' "${ref}" ;;
-    esac
-}
 
 resolve_gentian_os_branch() {
     local branch declared
-    declared="$(claim_release_ref || true)"
-    if [[ -n "${declared}" && -n "${GENTIAN_OS_BRANCH:-}" && "${declared}" != "${GENTIAN_OS_BRANCH}" ]]; then
+    declared="$(gentian_release_of_ref "$(claim_release_ref || true)")"
+    # install.env may go on saying main beside a claim that names a version:
+    # main says "a release", and the claim says which.
+    if [[ "${GENTIAN_OS_BRANCH:-}" == "${GENTIAN_OS_RELEASE_BRANCH}" && "${declared}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+        :
+    elif [[ -n "${declared}" && -n "${GENTIAN_OS_BRANCH:-}" && "${declared}" != "${GENTIAN_OS_BRANCH}" ]]; then
         error "install.env names GENTIAN_OS_BRANCH=${GENTIAN_OS_BRANCH}, and the Cluster claim's"
         error "  spec.release names ${declared}. The claim is where the cluster's release is"
         error "  declared, and this run renders what it says. To move the cluster:"
@@ -2845,7 +2933,7 @@ resolve_gentian_os_branch() {
     if [[ -n "${declared}" ]]; then
         branch="${declared}"
     elif [[ -n "${GENTIAN_OS_BRANCH:-}" ]]; then
-        branch="${GENTIAN_OS_BRANCH}"
+        branch="$(gentian_release_of_ref "${GENTIAN_OS_BRANCH}")"
     else
         branch="$(gentian_os_ref)"
         if [[ -z "${branch}" ]]; then
