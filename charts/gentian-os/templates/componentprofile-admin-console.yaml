@@ -56,6 +56,12 @@ spec:
         # served. Naming it is also what opens this component's way to the
         # control namespace, where the usher is.
         usherUrlKey: usher.url
+        # Where the desktop's API of the same tenant is, which keeps the
+        # tenant's desktop background: the console relays the person's own
+        # token to it and the desktop decides. Naming it is also what opens
+        # this component's way to the desktop's API pods, on that port and
+        # to nothing else of the desktop.
+        desktopUrlKey: desktop.url
         clusterKey: director.cluster
         tenantKey: platform.tenant
         kernelDomainKey: platform.kernelDomain
