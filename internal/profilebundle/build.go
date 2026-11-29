@@ -11,9 +11,11 @@ SPDX-License-Identifier: MPL-2.0
 package profilebundle
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"sync"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/schemacheck"
@@ -42,7 +44,72 @@ func BuildName(profile, digest string) string {
 // the cluster if this build were the profile's current one, defaults and
 // annotations included, so everything that reads a profile reads this one
 // the same way. The bundle's bytes come back too.
+//
+// What a build decodes to is kept (builds), because decoding is expensive
+// and a build does not change: a caller is handed a copy of what was kept.
 func FromBuild(build *gentianov1alpha1.ProfileBuild) (*gentianov1alpha1.ComponentProfile, []byte, *Refusal) {
+	read := builds.get(build)
+	if read == nil {
+		read = &readOf{name: build.Name, spec: build.Spec}
+		read.profile, read.bundle, read.refusal = readBuild(build)
+		builds.put(read)
+	}
+	if read.refusal != nil {
+		refusal := *read.refusal
+		return nil, nil, &refusal
+	}
+	return read.profile.DeepCopy(), bytes.Clone(read.bundle), nil
+}
+
+// readOf is what one build was read as, beside everything of the build the
+// reading depends on.
+type readOf struct {
+	name    string
+	spec    gentianov1alpha1.ProfileBuildSpec
+	profile *gentianov1alpha1.ComponentProfile
+	bundle  []byte
+	refusal *Refusal
+}
+
+// maxBuildsKept bounds builds. A cluster holds a build per profile and
+// digest it was ever handed, a few thousand at most; past the bound the
+// whole of it is dropped and read again as it is asked for.
+const maxBuildsKept = 8192
+
+// buildsRead is what FromBuild has read, by the build's name.
+//
+// An entry answers only for a build that is the same in its name and in the
+// whole of its spec, the bundle included: the digest alone would not do,
+// because a build whose bundle is not what its digest says has to be refused
+// however often it is asked for, and one changed in place read anew.
+type buildsRead struct {
+	mu sync.Mutex
+	m  map[string]*readOf
+}
+
+var builds = &buildsRead{m: map[string]*readOf{}}
+
+func (b *buildsRead) get(build *gentianov1alpha1.ProfileBuild) *readOf {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	read, ok := b.m[build.Name]
+	if !ok || read.spec != build.Spec {
+		return nil
+	}
+	return read
+}
+
+func (b *buildsRead) put(read *readOf) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.m) >= maxBuildsKept {
+		clear(b.m)
+	}
+	b.m[read.name] = read
+}
+
+// readBuild is FromBuild without what is kept.
+func readBuild(build *gentianov1alpha1.ProfileBuild) (*gentianov1alpha1.ComponentProfile, []byte, *Refusal) {
 	bundle, err := base64.StdEncoding.DecodeString(build.Spec.Bundle)
 	if err != nil {
 		return nil, nil, &Refusal{Reason: ReasonUnverifiable,
