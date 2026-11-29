@@ -11,6 +11,7 @@ SPDX-License-Identifier: MPL-2.0
 package profilebundle
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -121,5 +122,75 @@ func TestABuildOfAProfileThisSchemaRefusesIsRefused(t *testing.T) {
 `, 1)
 	if _, _, r := FromBuild(buildOf(t, dropped)); r != nil {
 		t.Fatalf("a profile with a dropped field: %s %s", r.Reason, r.Message)
+	}
+}
+
+// What FromBuild keeps of a build is the caller's to change: the next caller
+// is handed the build as it is, not as the last one left it.
+func TestABuildReadAgainIsNotWhatACallerMadeOfIt(t *testing.T) {
+	build := buildOf(t, buildWiki)
+	first, bundle, refusal := FromBuild(build)
+	if refusal != nil {
+		t.Fatalf("refused: %s", refusal.Message)
+	}
+	first.Spec.Version = "changed"
+	first.Annotations[OriginAnnotation] = "changed"
+	bundle[0] = 'X'
+
+	again, bundleAgain, refusal := FromBuild(build)
+	if refusal != nil {
+		t.Fatalf("refused: %s", refusal.Message)
+	}
+	if again.Spec.Version != "1.0.0" || again.Annotations[OriginAnnotation] != "cluster/gentian" || string(bundleAgain) != buildWiki {
+		t.Fatalf("read again: version %q, origin %q, bundle %q", again.Spec.Version, again.Annotations[OriginAnnotation], bundleAgain)
+	}
+}
+
+// A build that was read and verified does not answer for another under its
+// name: the bundle is part of what is asked.
+func TestABuildChangedAfterItWasReadIsReadAnew(t *testing.T) {
+	build := buildOf(t, buildWiki)
+	if _, _, refusal := FromBuild(build); refusal != nil {
+		t.Fatalf("refused: %s", refusal.Message)
+	}
+
+	other := strings.ReplaceAll(buildWiki, `version: "1.0.0"`, `version: "2.0.0"`)
+	tampered := build.DeepCopy()
+	tampered.Spec.Bundle = Encode([]byte(other))
+	if _, _, refusal := FromBuild(tampered); refusal == nil || refusal.Reason != ReasonMismatch {
+		t.Fatalf("a bundle that is not its digest's, under the name of a build already read: %v", refusal)
+	}
+	// Refused each time, and the refusal a caller changed is not the next one's.
+	_, _, refusal := FromBuild(tampered)
+	if refusal == nil {
+		t.Fatal("refused once and then not")
+	}
+	refusal.Message = "changed"
+	if _, _, again := FromBuild(tampered); again == nil || again.Message == "changed" {
+		t.Fatalf("the refusal read again: %v", again)
+	}
+
+	moved := build.DeepCopy()
+	moved.Spec.Origin = "cluster/other"
+	profile, _, refusal := FromBuild(moved)
+	if refusal != nil {
+		t.Fatalf("refused: %s", refusal.Message)
+	}
+	if profile.Annotations[OriginAnnotation] != "cluster/other" {
+		t.Fatalf("origin = %q", profile.Annotations[OriginAnnotation])
+	}
+	// And the build as it was still reads as it was.
+	if profile, _, refusal := FromBuild(build); refusal != nil || profile.Annotations[OriginAnnotation] != "cluster/gentian" {
+		t.Fatalf("the first build read again: %v %v", profile, refusal)
+	}
+}
+
+func TestWhatIsKeptOfBuildsIsBounded(t *testing.T) {
+	kept := &buildsRead{m: map[string]*readOf{}}
+	for i := 0; i < maxBuildsKept+10; i++ {
+		kept.put(&readOf{name: BuildName("wiki", strings.Repeat("0", 6)+fmt.Sprintf("%06d", i))})
+	}
+	if len(kept.m) > maxBuildsKept {
+		t.Fatalf("%d kept, the bound is %d", len(kept.m), maxBuildsKept)
 	}
 }
