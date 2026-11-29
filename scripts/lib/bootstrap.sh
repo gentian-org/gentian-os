@@ -1757,10 +1757,13 @@ _claim_cluster_fields() {
         fi
     else
         printf '    # host:                     not used while serviceMode is internal\n'
-        # Mail clients' ports stay closed until the claim says otherwise:
-        # true is the approval to serve one, and the signed commit its record.
+        # 587 is served: it is where every authenticated sender hands mail
+        # in, the realms and apps of this cluster among them, at the public
+        # name the certificate covers. 993 stays closed until the claim says
+        # otherwise: true is the approval to serve it, and the signed commit
+        # its record.
         printf '    listeners:\n'
-        printf '      submission: false         # 587, where mail clients send\n'
+        printf '      submission: true          # 587, where mail is handed in; this cluster'"'"'s own senders use it\n'
         printf '      imaps: false              # 993, where mail clients read\n'
     fi
 
@@ -2267,6 +2270,44 @@ ensure_claim_follows_no_release_branch() {
     sed -E "s/^    track:[[:space:]]*[\"']?${GENTIAN_OS_RELEASE_BRANCH}[\"']?[[:space:]]*(#.*)?\$/    version: ${version}/" "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
     rm -f "${tmp}"
     info "claims/cluster.yaml: spec.release.track ${GENTIAN_OS_RELEASE_BRANCH} is now version ${version}; ${GENTIAN_OS_RELEASE_BRANCH} holds releases and is not followed build by build."
+}
+
+# ensure_claim_own_mail_serves_submission <claim file>
+# A cluster with its own mail hands every realm and app the public name
+# mail.<kernelDomain>, port 587, to send through: the name Postfix's
+# certificate covers. That name is the mail edge's load balancer, inside the
+# cluster too, so a claim that keeps 587 closed is a cluster nothing can send
+# mail from -- no invitation, no password reset. Installers wrote such claims
+# (mail.listeners.submission: false); they are made to serve the port.
+_claim_own_mail_keeps_submission_closed() {
+    local claim="$1"
+    [[ -f "${claim}" ]] || return 1
+    [[ "$(yq_get '.spec.mail.serviceMode' "${claim}" 2>/dev/null || true)" == "internal" ]] || return 1
+    [[ "$(yq_get '.spec.mail.listeners.submission' "${claim}" 2>/dev/null || true)" == "false" ]]
+}
+
+ensure_claim_own_mail_serves_submission() {
+    local claim="$1" tmp
+    _claim_own_mail_keeps_submission_closed "${claim}" || return 0
+    tmp="$(mktemp)"
+    sed -E "s/^(      submission:[[:space:]]*)false([[:space:]]*(#.*)?)\$/\\1true/" "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
+    rm -f "${tmp}"
+    if _claim_own_mail_keeps_submission_closed "${claim}"; then
+        warn "claims/cluster.yaml keeps mail.listeners.submission false on a cluster with its own mail, and it is not"
+        warn "  written the way the installer writes it, so it is left alone. Nothing in this cluster can send mail"
+        warn "  until it says true: its realms and apps send through mail.<kernelDomain>, port 587."
+        return 0
+    fi
+    info "claims/cluster.yaml: mail.listeners.submission is now true. A cluster with its own mail serves port 587:"
+    info "  its realms and apps send through mail.<kernelDomain> there, with STARTTLS and a login."
+}
+
+# preview_claim_own_mail_serves_submission <claim file> -- what
+# ensure_claim_own_mail_serves_submission would do, without doing it.
+preview_claim_own_mail_serves_submission() {
+    local claim="$1"
+    _claim_own_mail_keeps_submission_closed "${claim}" || return 0
+    info "would set mail.listeners.submission to true in claims/cluster.yaml: a cluster with its own mail serves port 587"
 }
 
 # preview_claim_follows_no_release_branch <claim file> -- what
@@ -3717,6 +3758,7 @@ require_cluster_deployment() {
         preview_claim_catalogue_section "${claim}"
         preview_claim_release_section "${claim}"
         preview_claim_follows_no_release_branch "${claim}"
+        preview_claim_own_mail_serves_submission "${claim}"
         preview_claim_names_no_role_group "${claim}"
         preview_claim_store_catalogues "${claim}" "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/tenants"
         preview_default_profiles "${cluster}"
@@ -3724,6 +3766,7 @@ require_cluster_deployment() {
         ensure_claim_catalogue_section "${claim}"
         ensure_claim_release_section "${claim}"
         ensure_claim_follows_no_release_branch "${claim}"
+        ensure_claim_own_mail_serves_submission "${claim}"
         ensure_claim_names_no_role_group "${claim}"
         ensure_claim_store_catalogues "${claim}" "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/tenants"
     fi

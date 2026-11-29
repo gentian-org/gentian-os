@@ -190,6 +190,31 @@ is "a claim that follows main names the newest release instead" "$(cat "${REL}/c
 printf 'spec:\n  release:\n    track: develop\n' > "${REL}/clusters/c1/kernel/claims/cluster.yaml"
 run -- "$(at)"'ensure_claim_follows_no_release_branch '"$(printf %q "${REL}/clusters/c1/kernel/claims/cluster.yaml")" >/dev/null
 is "a claim that follows a branch is left alone" "$(cat "${REL}/clusters/c1/kernel/claims/cluster.yaml")" "$(printf 'spec:\n  release:\n    track: develop')"
+# A cluster with its own mail serves port 587: its realms and apps send
+# through mail.<kernelDomain> there, and a claim that keeps it closed is a
+# cluster nothing can send mail from.
+MAILCLAIM="${REL}/clusters/c1/kernel/claims/cluster.yaml"
+own_mail() { printf 'spec:\n  mail:\n    serviceMode: %s\n    listeners:\n      submission: %s\n      imaps: false              # 993, where mail clients read\n' "$1" "$2"; }
+own_mail internal 'false         # 587, where mail clients send' > "${MAILCLAIM}"
+out="$(run -- "$(at)"'preview_claim_own_mail_serves_submission '"$(printf %q "${MAILCLAIM}")")"
+has "a dry run says it would serve 587" "${out}" "would set mail.listeners.submission to true"
+is "and writes nothing" "$(grep -c 'submission: false' "${MAILCLAIM}")" "1"
+out="$(run -- "$(at)"'ensure_claim_own_mail_serves_submission '"$(printf %q "${MAILCLAIM}")")"
+has "the installer says what it changed" "${out}" "mail.listeners.submission is now true"
+is "own mail with 587 closed is made to serve it, and 993 is left alone" "$(cat "${MAILCLAIM}")" "$(own_mail internal true)"
+before="$(cat "${MAILCLAIM}")"
+out="$(run -- "$(at)"'ensure_claim_own_mail_serves_submission '"$(printf %q "${MAILCLAIM}")")"
+is "a claim that serves it is left alone, and nothing is said" "$(cat "${MAILCLAIM}")|${out}" "${before}|"
+own_mail relay false > "${MAILCLAIM}"; before="$(cat "${MAILCLAIM}")"
+run -- "$(at)"'ensure_claim_own_mail_serves_submission '"$(printf %q "${MAILCLAIM}")" >/dev/null
+is "a cluster that relays is left alone" "$(cat "${MAILCLAIM}")" "${before}"
+printf 'spec:\n  mail:\n    serviceMode: internal\n    listeners: {submission: false, imaps: false}\n' > "${MAILCLAIM}"; before="$(cat "${MAILCLAIM}")"
+out="$(run -- "$(at)"'ensure_claim_own_mail_serves_submission '"$(printf %q "${MAILCLAIM}")" 2>&1)"
+has "a claim written another way is not rewritten, and the installer says what is wrong" "${out}" "Nothing in this cluster can send mail"
+is "and it is left as it was" "$(cat "${MAILCLAIM}")" "${before}"
+out="$(run KERNEL_DOMAIN=k.example NETWORK_MODE=static-ip MAIL_SERVICE_MODE=internal -- "$(at)"'_claim_cluster_fields 2>/dev/null')"
+has "a claim the installer writes for a cluster with its own mail serves 587 and not 993" "${out}" "      submission: true" "      submission: false"
+has "and leaves 993 closed" "${out}" "      imaps: false"
 rm -rf "${OS}/docs"
 
 is "GENTIAN_UI_BRANCH unset: main" "$(run -- gentian_ui_branch)" "main"

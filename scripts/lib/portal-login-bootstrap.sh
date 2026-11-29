@@ -741,6 +741,91 @@ _apply_keycloak_smtp_secret() {
     return 0
 }
 
+# verify_own_mail_submission -- on a cluster with its own mail, a pod where
+# Keycloak runs reaches the submission port under the name the realms and the
+# apps are given, and the certificate there is one for that name.
+#
+# Asked from inside, because that is where the senders are: the name is the
+# mail edge's load balancer, and a cluster whose claim keeps port 587 closed
+# answered every invitation and password reset with "could not connect" while
+# every step of its install passed. NOOP after STARTTLS: no login and no mail.
+verify_own_mail_submission() {
+    [[ "$(gentian_mail_service_mode)" == "internal" ]] || return 0
+    local ns host job_name="mail-submission-probe" job_image
+    ns="$(_pl_identity_ns)"
+    host="mail.${KERNEL_DOMAIN:-}"
+    if [[ -z "${KERNEL_DOMAIN:-}" ]]; then
+        warn "No kernel domain: the submission port is not asked for from inside."
+        return 0
+    fi
+    job_image=$(_keycloak_job_image)
+    info "Asking ${host}:587 from inside the cluster (STARTTLS, the certificate's name)..."
+    kubectl delete job "${job_name}" -n "${ns}" --ignore-not-found=true >/dev/null 2>&1 || true
+    kubectl apply -f - >/dev/null <<EOF
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${job_name}
+  namespace: ${ns}
+  labels:
+    app.kubernetes.io/name: ${job_name}
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: ${job_image}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              # The record and the load balancer's listener take their time
+              # on a fresh cluster, and after a claim began serving the port.
+              tries=0
+              while [ "\${tries}" -lt 40 ]; do
+                if out=\$(curl -sS --ssl-reqd --max-time 10 -o /dev/null -X NOOP "smtp://${host}:587" 2>&1); then
+                  echo "${host}:587 answers from inside, with a certificate for that name"
+                  exit 0
+                fi
+                tries=\$((tries + 1))
+                echo "attempt \${tries}/40: \${out}"
+                sleep 10
+              done
+              exit 1
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+EOF
+    if ! kubectl wait "job/${job_name}" -n "${ns}" --for=condition=complete --timeout=900s >/dev/null 2>&1; then
+        error "Nothing inside this cluster reaches ${host}:587, where its realms and apps hand mail in."
+        gentian_job_logs "${ns}" "${job_name}" Failed 5
+        error "  No invitation and no password reset can be sent until it does. Check, in this order:"
+        error "    the claim serves the port:  mail.listeners.submission: true (claims/cluster.yaml)"
+        error "    the load balancer has it:   kubectl get svc -A | grep mail-edge"
+        error "    the name resolves to it:    dig +short ${host}"
+        return 1
+    fi
+    success "${host}:587 is reached from inside the cluster; realms and apps can hand mail in."
+}
+
 # Configure Keycloak kernel realm SMTP (standalone Job; D-03 runs it after the realm bootstrap).
 configure_keycloak_realm_smtp() {
     local ns

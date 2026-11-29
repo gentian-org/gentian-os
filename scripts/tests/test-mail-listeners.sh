@@ -27,13 +27,13 @@ out="$(ports --set-string mailSubmission= --set-string mailImaps=)"
 check "the installer passes empty for a claim that names neither: 25, 587 and 993" '[[ "${out}" == "25 587 993" ]]' "${out}"
 
 out="$(ports --set-string mailSubmission=false --set-string mailImaps=false)"
-check "a claim the installer writes (both false): 25 only" '[[ "${out}" == "25" ]]' "${out}"
+check "both false: 25 only" '[[ "${out}" == "25" ]]' "${out}"
 
 out="$(ports --set mailSubmission=false --set mailImaps=false)"
 check "a boolean false is false, not empty: 25 only" '[[ "${out}" == "25" ]]' "${out}"
 
 out="$(ports --set-string mailSubmission=true --set-string mailImaps=false)"
-check "submission approved, imaps not: 25 and 587" '[[ "${out}" == "25 587" ]]' "${out}"
+check "a claim the installer writes (submission, no imaps): 25 and 587" '[[ "${out}" == "25 587" ]]' "${out}"
 
 out="$(ports --set-string mailSubmission=false --set-string mailImaps=true)"
 check "imaps approved, submission not: 25 and 993" '[[ "${out}" == "25 993" ]]' "${out}"
@@ -68,8 +68,8 @@ fields() {
         bash -c 'set -u; source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; set +e; _claim_cluster_fields' 2>&1
 }
 out="$(fields MAIL_SERVICE_MODE=internal NETWORK_MODE=static-ip)"
-check "a new claim with its own mail states submission: false and imaps: false" \
-    'grep -A2 "^    listeners:$" <<<"${out}" | grep -q "^      submission: false" && grep -A2 "^    listeners:$" <<<"${out}" | grep -q "^      imaps: false"' "${out}"
+check "a new claim with its own mail serves 587, where its own senders hand mail in, and not 993" \
+    'grep -A2 "^    listeners:$" <<<"${out}" | grep -q "^      submission: true" && grep -A2 "^    listeners:$" <<<"${out}" | grep -q "^      imaps: false"' "${out}"
 out="$(fields MAIL_SERVICE_MODE=relay)"
 check "a new claim that relays names no listeners" '! grep -q "listeners:" <<<"${out}"' "${out}"
 

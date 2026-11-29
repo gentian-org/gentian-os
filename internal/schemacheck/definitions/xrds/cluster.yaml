@@ -1513,17 +1513,21 @@ spec:
                     listeners:
                       type: object
                       description: >
-                        Which ports the mail edge serves to mail clients when
+                        Which ports the mail edge serves besides 25 when
                         serviceMode is internal. Port 25, where other servers
                         deliver, is always served. Setting one to true approves
                         serving it; the signed commit that sets it is the
-                        record. A claim the installer writes sets both to
-                        false. A claim that names neither keeps both served,
-                        as a cluster did before this setting existed.
+                        record. A claim the installer writes serves 587 and
+                        not 993. A claim that names neither serves both.
                       properties:
                         submission:
                           type: boolean
-                          description: Port 587, where mail clients send.
+                          description: >-
+                            Port 587, where mail is handed in with STARTTLS
+                            and a login. The cluster's own realms and apps
+                            send through it at mail.<kernelDomain>, so a
+                            cluster with its own mail that says false sends
+                            no mail; the installer sets such a claim to true.
                         imaps:
                           type: boolean
                           description: Port 993, where mail clients read.

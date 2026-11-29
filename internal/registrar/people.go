@@ -767,6 +767,13 @@ func (s *Server) handOverAdmin(ctx context.Context, name, email string) (handedO
 		redirect = s.cfg.Identity.ZoneLanding(ctx, realm, client)
 	}
 	out.activation, err = s.cfg.Identity.ActivateAccount(ctx, realm, admin.ID, email, tenant.AdminRequiresMFA, client, redirect)
+	if errors.Is(err, identity.ErrNoSuchClient) {
+		// The realm gets the client the link names some time after the
+		// administrator account. Until then the tenant is not ready, and an
+		// invitation that waits for it goes on waiting.
+		return out, &notReady{http.StatusConflict,
+			"the client " + client + " does not exist in the realm yet: the tenant is still being provisioned"}
+	}
 	return out, err
 }
 
