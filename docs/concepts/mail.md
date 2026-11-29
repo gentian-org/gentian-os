@@ -55,11 +55,20 @@ client authenticates over IMAP and reads it. Sending from a client inside the
 cluster is accepted for any domain in the map.
 
 Port 25 is published by a proxy in the mail DMZ, which passes each
-connection to Postfix or Dovecot with the client's address (§9b). Mail clients'
-ports, 587 (submission) and 993 (imaps), are published only where the Cluster
-claim's `mail.listeners.submission` and `mail.listeners.imaps` say `true`; a
-claim the installer writes sets both to `false`, and one that names neither
-publishes both. Most providers refuse or bin outbound mail to external recipients until
+connection to Postfix or Dovecot with the client's address (§9b). Ports 587
+(submission) and 993 (imaps) are published only where the Cluster claim's
+`mail.listeners.submission` and `mail.listeners.imaps` say `true`. A claim the
+installer writes publishes 587 and not 993, and one that names neither
+publishes both.
+
+**Port 587 is where the cluster's own senders hand mail in.** Realms and apps
+are given `mail.<kernelDomain>`, port 587, with STARTTLS and a login: the name
+Postfix's certificate covers. That name is the mail edge's load balancer,
+inside the cluster too, so a cluster with its own mail that keeps 587 closed
+sends no invitation and no password reset. The installer sets
+`mail.listeners.submission` to `true` in such a claim, and step D-03 asks the
+port from a pod beside Keycloak (STARTTLS and the certificate's name; no login,
+no mail) and stops the install if nothing answers. Most providers refuse or bin outbound mail to external recipients until
 the DNS records in §10 exist.
 
 ## 1. Why Mail Is an Extension, Not Core Kernel

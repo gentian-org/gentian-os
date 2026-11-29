@@ -3,7 +3,7 @@
 # phase: applications
 # requires: D-02-dns-wait
 # provides: the kernel realm with its clients and the administrator user, Argo CD and Headlamp signing in against it, the platform tenant Ready and its desktop serving platform.<kernel>
-# mutates: Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application
+# mutates: Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; a mail-submission-probe Job in the authentication namespace; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application
 
 # _v5_render is B-01's; a step file is a library of verbs and sourcing another
 # one is how they are shared.
@@ -200,6 +200,9 @@ apply() {
     # The realm has to exist before anything configures its SMTP.
     install_portal_login
     configure_keycloak_realm_smtp || warn "Keycloak realm SMTP configuration skipped."
+    # A cluster with its own mail sends from inside or not at all: asked now,
+    # where a refusal stops the install and not the first invitation.
+    verify_own_mail_submission || return 1
 
     # The bootstrap Applications again, with Headlamp's OIDC on: the realm,
     # the headlamp client and its Secret exist now, and the proxy that
