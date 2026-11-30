@@ -102,10 +102,13 @@ Two tenants are not like the others.
 
 The **platform tenant** has a listener like any tenant's, for
 `*.platform.<kernelDomain>`, with a wildcard certificate of its own issued the
-way every tenant's is. Its administration console is
-`admin.platform.<kernelDomain>`, two labels under the cluster's domain, which
+way every tenant's is. On a multi-tenancy cluster its administration console
+is `admin.platform.<kernelDomain>`, two labels under the cluster's domain, which
 the cluster's own certificate (`<kernelDomain>` and `*.<kernelDomain>`) does
-not name. Its desktop is `platform.<kernelDomain>` itself -- the zone's own
+not name. On a single-tenancy cluster its components answer directly under the
+cluster's domain, behind the prefix `cluster-`: the administration console is
+`cluster-admin.<kernelDomain>`, on `https-wildcard` with the cluster's own
+certificate, so no address of such a cluster is two labels deep. Its desktop is `platform.<kernelDomain>` itself -- the zone's own
 name, not `desktop.` under it -- which that certificate does name, so the
 desktop's routes attach to `https-wildcard` and there is no apex redirect.
 
@@ -186,7 +189,7 @@ itself (`exposureHostIn`).
 | | `multi` | `single` |
 | --- | --- | --- |
 | A user tenant's hosts | `<label>.<tenant>.<kernelDomain>` | `<label>.<kernelDomain>`, for the one tenant `user` |
-| The platform tenant's hosts | `platform.<kernelDomain>`, `<label>.platform.<kernelDomain>` | the same |
+| The platform tenant's hosts | `platform.<kernelDomain>`, `<label>.platform.<kernelDomain>` | `platform.<kernelDomain>`, `cluster-<label>.<kernelDomain>` |
 | With a domain of its own | `<label>.<custom domain>` | the same |
 
 Where an entry answers is decided in one package, `internal/addresses`, which
@@ -279,6 +282,10 @@ platform's included:
 | `platform` | the platform administrator's desktop, and the platform tenant's zone below it |
 | `www` | an alias of the cluster's main address |
 <!-- reserved-names:kernel:end -->
+
+Every label that starts with `cluster-` is refused there as well, and to an
+alias: on a single-tenancy cluster the platform tenant's components answer
+at `cluster-<label>.<kernelDomain>` (§3).
 
 In a tenant with a domain of its own these are not the kernel's hosts, and
 `mail`, `www` or `llm` there is an app's business. The two that would help
@@ -744,7 +751,7 @@ frame policy, set at the edge and not by the component:
 |---|---|
 | A tenant, tenancy `multi` | `desktop.<tenant>.<kernelDomain>` (or `desktop.<its own domain>`) |
 | The user tenant, tenancy `single` | `desktop.<kernelDomain>` |
-| The platform tenant (`admin.platform.<kernelDomain>`, …) | `platform.<kernelDomain>` |
+| The platform tenant (`admin.platform.<kernelDomain>` or `cluster-admin.<kernelDomain>`, …) | `platform.<kernelDomain>` |
 | The kernel's consoles (`argocd.`, `headlamp.`, Keycloak's administration) | `platform.<kernelDomain>` |
 
 A tenant whose people sign in to another tenant

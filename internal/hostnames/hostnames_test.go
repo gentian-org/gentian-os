@@ -202,6 +202,39 @@ func TestTheKernelsNamesAreRefusedOnTheClustersDomainOnly(t *testing.T) {
 	}
 }
 
+// On a single-tenancy cluster the platform tenant's components are directly
+// under the cluster's domain behind cluster-, so every such label is the
+// platform's there, whichever component has it or will: refused to the user
+// tenant's components and to an alias, and an app's business in a tenant with
+// a domain of its own.
+func TestNamesBehindTheClusterPrefixAreRefusedOnTheClustersDomain(t *testing.T) {
+	for _, label := range []string{"cluster-admin", "cluster-operations", "cluster-anything", "x.cluster-admin", "Cluster-Admin"} {
+		for _, p := range []*gentianov1alpha1.ComponentProfile{app("thing", label), shipped("admin-console", label)} {
+			refusal := Check(p.Name, p, onCluster)
+			if refusal == nil || !refusal.Kernel {
+				t.Errorf("%s by %s on the cluster's domain: %+v", label, p.Name, refusal)
+				continue
+			}
+			if !strings.Contains(refusal.Message(), "every name that starts with cluster-") {
+				t.Errorf("the refusal of %s does not name the prefix: %s", label, refusal.Message())
+			}
+		}
+		if Kept(label) == nil {
+			t.Errorf("%s is admitted as an alias under the cluster's domain", label)
+		}
+		for _, zone := range []Zone{ownDomain, custom} {
+			if refusal := Check("thing", app("thing", label), zone); refusal != nil {
+				t.Errorf("%s under %s was refused: %s", label, zone.Domain, refusal.Message())
+			}
+		}
+	}
+	for _, label := range []string{"cluster", "clusters", "mycluster-admin"} {
+		if refusal := Check("thing", app("thing", label), onCluster); refusal != nil {
+			t.Errorf("%s was refused: %s", label, refusal.Message())
+		}
+	}
+}
+
 // What is an app's business stays one: the list is the list, with no
 // look-alike matching, and operations -- a catalog component's address --
 // is not on it.

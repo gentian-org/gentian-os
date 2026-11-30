@@ -63,7 +63,8 @@ the sign-in side and the table of addresses):
    administrators (it adopts the kernel realm) and the platform's own
    components, which are installed with the cluster: the desktop at
    `platform.<KERNEL_DOMAIN>`, the administration console at
-   `admin.platform.<KERNEL_DOMAIN>`, the concierge on the bare domain. Nobody
+   `admin.platform.<KERNEL_DOMAIN>` (`cluster-admin.<KERNEL_DOMAIN>` on a
+   single-tenancy cluster), the concierge on the bare domain. Nobody
    installs catalog apps or add-ons into it: the director answers `409` with
    the reason to `POST /v1/tenants/{t}/apps/{p}` and
    `PUT /v1/tenants/{t}/apps/{p}/addons` for a tenant whose manifest names a
@@ -172,7 +173,7 @@ removed). The operator reads the mode at start.
 | Plane | Domain | Example hosts | Origin TLS (cert-manager) | DNS responsibility |
 |---|---|---|---|---|
 | **Kernel** | `KERNEL_DOMAIN` | `id.platform.example.com`, `platform.platform.example.com` (the platform admin's desktop) | One DNS-01 wildcard `*.<kernel_domain>` at install | Cluster operator |
-| **Platform tenant** | `platform.<KERNEL_DOMAIN>` | `admin.platform.platform.example.com` (its admin console) | One DNS-01 wildcard `*.platform.<kernel_domain>`, issued like a tenant's | Platform zone |
+| **Platform tenant** | `platform.<KERNEL_DOMAIN>` | `admin.platform.platform.example.com` (its admin console, multi) or `cluster-admin.platform.example.com` (single) | One DNS-01 wildcard `*.platform.<kernel_domain>`, issued like a tenant's | Platform zone |
 | **Tenant apps** | `effectiveDomain` | `meet.demo.platform.example.com` (multi) or `meet.platform.example.com` (single) | One DNS-01 wildcard `*.<effectiveDomain>` **per tenant** (none on the kernel domain) | Platform zone; the customer's for a custom domain |
 
 **Effective domain** (same for edge routing, mail, OIDC redirect URIs to apps):

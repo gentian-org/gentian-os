@@ -572,16 +572,22 @@ spec:
                  The platform tenant's zone, the kernel realm's: its desktop is
                  on the zone's domain itself -- platform.<kernel>, not
                  desktop.platform.<kernel> -- and every other component one
-                 label below it, as admin.platform.<kernel>. The operator
-                 routes them by the same rule (exposureHostIn). Beside them are
+                 label below it, as admin.platform.<kernel>. On a
+                 single-tenancy cluster those other components are directly
+                 under the cluster's domain instead, as cluster-admin.<kernel>,
+                 so that no address of such a cluster is two labels deep. The
+                 operator routes them by the same rule (addresses.Host). Beside them are
                  the kernel's own consoles, which sign in through this client
                  too and are directly under the cluster's domain; id is among
                  them because Keycloak's administration is served there behind
                  the kernel session. */}}
+            {{- $singleTenancy := eq (lower (trim (dig "tenancyMode" "" $ccData))) "single" }}
             {{- $zoneHostNames := list }}
             {{- range $h := $zoneHosts }}
             {{- if and $adoptsKernelRealm (eq $h "desktop") }}
             {{- $zoneHostNames = append $zoneHostNames $zoneDomain }}
+            {{- else if and $adoptsKernelRealm $singleTenancy }}
+            {{- $zoneHostNames = append $zoneHostNames (printf "cluster-%s.%s" $h $kd) }}
             {{- else }}
             {{- $zoneHostNames = append $zoneHostNames (printf "%s.%s" $h $zoneDomain) }}
             {{- end }}

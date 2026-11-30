@@ -1170,7 +1170,8 @@ kubectl -n kernel-gitops port-forward svc/argocd-server 8080:443
 Given KERNEL_DOMAIN, the main URLs are:
 
 - Platform admin's desktop: https://platform.<KERNEL_DOMAIN>
-- Platform admin's console: https://admin.platform.<KERNEL_DOMAIN>
+- Platform admin's console: https://admin.platform.<KERNEL_DOMAIN>, or
+  https://cluster-admin.<KERNEL_DOMAIN> on a single-tenancy cluster
 - Identity provider: https://id.<KERNEL_DOMAIN>
 - Argo CD and Headlamp: https://argocd.<KERNEL_DOMAIN>, https://headlamp.<KERNEL_DOMAIN>
 - A tenant, multi-tenancy: https://desktop.<tenant>.<KERNEL_DOMAIN>,

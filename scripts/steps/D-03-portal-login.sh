@@ -297,7 +297,7 @@ apply() {
     # for the desktop alone let the install finish while the console's
     # release had been refused, and the first sign was a 500 at the admin console's address.
     _d03_wait_component desktop "${desktop_chart}" "platform.${KERNEL_DOMAIN}" || return 1
-    _d03_wait_component admin-console "${admin_console_chart}" "admin.platform.${KERNEL_DOMAIN}" || return 1
+    _d03_wait_component admin-console "${admin_console_chart}" "$(platform_admin_console_host "${KERNEL_DOMAIN}")" || return 1
 
     # Said, and not waited for: the App Store app is a tenant's, never the
     # platform tenant's, and only where the cluster offers a store.

@@ -19,7 +19,8 @@ app**: a component with its own profile (`admin-console`, shipped by the
 operator chart with `placement: {tenants: every}`), so every tenant has one at
 `admin.<tenant domain>`, behind the tenant's session. It reaches a person as a
 tile on the desktop, shown to whoever holds `can_administer` on the tenant and
-to nobody else. The platform tenant has one too, at `admin.platform.<KERNEL_DOMAIN>`.
+to nobody else. The platform tenant has one too, at `admin.platform.<KERNEL_DOMAIN>`, or at
+`cluster-admin.<KERNEL_DOMAIN>` on a single-tenancy cluster.
 
 A console administers the tenant it is installed in and no other. A platform
 administrator reaches another tenant through that tenant's own console.

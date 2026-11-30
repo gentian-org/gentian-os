@@ -56,11 +56,16 @@ func TestWhereEverythingAnswersPerTenancyMode(t *testing.T) {
 		entry     *gentianov1alpha1.ExposureSpec
 		want      string
 	}{
-		// The platform's own addresses, the same on every cluster.
+		// The platform's desktop, the same on every cluster.
 		{"platform desktop, multi", "multi", platformTenantFixture(), "desktop", desktopEntry, "platform.k.example"},
 		{"platform desktop, single", "single", platformTenantFixture(), "desktop", desktopEntry, "platform.k.example"},
+		// Its other components: below its own name where tenants have
+		// theirs, and directly under the cluster's domain, behind cluster-,
+		// where every address is one label deep.
 		{"platform admin console, multi", "multi", platformTenantFixture(), "admin-console", adminEntry, "admin.platform.k.example"},
-		{"platform admin console, single", "single", platformTenantFixture(), "admin-console", adminEntry, "admin.platform.k.example"},
+		{"platform admin console, single", "single", platformTenantFixture(), "admin-console", adminEntry, "cluster-admin.k.example"},
+		{"platform component by its name, multi", "multi", platformTenantFixture(), "operations", appNamelessEntry, "operations.platform.k.example"},
+		{"platform component by its name, single", "single", platformTenantFixture(), "operations", appNamelessEntry, "cluster-operations.k.example"},
 		// The bare domain is the platform tenant's to publish on, either
 		// mode: the cluster's brand is served from there.
 		{"concierge, multi", "multi", platformTenantFixture(), "concierge", conciergeApexSpec, "k.example"},
@@ -133,7 +138,8 @@ func TestARouteIsOnTheListenerWhoseCertificateNamesItsHost(t *testing.T) {
 	}{
 		{"multi", platformTenantFixture(), "desktop", desktopEntry, "platform.k.example", wildcardListenerName},
 		{"multi", platformTenantFixture(), "admin-console", adminEntry, "admin.platform.k.example", tenantGatewayListenerName("platform")},
-		{"single", platformTenantFixture(), "admin-console", adminEntry, "admin.platform.k.example", tenantGatewayListenerName("platform")},
+		{"single", platformTenantFixture(), "desktop", desktopEntry, "platform.k.example", wildcardListenerName},
+		{"single", platformTenantFixture(), "admin-console", adminEntry, "cluster-admin.k.example", wildcardListenerName},
 		{"single", singleUserTenantFixture(), "desktop", desktopEntry, "desktop.k.example", wildcardListenerName},
 		{"single", singleUserTenantFixture(), "admin-console", adminEntry, "admin.k.example", wildcardListenerName},
 		{"multi", acmeTenantFixture(), "desktop", desktopEntry, "desktop.acme.k.example", tenantGatewayListenerName("acme")},

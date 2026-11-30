@@ -45,7 +45,8 @@ Every cluster has the **platform tenant** (`Tenant/platform`). It adopts the
 kernel realm instead of getting one of its own, so its people are the
 platform's administrators, and it runs the platform's own components: the
 desktop at `platform.<KERNEL_DOMAIN>`, the administration console at
-`admin.platform.<KERNEL_DOMAIN>`, and the concierge on the bare domain. What
+`admin.platform.<KERNEL_DOMAIN>` (`cluster-admin.<KERNEL_DOMAIN>` on a
+single-tenancy cluster), and the concierge on the bare domain. What
 it runs is installed with the cluster. It takes no catalog apps and no
 add-ons: the director refuses both for a tenant whose manifest names a realm
 other than its own (`spec.isolation.keycloakRealm`), with a message that says

@@ -471,7 +471,8 @@ that is the thing to look at before creating a tenant:
    shows every step `satisfied` or `undefined`.
 2. `https://platform.<kernel-domain>/` shows the platform admin's desktop
    after you sign in as `admin@<kernel-domain>`, and
-   `https://admin.platform.<kernel-domain>/` opens the admin console.
+   `https://admin.platform.<kernel-domain>/` opens the admin console
+   (`https://cluster-admin.<kernel-domain>/` on a single-tenancy cluster).
 3. The handover is complete:
 
    ```bash
@@ -514,7 +515,7 @@ asked for (`tenancyMode` on the Cluster claim).
 | In charge of it | a **tenant admin**, `admin@<tenant>.<kernel-domain>` | the **user admin**, `user-admin@<kernel-domain>` |
 | `https://<kernel-domain>/` and `www.` | a page that asks for an e-mail address and sends each person to their tenant | the user tenant's desktop |
 | `desktop.<kernel-domain>` | leads to that page | the user tenant's desktop |
-| The **platform admin** | `admin@<kernel-domain>` at `https://platform.<kernel-domain>/`; admin console at `admin.platform.<kernel-domain>` | the same |
+| The **platform admin** | `admin@<kernel-domain>` at `https://platform.<kernel-domain>/`; admin console at `admin.platform.<kernel-domain>` | the same, with the admin console at `cluster-admin.<kernel-domain>` |
 
 **Your website can live at the main address.** On a single-tenancy cluster
 that is the user tenant's right; on a multi-tenancy cluster the main address
@@ -1306,7 +1307,8 @@ cluster, and their certificates are issued over DNS (step 3):
 |---|---|
 | `<domain>`, `www.<domain>` | the page that sends each person to their tenant |
 | `platform.<domain>` | the platform admin's desktop |
-| `admin.platform.<domain>` | the platform admin's console |
+| `admin.platform.<domain>` | multi-tenancy: the platform admin's console |
+| `cluster-admin.<domain>` | single-tenancy: the platform admin's console |
 | `id.<domain>` | the identity provider, for every tenant |
 | `*.<tenant>.<domain>` | multi-tenancy, one tenant: `desktop.`, `admin.`, `store.` and each app |
 | `desktop.<domain>`, `admin.<domain>`, `store.<domain>`, `<app>.<domain>` | single-tenancy: the one tenant for users, which has no label of its own (step 7) |

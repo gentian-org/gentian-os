@@ -40,15 +40,15 @@ working on your machine.
 
 Cloudflare's free certificate covers the domain and names one level below
 it, such as `desktop.example.com`. A name two levels below, such as
-`admin.platform.example.com`, gets a certificate error unless the domain has
-**Total TLS**. How much of the platform that affects depends on the tenancy
+`desktop.acme.example.com`, gets a certificate error unless the domain has
+**Total TLS**. Whether the platform has such names depends on the tenancy
 mode you choose in step 4 of
 [GETTING-STARTED](../../GETTING-STARTED.md#4-install):
 
 | Tenancy mode | Names two levels deep | Without Total TLS |
 |---|---|---|
-| `single` | The platform administrator's console, `admin.platform.<domain>`, and the Operations Console beside it | Everything people use works: the desktop, the tenant's administration console, the App Store and every app. The platform administrator signs in at `platform.<domain>`, and those two consoles show a certificate error |
-| `multi` | Every tenant's desktop and apps, `<app>.<tenant>.<domain>` | No tenant is reachable |
+| `single` | None. The one tenant's desktop and apps are `<app>.<domain>`, and the platform administrator's consoles are `platform.<domain>` and `cluster-<name>.<domain>` | Everything works |
+| `multi` | Every tenant's desktop and apps, `<app>.<tenant>.<domain>`, and the platform administrator's console, `admin.platform.<domain>` | No tenant is reachable |
 
 This holds when the platform's domain is the domain itself, `example.com`.
 With a subdomain, `gentian.example.com`, every name is one level deeper and
