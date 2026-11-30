@@ -72,6 +72,35 @@ type TenantSignUp struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern=`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^?#\s]*)?$`
 	Home string `json:"home,omitempty"`
+	// Expiry removes, every night, the accounts people made on the
+	// registration page: the tenant is a demo whose visitors come for a
+	// day. Only with Enabled. A tenant with an expiry takes no scheduled
+	// backup: its people are gone every morning, and nothing of theirs is
+	// worth keeping. Unset, accounts stay until somebody removes them.
+	// +optional
+	Expiry *TenantSignUpExpiry `json:"expiry,omitempty"`
+}
+
+// TenantSignUpExpiry is when a tenant's signed-up accounts are removed.
+type TenantSignUpExpiry struct {
+	// At is the time of day, HH:MM on a 24-hour clock, in the tenant's
+	// time zone (spec.organization.timeZone; UTC when it names none).
+	// 03:00 when unset.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]$`
+	At string `json:"at,omitempty"`
+}
+
+// TenantSignUpStatus is what the operator last did about the accounts
+// people made themselves.
+type TenantSignUpStatus struct {
+	// LastExpiry is when the nightly removal last ran, or when the operator
+	// first saw the expiry: the next run is the first time of day after it.
+	// +optional
+	LastExpiry *metav1.Time `json:"lastExpiry,omitempty"`
+	// Removed is how many accounts that run removed.
+	// +optional
+	Removed int `json:"removed,omitempty"`
 }
 
 // TenantPartner is another realm -- usually of another cluster -- this
@@ -340,6 +369,49 @@ func (t *Tenant) SignUpHome() string {
 		return ""
 	}
 	return t.Spec.SignUp.Home
+}
+
+// DefaultSignUpExpiryAt is when signed-up accounts are removed when the
+// tenant does not say.
+const DefaultSignUpExpiryAt = "03:00"
+
+// SignUpExpires reports whether the accounts people made on the
+// registration page are removed every night (spec.signUp.expiry).
+func (t *Tenant) SignUpExpires() bool {
+	return t.SignUpEnabled() && t.Spec.SignUp.Expiry != nil
+}
+
+// SignUpExpiryLocation is the time zone the expiry's time of day is read
+// in: the organization's, or UTC when it names none or an unknown one.
+func (t *Tenant) SignUpExpiryLocation() *time.Location {
+	if org := t.Spec.Organization; org != nil && org.TimeZone != "" && org.TimeZone != "Local" {
+		if loc, err := time.LoadLocation(org.TimeZone); err == nil {
+			return loc
+		}
+	}
+	return time.UTC
+}
+
+// SignUpExpiryAfter is the first time the nightly removal is due after
+// since, or the zero time for a tenant without an expiry.
+func (t *Tenant) SignUpExpiryAfter(since time.Time) time.Time {
+	if !t.SignUpExpires() {
+		return time.Time{}
+	}
+	at := t.Spec.SignUp.Expiry.At
+	if at == "" {
+		at = DefaultSignUpExpiryAt
+	}
+	clock, err := time.Parse("15:04", at)
+	if err != nil {
+		clock, _ = time.Parse("15:04", DefaultSignUpExpiryAt)
+	}
+	local := since.In(t.SignUpExpiryLocation())
+	due := time.Date(local.Year(), local.Month(), local.Day(), clock.Hour(), clock.Minute(), 0, 0, local.Location())
+	if !due.After(since) {
+		due = time.Date(local.Year(), local.Month(), local.Day()+1, clock.Hour(), clock.Minute(), 0, 0, local.Location())
+	}
+	return due
 }
 
 // TenantHibernation says whether a tenant sleeps, and until when it does not.
@@ -1703,6 +1775,11 @@ type TenantStatus struct {
 	// absent for a tenant that never slept.
 	// +optional
 	Hibernation *TenantHibernationStatus `json:"hibernation,omitempty"`
+
+	// SignUp is what the operator last did about the accounts people made
+	// on the registration page; absent for a tenant without an expiry.
+	// +optional
+	SignUp *TenantSignUpStatus `json:"signUp,omitempty"`
 
 	// ProvisionedApps lists apps that have been successfully provisioned.
 	// +optional

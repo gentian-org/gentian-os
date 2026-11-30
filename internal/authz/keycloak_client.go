@@ -723,3 +723,19 @@ func (c *KeycloakAdminClient) SetUserAttribute(ctx context.Context, realm, userI
 	}
 	return nil
 }
+
+// DeleteUser removes an account from a realm: its sessions end with it, and
+// the realm's event listener states the removal (user.deleted). An account
+// the realm does not know is gone already, which is not an error.
+func (c *KeycloakAdminClient) DeleteUser(ctx context.Context, realm, userID string) error {
+	token, err := c.adminToken(ctx)
+	if err != nil {
+		return err
+	}
+	path := fmt.Sprintf("/admin/realms/%s/users/%s", url.PathEscape(realm), url.PathEscape(userID))
+	status, err := c.doAdmin(ctx, token, http.MethodDelete, path, nil)
+	if err != nil && status != http.StatusNotFound {
+		return fmt.Errorf("keycloak delete user: %w", err)
+	}
+	return nil
+}

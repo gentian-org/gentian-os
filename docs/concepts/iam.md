@@ -148,6 +148,23 @@ What sign-up changes, and only in that tenant's realm:
   browser the store refuses at the tenant's desktop with a redirect there
   rather than the refusal page. It grants nothing: the request reaches no
   backend, and the tenant's people still reach the desktop.
+- **Its visitors can be removed every night** (`spec.signUp.expiry.at`,
+  `HH:MM`, 03:00 when unset, in `spec.organization.timeZone` or UTC). The
+  realm does not say how an account came to be, so the operator keeps
+  what its listener says: every `user.registered` of a tenant with sign-up
+  open is noted in the Secret `tenant-<name>-sign-ups` in the operator's
+  namespace, one key per account id. At the time of day the operator
+  removes every account in that record from the realm -- its sessions end
+  with it -- and tells the departures at once, as `user.deleted` would:
+  what the person held in the rights store and what the vault keeps for
+  them go with it. Invited accounts, administrators and arrivals through
+  an identity provider are never in the record; an account an
+  administrator has since made an administrator is taken out of it and
+  kept. The first run is at the first time of day after the operator saw
+  the expiry; each run is in the tenant's status (`status.signUp`) and
+  events (`SignUpExpiry`). Such a tenant takes no scheduled backup: an
+  export labeled with a schedule ends `Skipped` with the reason
+  `SignUpExpiry`. One a person asks for is taken as for any tenant.
 
 - **The administrator's account carries its login as its address,
   recorded as verified.** The realm refuses an account without an address,

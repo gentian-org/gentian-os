@@ -1701,6 +1701,22 @@ spec:
                       workspace, whose people are invited. Off by default; off, every account is made by an
                       invitation.
                     type: boolean
+                  expiry:
+                    description: |-
+                      Expiry removes, every night, the accounts people made on the
+                      registration page: the tenant is a demo whose visitors come for a
+                      day. Only with Enabled. A tenant with an expiry takes no scheduled
+                      backup: its people are gone every morning, and nothing of theirs is
+                      worth keeping. Unset, accounts stay until somebody removes them.
+                    properties:
+                      at:
+                        description: |-
+                          At is the time of day, HH:MM on a 24-hour clock, in the tenant's
+                          time zone (spec.organization.timeZone; UTC when it names none).
+                          03:00 when unset.
+                        pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+                        type: string
+                    type: object
                   home:
                     description: |-
                       Home is where the people of such a tenant are sent instead of its
@@ -1981,6 +1997,21 @@ spec:
                   is what tells the reconciler a change has landed that the billing
                   record does not know about yet.
                 type: string
+              signUp:
+                description: |-
+                  SignUp is what the operator last did about the accounts people made
+                  on the registration page; absent for a tenant without an expiry.
+                properties:
+                  lastExpiry:
+                    description: |-
+                      LastExpiry is when the nightly removal last ran, or when the operator
+                      first saw the expiry: the next run is the first time of day after it.
+                    format: date-time
+                    type: string
+                  removed:
+                    description: Removed is how many accounts that run removed.
+                    type: integer
+                type: object
             type: object
         type: object
     served: true

@@ -17,7 +17,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -50,7 +53,8 @@ import (
 //
 // A person who makes an account on the realm's registration page is given
 // the positions spec.signUp.positions names, once, when the realm says the
-// account was made.
+// account was made, and is noted in the tenant's record of sign-ups
+// (sign_up_expiry.go).
 
 const (
 	// kernelProvider is the identity provider a tenant's realm lets the
@@ -271,6 +275,14 @@ func (a *RealmArrivals) PersonRegistered(ctx context.Context, realm, sub string)
 		if err := a.give(ctx, tenant, sub, notAdministrators(tenant.SignUpPositions()), "at", "sign-up"); err != nil {
 			return err
 		}
+		// Noted for every tenant that takes sign-ups, with an expiry or
+		// not: the record is what tells a visitor's account from an
+		// invited one when an expiry is set later.
+		if tenant.SignUpEnabled() && personID.MatchString(sub) {
+			if err := recordSignUp(ctx, a.Client, tenant.Name, sub, time.Now()); err != nil {
+				return fmt.Errorf("note the sign-up in %s: %w", tenant.Name, err)
+			}
+		}
 	}
 	return nil
 }
@@ -315,6 +327,9 @@ func (a *RealmArrivals) PersonRemoved(ctx context.Context, realm, sub string) er
 		return err
 	}
 	for _, tenant := range tenants {
+		if err := a.forgetSignUp(ctx, tenant.Name, sub); err != nil {
+			return err
+		}
 		_, err := rights.RemovePerson(ctx, a.Rights, tenant.Name, sub)
 		if errors.Is(err, rights.ErrLastAdministrator) {
 			log.FromContext(ctx).Info("a removed person was the tenant's last administrator; the entry stays",
@@ -324,6 +339,23 @@ func (a *RealmArrivals) PersonRemoved(ctx context.Context, realm, sub string) er
 		if err != nil && !errors.Is(err, rights.ErrInvalidID) {
 			return fmt.Errorf("remove what a removed person held in %s: %w", tenant.Name, err)
 		}
+	}
+	return nil
+}
+
+// forgetSignUp takes a removed account out of the tenant's record of
+// sign-ups, if it is there.
+func (a *RealmArrivals) forgetSignUp(ctx context.Context, tenant, sub string) error {
+	secret := &corev1.Secret{}
+	key := types.NamespacedName{Name: signUpRecordName(tenant), Namespace: signUpRecordNamespace()}
+	if err := a.Client.Get(ctx, key, secret); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if _, ok := secret.Data[sub]; !ok {
+		return nil
+	}
+	if err := forgetSignUps(ctx, a.Client, secret, []string{sub}); err != nil {
+		return fmt.Errorf("forget the sign-up of a removed person in %s: %w", tenant, err)
 	}
 	return nil
 }
