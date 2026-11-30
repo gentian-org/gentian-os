@@ -212,6 +212,51 @@ func (r *TenantExportReconciler) stuckCapture(ctx context.Context, job *batchv1.
 	return ""
 }
 
+// pinnedNodeFullDeadline bounds how long a capture pod pinned to one node may
+// stay Unschedulable before the export gives up on that app.
+//
+// Much shorter than capturePodStartDeadline, and not retried: the pod can run
+// on that node only, because the node holds the app's volume, and a full node
+// does not empty within minutes. Three waits of 8 minutes held nextcloud
+// quiesced for 24 minutes a night, three nights running, and captured nothing
+// (#1463). Two minutes leaves room for the scheduler's own retries after a
+// pod on the node ends.
+const pinnedNodeFullDeadline = 2 * time.Minute
+
+// pinnedNodeFull reports why a capture Job's pod cannot be placed on the one
+// node it is pinned to, once it has waited pinnedNodeFullDeadline.
+//
+// Empty when the pod is not pinned, is scheduled, or has not waited that
+// long yet; stuckCapture still covers every other way a pod fails to start.
+func (r *TenantExportReconciler) pinnedNodeFull(ctx context.Context, job *batchv1.Job) string {
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods,
+		client.InNamespace(job.Namespace),
+		client.MatchingLabels{"job-name": job.Name},
+	); err != nil {
+		return ""
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		node := pod.Spec.NodeSelector[corev1.LabelHostname]
+		if node == "" || pod.Status.Phase != corev1.PodPending || pod.Spec.NodeName != "" {
+			continue
+		}
+		for _, c := range pod.Status.Conditions {
+			if c.Type != corev1.PodScheduled || c.Status != corev1.ConditionFalse ||
+				c.Reason != corev1.PodReasonUnschedulable {
+				continue
+			}
+			if time.Since(pod.CreationTimestamp.Time) < pinnedNodeFullDeadline {
+				continue
+			}
+			return fmt.Sprintf("capture pod %s could not be placed on node %s, which holds the volume, within %s: %s: %s",
+				pod.Name, node, pinnedNodeFullDeadline, c.Reason, c.Message)
+		}
+	}
+	return ""
+}
+
 // anyContainerStarted reports whether the pod ever got as far as running
 // something. A container that has run and exited counts: the pod is making
 // progress, or has already failed in a way the Job will report.
