@@ -184,7 +184,7 @@ Closed, though something listens: Postfix's 25 (mail from outside arrives on 100
 What stays open, and why:
 
 - **The proxy admits any source on its three ports.** A connection through the load balancer arrives from an address that is no pod's, and one from a pod that dialed the public name arrives from wherever the cluster's proxy mode puts it. The credential is the check on 587 and 993; on 25 it is Postfix's rule that it relays for nobody it does not know.
-- **A broken-into proxy can lie about a client's address** to the two servers, on those three ports, and can do nothing else. It could name an address inside the pod range, which Postfix lets relay without a credential unless `submission.requireAuthentication` is set on the Postfix chart; with that set, an address buys nothing.
+- **A broken-into proxy can lie about a client's address** to the two servers, on those three ports, and can do nothing else. It could name an address inside the pod range, and that buys it no relay: Postfix relays for a client that has signed in and for no address.
 - **A tenant's pod reaches Postfix's 587 and Dovecot's 143 and 993 by the Service's name**, and no other namespace's pod does. The operator hands out the public names, so these are a fallback; which pods use them cannot be read from this repository.
 - **The proxy's DNS egress names no destination**: its chart cannot know where a cluster's resolver is. The policies the operator writes name it from the cluster's DNS Service ([networking.md §2](../concepts/networking.md#2-tenant-namespaces)).
 

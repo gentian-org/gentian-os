@@ -5,8 +5,9 @@
 # =============================================================================
 # What no rendered manifest can show: that a mail server behind the proxy of
 # the mail DMZ still sees who the client is. If it did not, every sender on
-# the internet would arrive from the proxy's own address -- an address inside
-# the pod range Postfix trusts -- and the cluster would relay for all of them.
+# the internet would arrive from the proxy's own address, and the servers'
+# limits, checks and logs would be about the proxy. And that no address,
+# whichever one a client arrives from, lets it relay without a login.
 #
 # The three charts are rendered as the mail ApplicationSet has Argo CD render
 # them, the upstream Postfix chart the Release installs is rendered with the
@@ -194,7 +195,7 @@ got="$(out smtp "${EDGE_OUT}" 2525 someone@gmail.com ada@tenant.lab.test)"
 check "STARTTLS is negotiated through the proxy, with Postfix" "${got}" '^tls: TLSv1\.[23]$'
 check "mail for a hosted domain is accepted" "${got}" '^accepted: someone@gmail.com -> ada@tenant.lab.test$'
 got="$(out smtp "${EDGE_OUT}" 2525 someone@gmail.com victim@outlook.com)"
-check "the same client is refused a relay: it is not taken for the proxy, whose address Postfix trusts" "${got}" 'Relay access denied'
+check "the same client is refused a relay: it has not signed in" "${got}" 'Relay access denied'
 sleep 3
 log="$(postfix_log)"
 check "Postfix logs the client's address on the edge listener" "${log}" 'postfix/edge-smtp/smtpd\[[0-9]+\]: connect from [^ ]*\[172\.31\.0\.50\]'
@@ -292,6 +293,10 @@ got="$(pod smtp "postfix-dev.${SVC}" 587 ada@tenant.lab.test bob@tenant.lab.test
 check "a pod submits on 587 with its credential, as before" "${got}" '^accepted: ada@tenant.lab.test -> bob@tenant.lab.test$'
 got="$(pod imaps "dovecot-dev.${SVC}" 993 ada@tenant.lab.test imap-secret)"
 check "a pod reads mail on 993, as before" "${got}" '^login: OK$'
+got="$(pod smtp "postfix-dev.${SVC}" 587 ada@tenant.lab.test victim@outlook.com)"
+check "a pod that does not sign in is refused a relay: its address is no login" "${got}" 'Relay access denied'
+got="$(pod smtp "${EDGE_IN}" 2587 ada@tenant.lab.test victim@outlook.com)"
+check "and through the proxy, where a pod that dialed the public name arrives" "${got}" 'Relay access denied'
 sleep 2
 check "Postfix sees the pod's own address there" "$(postfix_log)" 'postfix/smtpd.*client=[^ ]*\[172\.30\.0\.60\], sasl_method=PLAIN'
 

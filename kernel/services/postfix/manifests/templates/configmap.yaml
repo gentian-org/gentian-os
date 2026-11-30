@@ -244,53 +244,28 @@ data:
         # makes the worst-case memory a property of the config rather than of
         # however much mail happens to be queued.
         default_process_limit: "20"
-        # Who may relay, and who is merely allowed to deliver to our own tenants.
-        #
-        # Rendered from .Values.trustedNetworks, which documents why the image's
-        # default is unusable once port 25 is published: the load balancer proxies
-        # inbound connections from the node network, which the default trusts, so
-        # every internet client could relay. This is the ONLY thing separating a
-        # tenant realm sending an invite from a spammer sending a campaign, because
-        # both arrive without credentials.
+        # The networks Postfix exempts from its hygiene checks and its limits
+        # per client address: the cluster's own pods. Rendered from
+        # .Values.trustedNetworks. It grants no relay: see below.
         mynetworks: "{{ .Values.trustedNetworks }}"
-        # Stated explicitly rather than left to the default
-        #   permit_mynetworks permit_sasl_authenticated defer_unauth_destination
-        # for the last term. defer_unauth_destination answers an unauthorised relay
-        # attempt with 450 (try again later), which is correct for a temporary
-        # problem and wrong here: nothing about "you may not relay through me" is
-        # temporary, and a rejected spam run that is merely deferred comes back.
-        # reject_unauth_destination answers 554 and ends it.
+        # Who may relay: a client that has signed in, and nobody else.
         #
-        # permit_sasl_authenticated comes FIRST, because it is the grant meant to
-        # outlive the others: it says the sender proved who it is, which is true
-        # on every cluster. permit_mynetworks behind it is the migration path for
-        # senders that do not authenticate yet, and the line this platform should
-        # eventually be able to delete.
+        # No address is trusted to relay, the pod range included. An address
+        # says where a connection came from, and a load balancer or a proxy in
+        # front of this server decides what that is: on a provider whose load
+        # balancer connects from inside a trusted range, every client on the
+        # internet is trusted with it. A login is the same proof on every
+        # cluster, and with smtpd_tls_auth_only it is given inside TLS.
         #
-        # Whether relaying still accepts an unauthenticated in-cluster client.
+        # Mail TO a hosted domain needs no login: reject_unauth_destination
+        # permits an authorized destination, which is how other mail servers
+        # deliver here.
         #
-        # requireAuthentication: true removes permit_mynetworks, so the only way to
-        # relay to a domain this cluster does not host is to authenticate — and,
-        # with smtpd_tls_auth_only, to do so inside TLS. Trust then no longer
-        # depends on an address plan at all, which is the property that makes this
-        # portable: the open relay this stack started with came from exactly that
-        # dependency. Mail TO hosted domains is unaffected either way, because
-        # reject_unauth_destination permits authorised destinations.
-        #
-        # false keeps permit_mynetworks for senders that do not authenticate yet,
-        # and puts warn_if_reject in front of it. warn_if_reject turns the next
-        # restriction into a log line instead of a rejection, so every relay that
-        # WOULD be refused once this is true is logged as
-        #   reject_warning: RCPT from <client>: 554 5.7.1 ...: Relay access denied
-        # while still being delivered. That log is the migration list: when no
-        # in-cluster client appears in it, this can be switched on. Lines from the
-        # load balancer's address are internet clients being refused a relay, which
-        # happens regardless and can be ignored.
-        {{- if .Values.submission.requireAuthentication }}
+        # reject_, not the default defer_unauth_destination: that answers a
+        # relay attempt with 450 (try again later), and nothing about "you may
+        # not relay through me" is temporary. A spam run that is merely
+        # deferred comes back. This answers 554 and ends it.
         smtpd_relay_restrictions: "permit_sasl_authenticated, reject_unauth_destination"
-        {{- else }}
-        smtpd_relay_restrictions: "permit_sasl_authenticated, warn_if_reject reject_unauth_destination, permit_mynetworks, reject_unauth_destination"
-        {{- end }}
         # Inbound tenant mail: hand every message for a registered tenant domain
         # to Dovecot over LMTP, which files it into /var/mail/<domain>/<user>.
         virtual_transport: "lmtp:[dovecot-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local]:24"
@@ -599,9 +574,9 @@ data:
 # Postfix then reads a PROXY-protocol header (version 1 or 2) before anything
 # else and takes the client's address from it. That is what keeps the address
 # of the sender through the proxy in the mail DMZ: without it every connection
-# would come from the proxy's pod, which is inside the range Postfix trusts
-# (mynetworks), and the whole internet would be let through as the cluster's
-# own. With it, a connection that does NOT begin with the header gets no
+# would come from the proxy's pod, which is inside the range of the cluster's
+# own pods (mynetworks), and the whole internet would be exempt from the
+# limits per client address. With it, a connection that does NOT begin with the header gets no
 # greeting: Postfix answers "421 4.3.0 Server local error" -- at once if
 # something else was sent, after smtpd_upstream_proxy_timeout (5s) if nothing
 # was -- and closes, so the port cannot be used as an ordinary one.
