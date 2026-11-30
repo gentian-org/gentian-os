@@ -119,12 +119,37 @@ type JobParams struct {
 	UploadCredentialsSecret string
 }
 
+// Every container of a backup Job asks for this much, unless it states its own.
+//
+// Below the tenant LimitRange's defaultRequest (100m / 128Mi) on purpose. A
+// container that asks for nothing gets that default, and a volume capture is
+// pinned to the node that already holds the volume: a node with less than
+// 100m free refused the pod, and the export failed three nights running
+// (#1463). A capture is I/O-bound and runs at night; it needs a place on its
+// node, not reserved cores. The limit stays the LimitRange's default.
+var (
+	backupRequestCPU    = resource.MustParse("10m")
+	backupRequestMemory = resource.MustParse("64Mi")
+)
+
 // hardened gives every container the security context the tenant baseline
-// admission policies require. Idempotent per container; an explicit context a
-// producer already set is preserved and only the required fields are filled.
+// admission policies require, and the small requests above. Idempotent per
+// container; an explicit context or request a producer already set is
+// preserved and only the missing fields are filled.
 func hardened(containers []corev1.Container) []corev1.Container {
 	no := false
 	for i := range containers {
+		requests := containers[i].Resources.Requests
+		if requests == nil {
+			requests = corev1.ResourceList{}
+		}
+		if _, ok := requests[corev1.ResourceCPU]; !ok {
+			requests[corev1.ResourceCPU] = backupRequestCPU
+		}
+		if _, ok := requests[corev1.ResourceMemory]; !ok {
+			requests[corev1.ResourceMemory] = backupRequestMemory
+		}
+		containers[i].Resources.Requests = requests
 		sc := containers[i].SecurityContext
 		if sc == nil {
 			sc = &corev1.SecurityContext{}

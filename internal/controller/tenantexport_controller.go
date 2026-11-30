@@ -791,6 +791,20 @@ func (r *TenantExportReconciler) ensureCaptureJob(
 		}
 	}
 
+	// A pod pinned to a node that has no room for it fails the app at once:
+	// retrying would only wait on the same full node again, with the app
+	// paused.
+	if full := r.pinnedNodeFull(ctx, existing); full != "" {
+		entry.LastFailure = full
+		entry.Attempts = exportMaxAttempts + 1
+		if err := r.Delete(ctx, existing,
+			client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil &&
+			!apierrors.IsNotFound(err) {
+			return false, err
+		}
+		return false, nil
+	}
+
 	// A pod that cannot start never fails, so nothing else here would ever
 	// count it — and the app stays paused meanwhile.
 	if stall := r.stuckCapture(ctx, existing); stall != "" {
