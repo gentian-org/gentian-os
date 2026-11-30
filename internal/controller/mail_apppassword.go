@@ -136,6 +136,23 @@ func (r *TenantReconciler) keycloakRealmUsers(ctx context.Context, realm string)
 // also holds accounts people made themselves. The people are the holders of
 // the tenant's position user, as the rights store names them.
 func (r *TenantReconciler) keycloakTenantMembers(ctx context.Context, tenant *gentianov1alpha1.Tenant) ([]string, error) {
+	members, err := r.keycloakTenantAccounts(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, m := range members {
+		if m.Username != "" {
+			names = append(names, m.Username)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// keycloakTenantAccounts is the realm accounts of the tenant's people: the
+// holders of its position user.
+func (r *TenantReconciler) keycloakTenantAccounts(ctx context.Context, tenant *gentianov1alpha1.Tenant) ([]authz.KeycloakUser, error) {
 	if r.Rights == nil {
 		return nil, errNoRightsStore
 	}
@@ -151,14 +168,36 @@ func (r *TenantReconciler) keycloakTenantMembers(ctx context.Context, tenant *ge
 	if err != nil {
 		return nil, err
 	}
-	var names []string
-	for _, m := range accountsOf(accounts, people) {
-		if m.Username != "" {
-			names = append(names, m.Username)
+	return accountsOf(accounts, people), nil
+}
+
+// tenantRealmHoldsOthers says whether the tenant's realm holds accounts that
+// are not the tenant's people: accounts people made themselves on the
+// registration page, or a realm the tenant shares, such as the kernel realm.
+// Such a realm's users are not the tenant's people, and only the tenant's
+// people get a mail identity in its domain.
+func tenantRealmHoldsOthers(tenant *gentianov1alpha1.Tenant) bool {
+	return tenant.SignUpEnabled() || keycloakRealmName(tenant) != tenant.Name
+}
+
+// tenantMailAddresses is the addresses the tenant's people receive at, for
+// the recipient list of its domain.
+func (r *TenantReconciler) tenantMailAddresses(ctx context.Context, tenant *gentianov1alpha1.Tenant) ([]string, error) {
+	if !tenantRealmHoldsOthers(tenant) {
+		return r.keycloakRealmAddresses(ctx, keycloakRealmName(tenant))
+	}
+	members, err := r.keycloakTenantAccounts(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	var addrs []string
+	for _, m := range members {
+		if a := mailAddress(m); a != "" {
+			addrs = append(addrs, a)
 		}
 	}
-	sort.Strings(names)
-	return names, nil
+	sort.Strings(addrs)
+	return addrs, nil
 }
 
 // mailAddress is where this user receives, which is not always the login.
@@ -257,14 +296,14 @@ func (r *TenantReconciler) syncMailAppPasswords(ctx context.Context, tenant *gen
 	if err != nil {
 		return err
 	}
-	// Everyone in the realm -- unless people sign up to it themselves: an
-	// account made on the registration page has no mailbox here and gets
-	// no mail identity.
+	// Everyone in the tenant's realm -- unless the realm also holds accounts
+	// that are not the tenant's people (tenantRealmHoldsOthers): those get
+	// no mail identity here, and only the tenant's people do.
 	var users []string
-	if tenant.SignUpEnabled() {
+	if tenantRealmHoldsOthers(tenant) {
 		users, err = r.keycloakTenantMembers(ctx, tenant)
 	} else {
-		users, err = r.keycloakRealmUsers(ctx, name)
+		users, err = r.keycloakRealmUsers(ctx, keycloakRealmName(tenant))
 	}
 	if err != nil {
 		return err
