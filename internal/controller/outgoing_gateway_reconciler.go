@@ -298,6 +298,13 @@ func (r *OutgoingGatewayReconciler) prune(ctx context.Context, edge string, keep
 		return err
 	}
 	for i := range slices.Items {
+		// Kubernetes copies a Service's labels onto the slices it makes for
+		// it, so the slice that holds the gateway pods' addresses carries
+		// this reconciler's label without being its own: it is Kubernetes'
+		// to keep and to remove.
+		if slices.Items[i].Labels[discoveryv1.LabelManagedBy] != "" {
+			continue
+		}
 		if !keep["EndpointSlice/"+slices.Items[i].Name] {
 			if err := client.IgnoreNotFound(r.Delete(ctx, &slices.Items[i])); err != nil {
 				return err
