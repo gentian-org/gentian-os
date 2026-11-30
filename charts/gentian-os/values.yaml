@@ -538,7 +538,14 @@ serviceAccount:
 
 podAnnotations: {}
 
-resources: {}
+# What the operator asks the scheduler to set aside. It holds 300 to 550Mi,
+# growing with the tenants and profiles of the cluster, and without a request
+# the scheduler counts it as nothing. No limit: a pass over many tenants is
+# its peak, and a kill there leaves every tenant waiting for the next leader.
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
 
 nodeSelector: {}
 

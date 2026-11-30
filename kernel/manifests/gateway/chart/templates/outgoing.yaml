@@ -53,6 +53,8 @@ spec:
         replicas: {{ .Values.envoy.replicas }}
         container:
           image: {{ .Values.envoy.image | quote }}
+          resources:
+            {{- toYaml .Values.envoy.resources.outgoing | nindent 12 }}
         pod:
           topologySpreadConstraints:
             - maxSkew: 1

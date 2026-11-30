@@ -128,6 +128,8 @@ spec:
         replicas: {{ .Values.envoy.replicas }}
         container:
           image: {{ .Values.envoy.image | quote }}
+          resources:
+            {{- toYaml .Values.envoy.resources.edge | nindent 12 }}
         pod:
           topologySpreadConstraints:
             # ScheduleAnyway: a hard constraint on a one-node or cordoned
