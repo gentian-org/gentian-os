@@ -197,7 +197,7 @@ mail, and who reads it:
 
 | Object | Namespace | Read by |
 |---|---|---|
-| ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks it trusts. The mount is required |
+| ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks of the cluster's own pods (exempt from the limits per client address; no address may relay). The mount is required |
 | Secret `postfix-dkim-tenants` | `system-mail` | Postfix's pod mounts the signing keys and tables |
 | Secret `dovecot-app-passwords` | `system-mail` | Dovecot's pod mounts the passwd-files: app passwords and every submission credential |
 | Secret `dovecot-realm-auth` | `system-mail` | Dovecot's pod mounts the per-realm token settings |
@@ -508,8 +508,9 @@ no app-specific mail logic in the platform.
   receives at `ada@<kernelDomain>` in the mailbox of `ada@<tenant domain>`
   and may send from it; their login does not change. Without the kernel
   realm's addresses the alias would take their mail, so a failed lookup in
-  Keycloak leaves the maps as they were until the next sync. A client that does not sign in (the pod range,
-  `mynetworks`) is not asked, and a bounce (empty sender) passes.
+  Keycloak leaves the maps as they were until the next sync. A client that does not sign in is not asked: it
+  can deliver to a hosted domain and relay nowhere, whatever address it
+  connects from. A bounce (empty sender) passes.
 - **IMAP authentication does not use a shared or per-tenant credential at
   all.** Each user gets a credential per client application — the pattern
   Google and Fastmail use — because Keycloak identities are OIDC and IMAP
@@ -833,9 +834,10 @@ a PROXY-protocol header (version 2) naming the client. Postfix reads it on
 10025 and 10587 (`smtpd_upstream_proxy_protocol = haproxy`), Dovecot on 10993
 (`haproxy = yes`), so Postfix's client checks and limits, Dovecot's count of
 failed logins and both logs are about the client. Without it every connection
-would come from the proxy's pod — an address inside the range Postfix trusts
-(`mynetworks`) — and the cluster would relay for the internet. Two things keep
-that from happening by accident:
+would come from the proxy's pod — an address of the cluster's own
+(`mynetworks`) — and every sender on the internet would be exempt from the
+limits per client address. No address is let relay either way: that takes a
+login. Two things keep the address from being lost by accident:
 
 - the three ports that read a header **require** it: a connection without one
   gets no SMTP greeting and no TLS handshake;

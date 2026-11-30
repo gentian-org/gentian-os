@@ -18,27 +18,23 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-// Which networks the kernel Postfix may relay for without a credential.
+// Which networks the kernel Postfix takes for the cluster's own pods.
 //
-// This exists because the alternative — writing the range into a values file —
-// is a guess about the cloud provider that is wrong the first time the platform
-// moves. Postfix grants relaying to mynetworks, the load balancer proxies
-// inbound mail from an address of its own, and whether that address falls
-// inside the configured range is a property of the provider's address plan:
-// Infomaniak puts nodes on 172.21.0.0/16, AWS and GCP routinely put them inside
-// 10.0.0.0/8. A range wide enough to be portable therefore trusts the load
-// balancer on some providers, which means trusting every client on the
-// internet — an open relay that announces itself only when the sending address
-// reaches a blocklist.
+// Their clients skip Postfix's checks on the greeting and the sender, and its
+// limits per client address. They are not let relay: relaying needs a login
+// from every client (smtpd_relay_restrictions in the Postfix manifests), so a
+// range that is wrong here costs a limit and nothing else.
+//
+// Derived, because the alternative -- writing the range into a values file --
+// is a guess about the cloud provider that is wrong the first time the
+// platform moves: Infomaniak puts nodes on 172.21.0.0/16, AWS and GCP
+// routinely put them inside 10.0.0.0/8, and a range wide enough to be portable
+// holds the load balancer on some providers, and with it every client on the
+// internet.
 //
 // A Pod CIDR is a Kubernetes fact rather than a provider fact, so deriving it
 // is correct everywhere and needs no per-cluster value. It is also the exact
-// set being described: "senders that are Pods in this cluster".
-//
-// Deriving is the fallback, not the mechanism. Senders that can authenticate
-// should, because a credential keeps its meaning when the cluster is rebuilt
-// somewhere else — see the SASL settings in the Postfix manifests. This covers
-// the workloads that cannot yet.
+// set being described: "clients that are Pods in this cluster".
 const postfixMyNetworksKey = "mynetworks"
 
 // loopbackNetworks are always trusted: Postfix's own sendmail(1) submissions
