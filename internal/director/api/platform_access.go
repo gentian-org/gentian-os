@@ -230,14 +230,27 @@ func (s *Server) removeRoleHolder(w http.ResponseWriter, r *http.Request, c call
 }
 
 // tenantPlatformAccess answers whether the platform's administrators may
-// sign in to the tenant.
+// sign in to the tenant and, while they may, who turned that on, when, and
+// whether it was the cluster's administrator creating the tenant.
 func (s *Server) tenantPlatformAccess(w http.ResponseWriter, r *http.Request, _ call) {
-	on, err := s.cfg.Repo.TenantPlatformAccess(r.Context(), r.PathValue("t"))
+	access, err := s.cfg.Repo.TenantPlatformAccess(r.Context(), r.PathValue("t"))
 	if err != nil {
 		s.repoError(w, r, err)
 		return
 	}
-	s.json(w, http.StatusOK, map[string]any{"tenant": r.PathValue("t"), "adminsEnter": on})
+	answer := map[string]any{"tenant": r.PathValue("t"), "adminsEnter": access.AdminsEnter}
+	if access.AdminsEnter {
+		// Who turned it on, for the tenant's administrators, who may not
+		// have done so themselves.
+		if access.SetBy != "" {
+			answer["setBy"] = access.SetBy
+		}
+		if access.SetAt != "" {
+			answer["setAt"] = access.SetAt
+		}
+		answer["setAtCreation"] = access.SetAtCreation
+	}
+	s.json(w, http.StatusOK, answer)
 }
 
 // setTenantPlatformAccess writes the switch.

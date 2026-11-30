@@ -2003,6 +2003,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.partners[].name` | string | yes | `Name` is the partner's name here: the realm's scope and identity provider for it are partner-\<name>. |
 | `spec.platformAccess` | object |  | `PlatformAccess` is what the tenant opens to the platform's own people beyond the director: whether the platform's administrators may sign in to the tenant. |
 | `spec.platformAccess.adminsEnter` | boolean |  | `AdminsEnter` says the cluster's administrators (the Cluster claim's role holders admin) may sign in to this tenant, through the kernel realm, and are given its… |
+| `spec.platformAccess.setAt` | string (date-time) |  |  |
+| `spec.platformAccess.setAtCreation` | boolean |  | `SetAtCreation` says the cluster's administrator turned adminsEnter on when creating the tenant, the one time it is theirs to turn on. |
+| `spec.platformAccess.setBy` | string |  | `SetBy` names who turned adminsEnter on, and SetAt says when. |
 | `spec.positionGivers` | []object |  | `PositionGivers` are the components, of this tenant or another, that may give this tenant's people some of its positions and take them again; see… |
 | `spec.positionGivers[].component` | string | yes | `Component` is the profile the component runs. |
 | `spec.positionGivers[].positions` | []string | yes | `Positions` are the positions of this tenant the component gives and takes: user, all-apps or a name of spec.positions. |

@@ -144,23 +144,41 @@ func TestARoleHolderIsHeldToItsShape(t *testing.T) {
 func TestTheTenantsPlatformAccessSwitchIsWrittenAndRemoved(t *testing.T) {
 	t.Parallel()
 	manifest := "apiVersion: gentianos.io/v1alpha1\nkind: Tenant\nmetadata:\n  name: acme\nspec:\n  displayName: Acme\n  apps: []\n"
-	on, err := parseTenantPlatformAccess(manifest)
-	if err != nil || on {
-		t.Fatalf("a plain manifest: on=%v err=%v", on, err)
+	have, err := parseTenantPlatformAccess(manifest)
+	if err != nil || have != (PlatformAccess{}) {
+		t.Fatalf("a plain manifest: %+v err=%v", have, err)
 	}
-	out, err := setSpecBlock(manifest, []string{"platformAccess"}, []string{"  platformAccess:", "    adminsEnter: true"})
+	// A manifest written before the switch said who turned it on.
+	bare, err := setSpecBlock(manifest, []string{"platformAccess"}, []string{"  platformAccess:", "    adminsEnter: true"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if on, _ := parseTenantPlatformAccess(out); !on {
-		t.Fatalf("not on:\n%s", out)
+	if have, _ := parseTenantPlatformAccess(bare); have != (PlatformAccess{AdminsEnter: true}) {
+		t.Fatalf("not on, or more than on: %+v\n%s", have, bare)
+	}
+	at := time.Date(2026, 11, 30, 9, 30, 0, 0, time.FixedZone("CET", 3600))
+	out, err := setSpecBlock(manifest, []string{"platformAccess"}, platformAccessBlock("alice@gentian.test", at, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := PlatformAccess{AdminsEnter: true, SetBy: "alice@gentian.test", SetAt: "2026-11-30T08:30:00Z", SetAtCreation: true}
+	if have, _ := parseTenantPlatformAccess(out); have != want {
+		t.Fatalf("read back %+v, want %+v:\n%s", have, want, out)
+	}
+	if by := platformAccessBlock("tom", at, false); slices.Contains(by, "    setAtCreation: true") {
+		t.Fatalf("a tenant administrator's switch says it was set at creation: %v", by)
 	}
 	off, err := setSpecBlock(out, []string{"platformAccess"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if on, _ := parseTenantPlatformAccess(off); on || strings.Contains(off, "platformAccess") {
+	if have, _ := parseTenantPlatformAccess(off); have != (PlatformAccess{}) || strings.Contains(off, "platformAccess") {
 		t.Fatalf("still on:\n%s", off)
+	}
+	// Who turned on a switch that is off says nothing.
+	stale := strings.Replace(out, "adminsEnter: true", "adminsEnter: false", 1)
+	if have, _ := parseTenantPlatformAccess(stale); have != (PlatformAccess{}) {
+		t.Fatalf("a switch that is off still names who set it: %+v", have)
 	}
 }
 

@@ -18,7 +18,7 @@
 #   kubectl gentian tenants list
 #   kubectl gentian tenants show <name>
 #   kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues]
-#                                  [--self-sign-up]
+#                                  [--self-sign-up] [--admins-enter]
 #                                  [--country <ISO 3166-1 alpha-2, e.g. CH>] [--reuse-name]
 #                                  (sign-up is off, and is said out loud when it is on:
 #                                  anybody may make an account; --reuse-name approves
@@ -636,14 +636,19 @@ cmd_tenants_show() {
 }
 
 cmd_tenants_create() {
-    local name="" display="" mfa="true" catalogues="false" signup="false" country="" reuse="false" answer
-    local usage_text="usage: kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues] [--self-sign-up] [--country <alpha-2>] [--reuse-name]"
+    local name="" display="" mfa="true" catalogues="false" signup="false" country="" reuse="false" enter="false" answer
+    local usage_text="usage: kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues] [--self-sign-up] [--admins-enter] [--country <alpha-2>] [--reuse-name]"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --display-name) display="${2:?}"; shift 2 ;;
             --no-mfa) mfa="false"; shift ;;
             --admins-add-catalogues) catalogues="true"; shift ;;
             --self-sign-up) signup="true"; shift ;;
+            # The platform's administrators may sign in to the tenant as its
+            # administrators (spec.platformAccess.adminsEnter). Creating the
+            # tenant is the one time the cluster's administrator says so;
+            # afterwards it is the tenant's administrators' switch.
+            --admins-enter) enter="true"; shift ;;
             # The country the tenant is in, ISO 3166-1 alpha-2 (CH, DE).
             --country) country="${2:?--country <alpha-2>}"; shift 2 ;;
             # Approves the name of a retired tenant: what recovering it needs.
@@ -667,9 +672,10 @@ cmd_tenants_create() {
         echo "  realm can send. For a tenant whose apps serve the public; not for a workspace." >&2
     fi
     answer="$(_call POST "/v1/clusters/${_CLUSTER}/tenants" \
-        "$(jq -n --arg n "${name}" --arg d "${display}" --argjson m "${mfa}" --argjson c "${catalogues}" --argjson s "${signup}" --arg k "${country}" --argjson r "${reuse}" \
+        "$(jq -n --arg n "${name}" --arg d "${display}" --argjson m "${mfa}" --argjson c "${catalogues}" --argjson s "${signup}" --arg k "${country}" --argjson r "${reuse}" --argjson e "${enter}" \
             '{name:$n, displayName:$d, requireMFA:$m}
              + (if $c then {catalogue:{delegated:true}} else {} end)
+             + (if $e then {platformAccess:{adminsEnter:true}} else {} end)
              + (if $s then {signUp:true} else {} end)
              + (if $k != "" then {country:$k} else {} end)
              + (if $r then {reuseName:true} else {} end)')")" || exit 1
@@ -683,6 +689,10 @@ cmd_tenants_create() {
     fi
     if [[ -n "${country}" ]]; then
         echo "Its country: ${country}."
+    fi
+    if [[ "${enter}" == "true" ]]; then
+        echo "The platform's administrators may sign in to it as its administrators. Its own"
+        echo "  administrators are told who turned that on, and turn it off when they want."
     fi
     echo "When it is ready, hand the administrator account over:"
     echo "  kubectl gentian tenants activate-admin ${name} [--recovery-email <address>]"
@@ -1947,6 +1957,10 @@ cmd_tenants_platform_access() {
         answer="$(_call GET "/v1/tenants/${name}/platform-access")" || exit 1
         if [[ "$(jq -r '.adminsEnter' <<<"${answer}")" == "true" ]]; then
             echo "The platform's administrators may sign in to ${name} as its administrators."
+            jq -r 'if (.setBy // "") != "" then
+                     "  Turned on by \(.setBy)" + (if (.setAt // "") != "" then " on \(.setAt)" else "" end)
+                     + (if .setAtCreation then ", when creating the tenant." else "." end)
+                   else empty end' <<<"${answer}"
             [[ -n "${_KERNEL_DOMAIN}" ]] && echo "  https://desktop.${name}.${_KERNEL_DOMAIN}/?kc_idp_hint=kernel"
         else
             echo "The platform's administrators may not sign in to ${name}."

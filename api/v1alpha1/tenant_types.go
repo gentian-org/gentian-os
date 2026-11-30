@@ -1199,9 +1199,25 @@ type TenantPlatformAccess struct {
 	// realm, and are given its position tenant-administrator, which is taken
 	// again when this goes off: the tenant's realm composes the identity
 	// provider "kernel" while this is on. Off unless the tenant's own
-	// administrators turn it on.
+	// administrators turn it on, or the cluster's administrator did when
+	// creating the tenant.
 	// +optional
 	AdminsEnter bool `json:"adminsEnter,omitempty"`
+
+	// SetBy names who turned adminsEnter on, and SetAt says when. They are
+	// what a console tells the tenant's administrators, who may not have
+	// turned it on themselves (setAtCreation).
+	// +optional
+	// +kubebuilder:validation:MaxLength=320
+	SetBy string `json:"setBy,omitempty"`
+	// +optional
+	SetAt *metav1.Time `json:"setAt,omitempty"`
+
+	// SetAtCreation says the cluster's administrator turned adminsEnter on
+	// when creating the tenant, the one time it is theirs to turn on. The
+	// tenant's own administrators turn it off, and on again, as ever.
+	// +optional
+	SetAtCreation bool `json:"setAtCreation,omitempty"`
 }
 
 // PlatformAdminsEnter says whether the platform's administrators may sign in

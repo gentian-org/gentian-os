@@ -40,7 +40,8 @@ import (
 // account of that tenant's realm. On a Tenant's manifest, whether the
 // platform's administrators may sign in to it
 // (spec.platformAccess.adminsEnter), which the tenant's own administrators
-// set; its realm then composes the identity provider "kernel" for them.
+// set, and the cluster's administrator once, when creating the tenant; its
+// realm then composes the identity provider "kernel" for them.
 
 // RoleHolder is one entry of spec.platformAccess.roleHolders.
 type RoleHolder struct {
@@ -345,40 +346,67 @@ func (l holdersLeaf) same(lines []string, at, indent int) bool {
 
 // --- the tenant's switch ----------------------------------------------------
 
-func parseTenantPlatformAccess(text string) (bool, error) {
+// PlatformAccess is a tenant's switch as its manifest holds it: whether the
+// platform's administrators may sign in, and, while they may, who turned it
+// on, when, and whether that was the cluster's administrator creating the
+// tenant.
+type PlatformAccess struct {
+	AdminsEnter   bool   `json:"adminsEnter"`
+	SetBy         string `json:"setBy,omitempty"`
+	SetAt         string `json:"setAt,omitempty"`
+	SetAtCreation bool   `json:"setAtCreation,omitempty"`
+}
+
+func parseTenantPlatformAccess(text string) (PlatformAccess, error) {
 	var doc struct {
 		Spec struct {
-			PlatformAccess *struct {
-				AdminsEnter bool `json:"adminsEnter"`
-			} `json:"platformAccess"`
+			PlatformAccess *PlatformAccess `json:"platformAccess"`
 		} `json:"spec"`
 	}
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		return false, fmt.Errorf("parse tenant manifest: %w", err)
+		return PlatformAccess{}, fmt.Errorf("parse tenant manifest: %w", err)
 	}
-	return doc.Spec.PlatformAccess != nil && doc.Spec.PlatformAccess.AdminsEnter, nil
+	if doc.Spec.PlatformAccess == nil || !doc.Spec.PlatformAccess.AdminsEnter {
+		// Who turned on a switch that is off says nothing.
+		return PlatformAccess{}, nil
+	}
+	return *doc.Spec.PlatformAccess, nil
+}
+
+// platformAccessBlock is the switch turned on, as the manifest's lines.
+func platformAccessBlock(by string, at time.Time, atCreation bool) []string {
+	block := []string{"  platformAccess:", "    adminsEnter: true"}
+	if by != "" {
+		block = append(block, "    setBy: "+quoteScalar(by))
+	}
+	block = append(block, "    setAt: "+quoteScalar(at.UTC().Format(time.RFC3339)))
+	if atCreation {
+		block = append(block, "    setAtCreation: true")
+	}
+	return block
 }
 
 // TenantPlatformAccess reads whether the platform's administrators may sign
-// in to a tenant.
-func (g *GitOps) TenantPlatformAccess(ctx context.Context, tenant string) (bool, error) {
+// in to a tenant, and who turned that on.
+func (g *GitOps) TenantPlatformAccess(ctx context.Context, tenant string) (PlatformAccess, error) {
 	if !gentianov1alpha1.ValidTenantName(tenant) {
-		return false, fmt.Errorf("%w: tenant %q", ErrInvalidName, tenant)
+		return PlatformAccess{}, fmt.Errorf("%w: tenant %q", ErrInvalidName, tenant)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	file, err := g.tenantFileRead(ctx, tenant)
 	if err != nil {
-		return false, err
+		return PlatformAccess{}, err
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
-		return false, err
+		return PlatformAccess{}, err
 	}
 	return parseTenantPlatformAccess(string(raw))
 }
 
-// SetTenantPlatformAccess writes the switch, or removes it when off.
+// SetTenantPlatformAccess writes the switch with who turned it on and when,
+// or removes it when off.
 func (g *GitOps) SetTenantPlatformAccess(ctx context.Context, tenant string, on bool, meta Meta) (Result, error) {
 	if !gentianov1alpha1.ValidTenantName(tenant) {
 		return Result{}, fmt.Errorf("%w: tenant %q", ErrInvalidName, tenant)
@@ -396,12 +424,12 @@ func (g *GitOps) SetTenantPlatformAccess(ctx context.Context, tenant string, on 
 		if on && adoptsAnotherRealm(text, tenant) {
 			return text, "", false, ErrPlatformAccessPlatformTenant
 		}
-		if have == on {
+		if have.AdminsEnter == on {
 			return text, "unchanged", false, nil
 		}
 		var block []string
 		if on {
-			block = []string{"  platformAccess:", "    adminsEnter: true"}
+			block = platformAccessBlock(meta.actor(), time.Now(), false)
 		}
 		out, err := setSpecBlock(text, []string{"platformAccess"}, block)
 		if err != nil {
@@ -411,7 +439,7 @@ func (g *GitOps) SetTenantPlatformAccess(ctx context.Context, tenant string, on 
 		if err != nil {
 			return text, "", false, fmt.Errorf("the edited manifest is not valid YAML: %w", err)
 		}
-		if back != on {
+		if back.AdminsEnter != on {
 			return text, "", false, errors.New("the edited manifest does not read back as written")
 		}
 		return out, "updated", true, nil

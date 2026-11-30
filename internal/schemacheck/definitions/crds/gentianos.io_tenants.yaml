@@ -1191,8 +1191,25 @@ spec:
                       realm, and are given its position tenant-administrator, which is taken
                       again when this goes off: the tenant's realm composes the identity
                       provider "kernel" while this is on. Off unless the tenant's own
-                      administrators turn it on.
+                      administrators turn it on, or the cluster's administrator did when
+                      creating the tenant.
                     type: boolean
+                  setAt:
+                    format: date-time
+                    type: string
+                  setAtCreation:
+                    description: |-
+                      SetAtCreation says the cluster's administrator turned adminsEnter on
+                      when creating the tenant, the one time it is theirs to turn on. The
+                      tenant's own administrators turn it off, and on again, as ever.
+                    type: boolean
+                  setBy:
+                    description: |-
+                      SetBy names who turned adminsEnter on, and SetAt says when. They are
+                      what a console tells the tenant's administrators, who may not have
+                      turned it on themselves (setAtCreation).
+                    maxLength: 320
+                    type: string
                 type: object
               positionGivers:
                 description: |-
