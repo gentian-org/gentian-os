@@ -749,7 +749,7 @@ func main() {
 		if err := mgr.Add(&controller.SignUpExpiry{
 			Client:     mgr.GetClient(),
 			Rights:     graph,
-			Recorder:   mgr.GetEventRecorderFor("sign-up-expiry"),
+			Recorder:   mgr.GetEventRecorderFor("sign-up-expiry"), //nolint:staticcheck
 			Departures: expiryDepartures,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the sign-up expiry")
