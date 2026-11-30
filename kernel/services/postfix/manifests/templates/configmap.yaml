@@ -234,6 +234,21 @@ data:
         # a real mail client never meets them.
         smtpd_client_auth_rate_limit: "10"
         smtpd_client_connection_rate_limit: "30"
+        # How much one login may send (values.yaml, sendingLimit).
+        #
+        # The limits above count per client address, and a login is not an
+        # address: whoever holds a password sends from wherever they like.
+        # So at DATA, where Postfix knows how many recipients it accepted for
+        # the message, it asks the policy container beside it, which counts
+        # recipients per login over an hour and a day and answers 450 once a
+        # limit is reached. A client that did not sign in is not counted: its
+        # mail is for a domain this cluster hosts, or it was refused already.
+        #
+        # On every listener, so no port is a way around it. While the policy
+        # container does not answer, Postfix defers the message (451, its
+        # smtpd_policy_service_default_action): nothing is lost and nothing
+        # goes out uncounted.
+        smtpd_data_restrictions: "check_policy_service inet:127.0.0.1:{{ .Values.sendingLimit.port }}"
         smtpd_error_sleep_time: "5s"
         smtpd_soft_error_limit: "3"
         smtpd_hard_error_limit: "10"
@@ -452,6 +467,49 @@ data:
             mountPath: /keys
           - name: dkim-tenants
             mountPath: /tenant-keys
+            readOnly: true
+    # What Postfix asks at DATA (smtpd_data_restrictions above), in the same
+    # Pod so that the question never leaves it. A string for the same reason
+    # as the init containers. It holds no credential and no mail: it hears a
+    # login's name and a number of recipients, and keeps the counts in memory,
+    # so a restart of the Pod starts them at nothing.
+    extraContainers: |
+      - name: sending-limit
+        image: {{ .Values.sendingLimit.image }}
+        args: ["-listen", "127.0.0.1:{{ .Values.sendingLimit.port }}"]
+        env:
+          - name: LIMIT_HOUR
+            value: {{ .Values.sendingLimit.hour | quote }}
+          - name: LIMIT_DAY
+            value: {{ .Values.sendingLimit.day | quote }}
+          # The logins with limits of their own, from the Cluster claim
+          # (mail.sendingLimit.logins), written by the operator beside the
+          # maps. Absent until an operator that writes it runs, and then
+          # every login has the default.
+          - name: LIMITS_FILE
+            value: /etc/mail-policy/sending_limits
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 5m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+        volumeMounts:
+          # The whole directory and no subPath: a changed limit reaches the
+          # file without a restart, and the container reads it again.
+          - name: kernel-maps
+            mountPath: /etc/mail-policy
             readOnly: true
     extraVolumes:
       # The two listeners the mail edge connects to, added to master.cf when

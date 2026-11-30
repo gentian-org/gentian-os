@@ -48,7 +48,7 @@ W="$(mktemp -d)"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
 
 lab_down() {
-    docker rm -f mlab-dovecot mlab-postfix mlab-edge mlab-out mlab-in >/dev/null 2>&1 || true
+    docker rm -f mlab-policy mlab-dovecot mlab-postfix mlab-edge mlab-out mlab-in >/dev/null 2>&1 || true
     docker network rm mlab-pods mlab-inet >/dev/null 2>&1 || true
 }
 
@@ -95,6 +95,19 @@ PY
         -f "${W}/render/postfix-base-values.yaml" -f "${W}/render/postfix-dev-values.yaml" > "${W}/render/upstream.yaml"
 }
 
+# The container Postfix asks about a login's sending limit, in Postfix's own
+# network as in its Pod, and as its pod runs: an ordinary user, no capability,
+# a read-only root filesystem. The image is built here from this checkout,
+# under the name the chart gives it.
+policy_up() {
+    local work="${W}/work" args
+    read -r -a args < "${work}/policy.args"
+    docker run -d --name mlab-policy --network container:mlab-postfix \
+        --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --env-file "${work}/policy.env" -v "${work}/postfix/kernel-maps:/etc/mail-policy:ro" \
+        "$(cat "${work}/policy.image")" "${args[@]}" >/dev/null
+}
+
 lab_up() {
     lab_down
     PODS_CIDR="${PODS_CIDR}" python3 scripts/tests/mail_edge_lab_build.py "${W}/render" "${W}/work"
@@ -108,6 +121,7 @@ lab_up() {
     docker network create --subnet "${PODS_CIDR}" mlab-pods >/dev/null
     docker network create --subnet "${INET_CIDR}" mlab-inet >/dev/null
 
+    docker build -q -t "$(cat "${W}/work/policy.image")" kernel/images/mail-policy >/dev/null
     local work="${W}/work" args
     read -r -a args < "${work}/dovecot.args"
     docker run -d --name mlab-dovecot --network mlab-pods --ip 172.30.0.20 \
@@ -126,6 +140,8 @@ lab_up() {
         -v "${work}/postfix/gentian:/etc/postfix/gentian:ro" -v "${work}/postfix/kernel-maps:/etc/postfix/kernel-maps:ro" \
         -v "${work}/postfix/tenant-keys:/etc/opendkim/tenant-keys:ro" --tmpfs /etc/opendkim/keys \
         "$(cat "${work}/postfix.image")" >/dev/null
+
+    policy_up
 
     # The proxy as its pod runs: an ordinary user, no capability, a read-only
     # root filesystem, the chart's command and the chart's configuration.
@@ -299,6 +315,26 @@ got="$(pod smtp "${EDGE_IN}" 2587 ada@tenant.lab.test victim@outlook.com)"
 check "and through the proxy, where a pod that dialed the public name arrives" "${got}" 'Relay access denied'
 sleep 2
 check "Postfix sees the pod's own address there" "$(postfix_log)" 'postfix/smtpd.*client=[^ ]*\[172\.30\.0\.60\], sasl_method=PLAIN'
+
+echo "(e2) the sending limit per login"
+news() { pod smtp "postfix-dev.${SVC}" 587 news@tenant.lab.test "$1" news@tenant.lab.test news-secret; }
+for n in 1 2 3; do got="$(news "reader${n}@tenant.lab.test")"; done
+check "a login sends up to its limit of recipients in the hour" "${got}" '^accepted: news@tenant.lab.test -> reader3@tenant.lab.test$'
+got="$(news reader4@tenant.lab.test)"
+check "the next message is deferred at DATA, with the reason" "${got}" '^refused at DATA: 450 4\.7\.1 .*The sending limit of this login is reached'
+got="$(out smtp "${EDGE_OUT}" 2587 news@tenant.lab.test reader5@tenant.lab.test news@tenant.lab.test news-secret)"
+check "from another address too: the count is the login's, not the client's" "${got}" '^refused at DATA: 450 4\.7\.1 '
+check "the refusal is logged with the login and its counts" "$(docker logs mlab-policy 2>&1)" 'refused: login=news@tenant.lab.test recipients=1 sent_hour=3 sent_day=3 limit_hour=3 limit_day=5'
+got="$(pod smtp "postfix-dev.${SVC}" 587 ada@tenant.lab.test bob@tenant.lab.test smtp-tenant smtp-secret)"
+check "another login is not held to it" "${got}" '^accepted: ada@tenant.lab.test -> bob@tenant.lab.test$'
+got="$(out smtp "${EDGE_OUT}" 2525 someone@gmail.com ada@tenant.lab.test)"
+check "nor is mail from outside, which signs in as nobody" "${got}" '^accepted: someone@gmail.com -> ada@tenant.lab.test$'
+docker stop mlab-policy >/dev/null
+got="$(pod smtp "postfix-dev.${SVC}" 587 ada@tenant.lab.test bob@tenant.lab.test smtp-tenant smtp-secret)"
+check "while the policy container does not answer, a message is deferred, not let through" "${got}" '^refused at DATA: 451 4\.3\.5 '
+docker start mlab-policy >/dev/null; sleep 2
+got="$(pod smtp "postfix-dev.${SVC}" 587 ada@tenant.lab.test bob@tenant.lab.test smtp-tenant smtp-secret)"
+check "and accepted again once it does" "${got}" '^accepted: ada@tenant.lab.test -> bob@tenant.lab.test$'
 
 echo "(f) the limits per client address"
 sleep 45   # let the connections of (a) to (e) leave the one-minute window

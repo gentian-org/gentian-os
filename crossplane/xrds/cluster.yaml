@@ -1531,6 +1531,39 @@ spec:
                         imaps:
                           type: boolean
                           description: Port 993, where mail clients read.
+                    sendingLimit:
+                      type: object
+                      description: >
+                        How much a login may send when serviceMode is
+                        internal. Every login may send to 500 recipients in
+                        an hour and 2000 in a day; a message past either is
+                        deferred until the window has room. A login is what a
+                        client signs in with at submission: a person's
+                        address, a realm's sender, or smtp-<tenant>, which a
+                        tenant's apps share.
+                      properties:
+                        logins:
+                          type: array
+                          description: >-
+                            The logins with limits of their own, for one that
+                            sends a newsletter.
+                          items:
+                            type: object
+                            required: [login, hour, day]
+                            properties:
+                              login:
+                                type: string
+                                maxLength: 320
+                                pattern: '^[^\s#]\S*$'
+                                description: The login, as the client gives it.
+                              hour:
+                                type: integer
+                                minimum: 0
+                                description: Recipients in an hour; 0 is no limit.
+                              day:
+                                type: integer
+                                minimum: 0
+                                description: Recipients in a day; 0 is no limit.
 
             status:
               type: object

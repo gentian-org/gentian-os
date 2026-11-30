@@ -40,6 +40,9 @@ for k, v in {'virtual_mailbox_domains': doms + removed, 'sender_access': doms,
              # Who may send as which address (mail_sender_owners.go): the
              # realms own the kernel domain's noreply@, a person their own
              # address, the tenant's apps the tenant's domain.
+             # A login with a sending limit of its own, as the operator
+             # writes it from the claim (mail.sendingLimit.logins).
+             'sending_limits': 'news@tenant.lab.test 3 5\n',
              'sender_login': '/^noreply@lab\\.test$/ noreply@lab.test,noreply@tenant.lab.test\n'
                              '/^([^@]+)@lab\\.test$/ ${1}@lab.test,${1}@tenant.lab.test\n'
                              '/^([^@]+)@tenant\\.lab\\.test$/ ${1}@tenant.lab.test,smtp-tenant\n'}.items():
@@ -60,6 +63,8 @@ def passwd(app, tenant, user, pw):
 passwd('nextcloud-mail', 'tenant', 'ada@tenant.lab.test', 'imap-secret')
 passwd('tenant-apps', 'tenant', 'smtp-tenant', 'smtp-secret')
 passwd('keycloak-smtp', 'tenant', 'noreply@tenant.lab.test', 'realm-secret')
+# A login with a sending limit of its own (sendingLimit.logins).
+passwd('newsletter', 'tenant', 'news@tenant.lab.test', 'news-secret')
 # The edge: the chart's haproxy.cfg.
 d = out/'edge'; d.mkdir(exist_ok=True)
 (d/'haproxy.cfg').write_text(cm(ed, 'mail-edge-dev-config')['haproxy.cfg'])
@@ -67,5 +72,10 @@ dep = next(x for x in ed if x['kind']=='Deployment')['spec']['template']['spec']
 (out/'edge.image').write_text(dep['image']); (out/'edge.args').write_text(' '.join(dep['command']+dep['args']) + '\n')
 sts = next(x for x in up if x['kind']=='StatefulSet')['spec']['template']['spec']['containers'][0]
 (out/'postfix.image').write_text(sts['image'])
+# The container Postfix asks about a login's sending limit, as the upstream
+# chart renders it into the same Pod, and the file of limits it reads.
+pol = next(c for c in next(x for x in up if x['kind']=='StatefulSet')['spec']['template']['spec']['containers'] if c['name']=='sending-limit')
+(out/'policy.image').write_text(pol['image']); (out/'policy.args').write_text(' '.join(pol['args']) + '\n')
+(out/'policy.env').write_text(''.join(f"{e['name']}={e['value']}\n" for e in pol['env']))
 ddep = next(x for x in dv if x['kind']=='Deployment')['spec']['template']['spec']['containers'][0]
 (out/'dovecot.image').write_text(ddep['image']); (out/'dovecot.args').write_text(' '.join(ddep['command']+ddep['args']) + '\n')

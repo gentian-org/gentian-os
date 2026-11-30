@@ -50,10 +50,15 @@ const (
 	// Where mail is read on a cluster whose mail is on a server outside it
 	// (spec.mail.imap, mail.serviceMode external). No environment fallback:
 	// a cluster that names none hands its apps none.
-	clusterConfigMailIMAPHostKey = "mail.imapHost"
-	clusterConfigMailIMAPPortKey = "mail.imapPort"
-	clusterConfigSecretModeKey   = "secretMode"
-	clusterConfigMainAddressKey  = "mainAddress.tenant"
+	// The logins with a sending limit of their own
+	// (spec.mail.sendingLimit.logins), as "login hour day" lines; read on
+	// every sync of the mail maps. No environment fallback: a cluster whose
+	// claim names none gives every login the default.
+	clusterConfigMailSendingLimitsKey = "mail.sendingLimits"
+	clusterConfigMailIMAPHostKey      = "mail.imapHost"
+	clusterConfigMailIMAPPortKey      = "mail.imapPort"
+	clusterConfigSecretModeKey        = "secretMode"
+	clusterConfigMainAddressKey       = "mainAddress.tenant"
 	// The tenant whose people also have the cluster's domain as their mail
 	// domain (spec.mainAddress.mailTenant); read on every sync of the mail
 	// maps, not at start.
