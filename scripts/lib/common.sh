@@ -3088,12 +3088,13 @@ _verify_gentian_os_ref_exists() {
 # gentian_os_build_images — the images CI builds from one gentian-os commit
 # (.github/workflows/ci.yaml: the docker job's gentian-os, the images job's
 # matrix), one per line. A run pins the operator chart's and storage-tools to
-# the operator's tag; the identity appset names keycloak-event-listener by the
-# hash of its sources (scripts/tools/listener-tag.sh). They are published by
+# the operator's tag; keycloak-event-listener and mail-policy are named by the
+# hash of their sources (scripts/tools/listener-tag.sh, mail-policy-tag.sh).
+# They are published by
 # separate jobs, so one can be missing while the operator's exists.
 # scripts/tests/test-build-images.sh keeps the list in step with both.
 gentian_os_build_images() {
-    printf '%s\n' gentian-os keycloak-event-listener storage-tools
+    printf '%s\n' gentian-os keycloak-event-listener mail-policy storage-tools
 }
 
 # check_build_images VALUES_FILE TAG... — every image of gentian_os_build_images
@@ -3104,12 +3105,17 @@ gentian_os_build_images() {
 # does not. A run that checked the operator's alone moved Keycloak to a listener
 # image that was never published, and nobody could sign in.
 check_build_images() {
-    local values="$1" t want img seen=" " asked=" " rc=0 listener
+    local values="$1" t want img seen=" " asked=" " rc=0 listener policy
     shift
     # The listener is named by its sources, not by the operator's tag: one
     # tag for every TAG given, asked for once.
     listener="$(bash "${SCRIPT_DIR}/scripts/tools/listener-tag.sh" "${SCRIPT_DIR}")" || {
         error "  Could not work out the Keycloak event listener's tag from ${SCRIPT_DIR}."
+        return 1
+    }
+    # So is the mail policy image.
+    policy="$(bash "${SCRIPT_DIR}/scripts/tools/mail-policy-tag.sh" "${SCRIPT_DIR}")" || {
+        error "  Could not work out the mail policy image's tag from ${SCRIPT_DIR}."
         return 1
     }
     for t in "$@"; do
@@ -3118,6 +3124,7 @@ check_build_images() {
         while IFS= read -r img; do
             want="${t}"
             [[ "${img}" == "keycloak-event-listener" ]] && want="${listener}"
+            [[ "${img}" == "mail-policy" ]] && want="${policy}"
             [[ "${asked}" != *" ${img}:${want} "* ]] || continue
             asked+="${img}:${want} "
             if validate_image_tag "ghcr.io/gentian-org/${img}" "${want}"; then

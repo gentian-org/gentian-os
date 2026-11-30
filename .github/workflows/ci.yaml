@@ -603,6 +603,15 @@ jobs:
             context: kernel/images/storage-tools
             release-tag: ""
             content-tag: ""
+          # What Postfix asks about a login's sending limit: one static
+          # binary, whose tests run in its build. Named by the hash of its
+          # sources like the listener, so a build that leaves it alone
+          # leaves Postfix's pod alone.
+          - title: Mail policy image
+            image: mail-policy
+            context: kernel/images/mail-policy
+            release-tag: ""
+            content-tag: scripts/tools/mail-policy-tag.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
