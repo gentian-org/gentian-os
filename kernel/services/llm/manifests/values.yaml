@@ -64,6 +64,14 @@ spec:
 #   docker buildx imagetools inspect ghcr.io/berriai/litellm:<tag>
 gateway:
   image: ghcr.io/berriai/litellm:v1.104.2@sha256:3d88bd757134a00e8c00237b85a021ab1f6d54abb9c1df750f411dbe7256a500
+  # What each replica asks the scheduler to set aside: a replica holds about
+  # 550Mi with nothing calling it. Without a request the scheduler counts it
+  # as nothing and can fill the node it runs on. No limit: what it holds
+  # grows with the calls in flight.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 640Mi
 
 # The gateway's shared counters (llm-cache in templates/llm-services.yaml):
 # rate limits, budgets and router state for every replica of the gateway.

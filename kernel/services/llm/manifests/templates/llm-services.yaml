@@ -120,6 +120,8 @@ spec:
       containers:
       - name: litellm
         image: {{ .Values.gateway.image }}
+        resources:
+          {{- toYaml .Values.gateway.resources | nindent 10 }}
         securityContext:
           allowPrivilegeEscalation: false
         # A provider's token reaches the gateway as an environment variable,
