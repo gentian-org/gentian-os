@@ -16,6 +16,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // The logins the claim gives a sending limit of their own reach the file the
@@ -41,6 +42,28 @@ func TestSendingLimitsFromTheClaim(t *testing.T) {
 	got, written := w.postfixMaps()[postfixSendingLimitsKey]
 	if !written || got != "" {
 		t.Fatalf("sending_limits = %q (written: %v), want the key there and empty: the login has the default again", got, written)
+	}
+}
+
+// A ConfigMap written before the key existed gets it, empty, although every
+// other value in it is already as wanted.
+func TestSendingLimitsAddedToAnOlderConfigMap(t *testing.T) {
+	w := newMailboxWorld(t, mailRegistry(map[string]string{kernelMailRegistryKey: "k.example"}))
+	w.postfixMaps()
+
+	maps := &corev1.ConfigMap{}
+	key := types.NamespacedName{Name: postfixVirtualMailboxMapsConfigMap, Namespace: postfixNamespace}
+	if err := w.c.Get(context.Background(), key, maps); err != nil {
+		t.Fatal(err)
+	}
+	delete(maps.Data, postfixSendingLimitsKey)
+	if err := w.c.Update(context.Background(), maps); err != nil {
+		t.Fatal(err)
+	}
+
+	got, written := w.postfixMaps()[postfixSendingLimitsKey]
+	if !written || got != "" {
+		t.Fatalf("sending_limits = %q (written: %v), want the key added and empty", got, written)
 	}
 }
 

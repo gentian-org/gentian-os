@@ -1065,9 +1065,11 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 	if err != nil {
 		return err
 	}
+	// A missing key is a change even when its value is empty: read as "", it
+	// would otherwise match an empty value and never be written.
 	unchanged := true
 	for k, v := range desired {
-		if maps.Data[k] != v {
+		if cur, ok := maps.Data[k]; !ok || cur != v {
 			unchanged = false
 			break
 		}
