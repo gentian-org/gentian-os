@@ -109,6 +109,10 @@ const (
 	// buries the two addresses a person must actually read. It needs a parser,
 	// not an alias.
 	postfixVirtualAliasKey = "virtual_alias"
+	// The logins with a sending limit of their own, for the container beside
+	// Postfix that counts what a login sends (kernel/images/mail-policy). It
+	// mounts this ConfigMap and reads the file again when it changes.
+	postfixSendingLimitsKey = "sending_limits"
 )
 
 // roleAliasLocalParts are the local parts rewritten to the cluster's admin
@@ -1018,6 +1022,9 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		postfixSenderAccessKey:          desiredDomains,
 		postfixAllowedSenderDomainsKey:  desiredAllowed,
 		postfixVirtualAliasKey:          aliasFile.String(),
+		// As the claim has it; the key is always there, so a login taken
+		// off the claim loses its own limit.
+		postfixSendingLimitsKey: clusterConfigValueOr(ctx, r.Client, clusterConfigMailSendingLimitsKey, ""),
 	}
 
 	// Who may relay without authenticating, derived from the cluster rather than

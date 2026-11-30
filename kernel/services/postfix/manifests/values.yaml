@@ -131,6 +131,25 @@ egressNodeLabel: gentianos.io/mail-egress
 # the usual case), and there it is loopback only.
 trustedNetworks: "127.0.0.0/8"
 
+# How many recipients one login may send to, in an hour and in a day; 0 is
+# no limit for that window. A login is what a client signs in with at
+# submission: a person, a realm's sender, or the login a tenant's apps share.
+# The limit bounds what a password in the wrong hands can send before anyone
+# notices, and with it the damage to the addresses this cluster sends from.
+#
+# Counted per message at DATA by the container `sending-limit` in Postfix's
+# Pod (kernel/images/mail-policy), which answers 450 once a limit is reached,
+# so a client that queues tries again later. These are the limits of every
+# login the Cluster claim does not name; a login that sends a newsletter is
+# given its own there (mail.sendingLimit.logins).
+sendingLimit:
+  hour: 500
+  day: 2000
+  # Named by the hash of its sources (scripts/tools/mail-policy-tag.sh), so a
+  # build that leaves them alone leaves Postfix's Pod alone.
+  image: ghcr.io/gentian-org/mail-policy:src-b050569a2b20
+  port: 10031
+
 # TLS.
 #
 # The certificate is NOT issued here. It is the cluster's existing wildcard —

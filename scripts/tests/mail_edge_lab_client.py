@@ -19,6 +19,8 @@ def smtp(host, port, sender, rcpt, user=None, pw=None, starttls=True):
         print("accepted:", sender, "->", rcpt)
     except smtplib.SMTPRecipientsRefused as e:
         print("refused:", {k: (v[0], v[1].decode()) for k, v in e.recipients.items()})
+    except smtplib.SMTPDataError as e:
+        print("refused at DATA:", e.smtp_code, e.smtp_error.decode())
     s.quit()
 
 def imaps(host, port, user, pw):

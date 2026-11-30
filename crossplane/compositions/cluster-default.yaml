@@ -1650,6 +1650,14 @@ spec:
                     # declare mail.imap. A string, as every value of a ConfigMap is.
                     mail.imapHost: {{ dig "mail" "imap" "host" "" $spec | quote }}
                     mail.imapPort: {{ dig "mail" "imap" "port" "" $spec | toString | quote }}
+                    # The logins with a sending limit of their own, one
+                    # "login hour day" per line: the file the container beside
+                    # Postfix reads, which the operator writes beside the maps.
+                    {{- $sendingLimits := "" }}
+                    {{- range (dig "mail" "sendingLimit" "logins" list $spec) }}
+                    {{- $sendingLimits = printf "%s%s %d %d\n" $sendingLimits .login (int .hour) (int .day) }}
+                    {{- end }}
+                    mail.sendingLimits: {{ $sendingLimits | quote }}
                     node.ip: {{ default "" (dig "nodeIp" "" $spec) | quote }}
                     # Keycloak's in-cluster base URL, /auth included. The broker IdP
                     # fetches token, JWKS and userinfo over it so the code exchange stays

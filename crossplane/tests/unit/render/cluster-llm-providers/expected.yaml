@@ -375,6 +375,7 @@ spec:
         mail.egressHost: ""
         mail.imapHost: ""
         mail.imapPort: ""
+        mail.sendingLimits: ""
         mail.serviceMode: ""
         mail.smtpHost: ""
         mainAddress.mailTenant: ""

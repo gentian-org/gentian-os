@@ -135,6 +135,7 @@ spec:
         mail.egressHost: ""
         mail.imapHost: imap.example.net
         mail.imapPort: "993"
+        mail.sendingLimits: ""
         mail.serviceMode: external
         mail.smtpHost: smtp.example.net
         mainAddress.mailTenant: ""

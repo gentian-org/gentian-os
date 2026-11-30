@@ -8,7 +8,9 @@
 # build that leaves it alone leaves Postfix's pod alone -- no restart, and no
 # wait on an image a failed build never published.
 #
-# CI builds this tag once (.github/workflows/ci.yaml).
+# The Postfix chart names this tag (kernel/services/postfix/manifests/values.yaml,
+# held by lint-mail-policy-tag), CI builds it once (.github/workflows/ci.yaml),
+# and the installer's pre-flight asks for it (check_build_images).
 # =============================================================================
 set -euo pipefail
 

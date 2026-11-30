@@ -156,9 +156,48 @@ platforms all work this way. What *is* per-tenant is SPF, DKIM and DMARC, and
 DMARC alignment compares the From: domain against the DKIM signing domain and
 the envelope sender — the PTR takes no part in it.
 
-So multi-tenant sending is sound, but the reputation is collective. The
-mitigations are per-tenant outbound rate limits, bounce and complaint
-monitoring, and a dedicated IP for any tenant whose volume justifies one.
+So multi-tenant sending is sound, but the reputation is collective. What
+bounds the damage one sender can do is the sending limit below; beyond it the
+mitigations are bounce and complaint monitoring, and a dedicated IP for any
+tenant whose volume justifies one.
+
+### Sending limit per login
+
+Every login may send to 500 recipients in an hour and 2000 in a day. A login
+is what a client signs in with at submission: a person's address, a realm's
+sender, or `smtp-<tenant>`, which a tenant's apps share. The limit is on the
+login and not on the client's address, because whoever holds a password sends
+from wherever they like.
+
+Postfix asks at DATA, where it knows how many recipients it accepted for the
+message, on every listener. The container `sending-limit` in its pod
+(`kernel/images/mail-policy`) counts recipients per login and answers:
+
+| Case | Answer |
+|---|---|
+| The client did not sign in | Not counted: the mail is for a domain this cluster hosts |
+| The message stays within both limits | Accepted and counted |
+| The message would pass a limit | `450 4.7.1`, not counted; a client that queues tries again later |
+| The container does not answer | `451 4.3.5`: Postfix defers the message, so nothing goes out uncounted |
+
+A refusal is logged by the container with the login, its counts and the
+client's address. The counts are in memory, so a restart of Postfix's pod
+starts them at nothing.
+
+A login that sends more, a newsletter for instance, is given limits of its own
+on the Cluster claim; 0 is no limit for that window:
+
+```yaml
+mail:
+  sendingLimit:
+    logins:
+      - login: news@acme.example
+        hour: 5000
+        day: 50000
+```
+
+The operator writes these beside Postfix's maps and the container reads them
+again when they change, without a restart.
 
 ## 5. Provisioning Flow (selfhosted mode)
 
@@ -197,7 +236,7 @@ mail, and who reads it:
 
 | Object | Namespace | Read by |
 |---|---|---|
-| ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks of the cluster's own pods (exempt from the limits per client address; no address may relay). The mount is required |
+| ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks of the cluster's own pods (exempt from the limits per client address; no address may relay), and the logins with a sending limit of their own, which the container beside Postfix reads. The mount is required |
 | Secret `postfix-dkim-tenants` | `system-mail` | Postfix's pod mounts the signing keys and tables |
 | Secret `dovecot-app-passwords` | `system-mail` | Dovecot's pod mounts the passwd-files: app passwords and every submission credential |
 | Secret `dovecot-realm-auth` | `system-mail` | Dovecot's pod mounts the per-realm token settings |
@@ -870,7 +909,9 @@ STARTTLS, authenticated submission on 587 and IMAPS on 993 through the proxy,
 each logged by the server with the client's address; a relay refused to that
 same client; a removed person's address refused as an unknown recipient while
 the rest of its domain is accepted; the header ports refusing a connection
-without a header; the pods' listeners unchanged; both limits; and the load-balancer setting.
+without a header; the pods' listeners unchanged; the sending limit per login,
+across client addresses and with the policy container stopped; both limits per
+client address; and the load-balancer setting.
 
 ---
 
