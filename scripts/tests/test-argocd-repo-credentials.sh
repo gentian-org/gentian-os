@@ -77,9 +77,12 @@ case "${verb}:${kind}" in
         # The claim's composite, whose name the Argo CD Secret is made from.
         [[ "${jsonpath}" == "{.spec.resourceRef.name}" ]] && cat "${STATE}/claims/${name}"
         exit 0 ;;
-    get:crd|get:deployment|get:configmap|get:clusterrolebinding)
+    get:crd|get:deployment|get:statefulset|get:configmap|get:clusterrolebinding)
         [[ "${ARGOCD_INSTALLED:-0}" == "1" ]] || exit 1
         case "${jsonpath}" in
+            # The requests check() compares with the step's own: an installed
+            # Argo CD carrying them.
+            *requests*memory*) [[ "${kind}" == "statefulset" ]] && printf '1Gi' || printf '256Mi' ;;
             *server*insecure*) printf 'false' ;;
             *diff*server*side*) printf 'true' ;;
             *hard*reconciliation*) printf '15m' ;;

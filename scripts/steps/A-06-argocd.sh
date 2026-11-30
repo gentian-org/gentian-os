@@ -19,6 +19,23 @@ _argocd_ns() { ns_kernel gitops; }
 # timeout.hard.reconciliation; see _a06_install).
 _A06_HARD_RECONCILIATION="15m"
 
+# What the application controller and the repo server ask the scheduler to
+# set aside. The upstream manifests give neither a request, so the scheduler
+# counted the controller, which holds over a gigabyte, as nothing. Requests
+# only: the controller's peak is a sync of everything at once, and a kill
+# there stops every Application where it stands.
+_A06_CONTROLLER_REQUESTS="cpu=250m,memory=1Gi"
+_A06_CONTROLLER_MEMORY="1Gi"
+_A06_REPO_SERVER_REQUESTS="cpu=50m,memory=256Mi"
+_A06_REPO_SERVER_MEMORY="256Mi"
+
+# _a06_requests_current -- both carry the requests above.
+_a06_requests_current() {
+    local ns; ns="$(_argocd_ns)"
+    [[ "$(kubectl get statefulset argocd-application-controller -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${_A06_CONTROLLER_MEMORY}" ]] &&
+        [[ "$(kubectl get deployment argocd-repo-server -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${_A06_REPO_SERVER_MEMORY}" ]]
+}
+
 check() {
     local ns; ns="$(_argocd_ns)"
     kubectl get crd applicationsets.argoproj.io >/dev/null 2>&1 &&
@@ -49,6 +66,8 @@ check() {
         # since the manifests carry no release record; the updater's by its
         # Helm release, like every other pinned chart.
         _a06_versions_current &&
+        # And the requests: see _A06_CONTROLLER_REQUESTS.
+        _a06_requests_current &&
         _a06_repo_credentials_ok
 }
 
@@ -156,6 +175,11 @@ _a06_install() {
     # controller reads the key at start, and is restarted below.
     kubectl patch configmap argocd-cm -n "${ns}" --type merge \
         -p "{\"data\":{\"timeout.hard.reconciliation\":\"${_A06_HARD_RECONCILIATION}\"}}" >/dev/null
+    # Before the restarts below, so each of the two rolls once.
+    kubectl set resources statefulset argocd-application-controller -n "${ns}" \
+        --requests="${_A06_CONTROLLER_REQUESTS}" >/dev/null
+    kubectl set resources deployment argocd-repo-server -n "${ns}" \
+        --requests="${_A06_REPO_SERVER_REQUESTS}" >/dev/null
     kubectl rollout restart deployment argocd-server argocd-repo-server -n "${ns}" >/dev/null
     # The application controller is what diffs, and reads its parameters at start.
     kubectl rollout restart statefulset argocd-application-controller -n "${ns}" >/dev/null

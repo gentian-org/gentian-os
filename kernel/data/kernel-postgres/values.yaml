@@ -2,6 +2,13 @@ instances: 1
 storageClass: ""
 storageSize: 10Gi
 
+# What the server asks the scheduler to set aside: it holds 170 to 260Mi.
+# No limit: a kill here is sign-in and authorization gone at once.
+resources:
+  requests:
+    cpu: 50m
+    memory: 320Mi
+
 # The kernel's own databases: one role and one database per service, the
 # role's password read from the vault by ESO (the path the seed writes) and
 # kept equal to the Secret by CNPG. Kernel data lives here and nowhere else;

@@ -9,6 +9,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   instances: {{ .Values.instances }}
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
   storage:
     size: {{ .Values.storageSize }}
     {{- if .Values.storageClass }}
