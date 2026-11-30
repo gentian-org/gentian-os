@@ -78,6 +78,12 @@ if [[ "$(grep -c "asked ghcr.io/gentian-org/keycloak-event-listener:${listener}"
 else
     bad "the listener is asked for once, whatever the tags" "${out}"
 fi
+policy="$(bash scripts/tools/mail-policy-tag.sh)"
+if [[ "${policy}" =~ ^src-[0-9a-f]{12}$ && "$(grep -c "asked ghcr.io/gentian-org/mail-policy:${policy}" <<<"${out}")" == 1 ]]; then
+    ok "the mail policy image is asked for once too, at the hash of its sources"
+else
+    bad "the mail policy image is asked for once too, at the hash of its sources" "${policy} ${out}"
+fi
 check "the storage tools image is asked for too" '[[ "${out}" == *"asked ghcr.io/gentian-org/storage-tools:develop-abc1234"* ]]' "${out}"
 if [[ "$(grep -c 'asked ghcr.io/gentian-org/gentian-os:develop-abc1234' <<<"${out}")" == 1 ]]; then
     ok "a tag given twice is checked once"
