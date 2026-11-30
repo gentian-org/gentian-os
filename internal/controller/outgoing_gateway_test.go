@@ -19,6 +19,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -218,6 +219,48 @@ func TestAnObjectOfAnotherOwnerIsNotTaken(t *testing.T) {
 	}
 	if got.Spec.Selector["app"] != "theirs" || len(got.Spec.Ports) != 0 {
 		t.Errorf("another owner's Service was changed: %+v", got.Spec)
+	}
+}
+
+// The slice Kubernetes makes for a host's Service carries the Service's
+// labels, this reconciler's among them. It holds the gateway pods' addresses
+// and is left where it is; a slice of this reconciler's own that is no
+// longer wanted goes.
+func TestTheSliceKubernetesMakesForAHostsServiceIsKept(t *testing.T) {
+	ctx := context.Background()
+	edge := layout.Namespace(layout.Edge)
+	service := egress.ServiceName("graph.microsoft.com")
+	labels := func(more map[string]string) map[string]string {
+		out := map[string]string{egress.ManagedLabel: "true", discoveryv1.LabelServiceName: service}
+		for k, v := range more {
+			out[k] = v
+		}
+		return out
+	}
+	kubernetes := &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: edge, Name: service + "-x7k2p",
+			Labels: labels(map[string]string{discoveryv1.LabelManagedBy: "endpointslice-controller.k8s.io"}),
+		},
+		AddressType: discoveryv1.AddressTypeIPv4,
+		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"10.0.0.7"}}},
+	}
+	stale := &discoveryv1.EndpointSlice{
+		ObjectMeta:  metav1.ObjectMeta{Namespace: edge, Name: "out-0000000000-host", Labels: labels(nil)},
+		AddressType: discoveryv1.AddressTypeFQDN,
+		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"gone.example.com"}}},
+	}
+	c := fake.NewClientBuilder().WithScheme(outgoingScheme()).
+		WithObjects(outgoingClass(), kubernetes, stale, componentWithHosts("tenant-acme", "odoo", "graph.microsoft.com")).
+		WithStatusSubresource(&gentianov1alpha1.Component{}).Build()
+	if _, err := (&OutgoingGatewayReconciler{Client: c}).Reconcile(ctx, reconcile.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(kubernetes), &discoveryv1.EndpointSlice{}); err != nil {
+		t.Errorf("the slice Kubernetes made for the host's Service: %v", err)
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(stale), &discoveryv1.EndpointSlice{}); !apierrors.IsNotFound(err) {
+		t.Errorf("a slice of this reconciler's that no host wants was kept: %v", err)
 	}
 }
 
