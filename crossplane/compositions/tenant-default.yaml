@@ -3939,7 +3939,9 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-exec-{{ $auth }}
               name: {{ $tenant }}-registration-exec-{{ $auth }}
             spec:
-              deletionPolicy: Orphan
+              {{- /* A step that is there only while the tenant asks for it is
+                   deleted with the ask, or the realm keeps it in the form. */}}
+              deletionPolicy: {{ ternary "Delete" "Orphan" (eq $auth "gentian-consents") }}
               forProvider:
                 realmId: {{ $realm }}
                 parentFlowAlias: gentian-registration-form
@@ -3958,7 +3960,7 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-config-gentian-consents
               name: {{ $tenant }}-registration-config-gentian-consents
             spec:
-              deletionPolicy: Orphan
+              deletionPolicy: Delete
               forProvider:
                 realmId: {{ $realm }}
                 executionIdRef:

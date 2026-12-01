@@ -1641,7 +1641,7 @@ metadata:
     name: render-fixture
     uid: ""
 spec:
-  deletionPolicy: Orphan
+  deletionPolicy: Delete
   forProvider:
     alias: gentian-consents
     config:
@@ -1669,7 +1669,7 @@ metadata:
     name: render-fixture
     uid: ""
 spec:
-  deletionPolicy: Orphan
+  deletionPolicy: Delete
   forProvider:
     authenticator: gentian-consents
     parentFlowAlias: gentian-registration-form
