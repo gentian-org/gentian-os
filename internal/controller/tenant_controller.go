@@ -1279,6 +1279,11 @@ func (r *TenantReconciler) buildXTenant(ctx context.Context, tenant *gentianov1a
 		if tenant.Spec.SignUp.PasswordByLink {
 			signUp["passwordByLink"] = true
 		}
+		// A tenant that queues or approves holds waiting accounts on a page
+		// of their own: the realm needs the action and the attribute.
+		if tenant.SignUpAdmission() != gentianov1alpha1.SignUpAdmissionOpen {
+			signUp["waiting"] = true
+		}
 		spec["signUp"] = signUp
 	}
 	// The same: only where there is one, so a tenant without composes as it

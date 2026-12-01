@@ -158,6 +158,7 @@ spec:
             {{- $consents := dig "signUp" "consents" "" $spec }}
             {{- $consentIds := dig "signUp" "consentIds" list $spec }}
             {{- $passwordByLink := dig "signUp" "passwordByLink" false $spec }}
+            {{- $waiting := dig "signUp" "waiting" false $spec }}
             {{- $provList  := dig "provisioningJobs" list $extraRes }}
             {{- $provCM    := ternary (index $provList 0) dict (gt (len $provList) 0) }}
             {{- $jobsJSON  := dig "data" "jobs.json" "[]" $provCM }}
@@ -2956,6 +2957,16 @@ spec:
                   {{- /* A consent given at sign-up (spec.signUp.consents):
                        version and time, written by the registration flow.
                        Administrators alone see and change it. */}}
+                  {{- /* A waiting account's page, one text per language as
+                       JSON, written by the operator. */}}
+                  {{- if $waiting }}
+                  - name: gentianWaiting
+                    displayName: Waiting page
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
+                  {{- end }}
                   {{- range $id := $consentIds }}
                   {{- if regexMatch "^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$" (toString $id) }}
                   - name: gentianConsent.{{ $id }}
@@ -4008,6 +4019,29 @@ spec:
                 enabled: true
                 defaultAction: false
                 priority: 1000
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- if $waiting }}
+            {{- /* The page a queued or pending account stops on at every
+                 sign-in, until the operator lets it in and takes the action
+                 off. */}}
+            ---
+            apiVersion: realm.keycloak.crossplane.io/v1alpha1
+            kind: RequiredAction
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-required-action-gentian-waiting
+              name: {{ $tenant }}-required-action-gentian-waiting
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-waiting
+                name: "Waiting to come in"
+                enabled: true
+                defaultAction: false
+                priority: 1001
               providerConfigRef:
                 name: keycloak
             {{- end }}

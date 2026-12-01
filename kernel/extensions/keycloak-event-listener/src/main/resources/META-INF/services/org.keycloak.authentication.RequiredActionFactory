@@ -1,1 +1,2 @@
 io.gentianos.keycloak.passwordbylink.SignInAfterLinkFactory
+io.gentianos.keycloak.waiting.WaitingRequiredActionFactory

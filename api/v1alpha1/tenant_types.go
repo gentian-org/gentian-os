@@ -87,6 +87,30 @@ type TenantSignUp struct {
 	// with Enabled.
 	// +optional
 	Notify *TenantSignUpNotify `json:"notify,omitempty"`
+	// Admission is how a confirmed account comes in: open (the default)
+	// gives it Positions at once; capped gives them while fewer than Seats
+	// accounts hold them and puts the rest in a queue that gets its seats
+	// at the nightly removal (Expiry); approval leaves it pending until an
+	// administrator of the tenant approves or refuses it. A queued or
+	// pending account holds no position, signs in to a page that says why
+	// (Texts), and is not removed at night. Only with Enabled.
+	// +optional
+	// +kubebuilder:validation:Enum=open;capped;approval
+	Admission string `json:"admission,omitempty"`
+	// Seats is how many accounts made on the registration page hold
+	// Positions at once in capped admission.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100000
+	Seats int32 `json:"seats,omitempty"`
+	// Approval is who is asked in approval admission.
+	// +optional
+	Approval *TenantSignUpApproval `json:"approval,omitempty"`
+	// Texts are the tenant's wording of the waiting pages and the mails,
+	// per language; the platform's own wording stands in for what is not
+	// set. See TenantSignUpTexts.
+	// +optional
+	Texts *TenantSignUpTexts `json:"texts,omitempty"`
 	// Consents are what a person must agree to before the account is made:
 	// one checkbox each on the registration page, with the tenant's own
 	// text, and the form is refused unless every one is ticked. The account
@@ -106,6 +130,78 @@ type TenantSignUp struct {
 	// with Enabled; off, the form asks for the password as before.
 	// +optional
 	PasswordByLink bool `json:"passwordByLink,omitempty"`
+}
+
+// TenantSignUpApproval is who decides on pending accounts.
+type TenantSignUpApproval struct {
+	// Notify are the addresses mailed for every new pending account. Unset,
+	// the tenant administrator's address (status.adminEmail).
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=254
+	// +kubebuilder:validation:items:Pattern=`^[^@\s]+@[^@\s]+$`
+	Notify []string `json:"notify,omitempty"`
+}
+
+// TenantSignUpTexts are a sign-up tenant's own wording, per language (en,
+// de, ...). Placeholders are filled in: {position} the place in the queue,
+// counted with the seats (the first queued account of a tenant with 50
+// seats is 51); {date} and {time} when that place gets its seat, in the
+// tenant's time zone; {address} the account's address; {link} the
+// tenant's desktop, or for the approver, where accounts are decided.
+type TenantSignUpTexts struct {
+	// Queued is the page a queued account signs in to.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Queued map[string]string `json:"queued,omitempty"`
+	// SeatReady is the mail a queued account gets with its seat.
+	// +optional
+	SeatReady *TenantSignUpMail `json:"seatReady,omitempty"`
+	// Pending is the page an account waiting for approval signs in to.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Pending map[string]string `json:"pending,omitempty"`
+	// ToApprover is the mail to Approval.Notify for a new pending account.
+	// +optional
+	ToApprover *TenantSignUpMail `json:"toApprover,omitempty"`
+	// Approved is the mail an approved account gets.
+	// +optional
+	Approved *TenantSignUpMail `json:"approved,omitempty"`
+}
+
+// TenantSignUpMail is one mail's subject and body, per language.
+type TenantSignUpMail struct {
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Subject map[string]string `json:"subject,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Body map[string]string `json:"body,omitempty"`
+}
+
+// The admission modes of spec.signUp.admission.
+const (
+	SignUpAdmissionOpen     = "open"
+	SignUpAdmissionCapped   = "capped"
+	SignUpAdmissionApproval = "approval"
+)
+
+// SignUpAdmission is how a confirmed account comes in: open, capped or
+// approval; open for a tenant that does not say, and for capped without
+// seats.
+func (t *Tenant) SignUpAdmission() string {
+	if !t.SignUpEnabled() {
+		return SignUpAdmissionOpen
+	}
+	switch t.Spec.SignUp.Admission {
+	case SignUpAdmissionCapped:
+		if t.Spec.SignUp.Seats > 0 {
+			return SignUpAdmissionCapped
+		}
+	case SignUpAdmissionApproval:
+		return SignUpAdmissionApproval
+	}
+	return SignUpAdmissionOpen
 }
 
 // TenantSignUpNotify is the component told of confirmed sign-ups.

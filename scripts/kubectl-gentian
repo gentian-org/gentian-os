@@ -42,6 +42,9 @@
 #                                                             selfhosted, external, transport-only, disabled
 #   kubectl gentian tenants hibernate <name>                   put it to sleep: it runs nothing and keeps its data
 #   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it sleeps again by itself
+#   kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
+#                                                             accounts waiting to come in: queued for a seat or pending
+#                                                             approval; approve lets one in, refuse removes it
 #   kubectl gentian tenants save-state <name>                  a tenant whose visitors are removed every night: take a
 #                                                             backup its data is put back to after each removal
 #   kubectl gentian tenants sign-in <name> [--from <tenant> --positions <p>,... | --remove <tenant>]
@@ -1809,6 +1812,38 @@ cmd_tenants_mail_mode() {
 # tenants save-state: the backup a sign-up tenant's data goes back to every
 # night, after its visitors are removed (spec.signUp.expiry). An ordinary
 # backup, marked as the saved state; the newest one counts.
+# tenants sign-ups: the accounts of a sign-up tenant that wait to come in
+# (spec.signUp.admission), and an administrator's decision on one.
+cmd_tenants_sign_ups() {
+    local name="${1:-}" verb="${2:-}" address="${3:-}" answer
+    [[ -n "${name}" ]] || die "usage: kubectl gentian tenants sign-ups <name> [approve|refuse <address>]"
+    _tenant "The tenant" "${name}"
+    need jq
+    _discover
+    case "${verb}" in
+        "")
+            answer="$(_call GET "/v1/tenants/${name}/sign-ups")" || exit 1
+            if [[ "$(printf '%s' "${answer}" | jq '.signUps | length')" == "0" ]]; then
+                echo "No account of ${name} is waiting."
+                return 0
+            fi
+            printf '%s' "${answer}" | jq -r '.signUps[] | [.state, (if .place then "#\(.place)" else "-" end), .address, .signedUpAt, (.seatAt // "-")] | @tsv' |
+                awk 'BEGIN { FS = "\t"; printf "%-8s %-6s %-40s %-21s %s\n", "STATE", "PLACE", "ADDRESS", "SIGNED UP", "SEAT" }
+                     { printf "%-8s %-6s %-40s %-21s %s\n", $1, $2, $3, $4, $5 }'
+            ;;
+        approve|refuse)
+            [[ -n "${address}" && $# -eq 3 ]] || die "usage: kubectl gentian tenants sign-ups <name> ${verb} <address>"
+            answer="$(_call POST "/v1/tenants/${name}/sign-ups/actions/${verb}" "$(jq -nc --arg a "${address}" '{address: $a}')")" || exit 1
+            if [[ "${verb}" == approve ]]; then
+                echo "${address}: approved in ${name}; it holds the sign-up positions now and has been mailed."
+            else
+                echo "${address}: refused in ${name}; the account is removed."
+            fi
+            ;;
+        *) die "usage: kubectl gentian tenants sign-ups <name> [approve|refuse <address>]" ;;
+    esac
+}
+
 cmd_tenants_save_state() {
     local name="${1:-}" answer
     [[ -n "${name}" && $# -eq 1 ]] || die "usage: kubectl gentian tenants save-state <name>"
@@ -3579,11 +3614,12 @@ main() {
                 mail-mode) cmd_tenants_mail_mode "$@" ;;
                 hibernate) cmd_tenants_hibernate "$@" ;;
                 save-state) cmd_tenants_save_state "$@" ;;
+                sign-ups) cmd_tenants_sign_ups "$@" ;;
                 wake) cmd_tenants_wake "$@" ;;
                 partners) cmd_tenants_partners "$@" ;;
                 sign-in) cmd_tenants_sign_in "$@" ;;
                 platform-access) cmd_tenants_platform_access "$@" ;;
-                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|hibernate|wake|save-state|partners|groups|sign-in|platform-access" ;;
+                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|hibernate|wake|save-state|sign-ups|partners|groups|sign-in|platform-access" ;;
             esac
             ;;
         app|apps) cmd_apps "$@" ;;

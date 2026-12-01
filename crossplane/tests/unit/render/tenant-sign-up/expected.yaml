@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 55 more'
+      and 56 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -1923,6 +1923,33 @@ apiVersion: realm.keycloak.crossplane.io/v1alpha1
 kind: RequiredAction
 metadata:
   annotations:
+    crossplane.io/composition-resource-name: keycloak-required-action-gentian-waiting
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-required-action-gentian-waiting
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Delete
+  forProvider:
+    alias: gentian-waiting
+    defaultAction: false
+    enabled: true
+    name: Waiting to come in
+    priority: 1001
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: realm.keycloak.crossplane.io/v1alpha1
+kind: RequiredAction
+metadata:
+  annotations:
     crossplane.io/composition-resource-name: keycloak-required-action-update-profile
   labels:
     crossplane.io/composite: render-fixture
@@ -2086,6 +2113,14 @@ spec:
     - displayName: Second factor required
       multiValued: false
       name: gentianRequiresMFA
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
+    - displayName: Waiting page
+      multiValued: false
+      name: gentianWaiting
       permissions:
       - edit:
         - admin

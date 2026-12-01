@@ -68,6 +68,13 @@ spec:
                         The tenant's consents (spec.signUp.consents) as JSON,
                         written whole into the registration flow's
                         gentian-consents execution.
+                    waiting:
+                      type: boolean
+                      description: >
+                        The tenant queues or approves accounts
+                        (spec.signUp.admission): the realm holds a waiting
+                        account on a page of its own (gentian-waiting) with
+                        the text the operator writes on it (gentianWaiting).
                     passwordByLink:
                       type: boolean
                       description: >

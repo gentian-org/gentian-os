@@ -1000,6 +1000,14 @@ func (s *Server) routes() {
 		s.action("POST /v1/tenants/{t}/actions/backup", "can_administer", tenantObject, s.startBackup)
 		s.action("POST /v1/tenants/{t}/actions/delete-backup", "can_administer", tenantObject, s.deleteBackup)
 
+		// The accounts of a sign-up tenant that wait to come in: queued for
+		// a seat, or pending an administrator's approval (sign_ups.go).
+		// can_administer: approving lets a person into the tenant, refusing
+		// removes their account.
+		s.guarded("GET /v1/tenants/{t}/sign-ups", "can_administer", tenantObject, s.listSignUps)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/approve", "can_administer", tenantObject, s.approveSignUp)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/refuse", "can_administer", tenantObject, s.refuseSignUp)
+
 		// Putting one of the tenant's bundles back into it: one of its own
 		// backups, or a bundle of it uploaded here (restore.go). The data a
 		// restore replaces is what a backup policy exists to keep, so it is
