@@ -93,7 +93,7 @@ func TestATenantsRealmAndLoginDomainComeFromTheCluster(t *testing.T) {
 		"lost":     {Name: "lost", Realm: "lost", LoginDomain: "", AdminRequiresMFA: true},
 	} {
 		got, err := tenants.Tenant(context.Background(), name)
-		if err != nil || got != want {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %+v, %v; want %+v", name, got, err, want)
 		}
 	}

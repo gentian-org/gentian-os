@@ -81,6 +81,12 @@ spec:
                         The registration form asks for the address alone; the
                         realm's mail sets the password and signs the person in
                         (spec.signUp.passwordByLink).
+                    commissionedAccounts:
+                      type: boolean
+                      description: >
+                        Components may make accounts in the realm, each handed
+                        a single-use link that sets the password and signs the
+                        person in (spec.accountCommissioners).
                     consentIds:
                       type: array
                       maxItems: 8

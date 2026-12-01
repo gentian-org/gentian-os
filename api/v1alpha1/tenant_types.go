@@ -696,6 +696,18 @@ type TenantSpec struct {
 	// +kubebuilder:validation:MaxItems=8
 	PartnerCommissioners []TenantComponentRef `json:"partnerCommissioners,omitempty"`
 
+	// AccountCommissioners are the components, of this tenant or another,
+	// that may make an account in this tenant's realm for an address they
+	// vouch for, and are handed a single-use link that sets its password.
+	// The account holds spec.signUp.positions and nothing else. A component
+	// is admitted only when its profile declares
+	// requires.services.accounts.commission as well, and only while the
+	// tenant takes sign-ups and has a realm to itself. Declared by hand in
+	// git; nothing writes it.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	AccountCommissioners []TenantComponentRef `json:"accountCommissioners,omitempty"`
+
 	// Positions are the tenant's own positions, beside the four every
 	// tenant has (user, all-apps, app-administrator, tenant-administrator);
 	// see TenantPosition.

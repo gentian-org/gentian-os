@@ -201,6 +201,11 @@ func kernelEgressTargets(profile *gentianov1alpha1.ComponentProfile, cfg Config,
 			// And the realm, which it posts its statements to.
 			add(layout.Namespace(layout.Authentication))
 		}
+		// Commissioned accounts: the registrar's one port, where the
+		// component asks for an account and its link.
+		if a := kr.Accounts; a != nil && a.Commission {
+			add(layout.Namespace(layout.Control), RegistrarPort)
+		}
 		// Secrets of people: the confidant's one port.
 		if kr.PersonSecrets != nil {
 			add(layout.Namespace(layout.Control), ConfidantPort)

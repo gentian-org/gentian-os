@@ -58,6 +58,11 @@ type fakeIdentity struct {
 	// "<realm>/<profile>/<person>".
 	issuers map[string]bool
 	links   map[string]bool
+	// lastCommission is what the last commissioned account asked for, and
+	// commissioned the addresses made, as "<realm>/<address>"
+	// (accounts_test.go).
+	lastCommission identity.Commission
+	commissioned   map[string]bool
 }
 
 func newFakeIdentity(realms ...string) *fakeIdentity {
