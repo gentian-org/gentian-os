@@ -77,8 +77,9 @@ once; the vault takes its new requests when its pod is next restarted. `kubectl 
 names the steps to run.
 
 `requests` in the Cluster claim names single components the size does not
-fit, each with the `cpu`, the `memory` or both it requests instead; whatever
-it does not name follows the size:
+fit, each with the `cpu` or the `memory` it requests instead, or its
+`memoryLimit` where the table gives the component one; whatever it does not
+name follows the size:
 
 ```yaml
 spec:

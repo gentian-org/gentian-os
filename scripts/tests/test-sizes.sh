@@ -6,7 +6,8 @@
 # requests from the row of kernel/sizes.yaml that word names. Held here:
 #
 #   table   every size has a row, every row names the same components, each
-#           with a cpu and a memory; the sizes are the Cluster XRD's enum.
+#           with a cpu and a memory, and the same ones with a memory limit;
+#           the sizes are the Cluster XRD's enum.
 #   lib     scripts/lib/sizes.sh answers from the row CLUSTER_SIZE names, from
 #           the XRD's default when it is unset, and fails on a word that is no
 #           size and on a component the table does not know.
@@ -55,7 +56,9 @@ first = set(table[want[0]])
 for size, row in table.items():
     if set(row) != first: print(f"{size} names other components than {want[0]}: {sorted(set(row) ^ first)}")
     for component, r in row.items():
-        if set(r) != {"cpu", "memory"}: print(f"{size}/{component} is not a cpu and a memory")
+        if set(r) - {"memoryLimit"} != {"cpu", "memory"}: print(f"{size}/{component} is not a cpu and a memory, with or without a memoryLimit")
+    limited = {c for c, r in row.items() if "memoryLimit" in r}
+    if limited != {c for c, r in table[want[0]].items() if "memoryLimit" in r}: print(f"{size} gives a memoryLimit to other components than {want[0]}")
 PY
 )"
 check "table: one row per size of the XRD's enum, the same components in each, a cpu and a memory for each" '[[ -z "${out}" ]]' "${out}"
@@ -76,10 +79,12 @@ check "override: what the claim says for a component wins over its row, and only
         "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size keycloak cpu)" == "200m" &&
         "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size openfga memory)" == "128Mi" ]]'
 check "override: it is in the row the charts are rendered with" \
-    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi" gentian_size_row | grep "^  keycloak:")" == "  keycloak: {cpu: \"200m\", memory: \"1Gi\"}" ]]'
+    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi" gentian_size_row | grep "^  keycloak:")" == "  keycloak: {cpu: \"200m\", memory: \"1Gi\", memoryLimit: \"1536Mi\"}" ]]'
 check "override: a component the table does not know fails, naming it" \
     '[[ "$(CLUSTER_REQUESTS="keyclok.memory=1Gi" gentian_size keycloak memory 2>&1)" == *"keyclok.memory"* ]] && ! CLUSTER_REQUESTS="keyclok.memory=1Gi" gentian_size_row >/dev/null 2>&1'
-check "override: anything but a cpu or a memory fails" '! CLUSTER_REQUESTS="keycloak.disk=1Gi" gentian_size keycloak cpu >/dev/null 2>&1'
+check "override: a memory limit is taken for a component the table gives one, and refused for one it gives none" \
+    '[[ "$(CLUSTER_REQUESTS="keycloak.memoryLimit=2Gi" gentian_size keycloak memoryLimit)" == "2Gi" ]] && ! CLUSTER_REQUESTS="openbao.memoryLimit=2Gi" gentian_size openbao cpu >/dev/null 2>&1'
+check "override: anything but a cpu, a memory or a memory limit fails" '! CLUSTER_REQUESTS="keycloak.disk=1Gi" gentian_size keycloak cpu >/dev/null 2>&1'
 CLAIM="$(mktemp)"
 printf 'spec:\n  size: medium\n  requests:\n    keycloak: {cpu: 500m, memory: 1Gi}\n    openbao:\n      memory: 2Gi\n' > "${CLAIM}"
 out="$(env -i PATH="${PATH}" HOME="${HOME}" bash -c '
@@ -138,9 +143,15 @@ own = {
 }
 for component, (path, key) in own.items():
     node = yaml.safe_load(open(f"{sys.argv[2]}/{path}"))
+    values = yaml.safe_load(open(f"{sys.argv[2]}/{path}"))
     for part in key.split("."): node = node[part]
-    if {k: str(v) for k, v in node.items()} != {k: str(v) for k, v in small[component].items()}:
-        print(f"{path} {key} is {node}, the table's small row says {small[component]}")
+    have = {k: str(v) for k, v in node.items()}
+    if "memoryLimit" in small[component]:
+        limits = values
+        for part in key.replace("requests", "limits").split("."): limits = limits[part]
+        have["memoryLimit"] = str(limits["memory"])
+    if have != {k: str(v) for k, v in small[component].items()}:
+        print(f"{path} {key} and its memory limit are {have}, the table's small row says {small[component]}")
 PY
 )"
 check "charts: each chart's own requests are the table's small row" '[[ -z "${out}" ]]' "${out}"
@@ -154,8 +165,8 @@ for component, r in yaml.safe_load(open(sys.argv[2]))["sizes"].items():
 PY
 )"
 check "appsets chart: the requests it falls back on are the table's small row" '[[ -z "${out}" ]]' "${out}"
-out="$(appsets -f "${TMP}/large.yaml" | grep -A2 "requests: keycloakx\|requests: openfga" | grep "cpu:\|memory:" | awk '{print $2}' | tr '\n' ' ')"
-check "appsets chart: Keycloak and OpenFGA are rendered with the row's requests" \
-    "[[ \"\${out}\" == \"'1' '1536Mi' '1' '512Mi' \" ]]" "${out}"
+out="$(appsets -f "${TMP}/large.yaml" | grep -A4 "requests: keycloakx\|requests: openfga" | grep "cpu:\|memory:\|memoryLimit:" | awk '{print $2}' | tr '\n' ' ')"
+check "appsets chart: Keycloak and OpenFGA are rendered with the row's requests and memory limit" \
+    "[[ \"\${out}\" == \"'1' '3Gi' '4Gi' '1' '512Mi' '2Gi' \" ]]" "${out}"
 
 finish

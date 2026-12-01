@@ -23,9 +23,11 @@ address a namespace by a name of its own.
 {{ .Values.gentianOsRevision | default .Values.gentianOsBranch }}
 {{- end -}}
 
-{{- /* sizeParameters (list . "<component>" "<values path of its requests>")
-     -- the component's cpu and memory request at the cluster's size, as two
-     Helm parameters for the chart that runs it. Nothing when the row passed
+{{- /* sizeParameters (list . "<component>" "<values path of its requests>"
+     ["<values path of its limits>"]) -- the component's cpu and memory
+     request at the cluster's size, as Helm parameters for the chart that
+     runs it, and its memory limit when the row gives one and the path of
+     the chart's limits is named. Nothing when the row passed
      in (.Values.sizes) does not name the component: its chart's own requests
      then apply. */ -}}
 {{- define "sizeParameters" -}}
@@ -37,5 +39,10 @@ address a namespace by a name of its own.
 - name: {{ $path }}.memory
   value: {{ .memory | toString | quote }}
   forceString: true
+{{- if and .memoryLimit (gt (len $) 3) }}
+- name: {{ index $ 3 }}.memory
+  value: {{ .memoryLimit | toString | quote }}
+  forceString: true
+{{- end }}
 {{- end }}
 {{- end -}}

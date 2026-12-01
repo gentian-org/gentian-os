@@ -4,9 +4,11 @@
 # what every tenant shares. A component reads its request here and nowhere
 # else, so going from one size to another is one word on the claim.
 #
-# Requests only. A Go component's memory target follows its memory request
-# (GOMEMLIMIT reads it), so the memory figure is also what the process aims
-# to stay within.
+# Requests, and for a component that is known to need one a memory limit
+# (memoryLimit): a process that sizes itself by its limit, like a JVM, has to
+# be given a larger one to hold more. A Go component's memory target follows
+# its memory request (GOMEMLIMIT reads it), so the memory figure is also what
+# the process aims to stay within.
 #
 # small is measured: a three-node cluster with a handful of tenants, at rest.
 # medium and large are estimates until a cluster of that size has been
@@ -19,8 +21,8 @@ cluster:
     provider-vault: {cpu: 200m, memory: 384Mi}
     provider-helm: {cpu: 20m, memory: 128Mi}
     provider-kubernetes: {cpu: 20m, memory: 64Mi}
-    keycloak: {cpu: 200m, memory: 768Mi}
-    openfga: {cpu: 250m, memory: 128Mi}
+    keycloak: {cpu: 200m, memory: 768Mi, memoryLimit: 1536Mi}
+    openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
     kernel-postgres: {cpu: 50m, memory: 320Mi}
     openbao: {cpu: 200m, memory: 896Mi}
   medium:
@@ -30,8 +32,8 @@ cluster:
     provider-vault: {cpu: 300m, memory: 512Mi}
     provider-helm: {cpu: 50m, memory: 192Mi}
     provider-kubernetes: {cpu: 50m, memory: 128Mi}
-    keycloak: {cpu: 500m, memory: 1Gi}
-    openfga: {cpu: 500m, memory: 256Mi}
+    keycloak: {cpu: 500m, memory: 1536Mi, memoryLimit: 3Gi}
+    openfga: {cpu: 500m, memory: 256Mi, memoryLimit: 1Gi}
     kernel-postgres: {cpu: 200m, memory: 768Mi}
     openbao: {cpu: 300m, memory: 1280Mi}
   large:
@@ -41,7 +43,7 @@ cluster:
     provider-vault: {cpu: 500m, memory: 768Mi}
     provider-helm: {cpu: 100m, memory: 256Mi}
     provider-kubernetes: {cpu: 100m, memory: 192Mi}
-    keycloak: {cpu: "1", memory: 1536Mi}
-    openfga: {cpu: "1", memory: 512Mi}
+    keycloak: {cpu: "1", memory: 3Gi, memoryLimit: 4Gi}
+    openfga: {cpu: "1", memory: 512Mi, memoryLimit: 2Gi}
     kernel-postgres: {cpu: 500m, memory: 2Gi}
     openbao: {cpu: 500m, memory: 2Gi}
