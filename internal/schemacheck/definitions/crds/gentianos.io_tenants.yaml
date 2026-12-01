@@ -1966,6 +1966,18 @@ spec:
                         type: object
                     type: object
                 type: object
+              size:
+                description: |-
+                  Size is how much what runs once for this tenant asks the scheduler to
+                  set aside: its apps and the platform's own components in its
+                  namespace. A profile that states requests per size
+                  (spec.package.sizes) is rendered with the block this names. Unset, the
+                  cluster's default applies (the Cluster claim's tenantDefaults.size).
+                enum:
+                - small
+                - medium
+                - large
+                type: string
               storeTerms:
                 description: |-
                   StoreTerms records that the tenant accepted the App Store's terms:

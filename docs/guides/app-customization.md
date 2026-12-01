@@ -486,6 +486,7 @@ Change behavior using knobs the app already exposes. No new files, no new code.
 | Scope | Where | Mechanism |
 |---|---|---|
 | Tenant | the tenant's manifest in the deployments repository | `Tenant.spec.apps[].config.extraValues` (deep-merged over profile) |
+| Tenant size | `Tenant.spec.size`, else the Cluster claim's `tenantDefaults.size` | the block of that size under the profile's `spec.package.sizes` (deep-merged over `extraValues`, under the tenant's own `config.extraValues`) |
 | Profile | `gentian-apps/profiles/<n>/profile.yaml` | `spec.package.extraValues`, `spec.expose` (with its tiles), `spec.requires.services` |
 
 The director's install route writes an app's profile, digest, catalog, add-ons and default

@@ -114,6 +114,9 @@ type Input struct {
 	BridgedAddons []string
 	Replicas      *int64
 	ExtraValues   map[string]interface{}
+	// Size is the tenant's size: which block of the profile's
+	// spec.package.sizes is merged over its extraValues.
+	Size string
 
 	// The cluster's facts: gentian-cluster-config and its namespace, and
 	// gentian-kernel-services.

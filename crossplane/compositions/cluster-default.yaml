@@ -1758,6 +1758,9 @@ spec:
                     openbao.authMount: {{ $authMount | quote }}
                     eso.namespace: {{ $esoNs | quote }}
                     eso.serviceAccount: {{ $esoSa | quote }}
+                    # The size of a tenant that names none: the operator renders
+                    # its components with that block of each profile's sizes.
+                    tenant.size: {{ default "small" (dig "tenantDefaults" "size" "" $spec) | quote }}
                     tenant.limitRange.default.cpu: {{ default "500m" (dig "tenantDefaults" "limitRange" "defaultCpu" "" $spec) | quote }}
                     tenant.limitRange.default.memory: {{ default "512Mi" (dig "tenantDefaults" "limitRange" "defaultMemory" "" $spec) | quote }}
                     tenant.limitRange.defaultRequest.cpu: {{ default "100m" (dig "tenantDefaults" "limitRange" "defaultRequestCpu" "" $spec) | quote }}

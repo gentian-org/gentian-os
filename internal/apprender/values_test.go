@@ -120,6 +120,59 @@ func TestValuesTenantOverridesReplicasAndStandardPullSecrets(t *testing.T) {
 	}
 }
 
+// A profile states its requests per tenant size. The block of the tenant's
+// size is merged over the profile's extraValues, and what the tenant set for
+// the app itself still wins over it. A size the profile leaves out, or a
+// profile with no sizes, leaves extraValues as they are.
+func TestValuesTakeTheBlockOfTheTenantsSize(t *testing.T) {
+	requests := func(values map[string]interface{}) interface{} {
+		got, _, _ := unstructured.NestedFieldNoCopy(values, "resources", "requests")
+		return got
+	}
+	profile := func() *gentianov1alpha1.ComponentProfileSpec {
+		return &gentianov1alpha1.ComponentProfileSpec{
+			Package: gentianov1alpha1.PackageSpec{
+				ExtraValues: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"memory":"2Gi"}}}`)},
+				Sizes: &gentianov1alpha1.PackageSizes{
+					Small: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"memory":"256Mi"}}}`)},
+					Large: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"cpu":"1","memory":"2Gi"}}}`)},
+				},
+			},
+		}
+	}
+	for _, c := range []struct {
+		name, size string
+		tenant     map[string]interface{}
+		want       map[string]interface{}
+	}{
+		{"its size's block, over extraValues", "small", nil, map[string]interface{}{"cpu": "100m", "memory": "256Mi"}},
+		{"another size's block", "large", nil, map[string]interface{}{"cpu": "1", "memory": "2Gi"}},
+		{"a size the profile leaves out", "medium", nil, map[string]interface{}{"cpu": "100m", "memory": "512Mi"}},
+		{"no size at all", "", nil, map[string]interface{}{"cpu": "100m", "memory": "512Mi"}},
+		{"what the tenant set for the app wins", "large",
+			map[string]interface{}{"resources": map[string]interface{}{"requests": map[string]interface{}{"memory": "3Gi"}}},
+			map[string]interface{}{"cpu": "1", "memory": "3Gi"}},
+	} {
+		in := valuesTestInput(profile())
+		in.Size, in.ExtraValues = c.size, c.tenant
+		values, _, _ := valuesTestRender(t, in)
+		if diff := cmp.Diff(c.want, requests(values)); diff != "" {
+			t.Errorf("%s: requests (-want +got):\n%s", c.name, diff)
+		}
+		if limit, _, _ := unstructured.NestedString(values, "resources", "limits", "memory"); limit != "2Gi" {
+			t.Errorf("%s: the limit beside the requests is %q, want the profile's 2Gi", c.name, limit)
+		}
+	}
+	in := valuesTestInput(&gentianov1alpha1.ComponentProfileSpec{Package: gentianov1alpha1.PackageSpec{
+		ExtraValues: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"cpu":"100m"}}}`)},
+	}})
+	in.Size = "large"
+	values, _, _ := valuesTestRender(t, in)
+	if diff := cmp.Diff(map[string]interface{}{"cpu": "100m"}, requests(values)); diff != "" {
+		t.Errorf("a profile with no sizes: requests (-want +got):\n%s", diff)
+	}
+}
+
 func TestValuesDatabaseReadKeysAndIntegrations(t *testing.T) {
 	in := valuesTestInput(&gentianov1alpha1.ComponentProfileSpec{
 		Package: gentianov1alpha1.PackageSpec{

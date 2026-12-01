@@ -1209,6 +1209,17 @@ spec:
                     they are on the claim so a cluster that genuinely differs
                     can say so.
                   properties:
+                    size:
+                      type: string
+                      description: >
+                        The size of a tenant that names none (the Tenant's
+                        spec.size): which block of a profile's
+                        spec.package.sizes its components are rendered with.
+                      enum:
+                        - small
+                        - medium
+                        - large
+                      default: small
                     limitRange:
                       type: object
                       properties:

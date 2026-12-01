@@ -662,6 +662,15 @@ type TenantSpec struct {
 	// +kubebuilder:validation:MaxLength=256
 	DisplayName string `json:"displayName"`
 
+	// Size is how much what runs once for this tenant asks the scheduler to
+	// set aside: its apps and the platform's own components in its
+	// namespace. A profile that states requests per size
+	// (spec.package.sizes) is rendered with the block this names. Unset, the
+	// cluster's default applies (the Cluster claim's tenantDefaults.size).
+	// +optional
+	// +kubebuilder:validation:Enum=small;medium;large
+	Size string `json:"size,omitempty"`
+
 	// Admin is how the tenant's administrator account is handed over. The
 	// account is created with no password: its holder sets one through a
 	// single-use, expiring link, mailed to a recovery address when the person

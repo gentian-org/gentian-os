@@ -136,6 +136,7 @@ var clusterSettings = []ClusterSetting{
 	{Path: "tenancyMode", Doc: "Whether this cluster serves one tenant or many.", OneOf: []string{"single", "multi"}},
 	{Path: "mainAddress.mailTenant", Doc: "The tenant whose people also have the cluster's domain as their mail domain: they receive at <name>@<cluster domain> in the mailbox they have and may send from it. Empty: the cluster's domain receives only for the kernel realm's people and the role addresses."},
 	{Path: "mainAddress.tenant", Doc: "The tenant that may put a website on the cluster's main address, the bare domain, under either tenancy mode. Empty: the user tenant on a single-tenancy cluster, and nobody on a multi-tenancy one, whose main address is then the sign-in form."},
+	{Path: "tenantDefaults.size", Doc: "The size of a tenant that names none: how much its apps and the platform's components in its namespace request, for the profiles that state requests per size.", OneOf: []string{"small", "medium", "large"}},
 	{Path: "tenantDefaults.limitRange.defaultCpu", Doc: "Default CPU limit for a tenant's containers."},
 	{Path: "tenantDefaults.limitRange.defaultMemory", Doc: "Default memory limit for a tenant's containers."},
 	{Path: "tenantDefaults.limitRange.defaultRequestCpu", Doc: "Default CPU request for a tenant's containers."},

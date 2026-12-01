@@ -31,6 +31,7 @@ var clusterSettingDefaults = map[string]string{
 	"mail.imap.port":                                 "993",
 	"size":                                           "small",
 	"tenancyMode":                                    "multi",
+	"tenantDefaults.size":                            "small",
 	"tenantDefaults.limitRange.defaultCpu":           "500m",
 	"tenantDefaults.limitRange.defaultMemory":        "512Mi",
 	"tenantDefaults.limitRange.defaultRequestCpu":    "100m",

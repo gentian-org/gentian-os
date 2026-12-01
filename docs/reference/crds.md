@@ -651,6 +651,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.images` | []object |  | `Images` are the private images the component runs, each at the one build it may run. |
 | `spec.package.images[].digest` | string | yes | `Digest` is the build. |
 | `spec.package.images[].repository` | string | yes | `Repository` is the image's address without a tag. |
+| `spec.package.sizes` | object |  | `Sizes` are chart values per tenant size, merged over ExtraValues: what the component requests for a small, a medium and a large tenant. |
+| `spec.package.sizes.large` | object (free-form) |  | `Large` are the values for a tenant of size large. |
+| `spec.package.sizes.medium` | object (free-form) |  | `Medium` are the values for a tenant of size medium. |
+| `spec.package.sizes.small` | object (free-form) |  | `Small` are the values for a tenant of size small. |
 | `spec.package.valueMapping` | object |  | `ValueMapping` places what the platform granted into the chart's values. |
 | `spec.package.valueMapping.cache` | object |  | `Cache` maps caching backend values to Helm keys. |
 | `spec.package.valueMapping.cache.hostKey` | string |  | `HostKey` is the Helm value key for the cache host. |
@@ -1578,6 +1582,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.images` | []object |  | `Images` are the private images the component runs, each at the one build it may run. |
 | `status.profileSpec.package.images[].digest` | string | yes | `Digest` is the build. |
 | `status.profileSpec.package.images[].repository` | string | yes | `Repository` is the image's address without a tag. |
+| `status.profileSpec.package.sizes` | object |  | `Sizes` are chart values per tenant size, merged over ExtraValues: what the component requests for a small, a medium and a large tenant. |
+| `status.profileSpec.package.sizes.large` | object (free-form) |  | `Large` are the values for a tenant of size large. |
+| `status.profileSpec.package.sizes.medium` | object (free-form) |  | `Medium` are the values for a tenant of size medium. |
+| `status.profileSpec.package.sizes.small` | object (free-form) |  | `Small` are the values for a tenant of size small. |
 | `status.profileSpec.package.valueMapping` | object |  | `ValueMapping` places what the platform granted into the chart's values. |
 | `status.profileSpec.package.valueMapping.cache` | object |  | `Cache` maps caching backend values to Helm keys. |
 | `status.profileSpec.package.valueMapping.cache.hostKey` | string |  | `HostKey` is the Helm value key for the cache host. |
@@ -2115,6 +2123,7 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signUp.texts.toApprover` | object |  | `ToApprover` is the mail to Approval.Notify for a new pending account. |
 | `spec.signUp.texts.toApprover.body` | map[string]string |  |  |
 | `spec.signUp.texts.toApprover.subject` | map[string]string |  |  |
+| `spec.size` | string |  | `Size` is how much what runs once for this tenant asks the scheduler to set aside: its apps and the platform's own components in its namespace. |
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |
 | `spec.storeTerms.version` | string | yes | `Version` is the version of the terms the store named when they were accepted. |

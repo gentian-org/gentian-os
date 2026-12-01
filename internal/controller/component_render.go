@@ -168,6 +168,8 @@ func (r *ComponentReconciler) renderInput(
 	for k, v := range clusterConfig.Data {
 		in.ClusterConfig[k] = v
 	}
+	// The tenant's size, or the cluster's default for tenants.
+	in.Size = tenantSize(tenant, in.ClusterConfig)
 	// Where the credential probes go is the kernel's layout, which the
 	// operator knows whether or not the claim wrote it down.
 	if in.ClusterConfig["kernel.controlNamespace"] == "" {
@@ -214,6 +216,23 @@ const renderedLabel = "gentianos.io/rendered"
 // client is registered against.
 var redirectPolicyGVK = schema.GroupVersionKind{
 	Group: "realm.keycloak.crossplane.io", Version: "v1alpha1", Kind: "ClientPolicyProfilePolicy",
+}
+
+// tenantSizeKey is where gentian-cluster-config states the size of a tenant
+// that names none: the Cluster claim's tenantDefaults.size.
+const tenantSizeKey = "tenant.size"
+
+// tenantSize is the size a tenant's components are rendered at: its own, the
+// cluster's default for tenants, and small on a cluster whose claim was
+// composed before it stated one.
+func tenantSize(tenant *gentianov1alpha1.Tenant, clusterConfig map[string]string) string {
+	if tenant != nil && tenant.Spec.Size != "" {
+		return tenant.Spec.Size
+	}
+	if size := clusterConfig[tenantSizeKey]; size != "" {
+		return size
+	}
+	return "small"
 }
 
 // jsonNormalized passes values through JSON, so they hold only what the API

@@ -88,6 +88,14 @@ spec:
       memory: 1Gi
 ```
 
+What runs once per tenant follows the tenant's size, not the cluster's:
+`size` on the Tenant (`small`, `medium` or `large`), and for a tenant that
+names none `tenantDefaults.size` in the Cluster claim (`small` when unset). A
+profile states its requests per size under `spec.package.sizes`; the operator
+renders each of the tenant's components with the block of the tenant's size,
+so a small and a large tenant on one cluster get different pods. A change
+restarts the tenant's components that state requests for the new size.
+
 `small` is measured on a three-node cluster with a
 handful of tenants; `medium` and `large` are estimates.
 
