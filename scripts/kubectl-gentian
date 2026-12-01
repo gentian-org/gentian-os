@@ -1857,8 +1857,9 @@ cmd_tenants_sign_ups() {
 # Each --set changes one key of the half it belongs to; the rest of that
 # half is sent as it is, and an empty value clears the key.
 #   enabled=true|false  positions=<p>,...  notify=<component>
+#   expiry=on|off  account-commissioners=<tenant>/<profile>,...   (the cluster's administrators)
 #   admission=open|capped|approval  seats=<n>  approvers=<address>,...
-#   expiry=<HH:MM>|on|off  password-by-link=true|false  home=<https address>
+#   expiry=<HH:MM>  password-by-link=true|false  home=<https address>
 #   texts.queued|pending.<lang>=<text>
 #   texts.seatReady|toApprover|approved.subject|body.<lang>=<text>
 #   consents.<id>.version=<v>  consents.<id>.text.<lang>=<text>  consents.<id>=   (removes it)
@@ -1890,6 +1891,7 @@ cmd_tenants_sign_up() {
             "sign-up:          \(if .enabled then "open" else "closed" end)",
             "positions:        \(if (.positions | length) > 0 then (.positions | join(", ")) else "none" end)",
             "notify:           \(.notify.component // "-")",
+            "account makers:   \(if ((.accountCommissioners // []) | length) > 0 then (.accountCommissioners | map("\(.tenant)/\(.profile)") | join(", ")) else "none" end)",
             "admission:        \(.admission)" + (if .admission == "capped" then ", \(.seats) seats" else "" end),
             "approvers:        \(if ((.approval.notify // []) | length) > 0 then (.approval.notify | join(", ")) else "the administrator'"'"'s address" end)",
             "nightly removal:  \(if .expiry then (.expiry.at // "" | if . == "" then "03:00" else . end) else "off" end)",
@@ -1905,9 +1907,11 @@ cmd_tenants_sign_up() {
     for set in "${sets[@]}"; do
         key="${set%%=*}"
         case "${key}" in
-            enabled|positions|notify) grants+=("${set}") ;;
-            admission|seats|approvers|expiry|password-by-link|home|texts.*|consents.*) options+=("${set}") ;;
-            *) die "no sign-up option ${key}: enabled, positions, notify, admission, seats, approvers, expiry, password-by-link, home, texts.<text>.<lang>, consents.<id>.<field>" ;;
+            enabled|positions|notify|account-commissioners) grants+=("${set}") ;;
+            # On and off are the cluster's administrators'; the time is the tenant's.
+            expiry) case "${set#*=}" in on|off|"") grants+=("${set}") ;; *) options+=("${set}") ;; esac ;;
+            admission|seats|approvers|password-by-link|home|texts.*|consents.*) options+=("${set}") ;;
+            *) die "no sign-up option ${key}: enabled, positions, notify, account-commissioners, admission, seats, approvers, expiry, password-by-link, home, texts.<text>.<lang>, consents.<id>.<field>" ;;
         esac
     done
     # _sign_up_edits <half's JSON> <key=value>... — the half with each key set.
@@ -1924,10 +1928,12 @@ cmd_tenants_sign_up() {
                 if $e.key == "enabled" then .enabled = ($v == "true")
                 elif $e.key == "positions" then .positions = ($v | list)
                 elif $e.key == "notify" then .notify = (if $v == "" then null else {component: $v} end)
+                elif $e.key == "account-commissioners" then .accountCommissioners = ($v | list | map(split("/") | {tenant: .[0], profile: (.[1] // "")}))
+                elif $e.key == "expiry" and has("nightlyRemoval") then .nightlyRemoval = ($v == "on")
                 elif $e.key == "admission" then .admission = $v
                 elif $e.key == "seats" then .seats = (if $v == "" then 0 else ($v | tonumber) end)
                 elif $e.key == "approvers" then .approval = {notify: ($v | list)}
-                elif $e.key == "expiry" then .expiry = (if $v == "off" or $v == "" then null elif $v == "on" then (.expiry // {}) else {at: $v} end)
+                elif $e.key == "expiry" then (if .expiry == null then error("the nightly removal is off; the cluster'"'"'s administrators switch it on with expiry=on") else .expiry = {at: $v} end)
                 elif $e.key == "password-by-link" then .passwordByLink = ($v == "true")
                 elif $e.key == "home" then .home = $v
                 elif $p[0] == "consents" and ($p | length) == 2 and $v == "" then .consents |= del(.[$p[1]])
@@ -1939,7 +1945,7 @@ cmd_tenants_sign_up() {
     }
     if [[ ${#grants[@]} -gt 0 ]]; then
         answer="$(_call GET "/v1/clusters/${_CLUSTER}/tenants/${name}/sign-up")" || exit 1
-        body="$(_sign_up_edits "$(jq -c '{enabled, positions, notify}' <<<"${answer}")" "${grants[@]}" | jq -c 'del(.consents)')" ||
+        body="$(_sign_up_edits "$(jq -c '{enabled, positions, notify, nightlyRemoval, accountCommissioners}' <<<"${answer}")" "${grants[@]}" | jq -c 'del(.consents)')" ||
             die "the values given do not make the options"
         answer="$(_call PUT "/v1/clusters/${_CLUSTER}/tenants/${name}/sign-up" "${body}")" || exit 1
         if [[ "$(jq -r '.status // ""' <<<"${answer}")" == "unchanged" ]]; then

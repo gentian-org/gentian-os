@@ -37,8 +37,13 @@ func TestASignUpTenantsOptionsReplaceTheBlockInPlace(t *testing.T) {
 			"en": "Hello {address},\nyou wait: \"approval\" # soon",
 			"de": "Hallo {address}",
 		}},
-		Expiry: &gentianov1alpha1.TenantSignUpExpiry{},
 	}
+	// The nightly removal is switched on by the cluster's administrators;
+	// the tenant's options then carry its time.
+	if res, err := g.SetTenantSignUpGrants(ctx, "shop", gitops.SignUpGrants{Enabled: true, NightlyRemoval: true}, tenantMeta()); err != nil || !res.Changed {
+		t.Fatalf("grants: %+v, %v", res, err)
+	}
+	opts.Expiry = &gentianov1alpha1.TenantSignUpExpiry{}
 	if res, err := g.SetTenantSignUpOptions(ctx, "shop", opts, tenantMeta()); err != nil || !res.Changed {
 		t.Fatalf("set: %+v, %v", res, err)
 	}
@@ -55,7 +60,7 @@ func TestASignUpTenantsOptionsReplaceTheBlockInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Enabled || got.Admission != "open" || got.Texts == nil || got.Texts.Pending["en"] != opts.Texts.Pending["en"] || got.Expiry == nil {
+	if !got.Enabled || got.Admission != "open" || got.Texts == nil || got.Texts.Pending["en"] != opts.Texts.Pending["en"] || got.Expiry == nil || !got.NightlyRemoval {
 		t.Fatalf("read back: %+v", got)
 	}
 	if res, err := g.SetTenantSignUpOptions(ctx, "shop", opts, tenantMeta()); err != nil || res.Changed {

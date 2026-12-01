@@ -45,6 +45,13 @@ type SignUpGrants struct {
 	Enabled   bool                                 `json:"enabled"`
 	Positions []string                             `json:"positions"`
 	Notify    *gentianov1alpha1.TenantSignUpNotify `json:"notify"`
+	// NightlyRemoval switches the nightly removal of the visitors on or off
+	// (spec.signUp.expiry): while it is on the tenant takes no scheduled
+	// backup. Its time of day is the tenant's administrators' (options).
+	NightlyRemoval bool `json:"nightlyRemoval"`
+	// AccountCommissioners are the components that make accounts in the
+	// tenant (spec.accountCommissioners): a grant, as positions are.
+	AccountCommissioners []gentianov1alpha1.TenantComponentRef `json:"accountCommissioners"`
 }
 
 // SignUpOptions is the tenant's administrators' half of spec.signUp.
@@ -54,6 +61,9 @@ type SignUpOptions struct {
 	Approval       *gentianov1alpha1.TenantSignUpApproval `json:"approval"`
 	Texts          *gentianov1alpha1.TenantSignUpTexts    `json:"texts"`
 	Consents       []gentianov1alpha1.TenantSignUpConsent `json:"consents"`
+	// Expiry is the nightly removal's time of day; it is changed only
+	// while the cluster's administrators have the removal on, and an
+	// options document cannot switch it on or off.
 	Expiry         *gentianov1alpha1.TenantSignUpExpiry   `json:"expiry"`
 	PasswordByLink bool                                   `json:"passwordByLink"`
 	Home           string                                 `json:"home"`
@@ -78,6 +88,9 @@ const (
 	signUpHomeMax      = 2048
 	signUpTextMax      = 8000
 	signUpComponentMax = 63
+	// signUpCommissionersMax is the Tenant definition's limit on
+	// spec.accountCommissioners.
+	signUpCommissionersMax = 8
 )
 
 var (
@@ -98,8 +111,9 @@ func refuseSignUp(format string, args ...any) error {
 // positions it declares inline.
 type signUpDoc struct {
 	Spec struct {
-		SignUp    *gentianov1alpha1.TenantSignUp     `json:"signUp"`
-		Positions []gentianov1alpha1.TenantPosition `json:"positions"`
+		SignUp               *gentianov1alpha1.TenantSignUp         `json:"signUp"`
+		Positions            []gentianov1alpha1.TenantPosition      `json:"positions"`
+		AccountCommissioners []gentianov1alpha1.TenantComponentRef `json:"accountCommissioners"`
 	} `json:"spec"`
 }
 
@@ -137,7 +151,8 @@ func (g *GitOps) TenantSignUp(ctx context.Context, tenant string) (SignUp, error
 		have = *doc.Spec.SignUp
 	}
 	out := SignUp{
-		SignUpGrants: SignUpGrants{Enabled: have.Enabled, Positions: have.Positions, Notify: have.Notify},
+		SignUpGrants: SignUpGrants{Enabled: have.Enabled, Positions: have.Positions, Notify: have.Notify,
+			NightlyRemoval: have.Expiry != nil, AccountCommissioners: doc.Spec.AccountCommissioners},
 		SignUpOptions: SignUpOptions{
 			Admission: have.Admission, Seats: have.Seats, Approval: have.Approval, Texts: have.Texts,
 			Consents: have.Consents, Expiry: have.Expiry, PasswordByLink: have.PasswordByLink, Home: have.Home,
@@ -151,6 +166,9 @@ func (g *GitOps) TenantSignUp(ctx context.Context, tenant string) (SignUp, error
 	}
 	if out.Consents == nil {
 		out.Consents = []gentianov1alpha1.TenantSignUpConsent{}
+	}
+	if out.AccountCommissioners == nil {
+		out.AccountCommissioners = []gentianov1alpha1.TenantComponentRef{}
 	}
 	return out, nil
 }
@@ -181,9 +199,20 @@ func (g *GitOps) SetTenantSignUpGrants(ctx context.Context, tenant string, want 
 		if want.Notify != nil {
 			msg += ", telling " + want.Notify.Component
 		}
+		if want.NightlyRemoval {
+			msg += ", removing its visitors every night"
+		}
 	}
-	return g.writeSignUp(ctx, tenant, msg, meta, func(s *gentianov1alpha1.TenantSignUp) {
+	return g.writeSignUp(ctx, tenant, msg, meta, func(s *gentianov1alpha1.TenantSignUp, commissioners *[]gentianov1alpha1.TenantComponentRef) error {
 		s.Enabled, s.Positions, s.Notify = want.Enabled, want.Positions, want.Notify
+		switch {
+		case want.NightlyRemoval && s.Expiry == nil:
+			s.Expiry = &gentianov1alpha1.TenantSignUpExpiry{}
+		case !want.NightlyRemoval:
+			s.Expiry = nil
+		}
+		*commissioners = want.AccountCommissioners
+		return nil
 	})
 }
 
@@ -198,9 +227,21 @@ func (g *GitOps) SetTenantSignUpOptions(ctx context.Context, tenant string, want
 		return Result{}, err
 	}
 	return g.writeSignUp(ctx, tenant, fmt.Sprintf("Set the sign-up options of tenant %s", tenant), meta,
-		func(s *gentianov1alpha1.TenantSignUp) {
+		func(s *gentianov1alpha1.TenantSignUp, _ *[]gentianov1alpha1.TenantComponentRef) error {
+			// Switching the nightly removal on or off is the cluster's
+			// administrators': here only its time changes.
+			if (want.Expiry != nil) != (s.Expiry != nil) {
+				if s.Expiry == nil {
+					return refuseSignUp("expiry: the nightly removal is off; the cluster's administrators switch it on")
+				}
+				return refuseSignUp("expiry: the nightly removal is on; the cluster's administrators switch it off")
+			}
 			s.Admission, s.Seats, s.Approval, s.Texts = want.Admission, want.Seats, want.Approval, want.Texts
-			s.Consents, s.Expiry, s.PasswordByLink, s.Home = want.Consents, want.Expiry, want.PasswordByLink, want.Home
+			s.Consents, s.PasswordByLink, s.Home = want.Consents, want.PasswordByLink, want.Home
+			if want.Expiry != nil {
+				s.Expiry = &gentianov1alpha1.TenantSignUpExpiry{At: want.Expiry.At}
+			}
+			return nil
 		})
 }
 
@@ -256,7 +297,7 @@ func (g *GitOps) vetSignUpGrants(ctx context.Context, tenant string, want SignUp
 // writeSignUp applies change to the tenant's spec.signUp and commits it:
 // one commit, or "unchanged" where the manifest says so already. A block
 // that says nothing any more is taken out.
-func (g *GitOps) writeSignUp(ctx context.Context, tenant, message string, meta Meta, change func(*gentianov1alpha1.TenantSignUp)) (Result, error) {
+func (g *GitOps) writeSignUp(ctx context.Context, tenant, message string, meta Meta, change func(*gentianov1alpha1.TenantSignUp, *[]gentianov1alpha1.TenantComponentRef) error) (Result, error) {
 	return g.apply(ctx, tenant, message, meta, func(text string) (string, string, bool, error) {
 		doc, err := parseSignUp(text)
 		if err != nil {
@@ -277,21 +318,66 @@ func (g *GitOps) writeSignUp(ctx context.Context, tenant, message string, meta M
 			haveGrants = grantsOf(have)
 		}
 		before := signUpOf(haveGrants, haveOptions)
+		before.Expiry = have.Expiry
+		if before.Expiry != nil {
+			before.Expiry = &gentianov1alpha1.TenantSignUpExpiry{At: have.Expiry.At}
+		}
 		next := before
-		change(&next)
-		if reflect.DeepEqual(before, next) {
+		commissioners := slices.Clone(doc.Spec.AccountCommissioners)
+		if err := change(&next, &commissioners); err != nil {
+			return text, "", false, err
+		}
+		sameCommissioners := reflect.DeepEqual(commissionersOrNil(commissioners), commissionersOrNil(doc.Spec.AccountCommissioners))
+		if reflect.DeepEqual(before, next) && sameCommissioners {
 			return text, "unchanged", false, nil
 		}
 		out, err := setTenantSignUp(text, next)
 		if err != nil {
 			return text, "", false, err
 		}
+		if !sameCommissioners {
+			if out, err = setAccountCommissioners(out, commissioners); err != nil {
+				return text, "", false, err
+			}
+		}
 		return out, "updated", true, nil
 	})
 }
 
 func grantsOf(s gentianov1alpha1.TenantSignUp) SignUpGrants {
-	return SignUpGrants{Enabled: s.Enabled, Positions: s.Positions, Notify: s.Notify}
+	return SignUpGrants{Enabled: s.Enabled, Positions: s.Positions, Notify: s.Notify, NightlyRemoval: s.Expiry != nil}
+}
+
+func commissionersOrNil(c []gentianov1alpha1.TenantComponentRef) []gentianov1alpha1.TenantComponentRef {
+	if len(c) == 0 {
+		return nil
+	}
+	return c
+}
+
+// setAccountCommissioners writes spec.accountCommissioners into a tenant
+// manifest's text, or takes it out when there are none, and checks that it
+// reads back as written.
+func setAccountCommissioners(text string, c []gentianov1alpha1.TenantComponentRef) (string, error) {
+	var block []string
+	if len(c) > 0 {
+		block = []string{"  accountCommissioners:"}
+		for _, r := range c {
+			block = append(block, "    - tenant: "+r.Tenant, "      profile: "+r.Profile)
+		}
+	}
+	out, err := setSpecBlock(text, []string{"accountCommissioners"}, block)
+	if err != nil {
+		return "", err
+	}
+	back, err := parseSignUp(out)
+	if err != nil {
+		return "", fmt.Errorf("the edited manifest is not valid YAML: %w", err)
+	}
+	if !reflect.DeepEqual(commissionersOrNil(back.Spec.AccountCommissioners), commissionersOrNil(c)) {
+		return "", errors.New("the edited manifest does not read back as written")
+	}
+	return out, nil
 }
 
 func optionsOf(s gentianov1alpha1.TenantSignUp) SignUpOptions {
@@ -369,6 +455,20 @@ func normaliseSignUpGrants(in SignUpGrants) (SignUpGrants, error) {
 			}
 			out.Notify = &gentianov1alpha1.TenantSignUpNotify{Component: c}
 		}
+	}
+	out.NightlyRemoval = in.NightlyRemoval
+	for _, r := range in.AccountCommissioners {
+		r.Tenant, r.Profile = strings.TrimSpace(r.Tenant), strings.TrimSpace(r.Profile)
+		if !signUpNamePattern.MatchString(r.Tenant) || len(r.Tenant) > 63 || !signUpNamePattern.MatchString(r.Profile) || len(r.Profile) > 63 {
+			return SignUpGrants{}, refuseSignUp("accountCommissioners: %q/%q is not a tenant and a profile", r.Tenant, r.Profile)
+		}
+		if slices.Contains(out.AccountCommissioners, r) {
+			continue
+		}
+		out.AccountCommissioners = append(out.AccountCommissioners, r)
+	}
+	if len(out.AccountCommissioners) > signUpCommissionersMax {
+		return SignUpGrants{}, refuseSignUp("accountCommissioners: at most %d", signUpCommissionersMax)
 	}
 	return out, nil
 }

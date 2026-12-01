@@ -116,14 +116,19 @@ it did before the setting existed.
 
 The director writes `spec.signUp` into the tenant's manifest in two halves,
 each one signed commit that keeps the other half. What grants something --
-`enabled`, `positions` and `notify` -- is the cluster's administrators' (`GET`
+`enabled`, `positions`, `notify`, `nightlyRemoval` (the nightly removal on or
+off: while it is on the tenant takes no scheduled backup) and
+`accountCommissioners` (the components that make accounts in it, written into
+`spec.accountCommissioners`) -- is the cluster's administrators' (`GET`
 under `can_audit`, `PUT /v1/clusters/{c}/tenants/{t}/sign-up` under
 `can_configure`): it opens the realm to the internet and decides what
 strangers hold in it. A position that administers the tenant or an app,
 itself or through a position it includes, and a position the tenant does not
 have are refused, as is sign-up on the platform tenant. How the tenant
 receives the people who sign up -- `admission`, `seats`, `approval`, `texts`,
-`consents`, `expiry`, `passwordByLink`, `home` -- is its own administrators'
+`consents`, `expiry` (the removal's time of day, while the cluster's
+administrators have it on; switching it is refused here), `passwordByLink`,
+`home` -- is its own administrators'
 (`GET`/`PUT /v1/tenants/{t}/sign-up`, `can_administer`), set in the admin
 console's Sign-up section. Every value is held to what the Tenant definition
 and the operator accept before anything is written (capped admission needs

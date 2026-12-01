@@ -30,6 +30,15 @@ func declaredSignUp(t *testing.T, h *harness, tenant string) *gentianov1alpha1.T
 	return tn.Spec.SignUp
 }
 
+func declaredCommissioners(t *testing.T, h *harness, tenant string) []gentianov1alpha1.TenantComponentRef {
+	t.Helper()
+	var tn gentianov1alpha1.Tenant
+	if err := yaml.Unmarshal([]byte(dt.RemoteFile(t, h.remote, dt.TenantPath(tenant))), &tn); err != nil {
+		t.Fatal(err)
+	}
+	return tn.Spec.AccountCommissioners
+}
+
 // The cluster's administrator opens sign-up and names what it gives; the
 // tenant's administrator sets how the tenant receives the people who sign
 // up. Each is one commit of its own half of spec.signUp, which keeps the
@@ -46,11 +55,12 @@ func TestASignUpTenantsOptionsAreWrittenByTheirTwoAdministrators(t *testing.T) {
 		t.Fatalf("before: %d %v", code, out)
 	}
 
-	grants := `{"enabled": true, "positions": ["all-apps", " all-apps "], "notify": {"component": "leads"}}`
+	grants := `{"enabled": true, "positions": ["all-apps", " all-apps "], "notify": {"component": "leads"},
+		"nightlyRemoval": true, "accountCommissioners": [{"tenant": "team", "profile": "commerce"}]}`
 	if code, out := h.do(t, "PUT", cluster, alice, grants); code != http.StatusAccepted || out["commit"] == nil {
 		t.Fatalf("grants: %d %v", code, out)
 	}
-	if log := dt.Git(t, "", "--git-dir", h.remote, "log", "-1", "--format=%B", "main"); !strings.Contains(log, "Open sign-up of tenant demo, giving all-apps, telling leads") {
+	if log := dt.Git(t, "", "--git-dir", h.remote, "log", "-1", "--format=%B", "main"); !strings.Contains(log, "Open sign-up of tenant demo, giving all-apps, telling leads, removing its visitors every night") {
 		t.Fatalf("the commit says:\n%s", log)
 	}
 
@@ -69,6 +79,15 @@ func TestASignUpTenantsOptionsAreWrittenByTheirTwoAdministrators(t *testing.T) {
 	s := declaredSignUp(t, h, "demo")
 	if s == nil || !s.Enabled || len(s.Positions) != 1 || s.Notify == nil || s.Notify.Component != "leads" {
 		t.Fatalf("the tenant's options took the cluster's half: %+v", s)
+	}
+	if c := declaredCommissioners(t, h, "demo"); len(c) != 1 || c[0].Tenant != "team" || c[0].Profile != "commerce" {
+		t.Fatalf("account commissioners in git: %+v", c)
+	}
+	// Switching the nightly removal is the cluster's administrators': a
+	// tenant's options document that would switch it off is refused.
+	off := strings.Replace(options, `"expiry": {"at": "04:30"}, `, "", 1)
+	if code, _ := h.do(t, "PUT", own, tom, off); code != http.StatusUnprocessableEntity {
+		t.Fatalf("a tenant administrator switched the nightly removal off: %d", code)
 	}
 	if s.Admission != "capped" || s.Seats != 50 || s.Expiry == nil || s.Expiry.At != "04:30" || !s.PasswordByLink ||
 		s.Home != "https://shop.example.com/account" || len(s.Consents) != 1 || s.Texts == nil ||
