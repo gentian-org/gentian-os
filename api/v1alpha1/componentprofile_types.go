@@ -484,6 +484,45 @@ type PackageSpec struct {
 	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
 	ExtraValues *runtime.RawExtension `json:"extraValues,omitempty"`
+
+	// Sizes are chart values per tenant size, merged over ExtraValues: what
+	// the component requests for a small, a medium and a large tenant. The
+	// block of the tenant's size applies; a size the profile leaves out adds
+	// nothing, so the requests in ExtraValues stand.
+	// +optional
+	Sizes *PackageSizes `json:"sizes,omitempty"`
+}
+
+// PackageSizes holds a component's chart values for each tenant size.
+type PackageSizes struct {
+	// Small are the values for a tenant of size small.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Small *runtime.RawExtension `json:"small,omitempty"`
+	// Medium are the values for a tenant of size medium.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Medium *runtime.RawExtension `json:"medium,omitempty"`
+	// Large are the values for a tenant of size large.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Large *runtime.RawExtension `json:"large,omitempty"`
+}
+
+// For returns the values of a size, or nil when the profile states none.
+func (s *PackageSizes) For(size string) *runtime.RawExtension {
+	if s == nil {
+		return nil
+	}
+	switch size {
+	case "small":
+		return s.Small
+	case "medium":
+		return s.Medium
+	case "large":
+		return s.Large
+	}
+	return nil
 }
 
 // PackageAddon is a component that rides on another component's addon system.

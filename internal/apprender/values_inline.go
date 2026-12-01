@@ -49,6 +49,15 @@ func (r *valuesRender) inlineValues() (map[string]interface{}, error) {
 			return nil, fmt.Errorf("extraValues of %s after substitution: %w", in.ProfileName, err)
 		}
 	}
+	// What the profile states for the tenant's size, over its extraValues and
+	// under what the tenant set for the app itself.
+	sized, err := valuesRaw(r.spec.Package.Sizes.For(in.Size))
+	if err != nil {
+		return nil, fmt.Errorf("sizes.%s of %s: %w", in.Size, in.ProfileName, err)
+	}
+	if len(sized) > 0 {
+		valuesMergeOverwrite(vals, valuesCopy(sized))
+	}
 	if len(in.ExtraValues) > 0 {
 		valuesMergeOverwrite(vals, valuesCopy(in.ExtraValues))
 	}

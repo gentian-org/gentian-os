@@ -3413,6 +3413,29 @@ spec:
                         x-kubernetes-list-map-keys:
                         - repository
                         x-kubernetes-list-type: map
+                      sizes:
+                        description: |-
+                          Sizes are chart values per tenant size, merged over ExtraValues: what
+                          the component requests for a small, a medium and a large tenant. The
+                          block of the tenant's size applies; a size the profile leaves out adds
+                          nothing, so the requests in ExtraValues stand.
+                        properties:
+                          large:
+                            description: Large are the values for a tenant of size
+                              large.
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                          medium:
+                            description: Medium are the values for a tenant of size
+                              medium.
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                          small:
+                            description: Small are the values for a tenant of size
+                              small.
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                        type: object
                       valueMapping:
                         description: ValueMapping places what the platform granted
                           into the chart's values.
