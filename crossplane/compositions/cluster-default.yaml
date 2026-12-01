@@ -2245,6 +2245,99 @@ spec:
             {{- $monRealm   := default "kernel" (dig "oidc" "realm" "" $spec) }}
             {{- $monOidc    := printf "https://id.%s/auth/realms/%s/protocol/openid-connect" $spec.kernelDomain $monRealm }}
             {{- $monWebhook := dig "monitoring" "alerts" "webhook" "" $spec }}
+            {{- /* Alertmanager's base configuration.
+
+                 Alertmanager is what tells people of an alert, by mail, and
+                 it logs in to the cluster's mail server as the platform
+                 does: on a cluster with its own mail as the platform's own
+                 sender, whose login the installer leaves in the vault
+                 (gentian-os/kernel/mail/system-submission); at a relay or a
+                 mail server outside with the smtp-relay credential
+                 (gentian-os/kernel/mail/postfix), which a person supplies.
+                 The user name is in the vault with the password, and
+                 Alertmanager's own settings take a user name only as written
+                 text, so the whole file is rendered here from the vault.
+
+                 The file tells nobody by itself: its one route ends in a
+                 receiver that does nothing, and who is told is added under
+                 it by the AlertmanagerConfig objects the stack selects. The
+                 claim's webhook, where one is named, is told of everything
+                 but the stack's own heartbeat.
+
+                 deletionPolicy Delete: a login that is not in the vault yet
+                 leaves no Secret, and the stack then runs Alertmanager on an
+                 empty configuration. */}}
+            {{- $amInternal := eq $mailMode "internal" }}
+            {{- $amHost := ternary (printf "mail.%s" $spec.kernelDomain) (default "" (dig "mail" "host" "" $spec)) $amInternal }}
+            {{- $amPort := ternary "587" (toString (default "587" (dig "mail" "port" "587" $spec))) $amInternal }}
+            {{- $amTLS  := or $amInternal (ne (toString (dig "mail" "starttls" true $spec)) "false") }}
+            {{- $amUserKey := ternary "username" "relay_username" $amInternal }}
+            {{- $amPassKey := ternary "password" "relay_password" $amInternal }}
+            ---
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: alertmanager-base-secret
+              name: {{ $name }}-alertmanager-base
+            spec:
+              forProvider:
+                manifest:
+                  apiVersion: external-secrets.io/v1
+                  kind: ExternalSecret
+                  metadata:
+                    name: alertmanager-base
+                    namespace: {{ $obsNs }}
+                  spec:
+                    refreshInterval: 1h
+                    secretStoreRef:
+                      kind: ClusterSecretStore
+                      name: openbao
+                    target:
+                      name: alertmanager-base
+                      creationPolicy: Owner
+                      deletionPolicy: Delete
+                      template:
+                        engineVersion: v2
+                        mergePolicy: Replace
+                        data:
+                          alertmanager.yaml: |
+                            global:{{ if not $amHost }} {}{{ end }}
+                              {{- if $amHost }}
+                              smtp_smarthost: {{ printf "%s:%s" $amHost $amPort | quote }}
+                              smtp_from: {{ printf "noreply@%s" $spec.kernelDomain | quote }}
+                              smtp_require_tls: {{ $amTLS }}
+                              smtp_auth_username: {{ "{{" }} index . {{ $amUserKey | quote }} | default "" | quote {{ "}}" }}
+                              smtp_auth_password: {{ "{{" }} index . {{ $amPassKey | quote }} | default "" | quote {{ "}}" }}
+                              {{- end }}
+                            route:
+                              receiver: nobody
+                              group_by: [alertname, tenant, namespace]
+                              routes:
+                                # The stack's own always-firing heartbeat goes nowhere: a
+                                # receiver told of it every few minutes learns to ignore
+                                # what it is told.
+                                - receiver: nobody
+                                  matchers: ['alertname = "Watchdog"']
+                                {{- if $monWebhook }}
+                                # Everything else goes to the claim's webhook, and on
+                                # (continue) to whoever else is told of it.
+                                - receiver: claim-webhook
+                                  continue: true
+                                {{- end }}
+                            receivers:
+                              - name: nobody
+                              {{- with $monWebhook }}
+                              - name: claim-webhook
+                                webhook_configs:
+                                  - url: {{ . | quote }}
+                                    send_resolved: true
+                              {{- end }}
+                    dataFrom:
+                      - extract:
+                          key: {{ ternary "gentian-os/kernel/mail/system-submission" "gentian-os/kernel/mail/postfix" $amInternal }}
+              providerConfigRef:
+                name: kubernetes
             ---
             apiVersion: kubernetes.crossplane.io/v1alpha2
             kind: Object
@@ -2400,26 +2493,14 @@ spec:
                                   kubernetes.io/metadata.name: {{ $obsNs }}
                               alertmanagerConfigMatcherStrategy:
                                 type: None
-                            {{- with $monWebhook }}
-                            # Where alerts go: one webhook the claim names. Without one,
-                            # Alertmanager holds them, and its API and the console show them.
-                            config:
-                              route:
-                                receiver: claim-webhook
-                                group_by: [alertname, namespace]
-                                routes:
-                                  # The chart's own always-firing heartbeat goes nowhere: a
-                                  # receiver paged by it every few minutes learns to ignore
-                                  # the receiver.
-                                  - receiver: "null"
-                                    matchers: ['alertname = "Watchdog"']
-                              receivers:
-                                - name: "null"
-                                - name: claim-webhook
-                                  webhook_configs:
-                                    - url: {{ . | quote }}
-                                      send_resolved: true
-                            {{- end }}
+                              # Its base configuration -- the mail server it sends through,
+                              # the route everything hangs under, the claim's webhook -- is
+                              # the Secret alertmanager-base, which an ExternalSecret builds
+                              # (below) because the mail login is in the vault. Until that
+                              # Secret exists the stack runs Alertmanager on an empty
+                              # configuration: alerts are held and nobody is told.
+                              useExistingSecret: true
+                              configSecret: alertmanager-base
                           # The platform's rules on its own audit records, counted by the log
                           # forwarder (gentian_audit_records_total, by source, kind, outcome
                           # and tenant) and on the forwarder itself (docs/security/audit-events.md

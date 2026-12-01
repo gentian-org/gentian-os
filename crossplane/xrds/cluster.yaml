@@ -1478,6 +1478,28 @@ spec:
                         beside mail.host, where mail is submitted. A cluster that
                         only sends through a provider is 'relay'.
                   properties:
+                    adminContact:
+                      type: string
+                      maxLength: 254
+                      pattern: '^[^@\s=,]+@[^@\s=,]+$'
+                      description: >
+                        Where abuse@ and postmaster@ of every domain this cluster
+                        accepts mail for are delivered: an address off this
+                        cluster (RFC 5321 and RFC 2142 require both to be read).
+                        Set through the director's cluster settings.
+                    aliases:
+                      type: array
+                      maxItems: 64
+                      description: >
+                        Other addresses of a hosted domain delivered to an
+                        address off this cluster, each "address=target", such as
+                        hello@example.org=someone@example.net. An address whose
+                        domain the cluster does not host is logged and skipped;
+                        the target is held to the rule adminContact is.
+                      items:
+                        type: string
+                        maxLength: 510
+                        pattern: '^[^@\s=,]+@[^@\s=,]+=[^@\s=,]+@[^@\s=,]+$'
                     serviceMode:
                       type: string
                       description: >

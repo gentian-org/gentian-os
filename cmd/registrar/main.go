@@ -38,6 +38,7 @@ import (
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/director/authz"
+	"github.com/gentian-org/gentian-os/internal/layout"
 	"github.com/gentian-org/gentian-os/internal/registrar"
 )
 
@@ -82,6 +83,12 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer closeRecord()
+	// Who is mailed which alerts: Alertmanager's own configuration objects
+	// in the observability namespace, the one other thing the registrar
+	// writes in the cluster.
+	srv.WithAlertSubscriptions(&registrar.ClusterAlertSubscriptions{
+		Client: mgr.GetClient(), Namespace: layout.Namespace(layout.Observability),
+	})
 	if err := mgr.Add(srv); err != nil {
 		return err
 	}

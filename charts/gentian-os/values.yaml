@@ -1029,6 +1029,10 @@ mailEgressHost: ""
 # nobody who does not answer.
 mailAdminContact: ""
 
+# Both are cluster settings on the Cluster claim now (spec.mail.adminContact,
+# spec.mail.aliases), set through the director; these two are read beside them
+# while a cluster still carries them here, and the claim's win.
+#
 # Other addresses of a hosted domain delivered to an address off this cluster:
 # a role address such as hello@ while nobody on the cluster holds it. Each
 # entry names the address, in a domain this cluster accepts mail for, and
