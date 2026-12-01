@@ -43,6 +43,14 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
                                                             selfhosted, external, transport-only, disabled
   kubectl gentian tenants hibernate <name>                   put it to sleep: it runs nothing and keeps its data
   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it sleeps again by itself
+  kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
+                                                            accounts waiting to come in: queued for a seat or pending
+                                                            approval; approve lets one in, refuse removes it
+  kubectl gentian tenants sign-up <name> [--set <key>=<value> ...]
+                                                            a sign-up tenant's options; the cluster's administrators
+                                                            set enabled, positions, notify; the tenant's set admission,
+                                                            seats, approvers, expiry, password-by-link, home,
+                                                            texts.<text>.<lang>, consents.<id>.version|text.<lang>
   kubectl gentian tenants save-state <name>                  a tenant whose visitors are removed every night: take a
                                                             backup its data is put back to after each removal
   kubectl gentian tenants sign-in <name> [--from <tenant> --positions <p>,... | --remove <tenant>]

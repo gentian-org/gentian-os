@@ -22,6 +22,13 @@ them on a schedule and expiring old ones is an add-on's, which creates the
 `TenantExport`s. What a bundle carries per kind is in
 [data-lifecycle.md](data-lifecycle.md); the reference is §9.
 
+A hibernated tenant
+([multi-tenancy.md §1.1](multi-tenancy.md#11-a-hibernated-tenant)) is not
+exported: an export pauses and restarts apps, and the tenant runs none. A
+backup asked for through the director is refused, and a `TenantExport`
+created for a hibernated tenant ends in the phase `Skipped` with the reason
+`TenantAsleep`. `Skipped` is terminal and is not a failure. The other way round, a tenant is not hibernated while one of its exports or restores runs.
+
 The vault, and the transit seal that unseals it, are the kernel stores the
 platform snapshots: on Raft storage, every day, encrypted to the backup
 recipient, into the bucket `gentian-openbao-snapshots` of the platform's
@@ -324,6 +331,11 @@ Tenants are not parameterized by kernel version — when the kernel
 is updated, all tenants use the new kernel. This is the
 intended behavior: cluster admins manage kernel versions, tenant
 admins do not.
+
+A tenant's *apps* are not moved while the tenant is hibernated. The mover
+leaves them, a move asked for by hand is refused, and the update report
+lists each with `asleep` and the reason it is held. The tenant wakes on the
+builds it was hibernated with and is moved after that like any other.
 
 ### 7.4 Upgrades and definitions
 

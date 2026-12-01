@@ -126,6 +126,12 @@ func NewFromEnvWithMailboxes(ctx context.Context, reader client.Reader, mailboxe
 	positionGivers := &PositionGivers{}
 	go positionGivers.Follow(ctx, envvar.Or("REGISTRAR_POSITION_GIVERS", "/etc/gentian/position-givers/keys.json"), 5*time.Second, log, PositionGiversList)
 
+	// The components tenants let make accounts in their realm, written and
+	// followed the same way.
+	accountCommissioners := &AccountCommissioners{}
+	go accountCommissioners.Follow(ctx, envvar.Or("REGISTRAR_ACCOUNT_COMMISSIONERS", "/etc/gentian/account-commissioners/keys.json"),
+		5*time.Second, log, AccountCommissionersList)
+
 	// The Tenants, and -- for one that is not there -- its Argo CD
 	// Application, which says whether its creation failed.
 	tenants := &ClusterTenants{
@@ -148,13 +154,14 @@ func NewFromEnvWithMailboxes(ctx context.Context, reader client.Reader, mailboxe
 		InviteRedirectURI: os.Getenv("REGISTRAR_INVITE_REDIRECT_URI"),
 		// Where a tenant's desktop API answers, %s for the tenant: the
 		// settings templates an invitation may apply live there.
-		DesktopAPI:       os.Getenv("REGISTRAR_DESKTOP_API_URL"),
-		VouchingKeys:     vouchingKeys,
-		PositionGivers:   positionGivers,
-		Invitations:      invitations,
-		InvitationExpiry: invitationExpiry(log),
-		RoleHolders:      ClaimRoleHolders(reader),
-		Rights:           operatorRightsFromEnv(log),
+		DesktopAPI:           os.Getenv("REGISTRAR_DESKTOP_API_URL"),
+		VouchingKeys:         vouchingKeys,
+		PositionGivers:       positionGivers,
+		AccountCommissioners: accountCommissioners,
+		Invitations:          invitations,
+		InvitationExpiry:     invitationExpiry(log),
+		RoleHolders:          ClaimRoleHolders(reader),
+		Rights:               operatorRightsFromEnv(log),
 	})
 	if err != nil {
 		closer()

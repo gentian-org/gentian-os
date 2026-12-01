@@ -43,7 +43,7 @@ service's answer from OpenFGA.
 
 | Screen | What it does | Answered by |
 |---|---|---|
-| **Tenants** (platform administrator) | Create, retire and purge tenants, issue a tenant administrator's activation link; at creation, let platform administrators enter the tenant; let another tenant's people sign in (§4.2) | director, registrar |
+| **Tenants** (platform administrator) | Create, hibernate, wake, retire and purge tenants, open a tenant's details where the administrator is also the tenant's, issue a tenant administrator's activation link; at creation, let platform administrators enter the tenant; let another tenant's people sign in (§4.2) | director, registrar |
 | **Members** | List, invite, update, switch off, remove; password reset; require or remove an authenticator; mailboxes of removed people (§4.3a); a notice while platform administrators may enter the tenant (§7) | registrar, director (the notice) |
 | **Positions** | The four positions every tenant has (User, All apps, App administrator, Tenant administrator) and the tenant's own: what each holds, which positions it includes, who was given it | director (what a position is), registrar (who holds it) |
 | **Apps** | The tenant's installed apps. Per app: state, who has access and which positions it is given to, integrations, what it asked of the platform and what was approved, public addresses and their approval, uninstall, purge. Uninstall keeps the app's data; purge destroys the data of an app that is no longer installed ([store-contract.md](store-contract.md) §8) | director, usher |

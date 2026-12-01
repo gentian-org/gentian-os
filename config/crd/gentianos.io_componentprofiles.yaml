@@ -1670,6 +1670,17 @@ spec:
                       description: ServiceRequirements declares kernel services the
                         sidecar needs.
                       properties:
+                        accounts:
+                          description: |-
+                            Accounts declares that the component makes accounts in the realms of
+                            tenants that name it. See AccountsRequirement.
+                          properties:
+                            commission:
+                              description: |-
+                                Commission says the component asks the registrar to make accounts in
+                                the tenants that name it.
+                              type: boolean
+                          type: object
                         authorization:
                           description: |-
                             Authorization declares that the component keeps its own relations in
@@ -4410,6 +4421,17 @@ spec:
                       and then contracts, which is the word the open named set in Provides
                       already holds.
                     properties:
+                      accounts:
+                        description: |-
+                          Accounts declares that the component makes accounts in the realms of
+                          tenants that name it. See AccountsRequirement.
+                        properties:
+                          commission:
+                            description: |-
+                              Commission says the component asks the registrar to make accounts in
+                              the tenants that name it.
+                            type: boolean
+                        type: object
                       authorization:
                         description: |-
                           Authorization declares that the component keeps its own relations in

@@ -122,6 +122,14 @@ and, through that last action, ends as a sign-in to the application instead
 of Keycloak's "account updated" page, which is where a link opened in another
 browser stops. The action removes the action token's
 `END_AFTER_REQUIRED_ACTIONS` note and itself, and asks nothing.
+
+The same action ends the link the registrar hands a component for an account
+it made (`spec.accountCommissioners`): the activation endpoint
+(`gentian-activation`) accepts it beside *update password*. It is a one-time
+action, so Keycloak takes a link that names it as used once its flow has
+finished: such a link works once, where an "execute actions" link otherwise
+works until it expires.
+
 ## A client bound to a request parameter
 
 `io.gentianos.keycloak.binding` holds two providers for a client whose one

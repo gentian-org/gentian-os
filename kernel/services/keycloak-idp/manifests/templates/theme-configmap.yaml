@@ -205,6 +205,25 @@ data:
     import=common/keycloak
 
     styles=css/gentian-admin.css
+  login__gentian-waiting.ftl: |-
+    <#-- The page an account that waits to come in stops on at every sign-in
+         (the required action gentian-waiting): queued for a seat, or pending an
+         administrator's approval. The text is the account's own, written by the
+         platform with its place and date filled in; nothing here lets the
+         person past. -->
+    <#import "template.ftl" as layout>
+    <@layout.registrationLayout displayMessage=false; section>
+        <#if section = "header">
+            ${msg("gentianWaitingTitle")}
+        <#elseif section = "form">
+            <div id="gentian-waiting" class="${properties.kcFormGroupClass!}">
+                <p class="instruction">${gentianWaitingText!""}</p>
+            </div>
+            <div class="${properties.kcFormGroupClass!}">
+                <a href="${url.loginRestartFlowUrl}">${msg("backToLogin")}</a>
+            </div>
+        </#if>
+    </@layout.registrationLayout>
   login__login-reset-password.ftl: |-
     <#import "template.ftl" as layout>
     <@layout.registrationLayout displayMessage=false; section>
@@ -245,6 +264,62 @@ data:
         <a class="gentian-login__link" href="${url.loginUrl}">${msg("backToLogin")?no_esc}</a>
       </div>
     </#if>
+    </@layout.registrationLayout>
+  login__login-update-password.ftl: |-
+    <#-- The page that sets a password: an invitation's, an activation's, a reset
+         an administrator sent, and the link a component is handed for an account
+         it made (spec.accountCommissioners).
+
+         keycloak.v2's login-update-password.ftl of the Keycloak the platform runs
+         (26.8.2), with one addition: the account's login is shown above the
+         password fields, read only, the way keycloak.v2 shows it on the sign-in
+         page. Keycloak's page carries no address, and a person who follows a
+         link someone else handed them should see which account the password is
+         for, and be unable to change it. The field also lets a password manager
+         store the password under the right login. Nothing else is changed, so
+         that a newer Keycloak's page can be taken over again by taking its file
+         and adding the block. -->
+    <#import "template.ftl" as layout>
+    <#import "password-commons.ftl" as passwordCommons>
+    <#import "field.ftl" as field>
+    <#import "buttons.ftl" as buttons>
+    <#import "password-validation.ftl" as validator>
+    <@layout.registrationLayout displayMessage=!messagesPerField.existsError('password','password-confirm'); section>
+    <!-- template: login-update-password.ftl -->
+        <#if section = "header">
+            ${msg("updatePasswordTitle")}
+        <#elseif section = "form">
+            <form id="kc-passwd-update-form" class="${properties.kcFormClass!}" onsubmit="login.disabled = true; return true;" action="${url.loginAction}" method="post" novalidate="novalidate">
+                <#if username?has_content>
+                    <#assign accountLabel>
+                        <#if !realm.loginWithEmailAllowed>${msg("username")}<#elseif !realm.registrationEmailAsUsername>${msg("usernameOrEmail")}<#else>${msg("email")}</#if>
+                    </#assign>
+                    <@field.group name="username" label=accountLabel>
+                        <span class="${properties.kcInputClass!} ${properties.kcFormReadOnlyClass!}">
+                            <input id="username" name="username" type="text" value="${username}" autocomplete="username" readonly>
+                        </span>
+                    </@field.group>
+                </#if>
+                <@field.password name="password-new" label=msg("passwordNew") fieldName="password" autocomplete="new-password" autofocus=true />
+                <@field.password name="password-confirm" label=msg("passwordConfirm") autocomplete="new-password" />
+
+                <div class="${properties.kcFormGroupClass!}">
+                    <@passwordCommons.logoutOtherSessions/>
+                </div>
+
+                <@buttons.actionGroup horizontal=true>
+                    <#if isAppInitiatedAction??>
+                        <@buttons.button id="kc-submit" name="login" label="doSubmit"/>
+                        <@buttons.button id="kc-cancel" label="doCancel" name="cancel-aia" type="secondary"/>
+                    <#else>
+                        <@buttons.button id="kc-submit" name="login" label="doSubmit"/>
+                    </#if>
+                </@buttons.actionGroup>
+            </form>
+
+            <@validator.templates/>
+            <@validator.script field="password-new"/>
+        </#if>
     </@layout.registrationLayout>
   login__login.ftl: |-
     <#import "template.ftl" as layout>
@@ -335,6 +410,7 @@ data:
     gentianPowFailed=Die Prüfung, dass dies ein Browser ist, kam nicht zu Ende. Laden Sie die Seite neu und versuchen Sie es noch einmal.
     identity-provider-login-label=Oder anmelden mit
     gentianConsentMissing=Bitte kreuzen Sie dieses Feld an, um sich zu registrieren.
+    gentianWaitingTitle=Warten auf Zugang
   login__messages__messages_en.properties: |-
     # The platform's own strings on the login pages. Keycloak's are the parent
     # theme's; these are the ones it has no word for.
@@ -343,6 +419,7 @@ data:
     gentianPowFailed=The check that this is a browser did not complete. Reload the page and try again.
     identity-provider-login-label=Or sign in with
     gentianConsentMissing=Please tick this box to register.
+    gentianWaitingTitle=Waiting to come in
   login__register.ftl: |-
     <#-- The registration page, when a tenant takes sign-ups (spec.signUp.enabled).
 

@@ -32,7 +32,9 @@ SPDX-License-Identifier: MPL-2.0
 // a component that vouches for people, which may read and take away the
 // links to itself (vouching.go), and a component a tenant lets give some of
 // its positions, which may give and take exactly those (position_givers.go).
-// Each on its own routes and no other.
+// A third, a component a tenant lets make accounts in its realm, may make
+// one for an address it vouches for (accounts.go). Each on its own routes
+// and no other.
 //
 // One thing it will not do for anybody: change who holds a platform role.
 // That rule lives in internal/registrar/identity/guard.go, on the way every
@@ -89,6 +91,7 @@ type Identity interface {
 	RevokeDevicePassword(ctx context.Context, r identity.Realm, id, passwordID string) error
 	Sessions(ctx context.Context, r identity.Realm, id string) ([]identity.Session, error)
 	EndSession(ctx context.Context, r identity.Realm, id, sessionID string) error
+	CommissionAccount(ctx context.Context, r identity.Realm, req identity.Commission) (identity.Commissioned, error)
 }
 
 // ConsentVerifier verifies a person's token that is made out to a component
@@ -146,6 +149,11 @@ type Config struct {
 	// give where, as the operator writes it. Optional: with none, no
 	// component gives a position here (position_givers.go).
 	PositionGivers *PositionGivers
+	// AccountCommissioners is the list of components tenants let make
+	// accounts in their realm, each with the hash of its own key and the
+	// tenants that name it, as the operator writes it. Optional: with none,
+	// no component makes an account here (accounts.go).
+	AccountCommissioners *AccountCommissioners
 	// Invitations is where a request to invite a tenant's administrator is
 	// kept until the tenant is ready (invitations.go). Optional: without it
 	// such a request is refused, and the administrator is activated by
@@ -436,6 +444,11 @@ func (s *Server) routes() {
 	// else (position_givers.go).
 	s.positionGiving("POST /v1/tenants/{t}/actions/give-position", true)
 	s.positionGiving("POST /v1/tenants/{t}/actions/take-position", false)
+
+	// An account a tenant lets a component make in its realm, for an
+	// address the component vouches for (spec.accountCommissioners), by the
+	// component's own key and by nothing else (accounts.go).
+	s.accountCommissioning("POST /v1/tenants/{t}/accounts")
 
 	// A person's own device passwords (devicepasswords.go). Open to whoever
 	// may enter the tenant, about the caller and nobody else.

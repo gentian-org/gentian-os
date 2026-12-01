@@ -27,6 +27,7 @@
 - [Recovery Playbook](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/recovery.md): What to do when something is gone.
 - [A fixed IP address for the cluster](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/static-ip.md): This guide reserves the one public address a cluster answers on, before Gentian OS is installed on it.
 - [Backing Up and Recovering Your Workspace](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/tenant-backup.md): A backup captures your whole workspace — your apps' databases, the files they store, and your member accounts — into a single encrypted bundle.
+- [Hibernating and Waking a Tenant](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/tenant-hibernation.md): A hibernated tenant runs nothing and keeps everything.
 
 ## Reference
 

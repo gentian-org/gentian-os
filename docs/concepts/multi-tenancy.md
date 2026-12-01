@@ -32,6 +32,49 @@ same model every shared OS service uses (a Linux kernel runs one
 filesystem driver and isolates users via UID/GID, not by booting one
 ext4 per user).
 
+### 1.1 A hibernated tenant
+
+A tenant can be **hibernated**: it runs nothing and keeps everything. That
+split follows from the model above. What a tenant *runs* is pods in its three
+namespaces (its own, its DMZ and the one for runs). What it *holds* is in the
+shared services, or in volume claims that stay whether a pod mounts them or
+not. So hibernating a tenant is emptying those namespaces of pods, and waking
+it is its pods starting.
+
+`spec.hibernation.asleep` on the `Tenant` asks for it, and
+`spec.hibernation.awakeUntil` keeps a hibernated tenant awake until a time,
+after which it is hibernated again with nothing written. The cluster's
+administrator sets both through the director
+([tenant-hibernation.md](../guides/tenant-hibernation.md)); the tenant's own
+administrators cannot. The operator then:
+
+- puts a ResourceQuota named `hibernation` that admits no pod into each of
+  the three namespaces, beside the quota of the tenant's plan. This is what
+  holds: the API server refuses every pod, whoever asks for it;
+- scales every Deployment and StatefulSet to zero and suspends every CronJob,
+  noting on each what it had, and deletes the pods that are left;
+- answers at the edge for the tenant's addresses: `503`, "This workspace is
+  asleep";
+- rolls nothing out into the tenant and hands none of its actions to the
+  dispatcher.
+
+`status.phase` is `Hibernated` and `status.hibernation` says since when. A
+tenant with an export or a restore under way is hibernated when that has
+ended, because both scale apps down and up again.
+
+**What stays** is everything else: volumes, databases, buckets, cache users,
+mailboxes, the realm with its people and positions, rights, vault entries,
+certificates, DNS names, routes, the tenant's entry in git and its backup
+bundles. Sign-in still answers, because the realm is in the kernel's
+identity service, and mail is still received where the cluster runs its own.
+
+**What waits** until the tenant wakes: app updates and backups
+([operations.md §1 and §7.3](operations.md)). The tenant wakes on the builds
+it was hibernated with.
+
+The platform tenant is never hibernated: the cluster is administered through
+it.
+
 ## 2. Isolation Modes
 
 | Mode | Mechanism | Best for |

@@ -68,12 +68,25 @@ spec:
                         The tenant's consents (spec.signUp.consents) as JSON,
                         written whole into the registration flow's
                         gentian-consents execution.
+                    waiting:
+                      type: boolean
+                      description: >
+                        The tenant queues or approves accounts
+                        (spec.signUp.admission): the realm holds a waiting
+                        account on a page of its own (gentian-waiting) with
+                        the text the operator writes on it (gentianWaiting).
                     passwordByLink:
                       type: boolean
                       description: >
                         The registration form asks for the address alone; the
                         realm's mail sets the password and signs the person in
                         (spec.signUp.passwordByLink).
+                    commissionedAccounts:
+                      type: boolean
+                      description: >
+                        Components may make accounts in the realm, each handed
+                        a single-use link that sets the password and signs the
+                        person in (spec.accountCommissioners).
                     consentIds:
                       type: array
                       maxItems: 8
