@@ -43,8 +43,8 @@ service's answer from OpenFGA.
 
 | Screen | What it does | Answered by |
 |---|---|---|
-| **Tenants** (platform administrator) | Create, retire and purge tenants, issue a tenant administrator's activation link | director, registrar |
-| **Members** | List, invite, update, switch off, remove; password reset; require or remove an authenticator; mailboxes of removed people (§4.3a) | registrar |
+| **Tenants** (platform administrator) | Create, retire and purge tenants, issue a tenant administrator's activation link; at creation, let platform administrators enter the tenant; let another tenant's people sign in (§4.2) | director, registrar |
+| **Members** | List, invite, update, switch off, remove; password reset; require or remove an authenticator; mailboxes of removed people (§4.3a); a notice while platform administrators may enter the tenant (§7) | registrar, director (the notice) |
 | **Positions** | The four positions every tenant has (User, All apps, App administrator, Tenant administrator) and the tenant's own: what each holds, which positions it includes, who was given it | director (what a position is), registrar (who holds it) |
 | **Apps** | The tenant's installed apps. Per app: state, who has access and which positions it is given to, integrations, what it asked of the platform and what was approved, public addresses and their approval, uninstall, purge. Uninstall keeps the app's data; purge destroys the data of an app that is no longer installed ([store-contract.md](store-contract.md) §8) | director, usher |
 | **Perimeter** | The tenant's edge ([edge.md](edge.md)): the entries its apps ask to publish, on the internet or inside the cluster, with Approve, Review and Withdraw, what is published, its history and its traffic; **Outbound**, each egress request with its state, who granted it and Withdraw; **Trusted domains**, the tenant's own list where the cluster's administrator delegated it, kept by the perimeter approver | director |
@@ -211,6 +211,19 @@ requests, which are the tenant's perimeter approver's (`can_approve_privilege`).
   button is back. Without an address nothing changes: the console waits for
   the tenant and shows the link once. If the registrar cannot keep the
   request, the console says so and waits with the page open.
+
+  *Create* carries two options. *Platform administrators may enter this
+  workspace* creates the tenant with `spec.platformAccess.adminsEnter` on;
+  the manifest records who turned it on, when, and that it was at creation
+  ([iam.md](iam.md) §1.1c). After creation the switch is the tenant's
+  administrators' alone. *People of another workspace may sign in* names a
+  tenant of the cluster and what its people are given, User or All apps;
+  the console commits it once the tenant is committed, and says so when
+  that second commit fails while the tenant stands.
+
+  A tenant's row opens *Sign-in…*: the tenants whose people may sign in to
+  it and what they are given, with add, change and remove. The platform
+  tenant and a tenant being purged have none.
 
 No password is derived, stored or printed for either ([iam.md §1.4](iam.md)).
 
@@ -429,7 +442,11 @@ administrator administers a tenant the cluster operates through that tenant's
 console, and signs in to it only where the tenant's administrators switched
 that on (*Security* → *Platform administrators may enter this tenant*,
 `Tenant.spec.platformAccess.adminsEnter`); the *Tenants* page then offers
-*Enter tenant*.
+*Enter tenant*. While the switch is on, *Members* shows the tenant's
+administrators a notice: that platform administrators may enter, who turned
+it on and when, whether that was at creation, and a link to *Security*. An
+administrator can dismiss it; the dismissal is kept in that browser and
+ends when the switch is turned on anew.
 
 ---
 
