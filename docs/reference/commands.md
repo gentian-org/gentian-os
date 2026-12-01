@@ -287,6 +287,23 @@ too, where the cluster runs its own mail. Not `kubectl delete tenant`: git is wh
 cluster reconciles towards, so deleting the object just brings it back. The
 platform tenant can be neither retired nor purged.
 
+## 4a. Hibernate and Wake a Tenant
+
+```bash
+kubectl gentian tenants hibernate demo        # runs nothing, keeps its data
+kubectl gentian tenants wake demo             # awake until hibernated again
+kubectl gentian tenants wake demo --for 5d    # awake for 5 days (also 36h, 90m), then hibernated again by itself
+```
+
+or **Hibernate** and **Wake** on the tenant's row in the console. They are
+the cluster administrator's (`can_configure` on the cluster). The director
+commits `spec.hibernation` to the tenant's entry as the caller; the operator
+stops or starts the tenant's pods. `tenants list` and `tenants show` say
+`asleep` or `awake until <time>` under STATE. A hibernated tenant is neither
+updated nor backed up, and the platform tenant cannot be hibernated. What
+stays, what waits and what it still costs:
+[tenant-hibernation.md](../guides/tenant-hibernation.md).
+
 ## 5. Tenant App Store
 
 Tenant admins install apps from the **App Store app** or the CLI. On a
