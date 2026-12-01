@@ -293,16 +293,16 @@ is "... and none of them asks the director anything" "$(cat "${CALLS}")" ""
 fresh; reply POST "${SLEEP_ROUTE}" 202 '{"status":"updated","tenant":"globex","asleep":true,"commit":"0123456789abcdef"}'
 gentian tenants hibernate globex
 is "hibernate is one POST to the director's route, with no body" "$(writes)" "POST ${SLEEP_ROUTE} "
-has "... and names the commit" "${OUT}" "put to sleep, committed (01234567)"
+has "... and names the commit" "${OUT}" "hibernated, committed (01234567)"
 
 fresh; reply POST "${SLEEP_ROUTE}" 200 '{"status":"unchanged","tenant":"globex","asleep":true}'
 gentian tenants hibernate globex
 has "a tenant that sleeps already commits nothing" "${OUT}" "nothing was committed"
 
-fresh; reply POST "${SLEEP_ROUTE}" 422 '{"error":"the platform tenant is not put to sleep"}'
+fresh; reply POST "${SLEEP_ROUTE}" 422 '{"error":"the platform tenant is not hibernated"}'
 gentian tenants hibernate globex
 refused "a refusal is a non-zero exit"
-has "... in the director's own words" "${OUT}" "the platform tenant is not put to sleep"
+has "... in the director's own words" "${OUT}" "the platform tenant is not hibernated"
 
 fresh; reply POST "${WAKE_ROUTE}" 202 '{"status":"updated","tenant":"globex","asleep":false,"awakeUntil":"2026-12-01T10:00:00Z","commit":"0123456789abcdef"}'
 gentian tenants wake globex --for 5d
@@ -314,11 +314,11 @@ has "... and says until when the tenant is awake" "${OUT}" "awake until 2026-12-
 fresh; reply POST "${WAKE_ROUTE}" 202 '{"status":"updated","tenant":"globex","asleep":false,"commit":"0123456789abcdef"}'
 gentian tenants wake globex
 is "wake alone sends no body" "$(writes)" "POST ${WAKE_ROUTE} "
-has "... and says the tenant stays awake" "${OUT}" "stays awake until it is put to sleep"
+has "... and says the tenant stays awake" "${OUT}" "stays awake until it is hibernated"
 
 fresh; reply GET /v1/clusters/c1/tenants 200 '{"cluster":"c1","tenants":[{"name":"globex","apps":[],"protected":false,"asleep":true},{"name":"acme","apps":[],"protected":false,"asleep":false,"awakeUntil":"2026-12-01T10:00:00Z"}]}'
 gentian tenants list
-has "the listing shows a sleeping tenant" "${OUT}" "asleep"
+has "the listing shows a hibernated tenant" "${OUT}" "hibernated"
 has "... and until when one is kept awake" "${OUT}" "awake until 2026-12-01T10:00:00Z"
 
 fresh; reply GET /v1/clusters/c1/tenants 200 "${TENANTS}"
@@ -1028,7 +1028,13 @@ is "set moves the tenant through the cluster's route" "$(tr -d ' \n' < "${CALLS}
 fresh; reply GET '/v1/clusters/c1/resources/report?from=2026-10-01T00%3A00%3A00Z&to=2026-11-01T00%3A00%3A00Z' 200 '{"tenants":[{"tenant":"demo","intervals":[{"plan":"base","productSku":"sku-1","from":"2026-10-01T00:00:00Z","to":"2026-11-01T00:00:00Z","seconds":2678400}]}],"unavailable":[{"tenant":"solo","reason":"no store"}]}'
 gentian resources report --all --from 2026-10-01T00:00:00Z --to 2026-11-01T00:00:00Z
 has "report --all lists every tenant's intervals" "${OUT}" "demo"
+
 has "... and names the tenant it could not report" "${OUT}" "unavailable: no store"
+
+fresh; reply GET '/v1/tenants/demo/resources/report?from=2026-10-01T00%3A00%3A00Z&to=2026-11-01T00%3A00%3A00Z' 200 '{"tenant":"demo","intervals":[{"plan":"base","productSku":"sku-1","from":"2026-10-01T00:00:00Z","to":"2026-10-10T00:00:00Z","seconds":777600},{"plan":"base","productSku":"sku-1","from":"2026-10-10T00:00:00Z","to":"2026-11-01T00:00:00Z","seconds":1900800,"asleep":true}]}'
+gentian resources report --tenant demo --from 2026-10-01T00:00:00Z --to 2026-11-01T00:00:00Z
+has "report says which intervals the tenant was hibernated through" "${OUT}" "HIBERNATED"
+is "... one of the two here" "$(printf '%s\n' "${OUT}" | awk '$5 == "yes"' | wc -l | tr -d ' ')" "1"
 
 NOTICEFILE="${SANDBOX}/notice.json"
 printf '%s' '{"text":{"en":"Order in the Center"},"url":"https://center.example/{tenant}"}' > "${NOTICEFILE}"

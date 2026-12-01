@@ -123,6 +123,11 @@ func savedState(ctx context.Context, c client.Client, namespace string) (*gentia
 
 // reset starts the restore of the tenant's saved state.
 func (e *SignUpExpiry) reset(ctx context.Context, tenant *gentianov1alpha1.Tenant, now time.Time) error {
+	// A tenant that sleeps is restored into on a night after it has woken:
+	// a restore started now would be refused.
+	if tenant.Asleep(now) || sleeps(tenant) {
+		return nil
+	}
 	namespace := backup.TenantNamespace(tenant)
 	saved, err := savedState(ctx, e.Client, namespace)
 	if err != nil {

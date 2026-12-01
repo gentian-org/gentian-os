@@ -27,7 +27,9 @@ A hibernated tenant
 exported: an export pauses and restarts apps, and the tenant runs none. A
 backup asked for through the director is refused, and a `TenantExport`
 created for a hibernated tenant ends in the phase `Skipped` with the reason
-`TenantAsleep`. `Skipped` is terminal and is not a failure. The other way round, a tenant is not hibernated while one of its exports or restores runs.
+`TenantAsleep`. `Skipped` is terminal and is not a failure. A `TenantRestore` into a
+hibernated tenant is refused before it starts (`Failed`, reason
+`TenantAsleep`). The other way round, a tenant is not hibernated while one of its exports or restores runs.
 
 The vault, and the transit seal that unseals it, are the kernel stores the
 platform snapshots: on Raft storage, every day, encrypted to the backup

@@ -201,6 +201,9 @@ if seed derived derived; then
     check "derived: the object store's administrator is s3-admin with the written-down value" \
         '[[ "$(held derived storage/s3 root_user)" == "s3-admin" && "$(held derived storage/s3 root_password)" == "${G_S3}" ]]' "${first}"
     check "derived: nothing generated is empty" '! grep -q "=$" <<<"${first}"' "${first}"
+    check "own mail: the platform's sender is in the vault, with the password the realm is given" \
+        '[[ "$(held derived mail/system-submission username)" == "gentian-system@example.test" && "$(held derived mail/system-submission password)" == "$(MASTER_PASSWORD="${MASTER}" DERIVATION_SALT="${SALT}" bash -c "source \"${REPO}/scripts/lib/derive.sh\"; _derived smtp password")" ]]' \
+        "$(held derived mail/system-submission username)"
     seed derived derived
     check "derived: a second run changes nothing" '[[ "$(generated derived)" == "${first}" ]]' "$(generated derived)"
     # The vault that holds derived values, with the mode changed under it.
@@ -214,6 +217,8 @@ fi
 if seed random random; then
     first="$(generated random)"
     check "random: nothing generated is empty" '! grep -q "=$" <<<"${first}"' "${first}"
+    check "random: the platform's sender is still the derived one, as the realm's is" \
+        '[[ "$(held random mail/system-submission password)" == "$(held derived mail/system-submission password)" ]]'
     check "random: no value is the derived one" \
         '! grep -qF -e "${G_PG}" -e "${G_CNPG}" -e "${G_LLM_DB}" -e "${G_LLM_REDIS}" -e "${G_LLM_VLLM}" -e "${G_LLM_UI}" -e "${G_S3}" -e "${G_LLM_MASTER#sk-}" <<<"${first}"' "${first}"
     check "random: the model gateway's master key carries its prefix" \

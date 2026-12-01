@@ -294,6 +294,15 @@ type Manifest struct {
 	// before mailboxes were archived has none.
 	ArchivedMailboxes []ArchivedMailbox `json:"archivedMailboxes,omitempty"`
 
+	// AlertSubscriptions is who was mailed which of the tenant's alerts when
+	// the bundle was taken, and ClusterAlertSubscriptions the same for the
+	// cluster's alerts, which the platform tenant's bundle carries. A
+	// restore puts a list back only where there is none, and nobody on it
+	// is mailed before the registrar has asked again whether they may be.
+	// Optional within version 4.
+	AlertSubscriptions        []gentianov1alpha1.AlertSubscriber `json:"alertSubscriptions,omitempty"`
+	ClusterAlertSubscriptions []gentianov1alpha1.AlertSubscriber `json:"clusterAlertSubscriptions,omitempty"`
+
 	// Rights records the entries of the rights store that are the tenant's
 	// and follow from nothing else. Present, though it may list nothing,
 	// whenever the store was read. Since version 3.

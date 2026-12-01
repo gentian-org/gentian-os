@@ -194,3 +194,30 @@ func TestTheNightlyRestoreLeavesTheSignUpComponentOut(t *testing.T) {
 		t.Fatalf("apps = %v, want nil", apps)
 	}
 }
+
+// A tenant that sleeps is not restored into: the nightly run starts no
+// restore for it, which would only be refused.
+func TestTheNightlyRunStartsNoRestoreForASleepingTenant(t *testing.T) {
+	ctx := context.Background()
+	zurich, _ := time.LoadLocation("Europe/Zurich")
+	tenant := demoTenant("03:00")
+	tenant.Spec.Hibernation = &gentianov1alpha1.TenantHibernation{Asleep: true}
+	last := metav1.NewTime(time.Date(2026, 11, 30, 12, 0, 0, 0, zurich))
+	tenant.Status.SignUp = &gentianov1alpha1.TenantSignUpStatus{LastExpiry: &last}
+	saved := savedExport("saved-state", time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), gentianov1alpha1.TenantExportPhaseReady)
+	c := fake.NewClientBuilder().WithScheme(appStoreScheme(t)).
+		WithObjects(tenant, saved).WithStatusSubresource(tenant, saved).Build()
+	now := time.Date(2026, 12, 1, 3, 0, 30, 0, zurich)
+	e := &SignUpExpiry{Client: c, Recorder: record.NewFakeRecorder(8), Now: func() time.Time { return now },
+		Accounts: func(context.Context) (signUpAccounts, error) { return &fakeSignUpAccounts{}, nil }}
+	if err := e.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	restores := &gentianov1alpha1.TenantRestoreList{}
+	if err := c.List(ctx, restores, client.InNamespace("tenant-demo")); err != nil {
+		t.Fatal(err)
+	}
+	if len(restores.Items) != 0 {
+		t.Fatalf("restores = %d, want none for a sleeping tenant", len(restores.Items))
+	}
+}
