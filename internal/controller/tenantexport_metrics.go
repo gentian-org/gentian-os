@@ -46,10 +46,19 @@ var (
 		Help: "A tenant's newest failed export: its name, the app it stopped at (empty when it stopped before any app) and the reason. Always 1.",
 	}, []string{"tenant", "export", "app", "reason"})
 
+	// When the tenant's schedule takes its next export, as the newest
+	// scheduled export says. There is no series for a tenant whose newest
+	// scheduled export does not say.
+	tenantExportNextDue = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "gentianos_tenant_export_next_due_timestamp_seconds",
+		Help: "When a tenant's next scheduled export is due, as its newest scheduled export says.",
+	}, []string{"tenant"})
+
 	exportOutcomes = &exportOutcomeRecord{
 		success: map[exportOutcomeKey]time.Time{},
 		failure: map[exportOutcomeKey]time.Time{},
 		info:    map[string]time.Time{},
+		newest:  map[string]time.Time{},
 	}
 )
 
@@ -65,6 +74,31 @@ type exportOutcomeRecord struct {
 	success map[exportOutcomeKey]time.Time
 	failure map[exportOutcomeKey]time.Time
 	info    map[string]time.Time
+	// newest is when each tenant's newest scheduled export was created.
+	newest map[string]time.Time
+}
+
+// recordExportDue records when the tenant's next scheduled export is due, if
+// this export is the tenant's newest a schedule took. Under way or ended: an
+// export that never ends leaves its successor overdue, which is the point.
+func recordExportDue(export *gentianov1alpha1.TenantExport) {
+	tenant := tenantNameFromNamespace(export.Namespace)
+	if tenant == "" || export.Labels[gentianov1alpha1.TenantExportScheduleLabel] == "" {
+		return
+	}
+	created := export.CreationTimestamp.Time
+	exportOutcomes.mu.Lock()
+	defer exportOutcomes.mu.Unlock()
+	if created.Before(exportOutcomes.newest[tenant]) {
+		return
+	}
+	exportOutcomes.newest[tenant] = created
+	due, err := time.Parse(time.RFC3339, export.Annotations[gentianov1alpha1.TenantExportNextDueAnnotation])
+	if err != nil {
+		tenantExportNextDue.DeleteLabelValues(tenant)
+		return
+	}
+	tenantExportNextDue.WithLabelValues(tenant).Set(float64(due.Unix()))
 }
 
 // recordExportOutcome records an ended export. An export still under way, or
@@ -108,6 +142,8 @@ func forgetExportOutcomes(tenant string) {
 		delete(exportOutcomes.failure, exportOutcomeKey{tenant, scheduled})
 	}
 	delete(exportOutcomes.info, tenant)
+	delete(exportOutcomes.newest, tenant)
+	tenantExportNextDue.DeleteLabelValues(tenant)
 	match := prometheus.Labels{"tenant": tenant}
 	tenantExportLastSuccess.DeletePartialMatch(match)
 	tenantExportLastFailure.DeletePartialMatch(match)

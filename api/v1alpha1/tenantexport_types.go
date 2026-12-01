@@ -36,6 +36,13 @@ const RequestedByAnnotation = "gentianos.io/requested-by"
 // platform reads it only to tell scheduled exports from the others.
 const TenantExportScheduleLabel = "gentianos.io/tenant-export-schedule"
 
+// TenantExportNextDueAnnotation says, on an export a schedule took, when the
+// schedule takes its next one, as an RFC 3339 time. The platform knows no
+// schedule's interval; this is how it can tell that a scheduled export is
+// overdue (the alert TenantBackupMissed). An add-on that takes exports on a
+// schedule sets it when it creates the export.
+const TenantExportNextDueAnnotation = "gentianos.io/next-export-due"
+
 // TenantExportReasonLabel says why the platform took an export nobody asked
 // for; TenantExportReasonMove is one taken before an app moved to another
 // build, kept for going back.

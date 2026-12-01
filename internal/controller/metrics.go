@@ -104,6 +104,7 @@ func init() {
 		tenantExportLastSuccess,
 		tenantExportLastFailure,
 		tenantExportLastFailureInfo,
+		tenantExportNextDue,
 		dnsRecordPublished,
 		openBaoSnapshotState,
 		openBaoSnapshotAge,
