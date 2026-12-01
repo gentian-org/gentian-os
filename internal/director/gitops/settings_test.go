@@ -156,6 +156,33 @@ func TestOnlyKnownSettingsAndKnownValues(t *testing.T) {
 	}
 }
 
+// Where the role addresses go is a cluster setting: the contact and the
+// aliases are written into the claim's mail block, each alias an
+// "address=target" item, and what is not that shape is refused.
+func TestTheMailRoutingIsAClusterSetting(t *testing.T) {
+	t.Parallel()
+	contact, ok := settingByPath("mail.adminContact")
+	if !ok || validateSetting(contact, "team@example.net") != nil || validateSetting(contact, "") != nil {
+		t.Fatal("mail.adminContact takes an address, or nothing to clear it")
+	}
+	if validateSetting(contact, "not an address") == nil {
+		t.Error("mail.adminContact took something that is not an address")
+	}
+	aliases, ok := settingByPath("mail.aliases")
+	if !ok || !aliases.List || validateSetting(aliases, "hello@example.org=desk@example.net, privacy@example.org=p@example.net") != nil {
+		t.Fatal("mail.aliases takes address=target items")
+	}
+	for _, bad := range []string{"hello@example.org", "hello@example.org=", "x=y@example.net"} {
+		if validateSetting(aliases, bad) == nil {
+			t.Errorf("mail.aliases took %q", bad)
+		}
+	}
+	out, changed, err := setClaimList(claimFixture, "mail.aliases", []string{"hello@example.org=desk@example.net"})
+	if err != nil || !changed || !strings.Contains(out, "    aliases:\n      - \"hello@example.org=desk@example.net\"\n") {
+		t.Fatalf("written: %v %v\n%s", changed, err, out)
+	}
+}
+
 // The first list-valued setting. Inserted under its parent when the claim
 // lacks it, as a block list; replaced whole when it is there; a commented
 // placeholder is its home like a scalar's; the same list again is no commit;

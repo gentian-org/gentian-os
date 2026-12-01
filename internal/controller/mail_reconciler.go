@@ -880,14 +880,19 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		hostedDomains[strings.ToLower(r.KernelDomain)] = true
 	}
 
-	aliasTarget, reject := resolveRoleAliasTarget(r.MailAdminContact, hostedDomains)
+	// The Cluster claim's, where it says, else the chart's (mail_claim.go).
+	adminContact, aliases, err := r.mailRouting(ctx)
+	if err != nil {
+		return err
+	}
+	aliasTarget, reject := resolveRoleAliasTarget(adminContact, hostedDomains)
 	switch {
 	case reject != "":
-		log.FromContext(ctx).Error(nil, reject, "contact", r.MailAdminContact)
+		log.FromContext(ctx).Error(nil, reject, "contact", adminContact)
 	case aliasTarget == "":
 		log.FromContext(ctx).Info("no MAIL_ADMIN_CONTACT set: abuse@ and postmaster@ are accepted but unreadable. RFC 5321 and RFC 2142 require them to work, and Microsoft's JMRP/SNDS enrolment mails them")
 	}
-	configuredAliases, refusedAliases := parseMailAliases(r.MailAliases, hostedDomains)
+	configuredAliases, refusedAliases := parseMailAliases(aliases, hostedDomains)
 	for _, why := range refusedAliases {
 		log.FromContext(ctx).Error(nil, "MAIL_ALIASES entry not written", "reason", why)
 	}
