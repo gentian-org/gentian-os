@@ -63,11 +63,14 @@ func wantsRightsCheck(profile *gentianov1alpha1.ComponentProfile) bool {
 // at all: one that asks the rights check, one that vouches, and one that
 // commissions partners, which presents the key at the director
 // (partner_commissioners.go), and one that keeps secrets of people, which
-// presents it at the confidant (person_secrets.go). The key is one per component whatever it is for; what
+// presents it at the confidant (person_secrets.go), and one that commissions
+// accounts, which presents it at the registrar (account_commissioners.go).
+// The key is one per component whatever it is for; what
 // it opens is decided where it is presented, by the lists the operator
 // writes for each purpose.
 func holdsComponentKey(profile *gentianov1alpha1.ComponentProfile) bool {
-	return wantsRightsCheck(profile) || wantsPartnerCommission(profile) || wantsPersonSecrets(profile)
+	return wantsRightsCheck(profile) || wantsPartnerCommission(profile) || wantsPersonSecrets(profile) ||
+		wantsAccountCommission(profile)
 }
 
 func rightsCheckURL(bouncerService string) string {
@@ -99,13 +102,13 @@ func (r *ComponentReconciler) ensureRightsCheck(ctx context.Context, comp *genti
 		confidant = confidantURL()
 	}
 	// The registrar's likewise, for a component a tenant names as one that
-	// gives its positions.
+	// gives its positions, and for one that commissions accounts.
 	registrar := ""
 	named, err := namedAsPositionGiver(ctx, r.Client, tenantName, profile.Name)
 	if err != nil {
 		return err
 	}
-	if named {
+	if named || wantsAccountCommission(profile) {
 		registrar = r.registrarURL()
 	}
 	return r.ensureKeySecret(ctx, comp, tenantName, rightsCheckKeys, map[string]string{

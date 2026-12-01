@@ -63,6 +63,38 @@ spec:
             type: object
           spec:
             properties:
+              accountCommissioners:
+                description: |-
+                  AccountCommissioners are the components, of this tenant or another,
+                  that may make an account in this tenant's realm for an address they
+                  vouch for, and are handed a single-use link that sets its password.
+                  The account holds spec.signUp.positions and nothing else. A component
+                  is admitted only when its profile declares
+                  requires.services.accounts.commission as well, and only while the
+                  tenant takes sign-ups and has a realm to itself. Declared by hand in
+                  git; nothing writes it.
+                items:
+                  description: TenantComponentRef names a component of a tenant by
+                    the profile it runs.
+                  properties:
+                    profile:
+                      description: Profile is the profile it runs.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    tenant:
+                      description: Tenant is the tenant the component runs in.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - profile
+                  - tenant
+                  type: object
+                maxItems: 8
+                type: array
               admin:
                 description: |-
                   Admin is how the tenant's administrator account is handed over. The

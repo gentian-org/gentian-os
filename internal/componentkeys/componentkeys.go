@@ -51,9 +51,12 @@ func (k Key) key() Key { return k }
 // Entry is an entry of a list: a Key, or a struct that embeds one.
 type Entry interface{ key() Key }
 
-// Commission is an entry of the director's list: a component that may
-// commission partners, and the tenants whose spec.partners it may change.
-// Each of them names the component in spec.partnerCommissioners.
+// Commission is an entry of a list of components that act in other tenants
+// by commission: the director's list of components that may commission
+// partners, with the tenants whose spec.partners each may change (each names
+// it in spec.partnerCommissioners), and the registrar's list of components
+// that may make accounts, with the tenants whose realm each may make them in
+// (each names it in spec.accountCommissioners).
 type Commission struct {
 	Key
 	Tenants []string `json:"tenants"`

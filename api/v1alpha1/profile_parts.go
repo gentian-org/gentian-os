@@ -395,6 +395,32 @@ type ServiceRequirements struct {
 	// SignUpsRequirement.
 	// +optional
 	SignUps *SignUpsRequirement `json:"signUps,omitempty"`
+
+	// Accounts declares that the component makes accounts in the realms of
+	// tenants that name it. See AccountsRequirement.
+	// +optional
+	Accounts *AccountsRequirement `json:"accounts,omitempty"`
+}
+
+// AccountsRequirement declares a component's part in making people's
+// accounts.
+//
+// Commission is half of a grant, as for partners: the tenant whose realm
+// gets the account names the component in spec.accountCommissioners. With
+// both, the component's own key (the Secret rights-check-<component>,
+// RIGHTS_CHECK_KEY, beside the registrar's address REGISTRAR_URL) admits it
+// at the registrar's POST /v1/tenants/{tenant}/accounts, for that tenant and
+// nothing else. The body is {"email": "<address>"}. A new address gets an
+// account whose address is confirmed, which holds the tenant's
+// spec.signUp.positions, and the answer (201) carries a single-use link that
+// sets the password and signs the person in, with its expiry. An address
+// that has an account gets nothing; the answer (409) says
+// {"exists": true}.
+type AccountsRequirement struct {
+	// Commission says the component asks the registrar to make accounts in
+	// the tenants that name it.
+	// +optional
+	Commission bool `json:"commission,omitempty"`
 }
 
 // SignUpsRequirement declares where a component takes confirmed sign-ups.

@@ -1279,6 +1279,11 @@ func (r *TenantReconciler) buildXTenant(ctx context.Context, tenant *gentianov1a
 		if tenant.Spec.SignUp.PasswordByLink {
 			signUp["passwordByLink"] = true
 		}
+		// A component may make accounts here (spec.accountCommissioners):
+		// the realm needs the step its links end signed in with.
+		if len(tenant.Spec.AccountCommissioners) > 0 {
+			signUp["commissionedAccounts"] = true
+		}
 		spec["signUp"] = signUp
 	}
 	// The same: only where there is one, so a tenant without composes as it

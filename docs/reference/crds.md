@@ -467,6 +467,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].chart.version` | string | yes | `Version` is the chart version to deploy. |
 | `spec.extensions[].extraValues` | object (free-form) |  | `ExtraValues` are merged into the sidecar Helm release values. |
 | `spec.extensions[].kernelRequirements` | object |  | ServiceRequirements declares kernel services the sidecar needs. |
+| `spec.extensions[].kernelRequirements.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `spec.extensions[].kernelRequirements.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `spec.extensions[].kernelRequirements.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `spec.extensions[].kernelRequirements.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `spec.extensions[].kernelRequirements.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -786,6 +788,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.privileges.podSecurity[].reason` | string | yes | `Reason` is what the approver reads. |
 | `spec.requires.privileges.podSecurity[].scope` | string | yes | `Scope` is the container or composition part it is waived for. |
 | `spec.requires.services` | object |  | `Services` are what the platform must fulfill before this component runs: identity, database, object storage, cache, mail, MCP. |
+| `spec.requires.services.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `spec.requires.services.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `spec.requires.services.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `spec.requires.services.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `spec.requires.services.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -1390,6 +1394,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].chart.version` | string | yes | `Version` is the chart version to deploy. |
 | `status.profileSpec.extensions[].extraValues` | object (free-form) |  | `ExtraValues` are merged into the sidecar Helm release values. |
 | `status.profileSpec.extensions[].kernelRequirements` | object |  | ServiceRequirements declares kernel services the sidecar needs. |
+| `status.profileSpec.extensions[].kernelRequirements.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `status.profileSpec.extensions[].kernelRequirements.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `status.profileSpec.extensions[].kernelRequirements.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `status.profileSpec.extensions[].kernelRequirements.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `status.profileSpec.extensions[].kernelRequirements.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -1709,6 +1715,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.privileges.podSecurity[].reason` | string | yes | `Reason` is what the approver reads. |
 | `status.profileSpec.requires.privileges.podSecurity[].scope` | string | yes | `Scope` is the container or composition part it is waived for. |
 | `status.profileSpec.requires.services` | object |  | `Services` are what the platform must fulfill before this component runs: identity, database, object storage, cache, mail, MCP. |
+| `status.profileSpec.requires.services.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `status.profileSpec.requires.services.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `status.profileSpec.requires.services.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `status.profileSpec.requires.services.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `status.profileSpec.requires.services.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -1887,6 +1895,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `spec` | object |  |  |
+| `spec.accountCommissioners` | []object |  | `AccountCommissioners` are the components, of this tenant or another, that may make an account in this tenant's realm for an address they vouch for, and are… |
+| `spec.accountCommissioners[].profile` | string | yes | `Profile` is the profile it runs. |
+| `spec.accountCommissioners[].tenant` | string | yes | `Tenant` is the tenant the component runs in. |
 | `spec.admin` | object |  | `Admin` is how the tenant's administrator account is handed over. |
 | `spec.admin.requireMFA` | boolean |  | `RequireMFA` makes enrolling a second factor part of activating the account. |
 | `spec.apps` | []object |  | `Apps` lists the applications to install for this tenant. |
