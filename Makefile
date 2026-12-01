@@ -168,6 +168,7 @@ docs-site:
 
 lint-docs:
 	python3 scripts/lint/lint-docs.py
+	python3 scripts/lint/lint-metrics.py
 
 # codespell reads .codespellrc; the British spellings are lint-docs' job.
 lint-spelling:
