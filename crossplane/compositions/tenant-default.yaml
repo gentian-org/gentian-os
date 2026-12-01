@@ -155,6 +155,8 @@ spec:
                  off, nothing below renders differently from before the
                  setting existed. */}}
             {{- $signUp := dig "signUp" "enabled" false $spec }}
+            {{- $consents := dig "signUp" "consents" "" $spec }}
+            {{- $consentIds := dig "signUp" "consentIds" list $spec }}
             {{- $provList  := dig "provisioningJobs" list $extraRes }}
             {{- $provCM    := ternary (index $provList 0) dict (gt (len $provList) 0) }}
             {{- $jobsJSON  := dig "data" "jobs.json" "[]" $provCM }}
@@ -2950,6 +2952,19 @@ spec:
                     permissions:
                       - view: [admin]
                         edit: [admin]
+                  {{- /* A consent given at sign-up (spec.signUp.consents):
+                       version and time, written by the registration flow.
+                       Administrators alone see and change it. */}}
+                  {{- range $id := $consentIds }}
+                  {{- if regexMatch "^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$" (toString $id) }}
+                  - name: gentianConsent.{{ $id }}
+                    displayName: {{ printf "Consent %s" $id | quote }}
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
+                  {{- end }}
+                  {{- end }}
               providerConfigRef:
                 name: keycloak
 
@@ -3909,7 +3924,13 @@ spec:
                 requirement: REQUIRED
               providerConfigRef:
                 name: keycloak
-            {{- range $i, $auth := (list "registration-user-creation" "registration-password-action" "gentian-pow-captcha") }}
+            {{- /* The form's steps in order: the account's fields, the
+                 password, the tenant's consents when it names any, then the
+                 check. */}}
+            {{- $steps := list "registration-user-creation" "registration-password-action" }}
+            {{- if $consents }}{{ $steps = append $steps "gentian-consents" }}{{ end }}
+            {{- $steps = append $steps "gentian-pow-captcha" }}
+            {{- range $i, $auth := $steps }}
             ---
             apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
             kind: Execution
@@ -3918,15 +3939,35 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-exec-{{ $auth }}
               name: {{ $tenant }}-registration-exec-{{ $auth }}
             spec:
-              deletionPolicy: Orphan
+              {{- /* A step that is there only while the tenant asks for it is
+                   deleted with the ask, or the realm keeps it in the form. */}}
+              deletionPolicy: {{ ternary "Delete" "Orphan" (eq $auth "gentian-consents") }}
               forProvider:
                 realmId: {{ $realm }}
                 parentFlowAlias: gentian-registration-form
                 authenticator: {{ $auth }}
                 requirement: REQUIRED
-                {{- /* The order on the form: the account's fields, the
-                     password, then the check. */}}
                 priority: {{ add 10 (mul $i 10) }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- if $consents }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-config-gentian-consents
+              name: {{ $tenant }}-registration-config-gentian-consents
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-registration-exec-gentian-consents
+                alias: gentian-consents
+                config:
+                  consents: {{ $consents | quote }}
               providerConfigRef:
                 name: keycloak
             {{- end }}

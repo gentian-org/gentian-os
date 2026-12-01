@@ -2060,6 +2060,10 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signInFrom[].tenant` | string | yes | `Tenant` is the other tenant. |
 | `spec.signInTo` | []string |  | `SignInTo` are other tenants of this cluster this tenant's people may sign in to with their account here: this tenant's half of the other's spec.signInFrom. |
 | `spec.signUp` | object |  | `SignUp` is whether people make their own accounts in the realm. |
+| `spec.signUp.consents` | []object |  | `Consents` are what a person must agree to before the account is made: one checkbox each on the registration page, with the tenant's own text, and the form is… |
+| `spec.signUp.consents[].id` | string | yes | `ID` names the consent; it is the form field and the account attribute (gentianConsent.\<id>). |
+| `spec.signUp.consents[].text` | map[string]string | yes | `Text` is the wording per language (en, de, ...): the page shows the one of its language, else English, else any. |
+| `spec.signUp.consents[].version` | string | yes | `Version` is the version of the wording, e.g. 2026-12. |
 | `spec.signUp.enabled` | boolean |  | `Enabled` opens the realm's registration page: anybody on the internet may make an account, with an e-mail address as the login, a message to that address to… |
 | `spec.signUp.expiry` | object |  | `Expiry` removes, every night, the accounts people made on the registration page: the tenant is a demo whose visitors come for a day. |
 | `spec.signUp.expiry.at` | string |  | `At` is the time of day, HH:MM on a 24-hour clock, in the tenant's time zone (spec.organization.timeZone; UTC when it names none). |

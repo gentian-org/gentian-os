@@ -79,6 +79,35 @@ type TenantSignUp struct {
 	// worth keeping. Unset, accounts stay until somebody removes them.
 	// +optional
 	Expiry *TenantSignUpExpiry `json:"expiry,omitempty"`
+	// Consents are what a person must agree to before the account is made:
+	// one checkbox each on the registration page, with the tenant's own
+	// text, and the form is refused unless every one is ticked. The account
+	// records each as the attribute gentianConsent.<id>, holding the version
+	// and the time it was given (<version>@<RFC 3339 time>). A changed
+	// wording is a new version; accounts keep the version they agreed to.
+	// The platform carries no text of its own. Only with Enabled.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	// +listType=map
+	// +listMapKey=id
+	Consents []TenantSignUpConsent `json:"consents,omitempty"`
+}
+
+// TenantSignUpConsent is one consent a person gives to register.
+type TenantSignUpConsent struct {
+	// ID names the consent; it is the form field and the account
+	// attribute (gentianConsent.<id>).
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$`
+	ID string `json:"id"`
+	// Version is the version of the wording, e.g. 2026-12. Change it with
+	// the text.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9._-]{1,32}$`
+	Version string `json:"version"`
+	// Text is the wording per language (en, de, ...): the page shows the
+	// one of its language, else English, else any.
+	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=16
+	Text map[string]string `json:"text"`
 }
 
 // TenantSignUpExpiry is when a tenant's signed-up accounts are removed.
