@@ -157,6 +157,9 @@ _v5_render() {
     # The component pins the same way: every Application of the chart that
     # installs an upstream chart reads its version and repository from here.
     { echo "versions:"; sed 's/^/  /' "${GENTIAN_VERSIONS_FILE}"; } > "${tmp}/versions.yaml"
+    # And what each component requests at the cluster's size: the row of
+    # kernel/sizes.yaml the claim's spec.size names.
+    gentian_size_row > "${tmp}/sizes.yaml" || { rm -rf "${tmp}"; return 1; }
 
     # The keys the AppProject will accept commits from (AD-2), read out of the
     # deployments checkout rather than this host's keyring: the repository is
@@ -210,7 +213,7 @@ _v5_render() {
         < <(gentian_set_args_from_pairs dnsParams "${DNS_PARAMS:-}")
 
     helm template gentian-bootstrap "${SCRIPT_DIR}/kernel/bootstrap/chart" \
-        -f "${tmp}/namespaces.yaml" -f "${tmp}/versions.yaml" -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
+        -f "${tmp}/namespaces.yaml" -f "${tmp}/versions.yaml" -f "${tmp}/sizes.yaml" -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
         -f "${signing_values}" -f "${installer_values}" -f "${dns_zones_values}" \
         --set-string "dnsProvider=$(gentian_dns_provider)" \
         --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \

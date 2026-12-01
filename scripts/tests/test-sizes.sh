@@ -10,6 +10,10 @@
 #   lib     scripts/lib/sizes.sh answers from the row CLUSTER_SIZE names, from
 #           the XRD's default when it is unset, and fails on a word that is no
 #           size and on a component the table does not know.
+#   charts  step B-01 renders the bootstrap chart with the size's row; the
+#           chart sets kernel-postgres' and the vault's requests from it and
+#           hands it to the ApplicationSets' chart, which fills Keycloak's and
+#           OpenFGA's; rendered with no row, every chart keeps its own.
 #   B-05    crossplane/providers/providers.yaml carries the requests of size
 #           small, and the step applies it with the requests of the cluster's
 #           size; a file without runtime configs passes through unchanged.
@@ -77,5 +81,58 @@ check "B-05: at another size every runtime config carries that row's requests, a
 check "B-05: a file without runtime configs passes through unchanged" \
     'diff <(CLUSTER_SIZE=large _b05_sized "${REPO}/crossplane/providers/provider-configs.yaml") "${REPO}/crossplane/providers/provider-configs.yaml" >/dev/null'
 check "B-05: a word that is no size yields nothing to apply" '! CLUSTER_SIZE=huge _b05_sized "${PROVIDERS}" >/dev/null 2>&1'
+
+# --- charts ------------------------------------------------------------------
+# The row as a values document is what step B-01 renders the bootstrap chart
+# with; the chart hands it to each component's own chart as its requests.
+TMP="$(mktemp -d)"; trap 'rm -rf "${TMP}"' EXIT
+{ echo "namespaces:"; sed 's/^/  /' "${REPO}/kernel/namespaces.yaml"; } > "${TMP}/namespaces.yaml"
+{ echo "versions:"; sed 's/^/  /' "${REPO}/versions.yaml"; } > "${TMP}/versions.yaml"
+CLUSTER_SIZE=large bash "${REPO}/scripts/lib/sizes.sh" row > "${TMP}/large.yaml"
+check "row: the size's row as a values document, every component of the table in it" \
+    '[[ "$(grep -c "^  [a-z]" "${TMP}/large.yaml")" == "$(python3 -c "import yaml,sys; print(len(yaml.safe_load(open(sys.argv[1]))[\"cluster\"][\"large\"]))" "${TABLE}")" ]] &&
+     python3 -c "import yaml,sys; a=yaml.safe_load(open(sys.argv[1]))[\"sizes\"]; b=yaml.safe_load(open(sys.argv[2]))[\"cluster\"][\"large\"]; sys.exit(a!=b)" "${TMP}/large.yaml" "${TABLE}"'
+
+bootstrap() { helm template b "${REPO}/kernel/bootstrap/chart" -f "${TMP}/namespaces.yaml" -f "${TMP}/versions.yaml" -f "${REPO}/kernel/platforms.yaml" "$@" 2>&1; }
+out="$(bootstrap -f "${TMP}/large.yaml" | grep -A1 'resources.requests' | grep -v '^--' | awk '{print $NF}' | tr '\n' ' ')"
+check "bootstrap chart: kernel-postgres and the vault get the row's requests as parameters" \
+    '[[ "${out}" == "resources.requests.cpu \"500m\" resources.requests.memory \"2Gi\" server.resources.requests.cpu \"500m\" server.resources.requests.memory \"2Gi\" " ]]' "${out}"
+check "bootstrap chart: rendered with no row, it sets no requests: each chart keeps its own" \
+    '[[ "$(bootstrap | grep -c "resources.requests")" == "0" ]]'
+check "bootstrap chart: the row reaches the ApplicationSets' chart" \
+    'bootstrap -f "${TMP}/large.yaml" --set appsets.enabled=true | grep -q "keycloak: {cpu: \"1\", memory: 1536Mi}\|keycloak:$"'
+
+# A chart rendered with no row has to mean size small, so each chart's own
+# requests are held to the table's small row.
+out="$(python3 - "${TABLE}" "${REPO}" <<'PY'
+import sys, yaml
+small = yaml.safe_load(open(sys.argv[1]))["cluster"]["small"]
+own = {
+    "keycloak": ("kernel/services/keycloak-idp/manifests/values.yaml", "keycloakx.resources.requests"),
+    "openfga": ("kernel/services/openfga/manifests/values.yaml", "openfga.resources.requests"),
+    "kernel-postgres": ("kernel/data/kernel-postgres/values.yaml", "resources.requests"),
+    "openbao": ("kernel/openbao/values.yaml", "server.resources.requests"),
+}
+for component, (path, key) in own.items():
+    node = yaml.safe_load(open(f"{sys.argv[2]}/{path}"))
+    for part in key.split("."): node = node[part]
+    if {k: str(v) for k, v in node.items()} != {k: str(v) for k, v in small[component].items()}:
+        print(f"{path} {key} is {node}, the table's small row says {small[component]}")
+PY
+)"
+check "charts: each chart's own requests are the table's small row" '[[ -z "${out}" ]]' "${out}"
+
+appsets() { helm template a "${REPO}/kernel/appsets" -f "${TMP}/namespaces.yaml" -f "${TMP}/versions.yaml" "$@" 2>&1; }
+out="$(python3 - "${TABLE}" "${REPO}/kernel/appsets/values.yaml" <<'PY'
+import sys, yaml
+small = yaml.safe_load(open(sys.argv[1]))["cluster"]["small"]
+for component, r in yaml.safe_load(open(sys.argv[2]))["sizes"].items():
+    if small.get(component) != r: print(f"{component}: {r} is not the table's {small.get(component)}")
+PY
+)"
+check "appsets chart: the requests it falls back on are the table's small row" '[[ -z "${out}" ]]' "${out}"
+out="$(appsets -f "${TMP}/large.yaml" | grep -A2 "requests: keycloakx\|requests: openfga" | grep "cpu:\|memory:" | awk '{print $2}' | tr '\n' ' ')"
+check "appsets chart: Keycloak and OpenFGA are rendered with the row's requests" \
+    "[[ \"\${out}\" == \"'1' '1536Mi' '1' '512Mi' \" ]]" "${out}"
 
 finish

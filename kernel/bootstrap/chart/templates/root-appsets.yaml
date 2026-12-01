@@ -57,6 +57,10 @@ spec:
              "false". Compared as a string, the way the phase switches are:
              the installer passes it with --set-string. */}}
         storeNetworkPolicies: {{ ternary "false" "true" (eq (toString .Values.storeNetworkPolicies) "false") | quote }}
+        {{- /* What each component requests at the cluster's size: the
+             wrapper fills size.<component>.<cpu|memory>.placeholder from it. */}}
+        sizes:
+          {{- toYaml (.Values.sizes | default dict) | nindent 10 }}
         namespaces:
           {{- toYaml .Values.namespaces | nindent 10 }}
         versions:
