@@ -42,6 +42,14 @@ import (
 // reference. What may be set is the allowlist below, which is the part of the
 // claim that is policy rather than plumbing.
 
+// mailAddress and mailAlias are the mail settings' shapes, as the Cluster
+// XRD declares them.
+var (
+	// Empty clears it.
+	mailAddress = regexp.MustCompile(`^([^@\s=,]+@[^@\s=,]+)?$`)
+	mailAlias   = regexp.MustCompile(`^[^@\s=,]+@[^@\s=,]+=[^@\s=,]+@[^@\s=,]+$`)
+)
+
 // ErrUnknownSetting is a path no cluster setting is written at.
 var ErrUnknownSetting = errors.New("unknown cluster setting")
 
@@ -122,6 +130,8 @@ var clusterSettings = []ClusterSetting{
 	{Path: "mail.imap.host", Doc: "Where mail is read when mail is external: the mail server's IMAP hostname, handed to every app that reads mail."},
 	{Path: "mail.imap.port", Doc: "The external mail server's IMAP port, TLS from the first byte."},
 	{Path: "mail.egressHost", Doc: "The name that resolves to the address mail leaves from, for SPF."},
+	{Path: "mail.adminContact", Doc: "Where abuse@ and postmaster@ of every domain this cluster hosts are delivered: an address off this cluster.", Match: mailAddress, Shape: "an e-mail address off this cluster"},
+	{Path: "mail.aliases", Doc: "Other addresses of a hosted domain delivered to an address off this cluster, each address=target.", List: true, Each: mailAlias, Shape: "address=target, two e-mail addresses"},
 	{Path: "tenancyMode", Doc: "Whether this cluster serves one tenant or many.", OneOf: []string{"single", "multi"}},
 	{Path: "mainAddress.mailTenant", Doc: "The tenant whose people also have the cluster's domain as their mail domain: they receive at <name>@<cluster domain> in the mailbox they have and may send from it. Empty: the cluster's domain receives only for the kernel realm's people and the role addresses."},
 	{Path: "mainAddress.tenant", Doc: "The tenant that may put a website on the cluster's main address, the bare domain, under either tenancy mode. Empty: the user tenant on a single-tenancy cluster, and nobody on a multi-tenancy one, whose main address is then the sign-in form."},
