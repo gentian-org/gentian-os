@@ -399,6 +399,7 @@ func TestEverySettingsDefaultComesFromTheSchema(t *testing.T) {
 		"mail.ssl":                             "false",
 		"llm.enabled":                          "false",
 		"tenancyMode":                          "multi",
+		"size":                                 "small",
 		"tenantDefaults.limitRange.defaultCpu": "500m",
 		"tenantDefaults.limitRange.defaultRequestCpu": "100m",
 	} {
