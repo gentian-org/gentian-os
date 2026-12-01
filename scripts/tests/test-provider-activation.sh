@@ -108,6 +108,17 @@ case "${verb}" in
             managed) exit 0 ;;
             # Crossplane's own Deployments, available when ${STATE}/objects
             # names them as deployment/<name>.
+            # A provider's runtime config, with the requests of size small
+            # unless ${STATE}/runtime-requests says what the cluster holds.
+            deploymentruntimeconfig.pkg.crossplane.io)
+                if [[ -f "${STATE}/runtime-requests" ]]; then cat "${STATE}/runtime-requests"; exit 0; fi
+                case "${name}" in
+                    keycloak-config)   printf '50m 384Mi' ;;
+                    vault-config)      printf '200m 384Mi' ;;
+                    helm-config)       printf '20m 128Mi' ;;
+                    kubernetes-config) printf '20m 64Mi' ;;
+                esac
+                exit 0 ;;
             # The vault provider's pod runs as the account the vault knows.
             pods)
                 [[ "${jsonpath}" == *serviceAccountName* ]] && printf 'crossplane-provider-vault'
@@ -301,6 +312,12 @@ if [[ "${out}" == *"rc=0"* ]]; then
     ok "B-05 check: policy from this checkout, every type established: satisfied"
 else
     bad "B-05 check: policy from this checkout, every type established: satisfied" "${out}"
+fi
+out="$(run B-05-crossplane-providers 'check; echo "rc=$?"' CLUSTER_SIZE=medium)"
+if [[ "${out}" == *"rc=1"* ]]; then
+    ok "B-05 check: the claim names another size than the providers' requests are of: not satisfied"
+else
+    bad "B-05 check: the claim names another size than the providers' requests are of: not satisfied" "${out}"
 fi
 echo "secret/openbao-crossplane-token" >> "${STATE}/objects"
 out="$(run B-05-crossplane-providers 'check; echo "rc=$?"')"
