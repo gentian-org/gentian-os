@@ -1706,6 +1706,50 @@ spec:
                   SignUp is whether people make their own accounts in the realm. Unset
                   or off, they are invited; see TenantSignUp.
                 properties:
+                  consents:
+                    description: |-
+                      Consents are what a person must agree to before the account is made:
+                      one checkbox each on the registration page, with the tenant's own
+                      text, and the form is refused unless every one is ticked. The account
+                      records each as the attribute gentianConsent.<id>, holding the version
+                      and the time it was given (<version>@<RFC 3339 time>). A changed
+                      wording is a new version; accounts keep the version they agreed to.
+                      The platform carries no text of its own. Only with Enabled.
+                    items:
+                      description: TenantSignUpConsent is one consent a person gives
+                        to register.
+                      properties:
+                        id:
+                          description: |-
+                            ID names the consent; it is the form field and the account
+                            attribute (gentianConsent.<id>).
+                          pattern: ^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$
+                          type: string
+                        text:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            Text is the wording per language (en, de, ...): the page shows the
+                            one of its language, else English, else any.
+                          maxProperties: 16
+                          minProperties: 1
+                          type: object
+                        version:
+                          description: |-
+                            Version is the version of the wording, e.g. 2026-12. Change it with
+                            the text.
+                          pattern: ^[A-Za-z0-9._-]{1,32}$
+                          type: string
+                      required:
+                      - id
+                      - text
+                      - version
+                      type: object
+                    maxItems: 8
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - id
+                    x-kubernetes-list-type: map
                   enabled:
                     description: |-
                       Enabled opens the realm's registration page: anybody on the internet
@@ -1763,6 +1807,14 @@ spec:
                     required:
                     - component
                     type: object
+                  passwordByLink:
+                    description: |-
+                      PasswordByLink asks for the address alone on the registration page:
+                      no password field. The realm's one mail confirms the address, asks
+                      for a password and leaves the person signed in at the application
+                      they registered from, in whichever browser the link is opened. Only
+                      with Enabled; off, the form asks for the password as before.
+                    type: boolean
                   positions:
                     description: |-
                       Positions are the positions of this tenant an account is given when

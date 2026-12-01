@@ -87,6 +87,25 @@ type TenantSignUp struct {
 	// with Enabled.
 	// +optional
 	Notify *TenantSignUpNotify `json:"notify,omitempty"`
+	// Consents are what a person must agree to before the account is made:
+	// one checkbox each on the registration page, with the tenant's own
+	// text, and the form is refused unless every one is ticked. The account
+	// records each as the attribute gentianConsent.<id>, holding the version
+	// and the time it was given (<version>@<RFC 3339 time>). A changed
+	// wording is a new version; accounts keep the version they agreed to.
+	// The platform carries no text of its own. Only with Enabled.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	// +listType=map
+	// +listMapKey=id
+	Consents []TenantSignUpConsent `json:"consents,omitempty"`
+	// PasswordByLink asks for the address alone on the registration page:
+	// no password field. The realm's one mail confirms the address, asks
+	// for a password and leaves the person signed in at the application
+	// they registered from, in whichever browser the link is opened. Only
+	// with Enabled; off, the form asks for the password as before.
+	// +optional
+	PasswordByLink bool `json:"passwordByLink,omitempty"`
 }
 
 // TenantSignUpNotify is the component told of confirmed sign-ups.
@@ -96,6 +115,23 @@ type TenantSignUpNotify struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Component string `json:"component"`
+}
+
+// TenantSignUpConsent is one consent a person gives to register.
+type TenantSignUpConsent struct {
+	// ID names the consent; it is the form field and the account
+	// attribute (gentianConsent.<id>).
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$`
+	ID string `json:"id"`
+	// Version is the version of the wording, e.g. 2026-12. Change it with
+	// the text.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9._-]{1,32}$`
+	Version string `json:"version"`
+	// Text is the wording per language (en, de, ...): the page shows the
+	// one of its language, else English, else any.
+	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=16
+	Text map[string]string `json:"text"`
 }
 
 // TenantSignUpExpiry is when a tenant's signed-up accounts are removed.
