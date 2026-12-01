@@ -1000,6 +1000,14 @@ func (s *Server) routes() {
 		s.action("POST /v1/tenants/{t}/actions/backup", "can_administer", tenantObject, s.startBackup)
 		s.action("POST /v1/tenants/{t}/actions/delete-backup", "can_administer", tenantObject, s.deleteBackup)
 
+		// The accounts of a sign-up tenant that wait to come in: queued for
+		// a seat, or pending an administrator's approval (sign_ups.go).
+		// can_administer: approving lets a person into the tenant, refusing
+		// removes their account.
+		s.guarded("GET /v1/tenants/{t}/sign-ups", "can_administer", tenantObject, s.listSignUps)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/approve", "can_administer", tenantObject, s.approveSignUp)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/refuse", "can_administer", tenantObject, s.refuseSignUp)
+
 		// Putting one of the tenant's bundles back into it: one of its own
 		// backups, or a bundle of it uploaded here (restore.go). The data a
 		// restore replaces is what a backup policy exists to keep, so it is
@@ -2151,13 +2159,34 @@ func buildCommit() string {
 	return os.Getenv("GENTIAN_BUILD")
 }
 
-func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, _ call) {
+// listedTenant is a tenant of the listing, and what the listing says about
+// the caller and it.
+type listedTenant struct {
+	gitops.Tenant
+	// CanSetPolicy is whether the caller holds can_set_policy on the tenant:
+	// the cluster's administrators do while the tenant is operated by its
+	// cluster, and not in one that administers itself. It lets a console
+	// offer a tenant's settings only where they can be set; every route that
+	// sets one asks for itself.
+	CanSetPolicy bool `json:"canSetPolicy"`
+}
+
+func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, c call) {
 	tenants, err := s.cfg.Repo.TenantDetails(r.Context())
 	if err != nil {
 		s.repoError(w, r, err)
 		return
 	}
-	s.json(w, http.StatusOK, map[string]any{"cluster": s.cfg.Cluster, "tenants": tenants})
+	listed := make([]listedTenant, 0, len(tenants))
+	for _, tenant := range tenants {
+		may, err := s.can(r.Context(), c, "can_set_policy", authz.Tenant(tenant.Name))
+		if err != nil {
+			s.fail(w, r, http.StatusServiceUnavailable, "authorization unavailable")
+			return
+		}
+		listed = append(listed, listedTenant{Tenant: tenant, CanSetPolicy: may})
+	}
+	s.json(w, http.StatusOK, map[string]any{"cluster": s.cfg.Cluster, "tenants": listed})
 }
 
 // createTenant writes one manifest and commits it.

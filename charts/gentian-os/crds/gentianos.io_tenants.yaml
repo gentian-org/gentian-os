@@ -1738,6 +1738,34 @@ spec:
                   SignUp is whether people make their own accounts in the realm. Unset
                   or off, they are invited; see TenantSignUp.
                 properties:
+                  admission:
+                    description: |-
+                      Admission is how a confirmed account comes in: open (the default)
+                      gives it Positions at once; capped gives them while fewer than Seats
+                      accounts hold them and puts the rest in a queue that gets its seats
+                      at the nightly removal (Expiry); approval leaves it pending until an
+                      administrator of the tenant approves or refuses it. A queued or
+                      pending account holds no position, signs in to a page that says why
+                      (Texts), and is not removed at night. Only with Enabled.
+                    enum:
+                    - open
+                    - capped
+                    - approval
+                    type: string
+                  approval:
+                    description: Approval is who is asked in approval admission.
+                    properties:
+                      notify:
+                        description: |-
+                          Notify are the addresses mailed for every new pending account. Unset,
+                          the tenant administrator's address (status.adminEmail).
+                        items:
+                          maxLength: 254
+                          pattern: ^[^@\s]+@[^@\s]+$
+                          type: string
+                        maxItems: 8
+                        type: array
+                    type: object
                   consents:
                     description: |-
                       Consents are what a person must agree to before the account is made:
@@ -1864,6 +1892,79 @@ spec:
                     x-kubernetes-validations:
                     - message: an administrator's position is not given at sign-up
                       rule: self.all(p, !(p in ['app-administrator', 'tenant-administrator']))
+                  seats:
+                    description: |-
+                      Seats is how many accounts made on the registration page hold
+                      Positions at once in capped admission.
+                    format: int32
+                    maximum: 100000
+                    minimum: 1
+                    type: integer
+                  texts:
+                    description: |-
+                      Texts are the tenant's wording of the waiting pages and the mails,
+                      per language; the platform's own wording stands in for what is not
+                      set. See TenantSignUpTexts.
+                    properties:
+                      approved:
+                        description: Approved is the mail an approved account gets.
+                        properties:
+                          body:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                          subject:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                        type: object
+                      pending:
+                        additionalProperties:
+                          type: string
+                        description: Pending is the page an account waiting for approval
+                          signs in to.
+                        maxProperties: 16
+                        type: object
+                      queued:
+                        additionalProperties:
+                          type: string
+                        description: Queued is the page a queued account signs in
+                          to.
+                        maxProperties: 16
+                        type: object
+                      seatReady:
+                        description: SeatReady is the mail a queued account gets with
+                          its seat.
+                        properties:
+                          body:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                          subject:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                        type: object
+                      toApprover:
+                        description: ToApprover is the mail to Approval.Notify for
+                          a new pending account.
+                        properties:
+                          body:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                          subject:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                        type: object
+                    type: object
                 type: object
               storeTerms:
                 description: |-

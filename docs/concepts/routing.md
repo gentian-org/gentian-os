@@ -846,9 +846,19 @@ minimum** for this release; pre-flight refuses an older cluster. The chart
 installs the Gateway API v1.6.1 CRDs (experimental channel). A-05 applies the
 chart's CRDs before the chart, because Helm does not upgrade CRDs.
 
-On listeners whose certificates overlap — the kernel wildcard serves several —
-Envoy Gateway offers HTTP/1.1 only, so that a browser cannot reuse one HTTP/2
-connection for a host with a different policy.
+The authenticated Gateway's wildcard listeners offer HTTP/2; the perimeter's
+listeners offer HTTP/1.1. A published host is on the same certificate as the
+wildcard listener of its tenant, or of the cluster, and Envoy Gateway offers
+HTTP/1.1 alone on listeners whose certificates overlap unless a
+ClientTrafficPolicy names the protocols. The operator writes that policy for
+each wildcard listener and for no other.
+
+A browser may reuse an HTTP/2 connection for any host its certificate names.
+A request for a published host that arrives on a wildcard listener that way
+is answered `421 Misdirected Request` (`misdirected.go`), and the browser
+repeats it on a connection of its own, which reaches the perimeter's listener.
+No connection to the perimeter is reused, so a host behind sign-in is never
+asked for on a listener without a session.
 
 ---
 

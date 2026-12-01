@@ -185,6 +185,33 @@ What sign-up changes, and only in that tenant's realm:
   token's mark to end after the actions. A second use of the link signs
   nobody in. The form still tells an address that has an account apart
   from a new one, as Keycloak's registration does.
+- **It may queue or approve its sign-ups** (`spec.signUp.admission`: `open`,
+  the default; `capped` with `spec.signUp.seats`; or `approval`). The
+  operator decides when the realm says an account was made. In `capped`
+  mode an account is seated -- given the sign-up positions -- while fewer
+  than `seats` accounts of the record hold them, and otherwise queued in the
+  order the accounts were made; the nightly removal removes every seated
+  account and no waiting one, and then seats the first `seats` of the
+  queue, mailing each. Its place is counted with the seats (the first
+  queued account of a tenant with 50 seats is 51), and it gets its seat at
+  the run ⌈n / seats⌉ from now. In `approval` mode every account is pending
+  until an administrator approves (positions, a mail) or refuses (the
+  account is removed) it, and the approvers
+  (`spec.signUp.approval.notify`, else the administrator's address) are
+  mailed for each. A waiting account holds no position and stops at every
+  sign-in on the realm's required action `gentian-waiting`, which shows the
+  text the operator writes on the account (`gentianWaiting`, per language,
+  with place and date filled in) and lets nobody past; the operator takes
+  it off when the account comes in. Changing the mode carries the waiting
+  accounts along: `open` lets them in, `approval` makes the queued pending,
+  `capped` queues the pending. The texts and mails are the tenant's
+  (`spec.signUp.texts`, placeholders `{position}`, `{date}`, `{time}`,
+  `{address}`, `{link}`), the platform's own wording otherwise; the mails go
+  through the cluster's relay. The director lists and decides waiting
+  accounts for the tenant's administrators (`GET
+  /v1/tenants/{t}/sign-ups`, `POST .../sign-ups/actions/approve|refuse`,
+  `can_administer`), relayed to the operator; the CLI is
+  `kubectl gentian tenants sign-ups`.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https
   address such as a website's account page). The tenant's bare domain then
   redirects there rather than to the desktop, and the bouncer answers a
@@ -657,6 +684,7 @@ with a token of the tenant's realm only (`internal/registrar/account.go`):
 | `email` / `username` | Primary login id (email) |
 | `gentian.inviteEmail` | Secondary email for invite, password reset, recovery |
 | `gentianRequiresMFA` | The mark the sign-in flow reads: this account gives a second factor (§1.2). Written by the operator; administrators of the realm alone see it |
+| `gentianWaiting` | A waiting account's page (§1.1b): its text per language, as JSON. Written by the operator; administrators of the realm alone see it |
 | `gentianConsent.<id>` | A consent given at sign-up (§1.1b): `<version>@<time>`. Written by the registration form; administrators of the realm alone see it |
 
 ### 1.6 App access and what the desktop shows

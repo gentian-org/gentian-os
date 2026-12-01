@@ -89,6 +89,9 @@ type signUpEntry struct {
 	// Removed is true once the account is gone while the component has
 	// not answered yet: the entry stays until it does, and then goes.
 	Removed bool `json:"removed,omitempty"`
+	// State is queued or pending for an account that waits to come in
+	// (sign_up_admission.go); empty for one that holds its positions.
+	State string `json:"state,omitempty"`
 }
 
 // pending reports whether the component is still to be told.
@@ -218,6 +221,9 @@ type SignUpExpiry struct {
 	// HTTP posts confirmed sign-ups to components; nil is the default
 	// client.
 	HTTP *http.Client
+	// Admission seats the queue after each removal and keeps waiting
+	// accounts to the tenant's mode; nil admits nobody that waits.
+	Admission *SignUpAdmission
 }
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable: one
@@ -266,6 +272,11 @@ func (e *SignUpExpiry) Pass(ctx context.Context) error {
 				errs = append(errs, fmt.Errorf("tenant %s: tell %s: %w", tenant.Name, tenant.SignUpNotifies(), err))
 			}
 		}
+		if e.Admission != nil && tenant.SignUpEnabled() {
+			if err := e.Admission.Follow(ctx, tenant); err != nil {
+				errs = append(errs, fmt.Errorf("tenant %s: admission: %w", tenant.Name, err))
+			}
+		}
 		if !tenant.SignUpExpires() {
 			continue
 		}
@@ -301,6 +312,18 @@ func (e *SignUpExpiry) tenant(ctx context.Context, tenant *gentianov1alpha1.Tena
 	if err := e.done(ctx, tenant, now, removed); err != nil {
 		return err
 	}
+	// The queue gets the seats the removal freed, and the rest their new
+	// places.
+	if e.Admission != nil {
+		seated, err := e.Admission.Seat(ctx, tenant)
+		if seated > 0 {
+			e.Recorder.Eventf(tenant, corev1.EventTypeNormal, reasonSignUpAdmission, "Seated %d queued account(s)", seated)
+		}
+		if err != nil {
+			e.Recorder.Eventf(tenant, corev1.EventTypeWarning, reasonSignUpAdmission, "The queue was not seated: %v", err)
+			return err
+		}
+	}
 	// Then what they put into the apps and the desktop: the data goes
 	// back to the saved state. Started here, run by the restore's own
 	// reconciler; a failed start is said and tried again next night.
@@ -327,8 +350,12 @@ func (e *SignUpExpiry) remove(ctx context.Context, tenant *gentianov1alpha1.Tena
 	}
 	subs := make([]string, 0, len(secret.Data))
 	for sub, raw := range secret.Data {
-		if readSignUpEntry(raw).Removed {
+		e := readSignUpEntry(raw)
+		if e.Removed {
 			continue // gone already; kept only until its component is told
+		}
+		if e.State != "" {
+			continue // waiting to come in: it has not had its day yet
 		}
 		subs = append(subs, sub)
 	}

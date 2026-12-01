@@ -88,10 +88,10 @@ func TestStaleDeleteTranscript(t *testing.T) {
 			return (&TenantReconciler{Client: c}).deleteTenantHTTPRoutes(ctx, tenant, "tenant-demo")
 		},
 		"kernel routes and policies": func(ctx context.Context, c client.Client) error {
-			return (&GatewayPlatformReconciler{Client: c}).deleteStaleKernelRoutesAndPolicies(ctx, keep, keep)
+			return (&GatewayPlatformReconciler{Client: c}).deleteStaleKernelRoutesAndPolicies(ctx, keep, keep, keep)
 		},
 		"kernel routes and policies, none listed": func(ctx context.Context, c client.Client) error {
-			return (&GatewayPlatformReconciler{Client: c}).deleteStaleKernelRoutesAndPolicies(ctx, nil, map[string]struct{}{})
+			return (&GatewayPlatformReconciler{Client: c}).deleteStaleKernelRoutesAndPolicies(ctx, nil, map[string]struct{}{}, map[string]struct{}{})
 		},
 	}
 	var out []string

@@ -110,6 +110,10 @@ type HTTPServer struct {
 	// which tenants (internal/placement). Nil on an operator that does not
 	// reconcile tenants, which the route then answers as unavailable.
 	Placements func(ctx context.Context) (placement.Answer, error)
+	// SignUps lists and decides the waiting accounts of sign-up tenants.
+	// Nil on an operator that does not admit them, which the routes then
+	// answer as unavailable.
+	SignUps SignUps
 	// Rights is the rights store, for who holds what in a tenant: the
 	// operator is its one writer, and this is where a position or a role is
 	// given and taken. Nil on a cluster that runs no rights store, which the
@@ -221,6 +225,7 @@ func (h *HTTPServer) routes() *http.ServeMux {
 	h.registerApprovalRoutes(guarded)
 	h.registerRefreshRoutes(guarded)
 	h.registerAssignmentRoutes(guarded)
+	h.registerSignUpRoutes(guarded)
 	return mux
 }
 
