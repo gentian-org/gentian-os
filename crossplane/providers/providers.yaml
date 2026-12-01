@@ -92,6 +92,14 @@ spec:
 # counted the four of them, about 1.2Gi together, as nothing. Requests only:
 # what a provider holds grows with the objects it manages, and a limit would
 # turn that growth into a provider that restarts in the middle of a tenant.
+#
+# The same figure is each provider's memory target: GOMEMLIMIT reads the
+# container's own memory request. Without a target a Go process lets its heap
+# grow to twice what is live before it collects, and the providers held about
+# three times their live heap. With one it collects sooner as it nears the
+# request. The target is soft: a provider that needs more takes more and
+# spends more time collecting, which shows as CPU, and nothing is killed.
+# Resizing a provider is therefore one edit, its request.
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
 metadata:
@@ -113,7 +121,13 @@ spec:
               resources:
                 requests:
                   cpu: 50m
-                  memory: 512Mi
+                  memory: 384Mi
+              env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
@@ -146,6 +160,12 @@ spec:
                 requests:
                   cpu: 20m
                   memory: 64Mi
+              env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
@@ -175,7 +195,13 @@ spec:
               resources:
                 requests:
                   cpu: 20m
-                  memory: 192Mi
+                  memory: 128Mi
+              env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
               args:
                 # provider-helm's --timeout defaults to 10m and is a hard
                 # kill: "Controls how long helm commands may run before they
@@ -220,6 +246,11 @@ spec:
                   cpu: 200m
                   memory: 384Mi
               env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
                 # provider-vault verifies OpenBao against the vault's CA
                 # openbao-ca: B-01 copies its certificate, and nothing else,
                 # into this namespace as openbao-ca-bundle before B-05 installs

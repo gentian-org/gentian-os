@@ -82,7 +82,8 @@ case "${verb}:${kind}" in
         case "${jsonpath}" in
             # The requests check() compares with the step's own: an installed
             # Argo CD carrying them.
-            *requests*memory*) [[ "${kind}" == "statefulset" ]] && printf '1Gi' || printf '256Mi' ;;
+            *GOMEMLIMIT*) printf 'requests.memory' ;;
+            *requests*memory*) [[ "${kind}" == "statefulset" ]] && printf '768Mi' || printf '256Mi' ;;
             *server*insecure*) printf 'false' ;;
             *diff*server*side*) printf 'true' ;;
             *hard*reconciliation*) printf '15m' ;;
