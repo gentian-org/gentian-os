@@ -983,6 +983,23 @@ claim_map_setting() {
     export "${var?}"
 }
 
+# claim_requests_setting VAR claim_file — the claim's spec.requests, flattened.
+#
+# A map of maps: a component, and the cpu, the memory or both it requests
+# instead of what the cluster's size gives it. Flattened to
+# <component>.<cpu|memory>=<value>,... which scripts/lib/sizes.sh reads. The
+# filter is one both programs called yq take.
+claim_requests_setting() {
+    local var="$1" claim_file="$2" value
+    [[ -n "${!var:-}" ]] && return 0
+    # shellcheck disable=SC2016 # $k is the filter's own variable
+    value="$(yq_get '[.spec.requests | to_entries[] | .key as $k | .value | to_entries[] | $k + "." + .key + "=" + (.value | tostring)] | join(",")' \
+        "${claim_file}" 2>/dev/null || true)"
+    [[ -z "${value}" || "${value}" == "null" ]] && return 0
+    printf -v "${var}" '%s' "${value}"
+    export "${var?}"
+}
+
 # claim_list_setting VAR field claim_file — a list-valued claim field, joined.
 #
 # certificates.dnsZones is a list of names. Joined with commas, the shape the
@@ -1063,7 +1080,7 @@ load_deployments_cluster_settings() {
     # report and no report: the claim field was authored, the Composition read
     # it, and the install.env value won anyway with nothing said.
     local v
-    for v in TENANCY_MODE CLUSTER_SIZE NETWORK_MODE NODE_IP SECRET_MODE \
+    for v in TENANCY_MODE CLUSTER_SIZE CLUSTER_REQUESTS NETWORK_MODE NODE_IP SECRET_MODE \
              STORAGE_CLASS MAIL_SERVICE_MODE LB_PROVIDER LB_ANNOTATIONS \
              PLATFORM PLATFORM_PARAMS EDGE_ADDRESS_REF DNS_PROVIDER DNS_PARAMS DNS_ZONES DNS_RECORDS \
              LLM_SUPPORT LLM_CONSOLE GPU_ACCELERATION \
@@ -1080,6 +1097,7 @@ load_deployments_cluster_settings() {
     if [[ -r "${claim_file}" ]]; then
         claim_setting TENANCY_MODE      tenancyMode      "${claim_file}"
         claim_setting CLUSTER_SIZE      size             "${claim_file}"
+        claim_requests_setting CLUSTER_REQUESTS          "${claim_file}"
         claim_setting NETWORK_MODE      networkMode      "${claim_file}"
         claim_setting SECRET_MODE       secretMode       "${claim_file}"
         claim_setting NODE_IP           nodeIp           "${claim_file}"

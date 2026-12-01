@@ -10,6 +10,9 @@
 #   lib     scripts/lib/sizes.sh answers from the row CLUSTER_SIZE names, from
 #           the XRD's default when it is unset, and fails on a word that is no
 #           size and on a component the table does not know.
+#   override  the claim's spec.requests wins over the row for the component
+#           and the figure it names, reaches the row the charts are rendered
+#           with, and fails on a component or a figure the table has not.
 #   charts  step B-01 renders the bootstrap chart with the size's row; the
 #           chart sets kernel-postgres' and the vault's requests from it and
 #           hands it to the ApplicationSets' chart, which fills Keycloak's and
@@ -65,6 +68,26 @@ check "lib: both requests, as kubectl set resources takes them" \
     '[[ "$(CLUSTER_SIZE=small gentian_size_requests argocd-repo-server)" == "cpu=50m,memory=256Mi" ]]'
 check "lib: a word that is no size fails" '! CLUSTER_SIZE=huge gentian_size provider-helm cpu >/dev/null 2>&1'
 check "lib: a component the table does not know fails" '! gentian_size no-such-component cpu >/dev/null 2>&1'
+
+# --- override ----------------------------------------------------------------
+# The claim's spec.requests, as the installer flattens it (CLUSTER_REQUESTS).
+check "override: what the claim says for a component wins over its row, and only for what it names" \
+    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size keycloak memory)" == "1Gi" &&
+        "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size keycloak cpu)" == "200m" &&
+        "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size openfga memory)" == "128Mi" ]]'
+check "override: it is in the row the charts are rendered with" \
+    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi" gentian_size_row | grep "^  keycloak:")" == "  keycloak: {cpu: \"200m\", memory: \"1Gi\"}" ]]'
+check "override: a component the table does not know fails, naming it" \
+    '[[ "$(CLUSTER_REQUESTS="keyclok.memory=1Gi" gentian_size keycloak memory 2>&1)" == *"keyclok.memory"* ]] && ! CLUSTER_REQUESTS="keyclok.memory=1Gi" gentian_size_row >/dev/null 2>&1'
+check "override: anything but a cpu or a memory fails" '! CLUSTER_REQUESTS="keycloak.disk=1Gi" gentian_size keycloak cpu >/dev/null 2>&1'
+CLAIM="$(mktemp)"
+printf 'spec:\n  size: medium\n  requests:\n    keycloak: {cpu: 500m, memory: 1Gi}\n    openbao:\n      memory: 2Gi\n' > "${CLAIM}"
+out="$(env -i PATH="${PATH}" HOME="${HOME}" bash -c '
+    source "$1/scripts/lib/load.sh" >/dev/null 2>&1
+    claim_requests_setting CLUSTER_REQUESTS "$2"; printf "%s" "${CLUSTER_REQUESTS:-}"' _ "${REPO}" "${CLAIM}" 2>&1)"
+rm -f "${CLAIM}"
+check "override: the installer reads the claim's map of maps into that shape" \
+    '[[ "${out}" == "keycloak.cpu=500m,keycloak.memory=1Gi,openbao.memory=2Gi" ]]' "${out}"
 
 # --- B-05 --------------------------------------------------------------------
 check "B-05: providers.yaml carries the requests of size small" \
