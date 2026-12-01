@@ -915,6 +915,35 @@ metadata:
     gentianos.io/function: observability
     gentianos.io/kernel-network-policy: "true"
     gentianos.io/tier: kernel
+  name: kernel-ingress-alertmanager
+  namespace: kernel-observability
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-control
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: operator
+          app.kubernetes.io/name: gentian-os
+    ports:
+    - port: 9093
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: observability
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
   name: kernel-ingress-grafana
   namespace: kernel-observability
 spec:

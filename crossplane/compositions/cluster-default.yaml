@@ -2382,6 +2382,21 @@ spec:
                               resources:
                                 requests: { cpu: 20m, memory: 64Mi }
                                 limits: { memory: 128Mi }
+                              # Who is told which alerts: AlertmanagerConfig objects in this
+                              # namespace that carry the label, and no other. Each adds its
+                              # routes and receivers under the route below. With none of them
+                              # nobody is told, and Alertmanager holds the alerts for its API.
+                              # A route of theirs matches on the alert's own labels (its
+                              # tenant, its severity): the stack's default would add a match
+                              # on this namespace's name, which no tenant's alert carries.
+                              alertmanagerConfigSelector:
+                                matchLabels:
+                                  gentianos.io/alert-subscriptions: "true"
+                              alertmanagerConfigNamespaceSelector:
+                                matchLabels:
+                                  kubernetes.io/metadata.name: {{ $obsNs }}
+                              alertmanagerConfigMatcherStrategy:
+                                type: None
                             {{- with $monWebhook }}
                             # Where alerts go: one webhook the claim names. Without one,
                             # Alertmanager holds them, and its API and the console show them.
