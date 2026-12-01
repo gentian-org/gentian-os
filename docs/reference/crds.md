@@ -2309,6 +2309,14 @@ TenantRestore restores a tenant's data from a bundle.
 | `spec.intoNewTenant` | boolean |  | `IntoNewTenant` says the tenant restored into was made new for this bundle: an import. |
 | `spec.skipVersionCheck` | boolean |  | `SkipVersionCheck` permits restoring an app's data into a build of the app older than the one that wrote it, or one whose version cannot be compared with it. |
 | `status` | object |  | TenantRestoreStatus reports progress and what was decided during preflight. |
+| `status.alertSubscriptions` | []object |  | `AlertSubscriptions` is who the bundle says was mailed the tenant's alerts, and ClusterAlertSubscriptions the cluster's. |
+| `status.alertSubscriptions[].address` | string | yes | `Address` is where the mail goes: the account's address, as read at the identity provider when the person was put on the list or last looked at. |
+| `status.alertSubscriptions[].at` | string (date-time) |  |  |
+| `status.alertSubscriptions[].by` | string |  | `By` put the person on the list, At when. |
+| `status.alertSubscriptions[].minSeverity` | string | yes | `MinSeverity` is the least urgent severity the person is told of: critical, warning or info. |
+| `status.alertSubscriptions[].name` | string |  |  |
+| `status.alertSubscriptions[].person` | string | yes | `Person` is the account's id in its realm, Realm the realm. |
+| `status.alertSubscriptions[].realm` | string |  |  |
 | `status.apps` | []object |  | `Apps` reports per-app progress. |
 | `status.apps[].artefacts` | []object |  | `Artefacts` lists each artifact captured for this app, or planned to be restored for it: what the bundle's manifest says the bundle holds. |
 | `status.apps[].artefacts[].claim` | object |  | `Claim` is the volume claim a volume was captured from, as far as making it again takes. |
@@ -2368,6 +2376,14 @@ TenantRestore restores a tenant's data from a bundle.
 | `status.bundle.prefix` | string |  | `Prefix` is the directory-like key prefix this bundle occupies. |
 | `status.bundle.region` | string |  | `Region` accompanies Endpoint for tooling that needs it. |
 | `status.bundleSchemaVersion` | integer |  | `BundleSchemaVersion` is the format version of the manifest this restore read. |
+| `status.clusterAlertSubscriptions` | []object |  |  |
+| `status.clusterAlertSubscriptions[].address` | string | yes | `Address` is where the mail goes: the account's address, as read at the identity provider when the person was put on the list or last looked at. |
+| `status.clusterAlertSubscriptions[].at` | string (date-time) |  |  |
+| `status.clusterAlertSubscriptions[].by` | string |  | `By` put the person on the list, At when. |
+| `status.clusterAlertSubscriptions[].minSeverity` | string | yes | `MinSeverity` is the least urgent severity the person is told of: critical, warning or info. |
+| `status.clusterAlertSubscriptions[].name` | string |  |  |
+| `status.clusterAlertSubscriptions[].person` | string | yes | `Person` is the account's id in its realm, Realm the realm. |
+| `status.clusterAlertSubscriptions[].realm` | string |  |  |
 | `status.complete` | boolean |  | `Complete` says whether everything the bundle holds -- or, with spec.apps, everything asked for -- was put back. |
 | `status.completedAt` | string (date-time) |  |  |
 | `status.conditions` | []object |  | `Conditions` carry Accepted (admitted, and preflight passed) and Complete, and OutsideGuarantee when the restore is not the round trip the platform guarantees… |

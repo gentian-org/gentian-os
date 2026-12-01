@@ -256,7 +256,10 @@ func claimTenantFactsChanged() predicate.Predicate {
 		b, _ := json.Marshal(claimPartners(u))
 		// The model groups a tenant's team names (litellm_team.go).
 		groups, _ := json.Marshal(claimModels(u).ServedGroups())
-		return normaliseStoreAddress(raw) + "\n" + string(b) + "\n" + string(groups)
+		// Where the role addresses go (mail_claim.go): the mail maps are
+		// rewritten on a tenant's pass.
+		contact, aliases := claimMail(u)
+		return normaliseStoreAddress(raw) + "\n" + string(b) + "\n" + string(groups) + "\n" + contact + "\n" + strings.Join(aliases, ",")
 	}
 	return predicate.Funcs{
 		CreateFunc:  func(event.CreateEvent) bool { return true },

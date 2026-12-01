@@ -42,6 +42,14 @@ import (
 // reference. What may be set is the allowlist below, which is the part of the
 // claim that is policy rather than plumbing.
 
+// mailAddress and mailAlias are the mail settings' shapes, as the Cluster
+// XRD declares them.
+var (
+	// Empty clears it.
+	mailAddress = regexp.MustCompile(`^([^@\s=,]+@[^@\s=,]+)?$`)
+	mailAlias   = regexp.MustCompile(`^[^@\s=,]+@[^@\s=,]+=[^@\s=,]+@[^@\s=,]+$`)
+)
+
 // ErrUnknownSetting is a path no cluster setting is written at.
 var ErrUnknownSetting = errors.New("unknown cluster setting")
 
@@ -122,6 +130,8 @@ var clusterSettings = []ClusterSetting{
 	{Path: "mail.imap.host", Doc: "Where mail is read when mail is external: the mail server's IMAP hostname, handed to every app that reads mail."},
 	{Path: "mail.imap.port", Doc: "The external mail server's IMAP port, TLS from the first byte."},
 	{Path: "mail.egressHost", Doc: "The name that resolves to the address mail leaves from, for SPF."},
+	{Path: "mail.adminContact", Doc: "Where abuse@ and postmaster@ of every domain this cluster hosts are delivered: an address off this cluster.", Match: mailAddress, Shape: "an e-mail address off this cluster"},
+	{Path: "mail.aliases", Doc: "Other addresses of a hosted domain delivered to an address off this cluster, each address=target.", List: true, Each: mailAlias, Shape: "address=target, two e-mail addresses"},
 	{Path: "size", Doc: "How much the components every tenant shares ask the scheduler to set aside: the row of kernel/sizes.yaml they read their requests from. Follows the cluster's whole load. Read when the installer installs them (steps A-06, B-01 and B-05); each component it resizes restarts once.", OneOf: []string{"small", "medium", "large"}, InstallStep: "A-06,B-01,B-05"},
 	{Path: "tenancyMode", Doc: "Whether this cluster serves one tenant or many.", OneOf: []string{"single", "multi"}},
 	{Path: "mainAddress.mailTenant", Doc: "The tenant whose people also have the cluster's domain as their mail domain: they receive at <name>@<cluster domain> in the mailbox they have and may send from it. Empty: the cluster's domain receives only for the kernel realm's people and the role addresses."},

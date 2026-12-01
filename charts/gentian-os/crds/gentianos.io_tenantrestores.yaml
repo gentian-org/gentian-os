@@ -229,6 +229,47 @@ spec:
             description: TenantRestoreStatus reports progress and what was decided
               during preflight.
             properties:
+              alertSubscriptions:
+                description: |-
+                  AlertSubscriptions is who the bundle says was mailed the tenant's
+                  alerts, and ClusterAlertSubscriptions the cluster's. Each list is put
+                  back where the cluster holds none, for the registrar to look at:
+                  nobody on it is mailed before their right was asked again.
+                items:
+                  description: AlertSubscriber is one person on a list.
+                  properties:
+                    address:
+                      description: |-
+                        Address is where the mail goes: the account's address, as read at the
+                        identity provider when the person was put on the list or last looked
+                        at.
+                      type: string
+                    at:
+                      format: date-time
+                      type: string
+                    by:
+                      description: By put the person on the list, At when.
+                      type: string
+                    minSeverity:
+                      description: |-
+                        MinSeverity is the least urgent severity the person is told of:
+                        critical, warning or info.
+                      type: string
+                    name:
+                      type: string
+                    person:
+                      description: Person is the account's id in its realm, Realm
+                        the realm.
+                      type: string
+                    realm:
+                      type: string
+                  required:
+                  - address
+                  - minSeverity
+                  - person
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               apps:
                 description: Apps reports per-app progress.
                 items:
@@ -621,6 +662,42 @@ spec:
                   BundleSchemaVersion is the format version of the manifest this restore
                   read.
                 type: integer
+              clusterAlertSubscriptions:
+                items:
+                  description: AlertSubscriber is one person on a list.
+                  properties:
+                    address:
+                      description: |-
+                        Address is where the mail goes: the account's address, as read at the
+                        identity provider when the person was put on the list or last looked
+                        at.
+                      type: string
+                    at:
+                      format: date-time
+                      type: string
+                    by:
+                      description: By put the person on the list, At when.
+                      type: string
+                    minSeverity:
+                      description: |-
+                        MinSeverity is the least urgent severity the person is told of:
+                        critical, warning or info.
+                      type: string
+                    name:
+                      type: string
+                    person:
+                      description: Person is the account's id in its realm, Realm
+                        the realm.
+                      type: string
+                    realm:
+                      type: string
+                  required:
+                  - address
+                  - minSeverity
+                  - person
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               complete:
                 description: |-
                   Complete says whether everything the bundle holds -- or, with

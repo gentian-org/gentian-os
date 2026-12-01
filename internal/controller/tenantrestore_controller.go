@@ -164,6 +164,14 @@ func (r *TenantRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 				restore.Spec.ConfirmTenant, tenantName))
 	}
 
+	// A tenant that sleeps admits no pod, and a restore starts the apps it
+	// restores. Refused before anything is touched; one that has begun is
+	// not, and the tenant does not fall asleep while it runs (hibernation.go).
+	if restore.Status.StartedAt == nil && (tenant.Asleep(time.Now()) || sleeps(tenant)) {
+		return r.fail(ctx, restore, reasonTenantAsleep,
+			fmt.Sprintf("tenant %q is asleep and nothing is restored into it; wake it first", tenantName))
+	}
+
 	if busy, holder, err := r.tenantBusy(ctx, restore); err != nil {
 		return ctrl.Result{}, err
 	} else if busy {
@@ -896,6 +904,12 @@ func (r *TenantRestoreReconciler) restoreTenantWide(
 		entry.Attempts++
 		return false, nil
 	}
+	// Who was mailed the tenant's alerts, put back for the registrar.
+	if err := r.restoreAlertSubscriptions(ctx, tenant, restore); err != nil {
+		entry.LastFailure = err.Error()
+		entry.Attempts++
+		return false, nil
+	}
 	// The rights last: after the realm, whose groups they name, and after
 	// the operator's projection has attached the tenant -- which writes the
 	// defaults a bundle may say were withdrawn.
@@ -1239,6 +1253,7 @@ func dataOnly(plan *restorePlan) *restorePlan {
 	plan.tenantWide = kept
 	plan.rights = nil
 	plan.archivedMailboxes = nil
+	plan.alerts = alertLists{}
 	plan.notes = append(plan.notes, "Data only: the realm, the rights and the mailboxes were left as they are.")
 	return plan
 }
@@ -1348,6 +1363,8 @@ func recordPlan(restore *gentianov1alpha1.TenantRestore, plan *restorePlan) {
 	// The rights: what is granted, what is withdrawn, and each entry the
 	// bundle holds that is not brought, with the reason.
 	restore.Status.ArchivedMailboxes = plan.archivedMailboxes
+	restore.Status.AlertSubscriptions = plan.alerts.tenant
+	restore.Status.ClusterAlertSubscriptions = plan.alerts.cluster
 	restore.Status.Rights = plan.rights
 	if plan.rights != nil {
 		// Where the bundle comes from decides whether what was granted

@@ -535,6 +535,15 @@ rules:
     - get
     - list
   - apiGroups:
+    - monitoring.coreos.com
+    resources:
+    - alertmanagerconfigs
+    verbs:
+    - get
+    - list
+    - watch
+    - create
+  - apiGroups:
     - networking.k8s.io
     resources:
     - ingresses
