@@ -1,0 +1,102 @@
+# promtool's tests of the groups gentian-platform and gentian-kernel-services
+# (docs/guides/alerts.md), run by scripts/tests/test-alert-rules.sh against
+# the rules the Cluster Composition renders.
+rule_files:
+  - /rules.yaml
+evaluation_interval: 1m
+tests:
+  # A reconciler that fails once is not news; one that fails in every half
+  # hour for an hour is.
+  - interval: 10m
+    input_series:
+      - series: 'gentianos_reconcile_errors_total{controller="tenant"}'
+        values: '0+1x12'
+      - series: 'gentianos_reconcile_errors_total{controller="component"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ReconcileErrorsPersist
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: ReconcileErrorsPersist
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              controller: tenant
+            exp_annotations:
+              summary: "The operator's tenant reconciler has been failing for an hour."
+              description: "Reconciles of this kind have ended in an error in every half hour of the last hour: what git declares is not being made true."
+              runbook_url: "https://docs.gentian.org/guides/alerts#reconcileerrorspersist"
+
+  # A tenant's secrets that do not sync for half an hour, and one that does.
+  - interval: 5m
+    input_series:
+      - series: 'gentianos_externalsecrets_sync_status{tenant="acme"}'
+        values: '1 0 0 0 0 0 0 0 0 1'
+      - series: 'gentianos_externalsecrets_sync_status{tenant="demo"}'
+        values: '1x9'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TenantSecretsNotSynced
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: TenantSecretsNotSynced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              tenant: acme
+            exp_annotations:
+              summary: "Secrets of tenant acme are not arriving from the vault."
+              description: >-
+                An ExternalSecret of the tenant has not synced for half an hour:
+                an app waits for a credential, or runs on one that is no longer current.
+              runbook_url: "https://docs.gentian.org/guides/alerts#tenantsecretsnotsynced"
+      - eval_time: 45m
+        alertname: TenantSecretsNotSynced
+        exp_alerts: []
+
+  # A kernel Deployment with no pod ready for ten minutes; one scaled to
+  # nothing on purpose, and a tenant's app, are not the platform's alarm.
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="kernel-authentication", deployment="keycloak"}'
+        values: '1 0x20'
+      - series: 'kube_deployment_spec_replicas{namespace="kernel-authentication", deployment="keycloak"}'
+        values: '1x21'
+      - series: 'kube_deployment_status_replicas_available{namespace="kernel-observability", deployment="idle"}'
+        values: '0x21'
+      - series: 'kube_deployment_spec_replicas{namespace="kernel-observability", deployment="idle"}'
+        values: '0x21'
+      - series: 'kube_deployment_status_replicas_available{namespace="tenant-acme", deployment="wiki"}'
+        values: '0x21'
+      - series: 'kube_deployment_spec_replicas{namespace="tenant-acme", deployment="wiki"}'
+        values: '1x21'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="system-postgresql", statefulset="postgres"}'
+        values: '1 0x20'
+      - series: 'kube_statefulset_replicas{namespace="system-postgresql", statefulset="postgres"}'
+        values: '1x21'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: KernelServiceDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: KernelServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: kernel-authentication
+              deployment: keycloak
+              workload: keycloak
+            exp_annotations:
+              summary: "keycloak in kernel-authentication has no pod ready."
+              description: "A service the platform is made of has been without a ready pod for ten minutes."
+              runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicedown"
+          - exp_labels:
+              severity: critical
+              namespace: system-postgresql
+              statefulset: postgres
+              workload: postgres
+            exp_annotations:
+              summary: "postgres in system-postgresql has no pod ready."
+              description: "A service the platform is made of has been without a ready pod for ten minutes."
+              runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicedown"

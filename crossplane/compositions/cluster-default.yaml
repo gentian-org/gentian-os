@@ -2448,6 +2448,47 @@ spec:
                                   - port: metrics
                                     interval: 30s
                                     scrapeTimeout: 10s
+                              # Argo CD's applications: which are healthy and in sync.
+                              - name: argocd
+                                namespaceSelector:
+                                  matchNames:
+                                    - {{ $argoNs }}
+                                selector:
+                                  matchLabels:
+                                    app.kubernetes.io/name: argocd-metrics
+                                endpoints:
+                                  - port: metrics
+                                    interval: 60s
+                            # cert-manager's controller: when each certificate ends, and
+                            # whether it is ready. It has no Service for its metrics, so the
+                            # pods are read; the kernel's network rules admit this
+                            # Prometheus to that port (internal/kernel/kernelnet/inventory.yaml).
+                            additionalPodMonitors:
+                              - name: cert-manager
+                                namespaceSelector:
+                                  matchNames:
+                                    - kernel-edge
+                                selector:
+                                  matchLabels:
+                                    app.kubernetes.io/name: cert-manager
+                                podMetricsEndpoints:
+                                  - port: http-metrics
+                                    interval: 60s
+                              # Crossplane's providers: how many of the resources each manages
+                              # exist, are synced and are ready. A provider that cannot sign in
+                              # to what it manages -- the vault, the identity provider -- shows
+                              # here as resources that do not sync.
+                              - name: crossplane-providers
+                                namespaceSelector:
+                                  matchNames:
+                                    - {{ $provisioningNs }}
+                                selector:
+                                  matchExpressions:
+                                    - key: pkg.crossplane.io/provider
+                                      operator: Exists
+                                podMetricsEndpoints:
+                                  - port: metrics
+                                    interval: 60s
                                     path: /metrics
                             prometheusSpec:
                               # Every ServiceMonitor, PodMonitor and rule in the cluster, not
@@ -2586,6 +2627,136 @@ spec:
                                     summary: "The snapshots of {{ "{{" }} $labels.instance {{ "}}" }} could not be checked for six hours."
                                     description: "The bucket the snapshots are kept in could not be read, so nothing says whether the vault has a current snapshot."
                                     runbook_url: "https://docs.gentian.org/guides/alerts#openbaosnapshotunknown"
+                            # The platform's own work, from the operator's metrics: what it could
+                            # not reconcile, what it could not bring to Ready, a tenant's secrets
+                            # that do not arrive from the vault, and a DNS record the zone does
+                            # not serve. Each waits long enough to pass over a restart or a sync
+                            # that is merely in progress.
+                            gentian-platform:
+                              groups:
+                              - name: gentian-platform
+                                rules:
+                                - alert: ReconcileErrorsPersist
+                                  expr: increase(gentianos_reconcile_errors_total[30m]) > 0
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "The operator's {{ "{{" }} $labels.controller {{ "}}" }} reconciler has been failing for an hour."
+                                    description: "Reconciles of this kind have ended in an error in every half hour of the last hour: what git declares is not being made true."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#reconcileerrorspersist"
+                                - alert: PlatformObjectFailing
+                                  expr: increase(gentianos_operator_cr_failed_total[30m]) > 0
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "A {{ "{{" }} $labels.kind {{ "}}" }} of tenant {{ "{{" }} $labels.tenant {{ "}}" }} keeps failing."
+                                    description: "An object of this kind has failed to become Ready again and again for half an hour."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#platformobjectfailing"
+                                - alert: TenantSecretsNotSynced
+                                  expr: gentianos_externalsecrets_sync_status == 0
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Secrets of tenant {{ "{{" }} $labels.tenant {{ "}}" }} are not arriving from the vault."
+                                    description: "An ExternalSecret of the tenant has not synced for half an hour: an app waits for a credential, or runs on one that is no longer current."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#tenantsecretsnotsynced"
+                                - alert: DNSRecordNotPublished
+                                  expr: gentianos_dns_record_published == 0
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "The {{ "{{" }} $labels.type {{ "}}" }} record {{ "{{" }} $labels.name {{ "}}" }} is not served by its zone."
+                                    description: "The record was asked for an hour ago ({{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.endpoint {{ "}}" }}) and the zone's nameservers do not answer with it: the address does not resolve, or mail for the domain fails its checks."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#dnsrecordnotpublished"
+                            # The services the platform is made of, from what the cluster says of
+                            # their workloads: one with no pod ready, and one whose pods keep
+                            # restarting. The kernel's namespaces and the system services', and no
+                            # tenant's: an app's health is its administrator's to watch.
+                            gentian-kernel-services:
+                              groups:
+                              - name: gentian-kernel-services
+                                rules:
+                                - alert: KernelServiceDown
+                                  expr: |
+                                    label_replace(
+                                      kube_deployment_status_replicas_available{namespace=~"kernel-.+|system-.+"} == 0
+                                      and on (namespace, deployment) kube_deployment_spec_replicas > 0,
+                                      "workload", "$1", "deployment", "(.+)")
+                                    or
+                                    label_replace(
+                                      kube_statefulset_status_replicas_ready{namespace=~"kernel-.+|system-.+"} == 0
+                                      and on (namespace, statefulset) kube_statefulset_replicas > 0,
+                                      "workload", "$1", "statefulset", "(.+)")
+                                  for: 10m
+                                  labels: { severity: critical }
+                                  annotations:
+                                    summary: "{{ "{{" }} $labels.workload {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} has no pod ready."
+                                    description: "A service the platform is made of has been without a ready pod for ten minutes."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicedown"
+                                - alert: KernelServiceRestarting
+                                  expr: increase(kube_pod_container_status_restarts_total{namespace=~"kernel-.+|system-.+"}[1h]) > 3
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "{{ "{{" }} $labels.pod {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} keeps restarting."
+                                    description: "Container {{ "{{" }} $labels.container {{ "}}" }} restarted more than three times within an hour."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicerestarting"
+                            # What Argo CD says of the applications it applies, the platform's
+                            # own and every tenant's, and what cert-manager says of the
+                            # certificates.
+                            gentian-delivery:
+                              groups:
+                              - name: gentian-delivery
+                                rules:
+                                - alert: ArgoApplicationDegraded
+                                  expr: max by (name) (argocd_app_info{health_status="Degraded"}) == 1
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Argo CD application {{ "{{" }} $labels.name {{ "}}" }} has been Degraded for half an hour."
+                                    description: "Something the application installs does not come up."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#argoapplicationdegraded"
+                                - alert: ArgoApplicationOutOfSync
+                                  expr: max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Argo CD application {{ "{{" }} $labels.name {{ "}}" }} has been OutOfSync for an hour."
+                                    description: "What the deployments repository declares is not what the cluster runs, and Argo CD has not been able to make it so."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#argoapplicationoutofsync"
+                                - alert: CertificateExpiringSoon
+                                  expr: certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400
+                                  for: 1h
+                                  labels: { severity: critical }
+                                  annotations:
+                                    summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} ends in {{ "{{" }} $value | humanizeDuration {{ "}}" }}."
+                                    description: "cert-manager renews a certificate a month before it ends. This one has less than fourteen days left, so its renewal is failing."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#certificateexpiringsoon"
+                                - alert: CertificateNotReady
+                                  expr: certmanager_certificate_ready_status{condition="False"} == 1
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} has not been ready for an hour."
+                                    description: "The certificate was not issued or not renewed. What serves under its names has no certificate, or one that will end."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#certificatenotready"
+                                # Per provider and kind: more resources exist than are synced, or
+                                # than are ready. The pod label says which provider.
+                                - alert: ManagedResourcesNotSynced
+                                  expr: crossplane_managed_resource_exists - crossplane_managed_resource_synced > 0
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "{{ "{{" }} $value {{ "}}" }} resource(s) of {{ "{{" }} $labels.gvk {{ "}}" }} have not synced for half an hour."
+                                    description: "The provider ({{ "{{" }} $labels.pod {{ "}}" }}) cannot make what it manages match what is declared. A provider that cannot sign in to the vault or the identity provider shows like this for every kind it manages."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotsynced"
+                                - alert: ManagedResourcesNotReady
+                                  expr: crossplane_managed_resource_exists - crossplane_managed_resource_ready > 0
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "{{ "{{" }} $value {{ "}}" }} resource(s) of {{ "{{" }} $labels.gvk {{ "}}" }} have not been ready for an hour."
+                                    description: "Something the platform provisions through Crossplane ({{ "{{" }} $labels.pod {{ "}}" }}) does not come up."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotready"
                           prometheusOperator:
                             resources:
                               requests: { cpu: 50m, memory: 128Mi }

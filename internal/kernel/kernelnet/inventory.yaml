@@ -95,6 +95,12 @@ peers:
     podLabels: {app.kubernetes.io/name: gentian-os}
     evidence:
       - charts/gentian-os/templates/_helpers.tpl:1
+  prometheus:
+    what: the Prometheus pods of the monitoring stack, which read metrics
+    namespace: kernel-observability
+    podLabels: {app.kubernetes.io/name: prometheus}
+    evidence:
+      - charts/gentian-os/templates/networkpolicy.yaml:107
   operator:
     what: the operator
     namespace: kernel-control
@@ -280,7 +286,55 @@ namespaces:
             evidence: [crossplane/providers/providers.yaml:39]
           - port: 8080
             what: metrics
-            closed: nothing the platform runs scrapes it
+            from:
+              - peer: prometheus
+                why: reads how many of the provider's resources exist, are synced and are ready, for the alert rules
+                evidence: [crossplane/compositions/cluster-default.yaml:2481]
+      - name: provider-helm
+        installedBy: step:B-05-crossplane-providers
+        readAt: crossplane/providers/providers.yaml
+        podLabels: {pkg.crossplane.io/provider: provider-helm}
+        ports:
+          - port: 9443
+            what: conversion webhooks of the provider's own kinds
+            open: called by the API server, which is not a pod
+            evidence: [crossplane/providers/providers.yaml:39]
+          - port: 8080
+            what: metrics
+            from:
+              - peer: prometheus
+                why: reads how many of the provider's resources exist, are synced and are ready, for the alert rules
+                evidence: [crossplane/compositions/cluster-default.yaml:2481]
+      - name: provider-keycloak
+        installedBy: step:B-05-crossplane-providers
+        readAt: crossplane/providers/providers.yaml
+        podLabels: {pkg.crossplane.io/provider: provider-keycloak}
+        ports:
+          - port: 9443
+            what: conversion webhooks of the provider's own kinds
+            open: called by the API server, which is not a pod
+            evidence: [crossplane/providers/providers.yaml:39]
+          - port: 8080
+            what: metrics
+            from:
+              - peer: prometheus
+                why: reads how many of the provider's resources exist, are synced and are ready, for the alert rules
+                evidence: [crossplane/compositions/cluster-default.yaml:2481]
+      - name: provider-vault
+        installedBy: step:B-05-crossplane-providers
+        readAt: crossplane/providers/providers.yaml
+        podLabels: {pkg.crossplane.io/provider: provider-vault}
+        ports:
+          - port: 9443
+            what: conversion webhooks of the provider's own kinds
+            open: called by the API server, which is not a pod
+            evidence: [crossplane/providers/providers.yaml:39]
+          - port: 8080
+            what: metrics
+            from:
+              - peer: prometheus
+                why: reads how many of the provider's resources exist, are synced and are ready, for the alert rules
+                evidence: [crossplane/compositions/cluster-default.yaml:2481]
       - name: functions
         installedBy: step:B-05-crossplane-providers
         readAt: crossplane/providers/providers.yaml
@@ -862,7 +916,10 @@ namespaces:
         ports:
           - port: 9402
             what: metrics
-            closed: nothing the platform runs scrapes it
+            from:
+              - peer: prometheus
+                why: reads when each certificate ends and whether it is ready, for the alert rules
+                evidence: [crossplane/compositions/cluster-default.yaml:2467]
           - port: 9403
             what: health
             closed: the kubelet's probes only

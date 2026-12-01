@@ -115,9 +115,10 @@ kubectl -n tenant-<tenant> get tenantexports --sort-by=.metadata.creationTimesta
 An export still `Running` long after it started says, app by app, where it
 waits. Where the newest export has ended, look at what takes the tenant's
 scheduled exports: whether it runs, and what it says of this tenant's
-schedule. The alert resolves when a new scheduled export is taken. A tenant
-whose schedule was switched off on purpose keeps the alert until it is
-silenced or the schedule is back.
+schedule. The alert resolves when a new scheduled export is taken. For a
+schedule that was switched off on purpose, what schedules the exports takes
+the due time off the tenant's last one (`gentianos.io/next-export-due`), and
+the alert resolves with that.
 
 ### `OpenBaoSnapshotStale`
 
@@ -138,3 +139,151 @@ last Job of the instance's snapshot CronJob says why none was taken
 The bucket the instance's snapshots are kept in could not be read for six
 hours, so nothing says whether there is a current snapshot. The `message` of
 the instance's entry in the `Cluster` claim's status says why.
+
+## The platform's own work
+
+### `ReconcileErrorsPersist`
+
+**Severity:** warning. **Labels:** `controller`.
+
+Reconciles of one kind have ended in an error in every half hour of the last
+hour. What git declares for that kind is not being made true. The operator's
+log says which object and why:
+
+```bash
+kubectl -n kernel-control logs deploy/gentian-os --since=1h | grep -i error
+```
+
+### `PlatformObjectFailing`
+
+**Severity:** warning. **Labels:** `kind`, `tenant`.
+
+An object of the tenant has failed to become Ready again and again for half
+an hour. Its conditions name the step that fails:
+
+```bash
+kubectl get <kind> -A | grep <tenant>
+kubectl describe <kind> <name>
+```
+
+### `TenantSecretsNotSynced`
+
+**Severity:** warning. **Labels:** `tenant`.
+
+An ExternalSecret of the tenant has not synced for half an hour. An app of
+the tenant waits for a credential, or runs on one that is no longer current.
+The ExternalSecret's condition says whether the vault refused the read, the
+path is empty or the vault did not answer:
+
+```bash
+kubectl -n tenant-<tenant> get externalsecrets
+```
+
+### `DNSRecordNotPublished`
+
+**Severity:** warning. **Labels:** `namespace`, `endpoint`, `name`, `type`.
+
+A record the platform asked for an hour ago is not served by its zone's
+nameservers. The address does not resolve, or mail for the domain fails its
+checks. On a cluster that publishes its own records, the DNS provider's
+credential or zone is the usual cause; on one that does not, the record has
+to be entered at the zone's host. `GET /v1/clusters/{c}/domains` at the
+usher lists every record the cluster needs and whether the internet has it.
+
+## Kernel services
+
+### `KernelServiceDown`
+
+**Severity:** critical. **Labels:** `namespace`, `workload`.
+
+A Deployment or StatefulSet in a kernel or system namespace that should run
+has had no pod ready for ten minutes: the sign-in, the rights store, the
+vault, a database or another service the platform is made of is down.
+
+```bash
+kubectl -n <namespace> get pods
+kubectl -n <namespace> describe pod <pod>
+```
+
+### `KernelServiceRestarting`
+
+**Severity:** warning. **Labels:** `namespace`, `pod`, `container`.
+
+A container of a kernel or system service restarted more than three times
+within an hour. The log of the run before the last says why it ended:
+
+```bash
+kubectl -n <namespace> logs <pod> -c <container> --previous
+```
+
+## Delivery and certificates
+
+### `ArgoApplicationDegraded`
+
+**Severity:** warning. **Labels:** `name`.
+
+An Argo CD application has been `Degraded` for half an hour: something it
+installs does not come up. The application's resources say which:
+
+```bash
+kubectl -n kernel-gitops get application <name> -o jsonpath='{range .status.resources[?(@.health.status!="Healthy")]}{.kind}/{.name}: {.health.message}{"\n"}{end}'
+```
+
+### `ArgoApplicationOutOfSync`
+
+**Severity:** warning. **Labels:** `name`.
+
+An Argo CD application has been `OutOfSync` for an hour: the cluster does not
+run what the deployments repository declares, and Argo CD has not been able
+to make it so. The last operation's message says why -- a commit whose
+signature it does not trust, a manifest the API server refuses, a hook that
+does not end:
+
+```bash
+kubectl -n kernel-gitops get application <name> -o jsonpath='{.status.operationState.message}'
+```
+
+### `CertificateExpiringSoon`
+
+**Severity:** critical. **Labels:** `namespace`, `name`.
+
+A certificate has less than fourteen days left. cert-manager renews a
+certificate a month before it ends, so a certificate this close to its end
+is one whose renewal fails. The newest `CertificateRequest` and, for a public
+certificate, its `Order` and `Challenge` say where:
+
+```bash
+kubectl -n <namespace> describe certificate <name>
+kubectl -n <namespace> get certificaterequests,orders,challenges
+```
+
+### `CertificateNotReady`
+
+**Severity:** warning. **Labels:** `namespace`, `name`.
+
+A certificate has not been ready for an hour: it was never issued, or its
+renewal did not finish. What serves under its names has no certificate or
+one that will end. Read on as for `CertificateExpiringSoon`.
+
+### `ManagedResourcesNotSynced`
+
+**Severity:** warning. **Labels:** `gvk`, `pod` (the provider).
+
+A Crossplane provider manages more resources of one kind than it has synced,
+for half an hour: it cannot make what it manages match what is declared. A
+provider that cannot sign in -- to the vault, to the identity provider --
+shows like this for every kind it manages. The resources' `Synced` condition
+carries the provider's error:
+
+```bash
+kubectl get managed | grep -v "True *True"
+kubectl describe <kind> <name>
+```
+
+### `ManagedResourcesNotReady`
+
+**Severity:** warning. **Labels:** `gvk`, `pod` (the provider).
+
+More resources of one kind exist than are ready, for an hour: something the
+platform provisions through Crossplane does not come up. Read on as for
+`ManagedResourcesNotSynced`; the `Ready` condition says what is waited for.
