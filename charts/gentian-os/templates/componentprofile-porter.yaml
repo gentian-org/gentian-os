@@ -1,8 +1,9 @@
 {{- /*
   The porter (internal/porter, gentian-os#1200): the platform's file dialog.
   An app's page asks it for a file; the person chooses in a window at the
-  porter's address, and the page is handed what they chose. Every tenant
-  gets one, as it gets a desktop.
+  porter's address, and the page is handed what they chose. Every user
+  tenant gets one. The platform tenant gets none: it has no apps and no file
+  home, and none of the platform's own pages asks for a file.
 
   It reaches the tenant's file home as the person at its address and as
   nobody else: it signs nothing and nobody is linked to it. The edge hands it
@@ -24,7 +25,7 @@ spec:
   trustTier: platform
   version: {{ $poVersion | quote }}
   placement:
-    tenants: every
+    tenants: users
   package:
     chart:
       repository: {{ .Values.porter.chart.repository | quote }}
