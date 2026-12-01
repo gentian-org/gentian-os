@@ -144,7 +144,12 @@ def data_plane(*extra):
             raise Failure(f"the data plane deploys {element['app']} into {element['namespace']}, which is not a store's namespace")
         resolved = {}
         for p in params:
-            resolved[p["name"]] = p["value"].replace("{{.namespace}}", element["namespace"]).replace("{{.env}}", stage)
+            value = p["value"].replace("{{.env}}", stage)
+            # Every other variable is the element's own: its namespace, and
+            # what it requests at the cluster's size.
+            for key, own in element.items():
+                value = value.replace("{{.%s}}" % key, str(own))
+            resolved[p["name"]] = value
         out[fn] = {"path": element["path"], "namespace": element["namespace"], "params": resolved}
     if set(out) != set(STORES):
         raise Failure(f"the data plane deploys {sorted(out)}, want {sorted(STORES)}")

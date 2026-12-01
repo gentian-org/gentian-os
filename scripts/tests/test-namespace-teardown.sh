@@ -101,6 +101,15 @@ case "${verb}" in
                 esac
                 exit 0 ;;
             deployment)
+                # What Crossplane's two Deployments request, at size small:
+                # A-04's check() holds them to the cluster's size.
+                if [[ "${out}" == *requests* ]]; then
+                    case "${name}" in
+                        crossplane) printf '640Mi 1Gi' ;;
+                        crossplane-rbac-manager) printf '64Mi' ;;
+                    esac
+                    exit 0
+                fi
                 printf '%s' "$(cat "${STATE}/avail/${name}" 2>/dev/null || echo 0)"; exit 0 ;;
             crd) exit 0 ;;
         esac

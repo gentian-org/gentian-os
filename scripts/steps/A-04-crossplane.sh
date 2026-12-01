@@ -35,7 +35,35 @@ _a04_default_activations() {
     if _a04_activate_all; then printf '%s' '["*"]'; else printf '%s' '[]'; fi
 }
 
+# What Crossplane and its RBAC manager ask the scheduler to set aside, and
+# how much Crossplane may hold, at the cluster's size (kernel/sizes.yaml): the
+# chart's own figures are one size for every cluster, a request of 256Mi for
+# a process that holds over 600Mi at rest and a limit it meets as the number
+# of composed objects grows. One helm argument per line.
+_a04_size_args() {
+    local cpu memory limit
+    cpu="$(gentian_size crossplane cpu)" && memory="$(gentian_size crossplane memory)" &&
+        limit="$(gentian_size crossplane memoryLimit)" || return 1
+    printf '%s\n' --set-string "resourcesCrossplane.requests.cpu=${cpu}" \
+        --set-string "resourcesCrossplane.requests.memory=${memory}" \
+        --set-string "resourcesCrossplane.limits.memory=${limit}"
+    cpu="$(gentian_size crossplane-rbac-manager cpu)" && memory="$(gentian_size crossplane-rbac-manager memory)" || return 1
+    printf '%s\n' --set-string "resourcesRBACManager.requests.cpu=${cpu}" \
+        --set-string "resourcesRBACManager.requests.memory=${memory}"
+}
+
+# _a04_sizes_current -- both Deployments carry the requests of the cluster's
+# size, so a claim whose size changed re-runs the step.
+_a04_sizes_current() {
+    local ns want; ns="$(ns_kernel provisioning)"
+    want="$(gentian_size crossplane memory) $(gentian_size crossplane memoryLimit)" || return 1
+    [[ "$(kubectl get deployment crossplane -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory} {.spec.template.spec.containers[0].resources.limits.memory}' 2>/dev/null)" == "${want}" ]] || return 1
+    want="$(gentian_size crossplane-rbac-manager memory)" || return 1
+    [[ "$(kubectl get deployment crossplane-rbac-manager -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${want}" ]]
+}
+
 check() {
+    _a04_sizes_current &&
     helm_pinned_ok crossplane crossplane provisioning &&
         kubectl get crd compositeresourcedefinitions.apiextensions.crossplane.io >/dev/null 2>&1 &&
         helm_deployments_available provisioning crossplane crossplane-rbac-manager || return 1
@@ -53,8 +81,12 @@ apply() {
     if _a04_activate_all; then
         warn "CROSSPLANE_ACTIVATE_ALL=true: every resource type of every provider is installed (several hundred CRDs)."
     fi
+    local sizes=() arg
+    while IFS= read -r arg; do sizes+=("${arg}"); done < <(_a04_size_args) || true
+    ((${#sizes[@]} == 10)) || { error "Crossplane: no requests for it at this cluster's size."; return 1; }
     helm_pinned crossplane crossplane provisioning \
-        --set-json "provider.defaultActivations=$(_a04_default_activations)"
+        --set-json "provider.defaultActivations=$(_a04_default_activations)" \
+        "${sizes[@]}"
 }
 
 destroy() {

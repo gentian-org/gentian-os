@@ -70,8 +70,10 @@ unset) says how much the components every tenant shares ask the scheduler to
 set aside. Each reads its requests from the row of
 [`kernel/sizes.yaml`](https://github.com/gentian-org/gentian-os/blob/develop/kernel/sizes.yaml)
 the size names, so moving a cluster to another size is that one word. It
-covers Argo CD, the Crossplane providers, Keycloak, OpenFGA, the kernel's
-PostgreSQL and the vault. The installer reads it (steps A-06, B-01 and B-05):
+covers Argo CD, Crossplane and its providers, the gateways' proxies,
+Keycloak, OpenFGA, the vault, the kernel's PostgreSQL and the stores every
+tenant shares (PostgreSQL, MariaDB, the cache, the object store). The
+installer reads it (steps A-04, A-05, A-06, B-01 and B-05):
 after changing it, run those steps, and each component it resizes restarts
 once; the vault takes its new requests when its pod is next restarted. `kubectl gentian settings set size=medium` commits the size to the claim and
 names the steps to run.
