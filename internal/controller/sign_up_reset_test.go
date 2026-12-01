@@ -166,3 +166,31 @@ func TestASavedStateIsEncryptedToTheTenantsOwnKey(t *testing.T) {
 		t.Fatalf("recipients = %v, want %s for the first two", recipients, want)
 	}
 }
+
+// The component told of sign-ups keeps its data: the nightly restore names
+// every other installed app of the saved state, and leaves out one the
+// tenant no longer has installed.
+func TestTheNightlyRestoreLeavesTheSignUpComponentOut(t *testing.T) {
+	ctx := context.Background()
+	tenant := demoTenant("03:00")
+	tenant.Spec.SignUp.Notify = &gentianov1alpha1.TenantSignUpNotify{Component: "leads"}
+	tenant.Spec.Apps = []gentianov1alpha1.TenantApp{{Profile: "wiki"}, {Profile: "notes"}, {Profile: "leads-ee"}}
+	saved := savedExport("saved-state-1", time.Now(), gentianov1alpha1.TenantExportPhaseReady)
+	saved.Status.Apps = []gentianov1alpha1.AppExportStatus{{Name: "wiki"}, {Name: "leads-ee"}, {Name: "notes"}, {Name: "gone"}}
+	comp := &gentianov1alpha1.Component{ObjectMeta: metav1.ObjectMeta{Name: "leads", Namespace: "tenant-demo"}}
+	comp.Spec.ProfileRef.Name = "leads-ee"
+	c := fake.NewClientBuilder().WithScheme(appStoreScheme(t)).WithObjects(tenant, saved, comp).Build()
+	e := &SignUpExpiry{Client: c, Recorder: record.NewFakeRecorder(8)}
+	apps, err := e.resetApps(ctx, tenant, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(apps, ",") != "notes,wiki" {
+		t.Fatalf("apps = %v, want notes,wiki", apps)
+	}
+	// Without a component told of sign-ups, every app: no list.
+	tenant.Spec.SignUp.Notify = nil
+	if apps, _ := e.resetApps(ctx, tenant, saved); apps != nil {
+		t.Fatalf("apps = %v, want nil", apps)
+	}
+}

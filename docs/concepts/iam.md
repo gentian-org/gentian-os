@@ -220,7 +220,9 @@ What sign-up changes, and only in that tenant's realm:
   identity; that key opens this tenant's saved states and nothing else.
   Without a saved state the tenant's events say so and nothing is
   restored. An app installed after the state was saved is not in it and
-  keeps its data.
+  keeps its data, and so does the component the tenant names to be told of
+  confirmed sign-ups: the restore names every other installed app of the
+  saved state, so the sign-ups it has not passed on are not lost.
 
 - **The administrator's account carries its login as its address,
   recorded as verified.** The realm refuses an account without an address,

@@ -44,7 +44,9 @@ import (
 // kept to read, older ones deleted.
 //
 // A tenant without a saved state is said so in its events, and nothing is
-// restored.
+// restored. The component a tenant names to be told of confirmed sign-ups
+// is left out of the restore (resetApps): what it has not passed on yet
+// would be lost.
 //
 // The saved state is encrypted to a key of its own, not to the platform's:
 // the export reconciler sets the recipient of a saved-state export to the
@@ -131,6 +133,15 @@ func (e *SignUpExpiry) reset(ctx context.Context, tenant *gentianov1alpha1.Tenan
 			"No saved state to put the data back to: take one with kubectl gentian tenants save-state %s", tenant.Name)
 		return nil
 	}
+	apps, err := e.resetApps(ctx, tenant, saved)
+	if err != nil {
+		return err
+	}
+	if apps != nil && len(apps) == 0 {
+		e.Recorder.Eventf(tenant, corev1.EventTypeWarning, reasonSignUpReset,
+			"The saved state %s holds no app to put back but the one told of sign-ups", saved.Name)
+		return nil
+	}
 	restore := &gentianov1alpha1.TenantRestore{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "sign-up-reset-" + now.UTC().Format("20060102-1504"),
@@ -144,6 +155,7 @@ func (e *SignUpExpiry) reset(ctx context.Context, tenant *gentianov1alpha1.Tenan
 			ExportRef:     saved.Name,
 			ConfirmTenant: tenant.Name,
 			DataOnly:      true,
+			Apps:          apps,
 			Decryption: &gentianov1alpha1.RestoreDecryption{
 				IdentitySecretRef: &gentianov1alpha1.SecretKeyRef{Name: savedStateKeySecret, Key: "identity"},
 			},
@@ -155,6 +167,47 @@ func (e *SignUpExpiry) reset(ctx context.Context, tenant *gentianov1alpha1.Tenan
 	e.Recorder.Eventf(tenant, corev1.EventTypeNormal, reasonSignUpReset,
 		"Putting the apps' data and the desktop back to the saved state %s (restore %s)", saved.Name, restore.Name)
 	return e.pruneResets(ctx, namespace)
+}
+
+// resetApps are the apps the nightly restore puts back: nil for every app
+// the saved state holds, or, where the tenant names a component told of
+// sign-ups and the saved state holds it, every installed app of the saved
+// state but that one. The component keeps the sign-ups it has not passed
+// on yet, and putting its data back would lose them.
+func (e *SignUpExpiry) resetApps(ctx context.Context, tenant *gentianov1alpha1.Tenant, saved *gentianov1alpha1.TenantExport) ([]string, error) {
+	name := tenant.SignUpNotifies()
+	if name == "" {
+		return nil, nil
+	}
+	comp := &gentianov1alpha1.Component{}
+	if err := e.Client.Get(ctx, types.NamespacedName{Name: name, Namespace: backup.TenantNamespace(tenant)}, comp); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	keep := comp.Spec.ProfileRef.Name
+	installed := map[string]bool{}
+	for _, a := range tenant.Spec.Apps {
+		installed[a.Profile] = true
+	}
+	held := false
+	apps := []string{}
+	for _, a := range saved.Status.Apps {
+		if a.Name == keep {
+			held = true
+			continue
+		}
+		if a.Retained || !installed[a.Name] {
+			continue
+		}
+		apps = append(apps, a.Name)
+	}
+	if !held {
+		return nil, nil
+	}
+	sort.Strings(apps)
+	return apps, nil
 }
 
 // pruneResets keeps the newest few finished nightly restores.
