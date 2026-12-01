@@ -474,10 +474,11 @@ GENTIAN_USAGE_STATISTICS_URL="${GENTIAN_USAGE_STATISTICS_URL:-}"
 # the App Store app and the Aluvian Center -- at the digests that
 # catalog's index lists; empty means none.
 #
-# --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1) leaves those three out,
-# and the Cluster claim records it (spec.catalogue.extraServices: false), so a
-# later run without the flag keeps them out; 0 turns them back on. Unset says
-# nothing either way (gentian_extra_services_enabled).
+# They are placed when asked for: --extra-services (GENTIAN_NO_EXTRA_SERVICES=0)
+# places them and --no-extra-services (1) takes them away, and the Cluster
+# claim records either (spec.catalogue.extraServices), so a later run without
+# a flag keeps what was said. Unset says nothing either way
+# (gentian_extra_services_enabled).
 GENTIAN_NO_EXTRA_SERVICES="${GENTIAN_NO_EXTRA_SERVICES:-}"
 # Operator-managed env files (config + secrets). These are optional, but when
 # present they are sourced automatically before prompting so installs can be
@@ -2716,13 +2717,16 @@ gentian_usage_statistics_enabled() {
 
 # =============================================================================
 # gentian_extra_services_enabled [claim file] — "true" or "false": does this
-# cluster get the store's extra services (the Operations Console, the App
-# Store app, the Aluvian Center) by default?
+# cluster get the store's extra services (the Operations Console and what
+# comes with it, the App Store app, the Aluvian Center)?
 #
-# --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1) says no and
-# GENTIAN_NO_EXTRA_SERVICES=0 says yes. A run that says neither keeps what
-# the Cluster claim records: spec.catalogue.extraServices: false is a
-# decision somebody made, and a later run without the flag must not undo it.
+# They are asked for: --extra-services (GENTIAN_NO_EXTRA_SERVICES=0) says yes
+# and --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1) says no. A run that
+# says neither keeps what the Cluster claim records
+# (spec.catalogue.extraServices), and a claim that records nothing has none --
+# unless the cluster's catalogue already holds one of their profiles, from an
+# installer that placed them unasked: that cluster keeps them, and the claim
+# is given the record.
 #
 # A cluster without usage statistics (--no-usage-statistics, or turned off
 # earlier) gets none of them whatever else is said: the store's services are
@@ -2738,11 +2742,27 @@ gentian_extra_services_enabled() {
         1) echo false; return 0 ;;
         0) echo true; return 0 ;;
     esac
-    if [[ -n "${claim}" && -f "${claim}" ]] && grep -qE '^    extraServices: *false *(#.*)?$' "${claim}"; then
-        echo false
-    else
-        echo true
+    if [[ -n "${claim}" && -f "${claim}" ]]; then
+        if grep -qE '^    extraServices: *false *(#.*)?$' "${claim}"; then
+            echo false
+            return 0
+        fi
+        if grep -qE '^    extraServices: *true *(#.*)?$' "${claim}"; then
+            echo true
+            return 0
+        fi
+        # Neither said nor recorded. A cluster an earlier installer gave them,
+        # when they came unasked, keeps them: its catalogue holds one of their
+        # profiles.
+        local name dir="${claim%/kernel/claims/cluster.yaml}/catalogue"
+        for name in ${_EXTRA_SERVICE_PROFILES:-}; do
+            if [[ -f "${dir}/${name}.yaml" ]]; then
+                echo true
+                return 0
+            fi
+        done
     fi
+    echo false
 }
 
 # =============================================================================

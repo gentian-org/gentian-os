@@ -416,8 +416,8 @@ store, and on one installed without the store's extra services.
 
 **Where it is, and when.** The operator chart does not ship it: it is a
 profile in the store's own catalog (`app-store-pe`), one of the store's *extra services* that the
-installer's step 0 places in the cluster's catalog unless
-`--no-extra-services` leaves them out. The profile says
+installer's step 0 places in the cluster's catalog when asked
+(`--extra-services`). The profile says
 `placement: {tenants: users, while: storeOffered}`, and the platform places it
 in every tenant except the platform tenant, where nobody installs apps, for as
 long as two things hold: usage statistics are on, and the Cluster claim

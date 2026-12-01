@@ -2185,8 +2185,12 @@ _claim_catalogue_section() {
         printf '    # turned off on this cluster (--no-usage-statistics).\n'
         printf '    # storeUrl: %s\n' "${GENTIAN_STORE_URL:-https://store-service.aluvian.io}"
     fi
-    if [[ "$(gentian_extra_services_enabled)" != "true" ]]; then
-        _claim_extra_services_lines
+    # Said either way, it is recorded; a new cluster that says nothing has
+    # none and needs no line for that.
+    if [[ "$(gentian_extra_services_enabled)" == "true" ]]; then
+        _claim_extra_services_lines true
+    elif [[ "${GENTIAN_NO_EXTRA_SERVICES:-}" == "1" || "${GENTIAN_NO_USAGE_STATISTICS:-}" == "1" ]]; then
+        _claim_extra_services_lines false
     fi
     printf '    sources:\n'
     printf '      - name: gentian\n'
@@ -2365,47 +2369,59 @@ preview_claim_release_section() {
     info "would add spec.release to claims/cluster.yaml, naming $(gentian_os_ref)"
 }
 
-# _claim_extra_services_lines -- the claim's record of --no-extra-services,
-# two lines under spec.catalogue.
+# _claim_extra_services_lines <true|false> -- the claim's record of the
+# extra services, two lines under spec.catalogue.
 _claim_extra_services_lines() {
-    printf '    # No Operations Console, App Store app or Aluvian Center from the\n'
-    printf '    # store'"'"'s catalogue (--no-extra-services). Remove to have them again.\n'
-    printf '    extraServices: false\n'
+    if [[ "${1:-false}" == "true" ]]; then
+        printf '    # The store'"'"'s extra services from its catalogue: the Operations Console
+'
+        printf '    # and what comes with it, the App Store app, the Aluvian Center.
+'
+        printf '    extraServices: true
+'
+    else
+        printf '    # No Operations Console, App Store app or Aluvian Center from the
+'
+        printf '    # store'"'"'s catalogue (--no-extra-services). Remove to have them again.
+'
+        printf '    extraServices: false
+'
+    fi
 }
 
-# _claim_record_extra_services <claim file> -- writes the run's
-# --no-extra-services, or GENTIAN_NO_EXTRA_SERVICES=0, into a claim that has
-# a catalog section. A run that says neither leaves the claim as it is.
+# _claim_record_extra_services <claim file> -- writes whether the cluster
+# has the extra services into a claim that has a catalog section: what the
+# run said (--extra-services, --no-extra-services), or, for a run that said
+# nothing and a claim that records nothing, that a cluster which has them
+# from an earlier installer keeps them. Otherwise the claim stays as it is.
 _claim_record_extra_services() {
-    local claim="$1" tmp lines said="${GENTIAN_NO_EXTRA_SERVICES:-}"
+    local claim="$1" tmp lines want="" said="${GENTIAN_NO_EXTRA_SERVICES:-}"
     # --no-usage-statistics says no extra services as well.
     [[ "${GENTIAN_NO_USAGE_STATISTICS:-}" == "1" ]] && said=1
     case "${said}" in
-        1)
-            grep -qE '^    extraServices: *false *(#.*)?$' "${claim}" && return 0
-            grep -qE '^  catalogue: *$' "${claim}" || return 0
-            lines="$(_claim_extra_services_lines)"
-            tmp="$(mktemp)"
-            awk -v lines="${lines}" '
-                { print }
-                !done && /^  catalogue: *$/ { print lines; done = 1 }
-            ' "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
-            rm -f "${tmp}"
-            info "claims/cluster.yaml: recorded extraServices: false (--no-extra-services or --no-usage-statistics)."
-            ;;
-        0)
-            grep -qE '^    extraServices: *false *(#.*)?$' "${claim}" || return 0
-            tmp="$(mktemp)"
-            awk '
-                /^    # No Operations Console, App Store app or (Aluvian|Subscription) Center from the$/ { next }
-                /^    # store.s catalogue \(--no-extra-services\)\. Remove to have them again\.$/ { next }
-                /^    extraServices: *false *(#.*)?$/ { next }
-                { print }
-            ' "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
-            rm -f "${tmp}"
-            info "claims/cluster.yaml: removed extraServices: false (GENTIAN_NO_EXTRA_SERVICES=0)."
+        1) want=false ;;
+        0) want=true ;;
+        *)
+            grep -qE '^    extraServices: *(true|false) *(#.*)?$' "${claim}" && return 0
+            [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]] || return 0
+            want=true
             ;;
     esac
+    grep -qE "^    extraServices: *${want} *(#.*)?\$" "${claim}" && return 0
+    grep -qE '^  catalogue: *$' "${claim}" || return 0
+    lines="$(_claim_extra_services_lines "${want}")"
+    tmp="$(mktemp)"
+    awk -v lines="${lines}" '
+        /^    # No Operations Console, App Store app or (Aluvian|Subscription) Center from the$/ { next }
+        /^    # store.s catalogue \(--no-extra-services\)\. Remove to have them again\.$/ { next }
+        /^    # The store.s extra services from its catalogue: the Operations Console$/ { next }
+        /^    # and what comes with it, the App Store app, the Aluvian Center\.$/ { next }
+        /^    extraServices: *(true|false) *(#.*)?$/ { next }
+        { print }
+        !done && /^  catalogue: *$/ { print lines; done = 1 }
+    ' "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
+    rm -f "${tmp}"
+    info "claims/cluster.yaml: recorded extraServices: ${want}."
     return 0
 }
 

@@ -148,8 +148,8 @@ spec:
   `spec.partners.defaults[]` (`name`, `issuer`) are issuing partners of every
   tenant, those made later included; a tenant's own entry of the same name
   replaces one. The installer declares the store's realm there, with the
-  store's extra services, and allows its issuer; `--no-extra-services` leaves
-  it out, as nothing would use it.
+  store's extra services, and allows its issuer; a cluster installed without
+  them (the default) has no such entry, as nothing would use it.
 - **Which apps.** Each partner lists the apps allowed to call it, and an app
   gets on that list by declaring the partner in its profile:
   `requires.services.partners.call: [<name>]`. An app that takes partners'
