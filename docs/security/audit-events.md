@@ -195,6 +195,10 @@ rules:
 | `DNSRecordNotPublished` | a record the platform asked for is not served by its zone after an hour |
 | `KernelServiceDown` | a kernel or system service has had no pod ready for ten minutes |
 | `KernelServiceRestarting` | a container of a kernel or system service restarted more than three times in an hour |
+| `ArgoApplicationDegraded` | an Argo CD application has been Degraded for half an hour |
+| `ArgoApplicationOutOfSync` | an Argo CD application has been OutOfSync for an hour |
+| `CertificateExpiringSoon` | a certificate has less than fourteen days left |
+| `CertificateNotReady` | a certificate has not been ready for an hour |
 | availability | pod crash-looping, volume above 85 %, certificate within 14 days, node not ready |
 
 [alerts.md](../guides/alerts.md) says what to do about each of the backup rules.

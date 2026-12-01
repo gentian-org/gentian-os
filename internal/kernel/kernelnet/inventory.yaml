@@ -95,6 +95,12 @@ peers:
     podLabels: {app.kubernetes.io/name: gentian-os}
     evidence:
       - charts/gentian-os/templates/_helpers.tpl:1
+  prometheus:
+    what: the Prometheus pods of the monitoring stack, which read metrics
+    namespace: kernel-observability
+    podLabels: {app.kubernetes.io/name: prometheus}
+    evidence:
+      - charts/gentian-os/templates/networkpolicy.yaml:107
   operator:
     what: the operator
     namespace: kernel-control
@@ -862,7 +868,10 @@ namespaces:
         ports:
           - port: 9402
             what: metrics
-            closed: nothing the platform runs scrapes it
+            from:
+              - peer: prometheus
+                why: reads when each certificate ends and whether it is ready, for the alert rules
+                evidence: [crossplane/compositions/cluster-default.yaml:2467]
           - port: 9403
             what: health
             closed: the kubelet's probes only

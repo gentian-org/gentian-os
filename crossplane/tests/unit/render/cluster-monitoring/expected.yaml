@@ -418,6 +418,61 @@ spec:
                       for: 6h
                       labels:
                         severity: warning
+                gentian-delivery:
+                  groups:
+                  - name: gentian-delivery
+                    rules:
+                    - alert: ArgoApplicationDegraded
+                      annotations:
+                        description: Something the application installs does not come
+                          up.
+                        runbook_url: https://docs.gentian.org/guides/alerts#argoapplicationdegraded
+                        summary: Argo CD application {{ $labels.name }} has been Degraded
+                          for half an hour.
+                      expr: max by (name) (argocd_app_info{health_status="Degraded"})
+                        == 1
+                      for: 30m
+                      labels:
+                        severity: warning
+                    - alert: ArgoApplicationOutOfSync
+                      annotations:
+                        description: What the deployments repository declares is not
+                          what the cluster runs, and Argo CD has not been able to
+                          make it so.
+                        runbook_url: https://docs.gentian.org/guides/alerts#argoapplicationoutofsync
+                        summary: Argo CD application {{ $labels.name }} has been OutOfSync
+                          for an hour.
+                      expr: max by (name) (argocd_app_info{sync_status="OutOfSync"})
+                        == 1
+                      for: 1h
+                      labels:
+                        severity: warning
+                    - alert: CertificateExpiringSoon
+                      annotations:
+                        description: cert-manager renews a certificate a month before
+                          it ends. This one has less than fourteen days left, so its
+                          renewal is failing.
+                        runbook_url: https://docs.gentian.org/guides/alerts#certificateexpiringsoon
+                        summary: Certificate {{ $labels.namespace }}/{{ $labels.name
+                          }} ends in {{ $value | humanizeDuration }}.
+                      expr: certmanager_certificate_expiration_timestamp_seconds -
+                        time() < 14 * 86400
+                      for: 1h
+                      labels:
+                        severity: critical
+                    - alert: CertificateNotReady
+                      annotations:
+                        description: The certificate was not issued or not renewed.
+                          What serves under its names has no certificate, or one that
+                          will end.
+                        runbook_url: https://docs.gentian.org/guides/alerts#certificatenotready
+                        summary: Certificate {{ $labels.namespace }}/{{ $labels.name
+                          }} has not been ready for an hour.
+                      expr: certmanager_certificate_ready_status{condition="False"}
+                        == 1
+                      for: 1h
+                      labels:
+                        severity: warning
                 gentian-kernel-services:
                   groups:
                   - name: gentian-kernel-services
@@ -586,10 +641,21 @@ spec:
               kubeScheduler:
                 enabled: false
               prometheus:
+                additionalPodMonitors:
+                - name: cert-manager
+                  namespaceSelector:
+                    matchNames:
+                    - kernel-edge
+                  podMetricsEndpoints:
+                  - interval: 60s
+                    path: /metrics
+                    port: http-metrics
+                  selector:
+                    matchLabels:
+                      app.kubernetes.io/name: cert-manager
                 additionalServiceMonitors:
                 - endpoints:
                   - interval: 30s
-                    path: /metrics
                     port: metrics
                     scrapeTimeout: 10s
                   name: gentian-os
@@ -599,6 +665,16 @@ spec:
                   selector:
                     matchLabels:
                       app.kubernetes.io/name: gentian-os
+                - endpoints:
+                  - interval: 60s
+                    port: metrics
+                  name: argocd
+                  namespaceSelector:
+                    matchNames:
+                    - kernel-gitops
+                  selector:
+                    matchLabels:
+                      app.kubernetes.io/name: argocd-metrics
                 prometheusSpec:
                   podMonitorSelectorNilUsesHelmValues: false
                   probeSelectorNilUsesHelmValues: false

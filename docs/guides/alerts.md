@@ -197,3 +197,52 @@ within an hour. The log of the run before the last says why it ended:
 ```bash
 kubectl -n <namespace> logs <pod> -c <container> --previous
 ```
+
+## Delivery and certificates
+
+### `ArgoApplicationDegraded`
+
+**Severity:** warning. **Labels:** `name`.
+
+An Argo CD application has been `Degraded` for half an hour: something it
+installs does not come up. The application's resources say which:
+
+```bash
+kubectl -n kernel-gitops get application <name> -o jsonpath='{range .status.resources[?(@.health.status!="Healthy")]}{.kind}/{.name}: {.health.message}{"\n"}{end}'
+```
+
+### `ArgoApplicationOutOfSync`
+
+**Severity:** warning. **Labels:** `name`.
+
+An Argo CD application has been `OutOfSync` for an hour: the cluster does not
+run what the deployments repository declares, and Argo CD has not been able
+to make it so. The last operation's message says why -- a commit whose
+signature it does not trust, a manifest the API server refuses, a hook that
+does not end:
+
+```bash
+kubectl -n kernel-gitops get application <name> -o jsonpath='{.status.operationState.message}'
+```
+
+### `CertificateExpiringSoon`
+
+**Severity:** critical. **Labels:** `namespace`, `name`.
+
+A certificate has less than fourteen days left. cert-manager renews a
+certificate a month before it ends, so a certificate this close to its end
+is one whose renewal fails. The newest `CertificateRequest` and, for a public
+certificate, its `Order` and `Challenge` say where:
+
+```bash
+kubectl -n <namespace> describe certificate <name>
+kubectl -n <namespace> get certificaterequests,orders,challenges
+```
+
+### `CertificateNotReady`
+
+**Severity:** warning. **Labels:** `namespace`, `name`.
+
+A certificate has not been ready for an hour: it was never issued, or its
+renewal did not finish. What serves under its names has no certificate or
+one that will end. Read on as for `CertificateExpiringSoon`.

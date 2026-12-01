@@ -2448,6 +2448,32 @@ spec:
                                   - port: metrics
                                     interval: 30s
                                     scrapeTimeout: 10s
+                              # Argo CD's applications: which are healthy and in sync.
+                              - name: argocd
+                                namespaceSelector:
+                                  matchNames:
+                                    - {{ $argoNs }}
+                                selector:
+                                  matchLabels:
+                                    app.kubernetes.io/name: argocd-metrics
+                                endpoints:
+                                  - port: metrics
+                                    interval: 60s
+                            # cert-manager's controller: when each certificate ends, and
+                            # whether it is ready. It has no Service for its metrics, so the
+                            # pods are read; the kernel's network rules admit this
+                            # Prometheus to that port (internal/kernel/kernelnet/inventory.yaml).
+                            additionalPodMonitors:
+                              - name: cert-manager
+                                namespaceSelector:
+                                  matchNames:
+                                    - kernel-edge
+                                selector:
+                                  matchLabels:
+                                    app.kubernetes.io/name: cert-manager
+                                podMetricsEndpoints:
+                                  - port: http-metrics
+                                    interval: 60s
                                     path: /metrics
                             prometheusSpec:
                               # Every ServiceMonitor, PodMonitor and rule in the cluster, not
@@ -2659,6 +2685,45 @@ spec:
                                     summary: "{{ "{{" }} $labels.pod {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} keeps restarting."
                                     description: "Container {{ "{{" }} $labels.container {{ "}}" }} restarted more than three times within an hour."
                                     runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicerestarting"
+                            # What Argo CD says of the applications it applies, the platform's
+                            # own and every tenant's, and what cert-manager says of the
+                            # certificates.
+                            gentian-delivery:
+                              groups:
+                              - name: gentian-delivery
+                                rules:
+                                - alert: ArgoApplicationDegraded
+                                  expr: max by (name) (argocd_app_info{health_status="Degraded"}) == 1
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Argo CD application {{ "{{" }} $labels.name {{ "}}" }} has been Degraded for half an hour."
+                                    description: "Something the application installs does not come up."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#argoapplicationdegraded"
+                                - alert: ArgoApplicationOutOfSync
+                                  expr: max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Argo CD application {{ "{{" }} $labels.name {{ "}}" }} has been OutOfSync for an hour."
+                                    description: "What the deployments repository declares is not what the cluster runs, and Argo CD has not been able to make it so."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#argoapplicationoutofsync"
+                                - alert: CertificateExpiringSoon
+                                  expr: certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400
+                                  for: 1h
+                                  labels: { severity: critical }
+                                  annotations:
+                                    summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} ends in {{ "{{" }} $value | humanizeDuration {{ "}}" }}."
+                                    description: "cert-manager renews a certificate a month before it ends. This one has less than fourteen days left, so its renewal is failing."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#certificateexpiringsoon"
+                                - alert: CertificateNotReady
+                                  expr: certmanager_certificate_ready_status{condition="False"} == 1
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} has not been ready for an hour."
+                                    description: "The certificate was not issued or not renewed. What serves under its names has no certificate, or one that will end."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#certificatenotready"
                           prometheusOperator:
                             resources:
                               requests: { cpu: 50m, memory: 128Mi }
