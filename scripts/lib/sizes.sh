@@ -43,11 +43,44 @@ gentian_cluster_size() {
     esac
 }
 
+# _gentian_size_override <component> <cpu|memory> — what the claim's
+# spec.requests says for it, if anything: CLUSTER_REQUESTS, flattened by the
+# installer to <component>.<cpu|memory>=<value>,...
+_gentian_size_override() {
+    local pair
+    while IFS= read -r pair; do
+        [[ "${pair%%=*}" == "$1.$2" ]] && { printf '%s' "${pair#*=}"; return 0; }
+    done < <(printf '%s\n' "${CLUSTER_REQUESTS:-}" | tr ',' '\n')
+    return 1
+}
+
+# gentian_size_overrides_valid — every override names a component of the
+# table and its cpu or memory. A misspelled one would otherwise be read by
+# nothing, and the component would keep the request it was meant to lose.
+gentian_size_overrides_valid() {
+    local pair name size
+    size="$(gentian_cluster_size)" || return 1
+    while IFS= read -r pair; do
+        [[ -n "${pair}" ]] || continue
+        name="${pair%%=*}"
+        if [[ "${name##*.}" != "cpu" && "${name##*.}" != "memory" ]] ||
+            ! _gentian_yq ".cluster.${size}.\"${name%.*}\".${name##*.}" "${GENTIAN_SIZES_FILE}" >/dev/null; then
+            echo "sizes: spec.requests names '${name}', which is no cpu or memory of a component in ${GENTIAN_SIZES_FILE}" >&2
+            return 1
+        fi
+    done < <(printf '%s\n' "${CLUSTER_REQUESTS:-}" | tr ',' '\n')
+}
+
 # gentian_size <component> <cpu|memory> — the request, or fail loudly: a
 # component the table does not know must not be installed with no request.
+# What the claim's spec.requests says for the component wins over its row.
 gentian_size() {
     local component="${1:?component}" key="${2:?cpu or memory}" size value
     size="$(gentian_cluster_size)" || return 1
+    gentian_size_overrides_valid || return 1
+    if value="$(_gentian_size_override "${component}" "${key}")"; then
+        printf '%s' "${value}"; return 0
+    fi
     if ! value="$(_gentian_yq ".cluster.${size}.\"${component}\".${key}" "${GENTIAN_SIZES_FILE}")"; then
         echo "sizes: ${GENTIAN_SIZES_FILE} has no ${key} for ${component} at size ${size}" >&2
         return 1
@@ -57,19 +90,22 @@ gentian_size() {
 
 # gentian_size_row — the row of the cluster's size as a Helm values document:
 # `sizes:` and under it every component with its cpu and memory. What the
-# bootstrap chart is rendered with (step B-01). Read with awk and not yq: the
-# two programs called yq print a map differently, and the table's lines are
-# already what a values file holds.
+# bootstrap chart is rendered with (step B-01). The component names are read
+# with awk and not yq: the two programs called yq print a map differently.
 gentian_size_row() {
-    local size
+    local size component
     size="$(gentian_cluster_size)" || return 1
-    awk -v size="${size}" '
-        BEGIN { print "sizes:" }
+    gentian_size_overrides_valid || return 1
+    echo "sizes:"
+    # One line per component, from gentian_size, so an override is in it.
+    while IFS= read -r component; do
+        printf '  %s: {cpu: "%s", memory: "%s"}\n' "${component}" \
+            "$(gentian_size "${component}" cpu)" "$(gentian_size "${component}" memory)"
+    done < <(awk -v size="${size}" '
         /^[a-z]/ { in_cluster = ($0 == "cluster:"); in_row = 0; next }
         in_cluster && /^  [a-z]+:$/ { in_row = ($1 == size ":"); next }
-        in_row && /^    [a-z]/ { print substr($0, 3); found = 1 }
-        END { if (!found) exit 1 }
-    ' "${GENTIAN_SIZES_FILE}"
+        in_row && /^    [a-z]/ { sub(/:.*/, "", $1); print $1 }
+    ' "${GENTIAN_SIZES_FILE}")
 }
 
 # gentian_size_requests <component> — both, as kubectl set resources takes them.

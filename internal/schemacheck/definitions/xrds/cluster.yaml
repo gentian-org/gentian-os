@@ -660,6 +660,21 @@ spec:
                     - medium
                     - large
                   default: small
+                requests:
+                  type: object
+                  description: >
+                    Requests for single components that the cluster's size
+                    does not fit: a component of kernel/sizes.yaml, and the
+                    cpu, the memory or both it requests instead of its row's.
+                    What is not named here follows the size. Read by the
+                    installer like the size.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      cpu:
+                        type: string
+                      memory:
+                        type: string
                 tenancyMode:
                   type: string
                   description: Whether the cluster hosts one tenant or many.
