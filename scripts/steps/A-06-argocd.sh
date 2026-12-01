@@ -24,8 +24,14 @@ _A06_HARD_RECONCILIATION="15m"
 # counted the controller, which holds over a gigabyte, as nothing. Requests
 # only: the controller's peak is a sync of everything at once, and a kill
 # there stops every Application where it stands.
-_A06_CONTROLLER_REQUESTS="cpu=250m,memory=1Gi"
-_A06_CONTROLLER_MEMORY="1Gi"
+#
+# The controller's request is also its memory target: GOMEMLIMIT reads the
+# request. Without a target a Go process lets its heap grow to twice what is
+# live before it collects, and the controller held over a gigabyte for a live
+# heap of under half that. The target is soft: a controller that needs more
+# takes more and spends more time collecting, and nothing is killed.
+_A06_CONTROLLER_REQUESTS="cpu=250m,memory=768Mi"
+_A06_CONTROLLER_MEMORY="768Mi"
 _A06_REPO_SERVER_REQUESTS="cpu=50m,memory=256Mi"
 _A06_REPO_SERVER_MEMORY="256Mi"
 
@@ -33,6 +39,7 @@ _A06_REPO_SERVER_MEMORY="256Mi"
 _a06_requests_current() {
     local ns; ns="$(_argocd_ns)"
     [[ "$(kubectl get statefulset argocd-application-controller -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${_A06_CONTROLLER_MEMORY}" ]] &&
+        [[ "$(kubectl get statefulset argocd-application-controller -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="GOMEMLIMIT")].valueFrom.resourceFieldRef.resource}' 2>/dev/null)" == "requests.memory" ]] &&
         [[ "$(kubectl get deployment argocd-repo-server -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${_A06_REPO_SERVER_MEMORY}" ]]
 }
 
@@ -180,6 +187,9 @@ _a06_install() {
         --requests="${_A06_CONTROLLER_REQUESTS}" >/dev/null
     kubectl set resources deployment argocd-repo-server -n "${ns}" \
         --requests="${_A06_REPO_SERVER_REQUESTS}" >/dev/null
+    # The memory target: see _A06_CONTROLLER_REQUESTS.
+    kubectl patch statefulset argocd-application-controller -n "${ns}" --type strategic \
+        -p '{"spec":{"template":{"spec":{"containers":[{"name":"argocd-application-controller","env":[{"name":"GOMEMLIMIT","valueFrom":{"resourceFieldRef":{"resource":"requests.memory"}}}]}]}}}}' >/dev/null
     kubectl rollout restart deployment argocd-server argocd-repo-server -n "${ns}" >/dev/null
     # The application controller is what diffs, and reads its parameters at start.
     kubectl rollout restart statefulset argocd-application-controller -n "${ns}" >/dev/null
