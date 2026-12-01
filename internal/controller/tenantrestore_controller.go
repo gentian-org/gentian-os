@@ -896,6 +896,12 @@ func (r *TenantRestoreReconciler) restoreTenantWide(
 		entry.Attempts++
 		return false, nil
 	}
+	// Who was mailed the tenant's alerts, put back for the registrar.
+	if err := r.restoreAlertSubscriptions(ctx, tenant, restore); err != nil {
+		entry.LastFailure = err.Error()
+		entry.Attempts++
+		return false, nil
+	}
 	// The rights last: after the realm, whose groups they name, and after
 	// the operator's projection has attached the tenant -- which writes the
 	// defaults a bundle may say were withdrawn.
@@ -1239,6 +1245,7 @@ func dataOnly(plan *restorePlan) *restorePlan {
 	plan.tenantWide = kept
 	plan.rights = nil
 	plan.archivedMailboxes = nil
+	plan.alerts = alertLists{}
 	plan.notes = append(plan.notes, "Data only: the realm, the rights and the mailboxes were left as they are.")
 	return plan
 }
@@ -1348,6 +1355,8 @@ func recordPlan(restore *gentianov1alpha1.TenantRestore, plan *restorePlan) {
 	// The rights: what is granted, what is withdrawn, and each entry the
 	// bundle holds that is not brought, with the reason.
 	restore.Status.ArchivedMailboxes = plan.archivedMailboxes
+	restore.Status.AlertSubscriptions = plan.alerts.tenant
+	restore.Status.ClusterAlertSubscriptions = plan.alerts.cluster
 	restore.Status.Rights = plan.rights
 	if plan.rights != nil {
 		// Where the bundle comes from decides whether what was granted

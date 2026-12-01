@@ -168,6 +168,14 @@ it. An archived mailbox is then the tenant's like its mailboxes: in every
 backup, put back as archived, destroyed with the tenant, and deletable
 before that from the Admin Console. [mail.md §5c](mail.md) has the detail.
 
+**Who is mailed the tenant's alerts** is the tenant's too
+([alerts.md](../guides/alerts.md#who-is-told)): a backup of the tenant's own
+records the list in its manifest, and the platform tenant's records the
+cluster's list beside. A restore puts a list back only where the cluster
+holds none, and nobody on it is mailed before the registrar has asked again
+whether they may be: a person who does not administer the tenant where it is
+restored is left off.
+
 Mailboxes on a domain the tenant shares with the cluster are not the
 tenant's alone: on a single-tenancy cluster the user tenant's addresses are
 on the cluster's own domain, with the administrators'. Those are neither

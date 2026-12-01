@@ -14,7 +14,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/gentian-org/gentian-os/internal/director/authz"
 	"github.com/gentian-org/gentian-os/internal/guard"
@@ -182,9 +185,10 @@ func (s *Server) subscribeAlerts(w http.ResponseWriter, r *http.Request, c call)
 		s.alertStoreFailed(w, r, err)
 		return
 	}
+	now := metav1.NewTime(time.Now().UTC().Truncate(time.Second))
 	entry := AlertSubscription{
 		Person: person.ID, Realm: realm.Name(), Address: person.Email, Name: person.Name,
-		MinSeverity: body.MinSeverity, By: c.name, At: time.Now().UTC().Truncate(time.Second),
+		MinSeverity: body.MinSeverity, By: c.name, At: &now,
 	}
 	replaced := false
 	for i := range list {
@@ -285,12 +289,21 @@ func (s *Server) ReviewAlertSubscriptions(ctx context.Context) {
 			log.WarnContext(ctx, "alert subscriptions not reviewed", "scope", scope, "error", err.Error())
 			continue
 		}
-		kept, changed := make([]AlertSubscription, 0, len(list)), false
+		kept := make([]AlertSubscription, 0, len(list))
 		for _, sub := range list {
 			person, err := s.cfg.Identity.Person(ctx, realm, sub.Person)
+			if errors.Is(err, identity.ErrNotFound) && sub.Address != "" {
+				// A list a restore put back may name accounts by the ids
+				// they had where the bundle was taken: the account of that
+				// address here is the person meant, and is asked about
+				// like anybody.
+				if found, ferr := s.cfg.Identity.FindUser(ctx, realm, sub.Address); ferr == nil && strings.EqualFold(found.Email, sub.Address) {
+					person, err = found, nil
+					sub.Person = found.ID
+				}
+			}
 			if errors.Is(err, identity.ErrNotFound) || err == nil && (!person.Enabled || person.Email == "") {
 				log.InfoContext(ctx, "taken off the alert subscriptions: no such account, or one with nowhere to mail", "scope", scope, "person", sub.Person)
-				changed = true
 				continue
 			}
 			if err != nil {
@@ -300,17 +313,14 @@ func (s *Server) ReviewAlertSubscriptions(ctx context.Context) {
 			allowed, err := s.mayBeToldAlerts(ctx, "alert-subscriptions-review", scope, realm, sub.Person)
 			if err == nil && !allowed {
 				log.InfoContext(ctx, "taken off the alert subscriptions: the right is gone", "scope", scope, "person", sub.Person)
-				changed = true
 				continue
 			}
-			if person.Email != sub.Address || person.Name != sub.Name {
-				sub.Address, sub.Name, changed = person.Email, person.Name, true
-			}
+			sub.Address, sub.Name = person.Email, person.Name
 			kept = append(kept, sub)
 		}
-		if !changed {
-			continue
-		}
+		// Written every time, changed or not: what Alertmanager reads is
+		// rendered from the list here and nowhere else, so a list a restore
+		// put back, or an object edited by hand, is set right by this.
 		if err := s.cfg.AlertSubscriptions.Replace(ctx, scope, kept); err != nil {
 			log.WarnContext(ctx, "reviewed alert subscriptions not written", "scope", scope, "error", err.Error())
 		}

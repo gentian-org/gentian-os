@@ -37,7 +37,9 @@ A person is told of the severity named and of every more urgent one, at the
 address of their account. The cluster's list is told of every tenant's
 alerts as well. Whoever loses the right, or the account, is taken off within
 ten minutes. Do not edit the objects by hand: the registrar renders them
-from the list it keeps on each.
+from the list it keeps on each, again at every look. A tenant's list is part
+of the tenant's backup
+([data-lifecycle.md](../concepts/data-lifecycle.md)).
 
 Alertmanager mails through the cluster's mail server, logged in as the
 platform is. Its base configuration is the Secret `alertmanager-base` in the
