@@ -173,18 +173,33 @@ var mailboxLocalParts = []string{"abuse", "dmarc", "postmaster"}
 // accepted, reported delivered, and be exactly as unreadable as it is today,
 // one hop further along. Writing that line would make the problem look solved
 // while changing nothing, so it is refused instead.
-// mailRealmForRegistryKey maps a domain-registry key to the Keycloak realm
-// holding that domain's mailbox owners.
+// mailOwnersForRegistryKey names the Keycloak realm holding a registry key's
+// mailbox owners and the addresses they receive at.
 //
 // The registry is keyed by tenant name, with one reserved key for the kernel
-// domain, and a tenant's realm is its name — so the mapping is the identity
-// everywhere except that one entry. Returns "" when no realm can be named,
-// which the caller treats as "do not narrow this domain".
-func (r *TenantReconciler) mailRealmForRegistryKey(key string) string {
+// domain. A tenant's realm is the one it names (spec.isolation.keycloakRealm,
+// else its name), and where that realm also holds accounts that are not the
+// tenant's people, only its people own mailboxes in its domain. A key with no
+// Tenant behind it is read as a realm of that name. Returns an empty realm
+// when none can be named, which the caller treats as "do not narrow this
+// domain".
+func (r *TenantReconciler) mailOwnersForRegistryKey(ctx context.Context, key string) (string, []string, error) {
 	if key == kernelMailRegistryKey {
-		return r.KernelRealm
+		if r.KernelRealm == "" {
+			return "", nil, nil
+		}
+		addrs, err := r.keycloakRealmAddresses(ctx, r.KernelRealm)
+		return r.KernelRealm, addrs, err
 	}
-	return key
+	tenant := &gentianov1alpha1.Tenant{}
+	if err := r.Get(ctx, types.NamespacedName{Name: key}, tenant); errors.IsNotFound(err) {
+		addrs, err := r.keycloakRealmAddresses(ctx, key)
+		return key, addrs, err
+	} else if err != nil {
+		return key, nil, err
+	}
+	addrs, err := r.tenantMailAddresses(ctx, tenant)
+	return keycloakRealmName(tenant), addrs, err
 }
 
 // domainRecipients renders the mailbox-map lines for one domain.
@@ -907,10 +922,10 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		// which is what happens today anyway.
 		strict := false
 		if r.MailRecipientPolicy == mailRecipientObserve || r.MailRecipientPolicy == mailRecipientStrict {
-			if realm := r.mailRealmForRegistryKey(name); realm == "" {
+			if realm, users, err := r.mailOwnersForRegistryKey(ctx, name); realm == "" && err == nil {
 				log.FromContext(ctx).Info("no realm for mail domain; keeping the catch-all",
 					"domain", d, "registryKey", name)
-			} else if users, err := r.keycloakRealmAddresses(ctx, realm); err != nil {
+			} else if err != nil {
 				log.FromContext(ctx).Error(err, "could not enumerate mailbox owners; keeping the catch-all for this domain",
 					"domain", d, "realm", realm)
 			} else if lines, owners := domainRecipients(d, users); owners == 0 {
