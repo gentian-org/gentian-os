@@ -218,6 +218,39 @@ func TestAnExportAComponentStartsStaysWhereTheTenantDeclared(t *testing.T) {
 			}
 		})
 	}
+	// Once started, a component may take the due time off an export and
+	// change nothing else of it.
+	due := export("due", nil, nil)
+	due.Labels = map[string]string{"gentianos.io/tenant-export-schedule": "nightly"}
+	due.Annotations = map[string]string{gentianov1alpha1.TenantExportNextDueAnnotation: "2026-01-02T02:00:00Z", "kept": "yes"}
+	if err := addon.Create(ctx, due); err != nil {
+		t.Fatal(err)
+	}
+	change := func(mutate func(*gentianov1alpha1.TenantExport)) error {
+		changed := due.DeepCopy()
+		mutate(changed)
+		return addon.Patch(ctx, changed, client.MergeFrom(due))
+	}
+	for name, mutate := range map[string]func(*gentianov1alpha1.TenantExport){
+		"where it goes": func(e *gentianov1alpha1.TenantExport) {
+			e.Spec.Destination = &gentianov1alpha1.ExportDestination{Mode: gentianov1alpha1.ExportDestinationPlatform}
+		},
+		"its schedule label": func(e *gentianov1alpha1.TenantExport) { e.Labels["gentianos.io/tenant-export-schedule"] = "other" },
+		"another annotation": func(e *gentianov1alpha1.TenantExport) { delete(e.Annotations, "kept") },
+		"a later due time": func(e *gentianov1alpha1.TenantExport) {
+			e.Annotations[gentianov1alpha1.TenantExportNextDueAnnotation] = "2030-01-01T00:00:00Z"
+		},
+		"a new annotation": func(e *gentianov1alpha1.TenantExport) { e.Annotations["added"] = "yes" },
+	} {
+		if err := change(mutate); err == nil || !strings.Contains(err.Error(), "may change nothing of an export") {
+			t.Errorf("changing %s: %v", name, err)
+		}
+	}
+	if err := change(func(e *gentianov1alpha1.TenantExport) {
+		delete(e.Annotations, gentianov1alpha1.TenantExportNextDueAnnotation)
+	}); err != nil {
+		t.Errorf("taking the due time off was refused: %v", err)
+	}
 	// The operator is not held: the console's own export names a key.
 	if err := operator.Create(ctx, export("operator-own-key", nil, ownKey)); err != nil {
 		t.Errorf("the operator's export to a person's key was refused: %v", err)
@@ -329,4 +362,3 @@ func TestTheOperatorWritesOnlyAnAddOnsOwnTypes(t *testing.T) {
 		t.Error("the operator adopted a type nobody installed for a profile")
 	}
 }
-
