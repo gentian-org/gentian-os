@@ -665,7 +665,8 @@ spec:
                   description: >
                     Requests for single components that the cluster's size
                     does not fit: a component of kernel/sizes.yaml, and the
-                    cpu, the memory or both it requests instead of its row's.
+                    cpu or the memory it requests instead of its row's, or
+                    its memory limit where the row gives it one.
                     What is not named here follows the size. Read by the
                     installer like the size.
                   additionalProperties:
@@ -674,6 +675,8 @@ spec:
                       cpu:
                         type: string
                       memory:
+                        type: string
+                      memoryLimit:
                         type: string
                 tenancyMode:
                   type: string

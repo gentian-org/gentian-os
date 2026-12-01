@@ -282,4 +282,4 @@ keycloakx:
       memory: 768Mi
     limits:
       cpu: "2"
-      memory: 1.5Gi
+      memory: 1536Mi

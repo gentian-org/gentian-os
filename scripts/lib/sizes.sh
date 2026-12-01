@@ -63,19 +63,20 @@ gentian_size_overrides_valid() {
     while IFS= read -r pair; do
         [[ -n "${pair}" ]] || continue
         name="${pair%%=*}"
-        if [[ "${name##*.}" != "cpu" && "${name##*.}" != "memory" ]] ||
+        if [[ "${name##*.}" != "cpu" && "${name##*.}" != "memory" && "${name##*.}" != "memoryLimit" ]] ||
             ! _gentian_yq ".cluster.${size}.\"${name%.*}\".${name##*.}" "${GENTIAN_SIZES_FILE}" >/dev/null; then
-            echo "sizes: spec.requests names '${name}', which is no cpu or memory of a component in ${GENTIAN_SIZES_FILE}" >&2
+            echo "sizes: spec.requests names '${name}', which is no cpu, memory or memoryLimit of a component in ${GENTIAN_SIZES_FILE}" >&2
             return 1
         fi
     done < <(printf '%s\n' "${CLUSTER_REQUESTS:-}" | tr ',' '\n')
 }
 
-# gentian_size <component> <cpu|memory> — the request, or fail loudly: a
-# component the table does not know must not be installed with no request.
+# gentian_size <component> <cpu|memory|memoryLimit> — the request, or fail
+# loudly: a component the table does not know must not be installed with no
+# request. memoryLimit is there only for the components the table gives one.
 # What the claim's spec.requests says for the component wins over its row.
 gentian_size() {
-    local component="${1:?component}" key="${2:?cpu or memory}" size value
+    local component="${1:?component}" key="${2:?cpu, memory or memoryLimit}" size value
     size="$(gentian_cluster_size)" || return 1
     gentian_size_overrides_valid || return 1
     if value="$(_gentian_size_override "${component}" "${key}")"; then
@@ -93,14 +94,19 @@ gentian_size() {
 # bootstrap chart is rendered with (step B-01). The component names are read
 # with awk and not yq: the two programs called yq print a map differently.
 gentian_size_row() {
-    local size component
+    local size component limit
     size="$(gentian_cluster_size)" || return 1
     gentian_size_overrides_valid || return 1
     echo "sizes:"
     # One line per component, from gentian_size, so an override is in it.
     while IFS= read -r component; do
-        printf '  %s: {cpu: "%s", memory: "%s"}\n' "${component}" \
+        printf '  %s: {cpu: "%s", memory: "%s"' "${component}" \
             "$(gentian_size "${component}" cpu)" "$(gentian_size "${component}" memory)"
+        # Only for a component the table gives a limit.
+        if limit="$(gentian_size "${component}" memoryLimit 2>/dev/null)"; then
+            printf ', memoryLimit: "%s"' "${limit}"
+        fi
+        printf '}\n'
     done < <(awk -v size="${size}" '
         /^[a-z]/ { in_cluster = ($0 == "cluster:"); in_row = 0; next }
         in_cluster && /^  [a-z]+:$/ { in_row = ($1 == size ":"); next }

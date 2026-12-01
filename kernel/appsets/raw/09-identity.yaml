@@ -36,20 +36,25 @@ spec:
           - env: dev
       - list:
           elements:
-          # requests: where the app's chart takes its requests, and what they
-          # are at the cluster's size (kernel/sizes.yaml).
+          # requests, limits: where the app's chart takes them, and what its
+          # requests and its memory limit are at the cluster's size
+          # (kernel/sizes.yaml).
           - app: keycloak-idp
             namespace: ns.authentication.placeholder
             release: gentian-idp-keycloak
             requests: keycloakx.resources.requests
+            limits: keycloakx.resources.limits
             cpu: 'size.keycloak.cpu.placeholder'
             memory: 'size.keycloak.memory.placeholder'
+            memoryLimit: 'size.keycloak.memoryLimit.placeholder'
           - app: openfga
             namespace: ns.authorization.placeholder
             release: gentian-openfga
             requests: openfga.resources.requests
+            limits: openfga.resources.limits
             cpu: 'size.openfga.cpu.placeholder'
             memory: 'size.openfga.memory.placeholder'
+            memoryLimit: 'size.openfga.memoryLimit.placeholder'
   template:
     metadata:
       name: '{{.app}}-{{.env}}'
@@ -71,6 +76,9 @@ spec:
               forceString: true
             - name: '{{.requests}}.memory'
               value: '{{.memory}}'
+              forceString: true
+            - name: '{{.limits}}.memory'
+              value: '{{.memoryLimit}}'
               forceString: true
             - name: kernelDomain
               value: 'kernel.domain.placeholder'

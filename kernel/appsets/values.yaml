@@ -47,5 +47,5 @@ storeNetworkPolicies: "true"
 # in. The figures here are those of size small, for a cluster whose bootstrap
 # chart was rendered before it passed any.
 sizes:
-  keycloak: {cpu: 200m, memory: 768Mi}
-  openfga: {cpu: 250m, memory: 128Mi}
+  keycloak: {cpu: 200m, memory: 768Mi, memoryLimit: 1536Mi}
+  openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
