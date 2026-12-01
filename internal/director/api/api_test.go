@@ -778,3 +778,23 @@ func TestClusterSettingsAreReadWidelyAndWrittenNarrowly(t *testing.T) {
 		t.Fatalf("a tenant admin changed the cluster's settings: %d", code)
 	}
 }
+
+// The cluster's tenant list says, per tenant, whether the person asking may
+// set its policy: the platform administrator may in a tenant operated by its
+// cluster, and not in one that administers itself. A console offers a
+// tenant's settings from it; the routes that set them still ask.
+func TestTheTenantListSaysWhereTheCallerMaySetPolicy(t *testing.T) {
+	h := start(t)
+	code, body := h.do(t, "GET", "/v1/clusters/"+dt.Cluster+"/tenants", h.token(t, "gentian", "alice"), "")
+	if code != http.StatusOK {
+		t.Fatalf("list: %d %v", code, body)
+	}
+	may := map[string]any{}
+	for _, raw := range body["tenants"].([]any) {
+		entry := raw.(map[string]any)
+		may[fmt.Sprint(entry["name"])] = entry["canSetPolicy"]
+	}
+	if may["demo"] != true || may["solo"] != false {
+		t.Fatalf("canSetPolicy per tenant: %v", may)
+	}
+}
