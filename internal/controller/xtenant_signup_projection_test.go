@@ -75,9 +75,10 @@ func TestSignUpReachesTheXTenantOnlyWhereATenantSaysSo(t *testing.T) {
 }
 
 // A tenant's consents reach the XTenant as the JSON the registration flow
-// reads and as the ids the user profile declares an attribute for; the XRD
-// declares both, and a tenant without consents projects neither.
-func TestSignUpConsentsReachTheXTenant(t *testing.T) {
+// reads and as the ids the user profile declares an attribute for, and
+// passwordByLink where it is on; the XRD declares them, and a tenant
+// without them projects none.
+func TestSignUpConsentsAndPasswordByLinkReachTheXTenant(t *testing.T) {
 	r := &TenantReconciler{
 		Client:       fake.NewClientBuilder().WithScheme(appStoreScheme(t)).Build(),
 		KernelDomain: "k.example", TenancyMode: "multi",
@@ -110,11 +111,23 @@ func TestSignUpConsentsReachTheXTenant(t *testing.T) {
 	if ids, _ := signUp["consentIds"].([]interface{}); len(ids) != 1 || ids[0] != "contact" {
 		t.Errorf("consentIds = %v, want [contact]", signUp["consentIds"])
 	}
+	if _, ok := signUp["passwordByLink"]; ok {
+		t.Errorf("a tenant that asks for the password projects passwordByLink: %v", signUp)
+	}
+	tenant.Spec.SignUp.PasswordByLink = true
+	xr, err = r.buildXTenant(context.Background(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signUp, _ = xr.Object["spec"].(map[string]interface{})["signUp"].(map[string]interface{})
+	if signUp["passwordByLink"] != true {
+		t.Errorf("passwordByLink is not projected: %v", signUp)
+	}
 	xrd, err := os.ReadFile("../../crossplane/xrds/tenant.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"consents:", "consentIds:"} {
+	for _, field := range []string{"consents:", "consentIds:", "passwordByLink:"} {
 		if !strings.Contains(string(xrd), field) {
 			t.Errorf("crossplane/xrds/tenant.yaml does not declare signUp.%s", field)
 		}

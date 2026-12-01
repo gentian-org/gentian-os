@@ -91,6 +91,13 @@ type TenantSignUp struct {
 	// +listType=map
 	// +listMapKey=id
 	Consents []TenantSignUpConsent `json:"consents,omitempty"`
+	// PasswordByLink asks for the address alone on the registration page:
+	// no password field. The realm's one mail confirms the address, asks
+	// for a password and leaves the person signed in at the application
+	// they registered from, in whichever browser the link is opened. Only
+	// with Enabled; off, the form asks for the password as before.
+	// +optional
+	PasswordByLink bool `json:"passwordByLink,omitempty"`
 }
 
 // TenantSignUpConsent is one consent a person gives to register.

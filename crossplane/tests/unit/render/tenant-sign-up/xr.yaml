@@ -21,6 +21,9 @@ spec:
     # declares an attribute for.
     consents: '[{"id":"contact","version":"2026-12","text":{"en":"I agree.","de":"Ich bin einverstanden."}}]'
     consentIds: [contact]
+    # The address alone on the form: the mail's link sets the password
+    # and ends signed in.
+    passwordByLink: true
   # The realm confirms addresses by mail, so the operator mints its login
   # and states the mail server (a sign-up tenant's mail is outbound only).
   realmMail:

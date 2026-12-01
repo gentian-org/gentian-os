@@ -68,6 +68,12 @@ spec:
                         The tenant's consents (spec.signUp.consents) as JSON,
                         written whole into the registration flow's
                         gentian-consents execution.
+                    passwordByLink:
+                      type: boolean
+                      description: >
+                        The registration form asks for the address alone; the
+                        realm's mail sets the password and signs the person in
+                        (spec.signUp.passwordByLink).
                     consentIds:
                       type: array
                       maxItems: 8

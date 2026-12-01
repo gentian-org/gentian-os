@@ -1789,6 +1789,14 @@ spec:
                     maxLength: 2048
                     pattern: ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^?#\s]*)?$
                     type: string
+                  passwordByLink:
+                    description: |-
+                      PasswordByLink asks for the address alone on the registration page:
+                      no password field. The realm's one mail confirms the address, asks
+                      for a password and leaves the person signed in at the application
+                      they registered from, in whichever browser the link is opened. Only
+                      with Enabled; off, the form asks for the password as before.
+                    type: boolean
                   positions:
                     description: |-
                       Positions are the positions of this tenant an account is given when

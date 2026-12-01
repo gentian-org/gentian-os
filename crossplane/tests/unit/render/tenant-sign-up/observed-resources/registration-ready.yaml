@@ -94,3 +94,16 @@ status:
     status: "True"
   - type: Synced
     status: "True"
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  name: render-fixture-registration-exec-gentian-password-by-link
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-registration-exec-gentian-password-by-link
+status:
+  conditions:
+  - type: Ready
+    status: "True"
+  - type: Synced
+    status: "True"
