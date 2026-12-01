@@ -17,13 +17,14 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 )
 
 // Who is mailed which alerts.
@@ -50,14 +51,11 @@ import (
 const (
 	// AlertSubscriptionsLabel is what the monitoring stack selects on
 	// (alertmanagerConfigSelector in the Cluster Composition).
-	AlertSubscriptionsLabel = "gentianos.io/alert-subscriptions"
-	// alertSubscribersAnnotation holds the list, as JSON.
-	alertSubscribersAnnotation = "gentianos.io/alert-subscribers"
+	AlertSubscriptionsLabel    = gentianov1alpha1.AlertSubscriptionsLabel
+	alertSubscribersAnnotation = gentianov1alpha1.AlertSubscribersAnnotation
 	alertTenantLabel           = "gentianos.io/tenant"
-	// clusterAlertsObject is the cluster's list; a tenant's is
-	// tenantAlertsPrefix and its name.
-	clusterAlertsObject = "alerts-cluster"
-	tenantAlertsPrefix  = "alerts-tenant-"
+	clusterAlertsObject        = gentianov1alpha1.AlertSubscriptionsClusterObject
+	tenantAlertsPrefix         = gentianov1alpha1.AlertSubscriptionsTenantPrefix
 )
 
 var alertmanagerConfigGVK = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1alpha1", Kind: "AlertmanagerConfig"}
@@ -67,21 +65,7 @@ var alertmanagerConfigGVK = schema.GroupVersionKind{Group: "monitoring.coreos.co
 var alertSeverities = []string{"critical", "warning", "info"}
 
 // AlertSubscription is one person on a list.
-type AlertSubscription struct {
-	// Person is the account's id in its realm, Realm the realm.
-	Person string `json:"person"`
-	Realm  string `json:"realm"`
-	// Address is where the mail goes: the account's address, as read at the
-	// identity provider when the person was put on the list or last looked
-	// at.
-	Address string `json:"address"`
-	Name    string `json:"name,omitempty"`
-	// MinSeverity is the least urgent severity the person is told of.
-	MinSeverity string `json:"minSeverity"`
-	// By put the person on the list, At when.
-	By string    `json:"by,omitempty"`
-	At time.Time `json:"at"`
-}
+type AlertSubscription = gentianov1alpha1.AlertSubscriber
 
 // ErrNoMonitoring is a cluster that runs no monitoring stack: there is no
 // Alertmanager to configure and no kind to write.

@@ -1162,8 +1162,12 @@ func (r *TenantExportReconciler) complete(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	alerts, err := r.alertSubscriptions(ctx, export, tenant)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	key, unsigned := r.bundleSigningKey()
-	unit, err := r.manifestUnitWith(export, tenant, encryption, rights, archived, signing{key: key, clusterUID: r.clusterUID(ctx)})
+	unit, err := r.manifestUnitWith(export, tenant, encryption, rights, archived, signing{key: key, clusterUID: r.clusterUID(ctx), alerts: alerts})
 	if err != nil {
 		return r.fail(ctx, export, "ManifestFailed", err.Error())
 	}
@@ -1334,6 +1338,9 @@ func (r *TenantExportReconciler) manifestUnit(
 type signing struct {
 	key        *backup.SigningKey
 	clusterUID string
+	// alerts is who is mailed the tenant's alerts, which the manifest
+	// records beside (alert_subscriptions.go).
+	alerts alertLists
 }
 
 // manifestUnitWith is manifestUnit with the archived mailboxes the bundle
@@ -1354,6 +1361,8 @@ func (r *TenantExportReconciler) manifestUnitWith(
 	manifest.Rights = rights
 	manifest.ArchivedMailboxes = archived
 	manifest.ClusterUID = sign.clusterUID
+	manifest.AlertSubscriptions = sign.alerts.tenant
+	manifest.ClusterAlertSubscriptions = sign.alerts.cluster
 	job, err := backup.ManifestJob(params, manifest, info, sign.key)
 	if err != nil {
 		return captureUnit{}, err
