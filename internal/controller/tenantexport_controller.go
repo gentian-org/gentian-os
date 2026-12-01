@@ -194,6 +194,9 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// system knows it should not be — so this runs on the very next reconcile,
 	// whatever else is true.
 	if export.IsTerminal() {
+		// Again on every reconcile of an ended export, which is how an
+		// operator that started anew learns how each tenant's exports ended.
+		recordExportOutcome(export)
 		if err := r.resumeAll(ctx, export, tenantName); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -1842,7 +1845,11 @@ func (r *TenantExportReconciler) blockedByAnotherExport(
 
 func (r *TenantExportReconciler) persist(ctx context.Context, export *gentianov1alpha1.TenantExport) error {
 	export.Status.ObservedGeneration = export.Generation
-	return r.Status().Update(ctx, export)
+	if err := r.Status().Update(ctx, export); err != nil {
+		return err
+	}
+	recordExportOutcome(export)
+	return nil
 }
 
 // exportAppSet resolves which apps to capture.

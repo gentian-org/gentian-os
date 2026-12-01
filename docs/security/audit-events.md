@@ -185,7 +185,12 @@ rules:
 | `LogForwardingFailing` | the forwarder's sinks error for 10 minutes |
 | `BreakGlassUsed` | a `break-glass` record |
 | `RefusalsSpiking` | refusals per tenant above 10× the 7-day baseline |
+| `TenantExportFailed` | a tenant's newest export failed and none has completed since |
+| `OpenBaoSnapshotStale` | the vault's or the seal's newest snapshot is stale or missing for 15 minutes |
+| `OpenBaoSnapshotUnknown` | the snapshots' bucket could not be read for six hours |
 | availability | pod crash-looping, volume above 85 %, certificate within 14 days, node not ready |
+
+[alerts.md](../guides/alerts.md) says what to do about each of the backup rules.
 
 A destination may bring rules of its own as `PrometheusRule` objects.
 

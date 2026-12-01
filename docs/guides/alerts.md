@@ -1,0 +1,69 @@
+---
+audience: operator
+type: guide
+---
+
+# Alerts
+
+What each alert of the platform means and what to do about it. The rules run
+in the platform's Prometheus when the Cluster claim has `monitoring.enabled`
+([audit-events.md §5](../security/audit-events.md#5-monitoring)); each rule
+names its section here as its `runbook_url`.
+
+A rule carries a severity: `critical` for what loses data or locks people out
+if left alone, `warning` for what needs a person within the working day,
+`info` for what is only worth knowing.
+
+## Backups
+
+### `TenantExportFailed`
+
+**Severity:** warning. **Labels:** `tenant`, `export`, `app`, `reason`.
+
+The newest export of the tenant that ended, ended `Failed`, and none has
+completed since. It covers exports a schedule took and exports a person
+started. The alert resolves with the next export of the tenant that
+completes, whoever started it.
+
+`reason` is the reason of the export's `Complete` condition, and `app` the
+app whose capture failed; `app` is empty when the export failed before or
+after its apps. The apps captured before the failure are not in a bundle: a
+failed export leaves none.
+
+```bash
+# what the export says, app by app
+kubectl -n tenant-<tenant> get tenantexport <export> -o yaml
+
+# the tenant's exports, newest last
+kubectl -n tenant-<tenant> get tenantexports --sort-by=.metadata.creationTimestamp
+```
+
+| Reason | What to look at |
+| --- | --- |
+| `CaptureFailed` | The message names the app and what its capture Job said. A capture pod that could not be scheduled is a node without room. |
+| `DestinationUnavailable` | The tenant's backup destination or its credential ([tenant-backup.md](tenant-backup.md)). |
+| `EncryptionUnavailable`, `PolicyUnusable` | The tenant's `BackupPolicy`: its key or its settings. |
+| `ManifestFailed` | The bundle's manifest could not be written to the destination. |
+
+Once the cause is gone, take an export in the administration console (Export)
+and see it complete; the alert resolves with it.
+
+### `OpenBaoSnapshotStale`
+
+**Severity:** critical. **Labels:** `instance` (`openbao` or
+`openbao-transit`), `state` (`Stale` or `Missing`).
+
+The newest snapshot of the instance is older than the cluster allows, or its
+bucket holds none, for 15 minutes. Without a current snapshot the vault cannot
+be brought back after a loss. `status.openbaoSnapshots` and
+`status.transitSnapshots` of the `Cluster` claim say what was found, and the
+last Job of the instance's snapshot CronJob says why none was taken
+([recovery.md](recovery.md)).
+
+### `OpenBaoSnapshotUnknown`
+
+**Severity:** warning. **Labels:** `instance`.
+
+The bucket the instance's snapshots are kept in could not be read for six
+hours, so nothing says whether there is a current snapshot. The `message` of
+the instance's entry in the `Cluster` claim's status says why.

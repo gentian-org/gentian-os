@@ -526,6 +526,55 @@ spec:
                       for: 10m
                       labels:
                         severity: warning
+                gentian-backup:
+                  groups:
+                  - name: gentian-backup
+                    rules:
+                    - alert: TenantExportFailed
+                      annotations:
+                        description: Export {{ $labels.export }} ended Failed ({{
+                          $labels.reason }}{{ if $labels.app }}, at app {{ $labels.app
+                          }}{{ end }}), and no export of the tenant has completed
+                          since.
+                        runbook_url: https://docs.gentian.org/guides/alerts#tenantexportfailed
+                        summary: The newest export of tenant {{ $labels.tenant }}
+                          failed.
+                      expr: |
+                        (
+                          max by (tenant) (gentianos_tenant_export_last_failure_timestamp_seconds)
+                          > (
+                            max by (tenant) (gentianos_tenant_export_last_success_timestamp_seconds)
+                            or max by (tenant) (gentianos_tenant_export_last_failure_timestamp_seconds) * 0
+                          )
+                        )
+                        * on (tenant) group_left (export, app, reason) gentianos_tenant_export_last_failure_info
+                      labels:
+                        severity: warning
+                    - alert: OpenBaoSnapshotStale
+                      annotations:
+                        description: The vault's newest snapshot is older than the
+                          cluster allows, or there is none. Without one the vault
+                          cannot be brought back.
+                        runbook_url: https://docs.gentian.org/guides/alerts#openbaosnapshotstale
+                        summary: The snapshots of {{ $labels.instance }} are {{ $labels.state
+                          }}.
+                      expr: gentianos_openbao_snapshot_state{state=~"Stale|Missing"}
+                        == 1
+                      for: 15m
+                      labels:
+                        severity: critical
+                    - alert: OpenBaoSnapshotUnknown
+                      annotations:
+                        description: The bucket the snapshots are kept in could not
+                          be read, so nothing says whether the vault has a current
+                          snapshot.
+                        runbook_url: https://docs.gentian.org/guides/alerts#openbaosnapshotunknown
+                        summary: The snapshots of {{ $labels.instance }} could not
+                          be checked for six hours.
+                      expr: gentianos_openbao_snapshot_state{state="Unknown"} == 1
+                      for: 6h
+                      labels:
+                        severity: warning
               alertmanager:
                 alertmanagerSpec:
                   resources:
