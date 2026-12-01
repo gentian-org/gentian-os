@@ -288,10 +288,23 @@ at revision 1.
 
 A move that was rolled back, or did not start because its export failed,
 stays where it ended until it is asked for again. Asking again is installing
-the pinned build once more, or "move to the newest build"
-(`kubectl gentian apps move-outdated`), which takes in every such move: the
-director writes a fresh `movedAt` and `movedBy` on the entry, with the pin
-unchanged, and the operator starts the move from step 2. Who may ask is who
-may move the app (§4). The platform's `latest` mover never asks again by
-itself, so a build that keeps failing is not tried over and over; the report
-lists it as rolled back.
+the pinned build once more, the app's update in its tenant
+(`POST /v1/tenants/{t}/apps/{p}/actions/update`), or "move to the newest
+build" (`kubectl gentian apps move-outdated`), which takes in every such move:
+the director writes a fresh `movedAt` and `movedBy` on the entry, with the pin
+unchanged, and the operator starts the move from step 2. In the tenant,
+whoever may install there may ask, whatever mode the app moves under: the
+build was chosen by whoever the mode allows, and asking again chooses nothing.
+The platform's `latest` mover never asks again by itself, so a build that
+keeps failing is not tried over and over; the report lists it as rolled back.
+
+The same action moves an app that is behind its catalog's newest build, where
+the app's mode makes the move the caller's (§4).
+
+Until then the instance's `Ready` condition says so: reason `RolledBack` or
+`MoveFailed`, "the update to … failed … It runs … as before; updating is
+halted until the update is retried". The release counts as settled once it
+holds the build it ran: a build whose chart Helm never deployed leaves the
+revision before in place, and putting that revision's chart and values back
+is not waited for (`gentianos.io/helm-deploys` on the release notes what a
+revision is deployed from).

@@ -762,6 +762,11 @@ func (s *Server) routes() {
 	s.guarded("POST /v1/tenants/{t}/apps/{p}", "can_install_app", tenantObject, s.install)
 	s.guarded("DELETE /v1/tenants/{t}/apps/{p}", "can_install_app", tenantObject, s.uninstall)
 	s.guarded("PUT /v1/tenants/{t}/apps/{p}/addons", "can_install_app", tenantObject, s.setAddons)
+	// One app's update, asked for by the tenant's administrator
+	// (updates.go, updateApp): a move that failed is asked for once more by
+	// whoever may install here, whatever the app's mode; a move to a newer
+	// build is the mode's to allow, as an install of that build is.
+	s.action("POST /v1/tenants/{t}/apps/{p}/actions/update", "can_install_app", tenantObject, s.updateApp)
 
 	// WHO may answer follows from the KIND, so the two writes here are the
 	// one place in this API where the relation on the route is not the
@@ -1254,9 +1259,11 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 	// tenant mode whoever may install here, otherwise the cluster's
 	// administrator. Asked before anything is fetched or written.
 	//
-	// So is an app installed at this very build whose move to it the
-	// platform rolled back or could not start: installing it again is how
-	// that move is asked for once more.
+	// An app installed at this very build whose move to it the platform
+	// rolled back or could not start is asked for once more by installing
+	// it again. That is whoever may install here's, whatever the mode: the
+	// build was chosen by whoever the mode allows, and asking again chooses
+	// nothing. In a sleeping tenant it waits as every move does.
 	var retry *rolloutView
 	if body.Digest != "" {
 		apps, err := s.cfg.Repo.Apps(ctx, tenant)
@@ -1272,6 +1279,17 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 				if retry = s.endedBadly(ctx, tenant, profile, body.Digest); retry == nil {
 					continue
 				}
+				asleep, err := s.sleepingTenants(ctx)
+				if err != nil {
+					s.repoError(w, r, err)
+					return
+				}
+				if asleep[tenant] {
+					s.fail(w, r, http.StatusConflict, fmt.Sprintf(
+						"tenant %s is asleep: %s stays on the build it has until the tenant wakes. Nothing was changed", tenant, profile))
+					return
+				}
+				continue
 			}
 			if !s.moveAllowed(w, r, c, tenant, app) {
 				return

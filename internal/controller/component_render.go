@@ -531,6 +531,13 @@ func (r *ComponentReconciler) applyObject(ctx context.Context, comp *gentianov1a
 		return false, err
 	}
 	setAnnotation(obj, renderHashAnnotation, hash)
+	var deploys string
+	if isRelease(obj) {
+		if deploys, err = releaseDeploysHash(obj); err != nil {
+			return false, err
+		}
+		setAnnotation(obj, releaseDeploysAnnotation, deploys)
+	}
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(obj.GroupVersionKind())
 	err = r.Get(ctx, types.NamespacedName{Name: obj.GetName(), Namespace: obj.GetNamespace()}, existing)
@@ -558,9 +565,22 @@ func (r *ComponentReconciler) applyObject(ctx context.Context, comp *gentianov1a
 	// before went. The one it holds now is noted, and it is not ready until
 	// a later one has been deployed (renderedReady). A release Helm has not
 	// deployed yet has no revision to wait past.
+	//
+	// What the revision it holds was deployed from is noted beside it. A
+	// change Helm never deployed -- a chart that could not be pulled --
+	// leaves that revision in place, and writing back what it was deployed
+	// from makes no later one: there is nothing to wait for then, and the
+	// notes are taken off.
 	var awaited int64
+	var deployedFrom string
+	settled := false
 	if !content && isRelease(obj) && releaseDeploysChange(existing, obj) {
 		awaited = releaseRevision(existing)
+		deployedFrom = existing.GetAnnotations()[releaseDeploysAnnotation]
+		if releaseAwaitsRevision(existing) != "" {
+			deployedFrom = existing.GetAnnotations()[releaseDeployedFromAnnotation]
+			settled = deployedFrom != "" && deployedFrom == deploys
+		}
 	}
 	patch := client.MergeFrom(existing.DeepCopy())
 	if !content {
@@ -587,8 +607,17 @@ func (r *ComponentReconciler) applyObject(ctx context.Context, comp *gentianov1a
 	for k, v := range obj.GetAnnotations() {
 		existingAnnotations[k] = v
 	}
-	if awaited > 0 {
+	switch {
+	case settled:
+		delete(existingAnnotations, releaseRevisionBeforeAnnotation)
+		delete(existingAnnotations, releaseDeployedFromAnnotation)
+	case awaited > 0:
 		existingAnnotations[releaseRevisionBeforeAnnotation] = strconv.FormatInt(awaited, 10)
+		if deployedFrom != "" {
+			existingAnnotations[releaseDeployedFromAnnotation] = deployedFrom
+		} else {
+			delete(existingAnnotations, releaseDeployedFromAnnotation)
+		}
 	}
 	existing.SetAnnotations(existingAnnotations)
 	if ownedHere(comp, obj) {
@@ -602,6 +631,27 @@ func (r *ComponentReconciler) applyObject(ctx context.Context, comp *gentianov1a
 // conditions carry no observed generation: right after the change they
 // still report the revision before as ready.
 const releaseRevisionBeforeAnnotation = "gentianos.io/helm-revision-before"
+
+// releaseDeploysAnnotation is, on a Release, a hash of the chart and the
+// inline values last written to it: what a Helm revision is deployed from.
+// releaseDeployedFromAnnotation keeps, while a later revision is waited for,
+// the one the revision in releaseRevisionBeforeAnnotation was deployed from.
+const (
+	releaseDeploysAnnotation      = "gentianos.io/helm-deploys"
+	releaseDeployedFromAnnotation = "gentianos.io/helm-revision-before-deploys"
+)
+
+// releaseDeploysHash hashes what a Helm upgrade is known to follow from.
+func releaseDeploysHash(release *unstructured.Unstructured) (string, error) {
+	chart, _, _ := unstructured.NestedFieldNoCopy(release.Object, releaseChartPath...)
+	values, _, _ := unstructured.NestedFieldNoCopy(release.Object, releaseValuesPath...)
+	raw, err := json.Marshal([]interface{}{chart, values})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8]), nil
+}
 
 // What a Helm upgrade is known to follow from: a change of the chart, or of
 // the inline values. provider-helm compares the values it resolves, not the
