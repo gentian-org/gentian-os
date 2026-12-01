@@ -48,6 +48,28 @@ kubectl -n tenant-<tenant> get tenantexports --sort-by=.metadata.creationTimesta
 Once the cause is gone, take an export in the administration console (Export)
 and see it complete; the alert resolves with it.
 
+### `TenantBackupMissed`
+
+**Severity:** critical. **Labels:** `tenant`.
+
+A scheduled export of the tenant is more than three hours overdue. Each
+export a schedule takes says when the schedule takes its next one (the
+annotation `gentianos.io/next-export-due`); that time passed three hours ago
+and no newer scheduled export exists. Either the schedule did not fire, or
+the export before it is still under way and holds the tenant.
+
+```bash
+# the tenant's exports, newest last: is the newest still Running?
+kubectl -n tenant-<tenant> get tenantexports --sort-by=.metadata.creationTimestamp
+```
+
+An export still `Running` long after it started says, app by app, where it
+waits. Where the newest export has ended, look at what takes the tenant's
+scheduled exports: whether it runs, and what it says of this tenant's
+schedule. The alert resolves when a new scheduled export is taken. A tenant
+whose schedule was switched off on purpose keeps the alert until it is
+silenced or the schedule is back.
+
 ### `OpenBaoSnapshotStale`
 
 **Severity:** critical. **Labels:** `instance` (`openbao` or

@@ -84,6 +84,37 @@ func TestRecordExportOutcome(t *testing.T) {
 	}
 }
 
+// The due time is the newest scheduled export's, whatever order the exports
+// are reconciled in, and there is none where that export does not say.
+func TestRecordExportDue(t *testing.T) {
+	const tenant = "due"
+	t.Cleanup(func() { forgetExportOutcomes(tenant) })
+	night := time.Date(2026, 11, 28, 2, 0, 0, 0, time.UTC)
+	scheduled := func(name string, created time.Time, due string) *gentianov1alpha1.TenantExport {
+		e := endedExport(tenant, name, gentianov1alpha1.TenantExportPhaseRunning, created, "nightly")
+		e.CreationTimestamp = metav1.NewTime(created)
+		if due != "" {
+			e.Annotations = map[string]string{gentianov1alpha1.TenantExportNextDueAnnotation: due}
+		}
+		return e
+	}
+
+	recordExportDue(scheduled("tx-2", night.Add(24*time.Hour), night.Add(48*time.Hour).Format(time.RFC3339)))
+	recordExportDue(scheduled("tx-1", night, night.Add(24*time.Hour).Format(time.RFC3339)))
+	// One a person started says nothing of the schedule.
+	byHand := scheduled("tx-hand", night.Add(30*time.Hour), night.Add(96*time.Hour).Format(time.RFC3339))
+	byHand.Labels = nil
+	recordExportDue(byHand)
+	if got, want := testutil.ToFloat64(tenantExportNextDue.WithLabelValues(tenant)), float64(night.Add(48*time.Hour).Unix()); got != want {
+		t.Errorf("next due = %v, want the newest scheduled export's %v", got, want)
+	}
+
+	recordExportDue(scheduled("tx-3", night.Add(48*time.Hour), ""))
+	if n := seriesOfTenant(t, tenantExportNextDue, tenant); n != 0 {
+		t.Errorf("%d series for a tenant whose newest scheduled export names no due time", n)
+	}
+}
+
 // seriesOfTenant counts a collector's series with the tenant's label. The
 // registry is the package's, and other tests' exports are in it.
 func seriesOfTenant(t *testing.T, c prometheus.Collector, tenant string) int {

@@ -64,6 +64,31 @@ tests:
         alertname: TenantExportFailed
         exp_alerts: []
 
+  # The newest scheduled export says the next is due at 02:00. Nothing is
+  # taken: the alert comes three hours later, and goes when a new export
+  # names the night after.
+  - interval: 1h
+    input_series:
+      - series: 'gentianos_tenant_export_next_due_timestamp_seconds{tenant="acme"}'
+        values: '7200 7200 7200 7200 7200 7200 7200 93600'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: TenantBackupMissed
+        exp_alerts: []
+      - eval_time: 6h
+        alertname: TenantBackupMissed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              tenant: acme
+            exp_annotations:
+              summary: "The scheduled backup of tenant acme is overdue."
+              description: "The schedule's next export was due 4h 0m 0s ago and has not been taken."
+              runbook_url: "https://docs.gentian.org/guides/alerts#tenantbackupmissed"
+      - eval_time: 7h
+        alertname: TenantBackupMissed
+        exp_alerts: []
+
   # The vault's snapshots: stale for a quarter of an hour alerts, the seal's
   # being off does not, and a bucket that cannot be read alerts after six hours.
   - interval: 5m

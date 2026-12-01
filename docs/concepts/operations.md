@@ -138,6 +138,7 @@ so with monitoring off nothing reaches it. The chart also ships a
 | `gentianos_tenant_export_total`, `gentianos_tenant_export_quiesce_duration_seconds` | Exports that ended, and how long an app was paused for one |
 | `gentianos_tenant_export_last_success_timestamp_seconds`, `gentianos_tenant_export_last_failure_timestamp_seconds` | When a tenant's newest complete and newest failed export ended, by `scheduled` (`true` for one a schedule took) |
 | `gentianos_tenant_export_last_failure_info` | The tenant's newest failed export: `export`, the `app` it stopped at and the `reason`; always 1 |
+| `gentianos_tenant_export_next_due_timestamp_seconds` | When the tenant's next scheduled export is due, as its newest scheduled export says (`gentianos.io/next-export-due`) |
 | `gentianos_openbao_snapshot_state` | The state of the snapshots of `instance` (`openbao`, `openbao-transit`), 1 on the one that holds: `Current`, `Stale`, `Missing`, `NotRaft`, `Unknown`, `Disabled` |
 | `gentianos_openbao_snapshot_age_seconds` | Age of the newest snapshot of `instance`; -1 while there is none |
 

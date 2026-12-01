@@ -551,6 +551,17 @@ spec:
                         * on (tenant) group_left (export, app, reason) gentianos_tenant_export_last_failure_info
                       labels:
                         severity: warning
+                    - alert: TenantBackupMissed
+                      annotations:
+                        description: The schedule's next export was due {{ $value
+                          | humanizeDuration }} ago and has not been taken.
+                        runbook_url: https://docs.gentian.org/guides/alerts#tenantbackupmissed
+                        summary: The scheduled backup of tenant {{ $labels.tenant
+                          }} is overdue.
+                      expr: time() - gentianos_tenant_export_next_due_timestamp_seconds
+                        > 3 * 3600
+                      labels:
+                        severity: critical
                     - alert: OpenBaoSnapshotStale
                       annotations:
                         description: The vault's newest snapshot is older than the

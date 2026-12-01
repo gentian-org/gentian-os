@@ -2464,6 +2464,16 @@ spec:
                                     summary: "The newest export of tenant {{ "{{" }} $labels.tenant {{ "}}" }} failed."
                                     description: "Export {{ "{{" }} $labels.export {{ "}}" }} ended Failed ({{ "{{" }} $labels.reason {{ "}}" }}{{ "{{" }} if $labels.app {{ "}}" }}, at app {{ "{{" }} $labels.app {{ "}}" }}{{ "{{" }} end {{ "}}" }}), and no export of the tenant has completed since."
                                     runbook_url: "https://docs.gentian.org/guides/alerts#tenantexportfailed"
+                                # Three hours past the time the newest scheduled export names
+                                # for the next one: the schedule did not fire, or the export
+                                # before it never ended.
+                                - alert: TenantBackupMissed
+                                  expr: time() - gentianos_tenant_export_next_due_timestamp_seconds > 3 * 3600
+                                  labels: { severity: critical }
+                                  annotations:
+                                    summary: "The scheduled backup of tenant {{ "{{" }} $labels.tenant {{ "}}" }} is overdue."
+                                    description: "The schedule's next export was due {{ "{{" }} $value | humanizeDuration {{ "}}" }} ago and has not been taken."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#tenantbackupmissed"
                                 - alert: OpenBaoSnapshotStale
                                   expr: gentianos_openbao_snapshot_state{state=~"Stale|Missing"} == 1
                                   for: 15m
