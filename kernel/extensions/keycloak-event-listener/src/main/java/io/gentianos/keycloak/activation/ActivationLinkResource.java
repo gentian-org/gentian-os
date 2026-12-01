@@ -9,6 +9,7 @@
  */
 package io.gentianos.keycloak.activation;
 
+import io.gentianos.keycloak.passwordbylink.SignInAfterLinkFactory;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -54,9 +55,14 @@ import org.keycloak.services.resources.admin.fgap.AdminPermissions;
  */
 public class ActivationLinkResource implements RealmResourceProvider {
 
-    /** Only the actions an account needs to become usable. */
-    private static final Set<String> ALLOWED_ACTIONS =
-            Set.of("UPDATE_PASSWORD", "CONFIGURE_TOTP", "VERIFY_EMAIL", "webauthn-register");
+    /**
+     * Only the actions an account needs to become usable, and the step that
+     * ends the link's flow signed in ({@link SignInAfterLinkFactory}): named
+     * in the link a component is handed for an account it made, which makes
+     * that link one that works once.
+     */
+    private static final Set<String> ALLOWED_ACTIONS = Set.of(
+            "UPDATE_PASSWORD", "CONFIGURE_TOTP", "VERIFY_EMAIL", "webauthn-register", SignInAfterLinkFactory.ID);
 
     private final KeycloakSession session;
 
