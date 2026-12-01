@@ -162,6 +162,9 @@ type Repository interface {
 	SetTenantModelAccess(ctx context.Context, tenant string, access *gentianov1alpha1.TenantLLM, by gitops.ModelAccessActor, meta gitops.Meta) (gitops.Result, error)
 	TenantOrganization(ctx context.Context, tenant string) (gitops.Organization, error)
 	SetTenantOrganization(ctx context.Context, tenant, displayName string, org gentianov1alpha1.TenantOrganization, meta gitops.Meta) (gitops.Result, error)
+	TenantSignUp(ctx context.Context, tenant string) (gitops.SignUp, error)
+	SetTenantSignUpGrants(ctx context.Context, tenant string, want gitops.SignUpGrants, meta gitops.Meta) (gitops.Result, error)
+	SetTenantSignUpOptions(ctx context.Context, tenant string, want gitops.SignUpOptions, meta gitops.Meta) (gitops.Result, error)
 	TenantPrivileges(ctx context.Context, tenant string) ([]gitops.PrivilegeGrant, error)
 	GrantPrivilege(ctx context.Context, tenant string, grant gitops.PrivilegeGrant, meta gitops.Meta) (gitops.Result, error)
 	RecordPrivilegeAnswers(ctx context.Context, tenant string, records []gitops.PrivilegeGrant, meta gitops.Meta) (gitops.Result, error)
@@ -543,6 +546,13 @@ func (s *Server) routes() {
 	s.guarded("GET /v1/tenants/{t}/positions", "can_manage_users", tenantObject, s.tenantPositions)
 	s.guarded("PUT /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.setTenantPosition)
 	s.guarded("DELETE /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.removeTenantPosition)
+	// How a sign-up tenant receives the people who sign up: admission,
+	// seats, approvers, texts, consents, the nightly removal's time, the
+	// form's password and where its people are sent (tenant_sign_up.go).
+	// The tenant's administrators' own (can_administer); what sign-up grants
+	// is the cluster's, under /v1/clusters/{c}/tenants/{t}/sign-up.
+	s.guarded("GET /v1/tenants/{t}/sign-up", "can_administer", tenantObject, s.tenantSignUp)
+	s.guarded("PUT /v1/tenants/{t}/sign-up", "can_administer", tenantObject, s.setTenantSignUpOptions)
 	// The same report for one tenant: what of its apps is behind, and why.
 	s.guarded("GET /v1/tenants/{t}/updates", "can_view", tenantObject, s.updatesForTenant)
 	s.guarded("GET /v1/tenants/{t}/apps/{p}/addons", "can_view", tenantObject, s.getAddons)
@@ -660,6 +670,12 @@ func (s *Server) routes() {
 		s.guarded("GET /v1/clusters/{c}/tenants/{t}/sign-in", "can_audit", s.clusterObject, s.tenantSignIn)
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/sign-in/{source}", "can_configure", s.clusterObject, s.setTenantSignIn)
 		s.guarded("DELETE /v1/clusters/{c}/tenants/{t}/sign-in/{source}", "can_configure", s.clusterObject, s.removeTenantSignIn)
+		// Who may sign up to a tenant and what they hold (tenant_sign_up.go):
+		// can_configure, like a sign-in -- it opens the tenant's realm to the
+		// internet and gives strangers positions in it. The tenant's own
+		// half is written under /v1/tenants by its administrators.
+		s.guarded("GET /v1/clusters/{c}/tenants/{t}/sign-up", "can_audit", s.clusterObject, s.tenantSignUp)
+		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/sign-up", "can_configure", s.clusterObject, s.setTenantSignUpGrants)
 		// Who on the cluster holds which cluster role: accounts of the
 		// tenants' realms the claim names (platform_access.go). Reading is
 		// can_audit, like the settings the holders stand beside; naming one
