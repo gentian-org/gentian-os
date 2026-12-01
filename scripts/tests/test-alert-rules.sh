@@ -77,9 +77,12 @@ image=prom/prometheus:v3.5.0
 if [[ -s "${SB}/rules.yaml" ]] && docker_image "${image}"; then
     out="$(docker run --rm --entrypoint promtool -v "${SB}/rules.yaml:/rules.yaml:ro" "${image}" check rules /rules.yaml 2>&1)"
     check "promtool accepts the rules" '[[ "${out}" == *SUCCESS* ]]' "${out}"
-    out="$(docker run --rm --entrypoint promtool -v "${SB}/rules.yaml:/rules.yaml:ro" \
-        -v "${PWD}/scripts/tests/alert-rules:/tests:ro" "${image}" test rules /tests/backup.test.yaml 2>&1)"
-    check "the backup rules pass their tests" '[[ "${out}" == *SUCCESS* && "${out}" != *FAILED* ]]' "${out}"
+    for tests in scripts/tests/alert-rules/*.test.yaml; do
+        group="$(basename "${tests}" .test.yaml)"
+        out="$(docker run --rm --entrypoint promtool -v "${SB}/rules.yaml:/rules.yaml:ro" \
+            -v "${PWD}/scripts/tests/alert-rules:/tests:ro" "${image}" test rules "/tests/${group}.test.yaml" 2>&1)"
+        check "the ${group} rules pass their tests" '[[ "${out}" == *SUCCESS* && "${out}" != *FAILED* ]]' "${out}"
+    done
 else
     echo "  ${YELLOW}skipped${NC}: promtool's image is not here (docker pull ${image})."
 fi

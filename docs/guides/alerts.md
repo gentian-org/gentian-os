@@ -97,9 +97,10 @@ kubectl -n tenant-<tenant> get tenantexports --sort-by=.metadata.creationTimesta
 An export still `Running` long after it started says, app by app, where it
 waits. Where the newest export has ended, look at what takes the tenant's
 scheduled exports: whether it runs, and what it says of this tenant's
-schedule. The alert resolves when a new scheduled export is taken. A tenant
-whose schedule was switched off on purpose keeps the alert until it is
-silenced or the schedule is back.
+schedule. The alert resolves when a new scheduled export is taken. For a
+schedule that was switched off on purpose, what schedules the exports takes
+the due time off the tenant's last one (`gentianos.io/next-export-due`), and
+the alert resolves with that.
 
 ### `OpenBaoSnapshotStale`
 
@@ -120,3 +121,79 @@ last Job of the instance's snapshot CronJob says why none was taken
 The bucket the instance's snapshots are kept in could not be read for six
 hours, so nothing says whether there is a current snapshot. The `message` of
 the instance's entry in the `Cluster` claim's status says why.
+
+## The platform's own work
+
+### `ReconcileErrorsPersist`
+
+**Severity:** warning. **Labels:** `controller`.
+
+Reconciles of one kind have ended in an error in every half hour of the last
+hour. What git declares for that kind is not being made true. The operator's
+log says which object and why:
+
+```bash
+kubectl -n kernel-control logs deploy/gentian-os --since=1h | grep -i error
+```
+
+### `PlatformObjectFailing`
+
+**Severity:** warning. **Labels:** `kind`, `tenant`.
+
+An object of the tenant has failed to become Ready again and again for half
+an hour. Its conditions name the step that fails:
+
+```bash
+kubectl get <kind> -A | grep <tenant>
+kubectl describe <kind> <name>
+```
+
+### `TenantSecretsNotSynced`
+
+**Severity:** warning. **Labels:** `tenant`.
+
+An ExternalSecret of the tenant has not synced for half an hour. An app of
+the tenant waits for a credential, or runs on one that is no longer current.
+The ExternalSecret's condition says whether the vault refused the read, the
+path is empty or the vault did not answer:
+
+```bash
+kubectl -n tenant-<tenant> get externalsecrets
+```
+
+### `DNSRecordNotPublished`
+
+**Severity:** warning. **Labels:** `namespace`, `endpoint`, `name`, `type`.
+
+A record the platform asked for an hour ago is not served by its zone's
+nameservers. The address does not resolve, or mail for the domain fails its
+checks. On a cluster that publishes its own records, the DNS provider's
+credential or zone is the usual cause; on one that does not, the record has
+to be entered at the zone's host. `GET /v1/clusters/{c}/domains` at the
+usher lists every record the cluster needs and whether the internet has it.
+
+## Kernel services
+
+### `KernelServiceDown`
+
+**Severity:** critical. **Labels:** `namespace`, `workload`.
+
+A Deployment or StatefulSet in a kernel or system namespace that should run
+has had no pod ready for ten minutes: the sign-in, the rights store, the
+vault, a database or another service the platform is made of is down.
+
+```bash
+kubectl -n <namespace> get pods
+kubectl -n <namespace> describe pod <pod>
+```
+
+### `KernelServiceRestarting`
+
+**Severity:** warning. **Labels:** `namespace`, `pod`, `container`.
+
+A container of a kernel or system service restarted more than three times
+within an hour. The log of the run before the last says why it ended:
+
+```bash
+kubectl -n <namespace> logs <pod> -c <container> --previous
+```

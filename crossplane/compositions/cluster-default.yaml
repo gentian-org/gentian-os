@@ -2586,6 +2586,79 @@ spec:
                                     summary: "The snapshots of {{ "{{" }} $labels.instance {{ "}}" }} could not be checked for six hours."
                                     description: "The bucket the snapshots are kept in could not be read, so nothing says whether the vault has a current snapshot."
                                     runbook_url: "https://docs.gentian.org/guides/alerts#openbaosnapshotunknown"
+                            # The platform's own work, from the operator's metrics: what it could
+                            # not reconcile, what it could not bring to Ready, a tenant's secrets
+                            # that do not arrive from the vault, and a DNS record the zone does
+                            # not serve. Each waits long enough to pass over a restart or a sync
+                            # that is merely in progress.
+                            gentian-platform:
+                              groups:
+                              - name: gentian-platform
+                                rules:
+                                - alert: ReconcileErrorsPersist
+                                  expr: increase(gentianos_reconcile_errors_total[30m]) > 0
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "The operator's {{ "{{" }} $labels.controller {{ "}}" }} reconciler has been failing for an hour."
+                                    description: "Reconciles of this kind have ended in an error in every half hour of the last hour: what git declares is not being made true."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#reconcileerrorspersist"
+                                - alert: PlatformObjectFailing
+                                  expr: increase(gentianos_operator_cr_failed_total[30m]) > 0
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "A {{ "{{" }} $labels.kind {{ "}}" }} of tenant {{ "{{" }} $labels.tenant {{ "}}" }} keeps failing."
+                                    description: "An object of this kind has failed to become Ready again and again for half an hour."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#platformobjectfailing"
+                                - alert: TenantSecretsNotSynced
+                                  expr: gentianos_externalsecrets_sync_status == 0
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "Secrets of tenant {{ "{{" }} $labels.tenant {{ "}}" }} are not arriving from the vault."
+                                    description: "An ExternalSecret of the tenant has not synced for half an hour: an app waits for a credential, or runs on one that is no longer current."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#tenantsecretsnotsynced"
+                                - alert: DNSRecordNotPublished
+                                  expr: gentianos_dns_record_published == 0
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "The {{ "{{" }} $labels.type {{ "}}" }} record {{ "{{" }} $labels.name {{ "}}" }} is not served by its zone."
+                                    description: "The record was asked for an hour ago ({{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.endpoint {{ "}}" }}) and the zone's nameservers do not answer with it: the address does not resolve, or mail for the domain fails its checks."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#dnsrecordnotpublished"
+                            # The services the platform is made of, from what the cluster says of
+                            # their workloads: one with no pod ready, and one whose pods keep
+                            # restarting. The kernel's namespaces and the system services', and no
+                            # tenant's: an app's health is its administrator's to watch.
+                            gentian-kernel-services:
+                              groups:
+                              - name: gentian-kernel-services
+                                rules:
+                                - alert: KernelServiceDown
+                                  expr: |
+                                    label_replace(
+                                      kube_deployment_status_replicas_available{namespace=~"kernel-.+|system-.+"} == 0
+                                      and on (namespace, deployment) kube_deployment_spec_replicas > 0,
+                                      "workload", "$1", "deployment", "(.+)")
+                                    or
+                                    label_replace(
+                                      kube_statefulset_status_replicas_ready{namespace=~"kernel-.+|system-.+"} == 0
+                                      and on (namespace, statefulset) kube_statefulset_replicas > 0,
+                                      "workload", "$1", "statefulset", "(.+)")
+                                  for: 10m
+                                  labels: { severity: critical }
+                                  annotations:
+                                    summary: "{{ "{{" }} $labels.workload {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} has no pod ready."
+                                    description: "A service the platform is made of has been without a ready pod for ten minutes."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicedown"
+                                - alert: KernelServiceRestarting
+                                  expr: increase(kube_pod_container_status_restarts_total{namespace=~"kernel-.+|system-.+"}[1h]) > 3
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "{{ "{{" }} $labels.pod {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} keeps restarting."
+                                    description: "Container {{ "{{" }} $labels.container {{ "}}" }} restarted more than three times within an hour."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicerestarting"
                           prometheusOperator:
                             resources:
                               requests: { cpu: 50m, memory: 128Mi }

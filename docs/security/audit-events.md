@@ -189,6 +189,12 @@ rules:
 | `TenantBackupMissed` | a tenant's scheduled export is three hours overdue |
 | `OpenBaoSnapshotStale` | the vault's or the seal's newest snapshot is stale or missing for 15 minutes |
 | `OpenBaoSnapshotUnknown` | the snapshots' bucket could not be read for six hours |
+| `ReconcileErrorsPersist` | a reconciler of the operator has failed in every half hour of an hour |
+| `PlatformObjectFailing` | an object of a tenant keeps failing to become Ready |
+| `TenantSecretsNotSynced` | a tenant's secrets have not arrived from the vault for half an hour |
+| `DNSRecordNotPublished` | a record the platform asked for is not served by its zone after an hour |
+| `KernelServiceDown` | a kernel or system service has had no pod ready for ten minutes |
+| `KernelServiceRestarting` | a container of a kernel or system service restarted more than three times in an hour |
 | availability | pod crash-looping, volume above 85 %, certificate within 14 days, node not ready |
 
 [alerts.md](../guides/alerts.md) says what to do about each of the backup rules.
