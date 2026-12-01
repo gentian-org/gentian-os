@@ -23,6 +23,38 @@ on an alert's own labels such as `tenant` and `severity`, and receivers. With
 no such object nobody is told. Beside them, the claim's
 `monitoring.alerts.webhook` names one address every alert is posted to.
 
+The registrar writes these objects, one per tenant (`alerts-tenant-<name>`)
+and one for the cluster (`alerts-cluster`), from its actions:
+
+| Request | Who may ask | Who may be put on the list |
+|---|---|---|
+| `POST /v1/tenants/{t}/actions/subscribe-alerts` with `{"person": "<account id>", "minSeverity": "critical\|warning\|info"}` | `can_administer` on the tenant | a person of the tenant who holds `can_administer` on it |
+| `POST /v1/clusters/{c}/actions/subscribe-alerts`, the same body | `can_configure` on the cluster | a person of the platform tenant who holds `can_audit` on the cluster |
+| `…/actions/unsubscribe-alerts` with `{"person": "<account id>"}` | as above | |
+| `GET …/alert-subscriptions` | as above | |
+
+A person is told of the severity named and of every more urgent one, at the
+address of their account. The cluster's list is told of every tenant's
+alerts as well. Whoever loses the right, or the account, is taken off within
+ten minutes. Do not edit the objects by hand: the registrar renders them
+from the list it keeps on each, again at every look. A tenant's list is part
+of the tenant's backup
+([data-lifecycle.md](../concepts/data-lifecycle.md)).
+
+Alertmanager mails through the cluster's mail server, logged in as the
+platform is. Its base configuration is the Secret `alertmanager-base` in the
+observability namespace, which an ExternalSecret builds from the vault:
+
+| Mail mode | Login | Vault path |
+|---|---|---|
+| `internal` | `gentian-system@<kernelDomain>`, the platform's own sender | `gentian-os/kernel/mail/system-submission`, written by the installer |
+| `relay`, `external` | the relay's or the external mail server's | `gentian-os/kernel/mail/postfix`, the `smtp-relay` credential |
+
+While the login is not in the vault there is no such Secret, and Alertmanager
+runs on an empty configuration: alerts are held and shown, and nobody is
+told, the webhook included. `kubectl -n kernel-observability get
+externalsecret alertmanager-base` says which it is.
+
 ## Where they are shown
 
 The alerts that fire are read from Alertmanager for the consoles: a tenant's

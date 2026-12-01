@@ -97,6 +97,9 @@ type restorePlan struct {
 	// archivedMailboxes are the archived mailboxes the bundle holds, as
 	// they are put on record where the mailboxes are put back.
 	archivedMailboxes []gentianov1alpha1.RestoredArchive
+	// alerts are the lists of who is mailed which alerts the bundle holds,
+	// brought with the rights and not without them.
+	alerts alertLists
 	// notes are said on the result: what of the tenant's own the bundle
 	// holds and this restore does not put back, and why.
 	notes []string
@@ -538,6 +541,7 @@ func planRestore(
 			}
 		case bundle.ArtefactRights:
 			plan.rights = rightsPlan(m, tenant, target.cluster, target.provenance, target.haveRights)
+			plan.alerts = alertLists{tenant: m.AlertSubscriptions, cluster: m.ClusterAlertSubscriptions}
 		default:
 			// A kind added to the list and not here is a kind a bundle
 			// would hold and no restore put back.

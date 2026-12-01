@@ -24,7 +24,7 @@ import (
 
 // ErrPlatformTenantSleeps is a sleep asked of the platform tenant, through
 // which the cluster is administered.
-var ErrPlatformTenantSleeps = errors.New("the platform tenant is not put to sleep: the cluster is administered through it")
+var ErrPlatformTenantSleeps = errors.New("the platform tenant is not hibernated: the cluster is administered through it")
 
 // Hibernation is spec.hibernation of a tenant: whether it is asleep, and
 // until when it is kept awake although it is.
@@ -91,7 +91,7 @@ func (g *GitOps) SetTenantHibernation(ctx context.Context, tenant string, want H
 	case want.AwakeUntil != nil:
 		msg = fmt.Sprintf("feat(%s): awake until %s (via %s)", tenant, want.AwakeUntil.Format(time.RFC3339), meta.actor())
 	default:
-		msg = fmt.Sprintf("feat(%s): put to sleep (via %s)", tenant, meta.actor())
+		msg = fmt.Sprintf("feat(%s): hibernate (via %s)", tenant, meta.actor())
 	}
 	leaf := hibernationLeaf{Hibernation: want, setBy: meta.actor()}
 	return g.apply(ctx, tenant, msg, meta, func(text string) (string, string, bool, error) {

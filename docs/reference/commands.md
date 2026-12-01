@@ -327,7 +327,7 @@ or **Hibernate** and **Wake** on the tenant's row in the console. They are
 the cluster administrator's (`can_configure` on the cluster). The director
 commits `spec.hibernation` to the tenant's entry as the caller; the operator
 stops or starts the tenant's pods. `tenants list` and `tenants show` say
-`asleep` or `awake until <time>` under STATE. A hibernated tenant is neither
+`hibernated` or `awake until <time>` under STATE. A hibernated tenant is neither
 updated nor backed up, and the platform tenant cannot be hibernated. What
 stays, what waits and what it still costs:
 [tenant-hibernation.md](../guides/tenant-hibernation.md).
@@ -956,9 +956,9 @@ kubectl gentian resources report --tenant corp \
 ```
 
 ```
-PLAN                  DAYS  FROM                 TO                   SKU
-base                 17.05  2026-01-01T00:00:00  2026-01-18T01:12:00  sku-1node
-nodes-2              13.95  2026-01-18T01:12:00  2026-02-01T00:00:00  sku-2node
+PLAN                  DAYS  FROM                 TO                   HIBERNATED  SKU
+base                 17.05  2026-01-01T00:00:00  2026-01-18T01:12:00  -           sku-1node
+nodes-2              13.95  2026-01-18T01:12:00  2026-02-01T00:00:00  -           sku-2node
 ```
 
 Every tenant's intervals over the same window, for invoicing a cluster's
