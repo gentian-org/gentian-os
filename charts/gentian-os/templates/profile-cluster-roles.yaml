@@ -41,8 +41,8 @@
         verbs: ["get", "list", "watch"]
 */ -}}
 ---
-# The backup add-on's. What an export it starts may do is held by
-# tenant-export-guard.yaml.
+# The backup add-on's. What an export it starts may do, and the one change it
+# may make to one (patch), is held by tenant-export-guard.yaml.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -52,7 +52,7 @@ metadata:
 rules:
   - apiGroups: ["gentianos.io"]
     resources: ["tenantexports"]
-    verbs: ["get", "list", "watch", "create", "delete"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
   # Which tenants there are, for a schedule of the cluster's.
   - apiGroups: ["gentianos.io"]
     resources: ["tenants"]
