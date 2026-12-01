@@ -418,7 +418,7 @@ realm names (`smtpServer`), logged in:
 
 | Realm | Mail mode | Login | Written by |
 |---|---|---|---|
-| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials` |
+| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`; the installer's seeding writes the same login to the vault (`gentian-os/kernel/mail/system-submission`), where Alertmanager's configuration takes it from ([alerts.md](../guides/alerts.md#who-is-told)) |
 | kernel | `relay`, `external` | the relay's or the external mail server's | step `D-03`, from `keycloak-smtp-credentials`, which an ExternalSecret builds from the relay credential |
 | tenant | `internal` | `noreply@<tenant domain>`, from `mail-submission-<tenant>` | the tenant's Composition, which declares every field, and the Job `keycloak-tenant-smtp-<tenant>`, which writes the same fields with the password |
 | tenant | `relay`, `external` | the relay's or the external mail server's, from `keycloak-smtp-credentials` | the same two, the Composition naming the password in `keycloak-smtp-credentials` |

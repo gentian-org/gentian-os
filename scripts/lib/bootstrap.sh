@@ -1796,6 +1796,7 @@ _claim_cluster_fields() {
     printf '\n'
     printf '  # Defaults below are in effect. Uncomment a line to change it.\n'
     _claim_default_line tenancyMode  "${TENANCY_MODE:-}"  multi   'any number of user tenants, each on its own subdomain; single = exactly one user tenant, named user, on the cluster domain itself'
+    _claim_default_line size         "${CLUSTER_SIZE:-}"  small   'what the shared components request, by the cluster'"'"'s whole load: small, medium or large (kernel/sizes.yaml)'
     printf '  # mainAddress:                the tenant whose website may hold the bare domain,\n'
     printf '  #   tenant: <name>            under either mode. Unset: the user tenant on a\n'
     printf '  #                             single-tenancy cluster; the sign-in form on a\n'

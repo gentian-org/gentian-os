@@ -99,7 +99,10 @@ spec:
 # three times their live heap. With one it collects sooner as it nears the
 # request. The target is soft: a provider that needs more takes more and
 # spends more time collecting, which shows as CPU, and nothing is killed.
-# Resizing a provider is therefore one edit, its request.
+#
+# The figures in this file are those of size small. The installer applies the
+# file with the row of kernel/sizes.yaml the Cluster claim's size names
+# (step B-05), so a provider is resized there and not here.
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
 metadata:

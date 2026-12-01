@@ -236,6 +236,7 @@ verdict 0 "check: private, no token in hand (--status, --dry-run): not this run'
 run A-06-argocd '_a06_register_repo_credentials' GENTIAN_DEPLOYMENTS_REPO="${URL}" GENTIAN_DEPLOYMENTS_GIT_TOKEN="${TOKEN}" >/dev/null
 verdict 0 "check: the bridge holds this run's token: satisfied" GENTIAN_DEPLOYMENTS_GIT_TOKEN="${TOKEN}"
 verdict 1 "check: the bridge holds another token (rotated): not satisfied" GENTIAN_DEPLOYMENTS_GIT_TOKEN="rotated-token"
+verdict 1 "check: the claim names another size than Argo CD's requests are of: not satisfied" GENTIAN_DEPLOYMENTS_GIT_TOKEN="${TOKEN}" CLUSTER_SIZE=medium
 out="$(run A-06-argocd 'check; echo "rc=$?"' ARGOCD_INSTALLED=1 GENTIAN_DEPLOYMENTS_REPO="${URL}/moved" GENTIAN_DEPLOYMENTS_GIT_TOKEN="${TOKEN}")"
 if [[ "${out}" == *"rc=1"* ]]; then ok "check: the bridge is for another address (repository moved): not satisfied"; else bad "check: the bridge is for another address" "${out}"; fi
 run A-06-argocd '_a06_register_repo_credentials' GENTIAN_DEPLOYMENTS_REPO="${URL}" GENTIAN_DEPLOYMENTS_GIT_TOKEN="rotated-token" >/dev/null

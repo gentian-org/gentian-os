@@ -646,6 +646,20 @@ spec:
                 # the claim rather than in the Helm values chain. Everything
                 # here came from cluster-settings.env, a shell file the
                 # installer read and no reconciler could see.
+                size:
+                  type: string
+                  description: >
+                    How much the components every tenant shares ask the
+                    scheduler to set aside: the row of kernel/sizes.yaml they
+                    read their requests from. Follows the cluster's whole
+                    load, users and tenants together. Read by the installer
+                    (steps A-06 and B-05); a change restarts each component
+                    it resizes once.
+                  enum:
+                    - small
+                    - medium
+                    - large
+                  default: small
                 tenancyMode:
                   type: string
                   description: Whether the cluster hosts one tenant or many.

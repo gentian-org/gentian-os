@@ -39,6 +39,20 @@ alerts as well. Whoever loses the right, or the account, is taken off within
 ten minutes. Do not edit the objects by hand: the registrar renders them
 from the list it keeps on each.
 
+Alertmanager mails through the cluster's mail server, logged in as the
+platform is. Its base configuration is the Secret `alertmanager-base` in the
+observability namespace, which an ExternalSecret builds from the vault:
+
+| Mail mode | Login | Vault path |
+|---|---|---|
+| `internal` | `gentian-system@<kernelDomain>`, the platform's own sender | `gentian-os/kernel/mail/system-submission`, written by the installer |
+| `relay`, `external` | the relay's or the external mail server's | `gentian-os/kernel/mail/postfix`, the `smtp-relay` credential |
+
+While the login is not in the vault there is no such Secret, and Alertmanager
+runs on an empty configuration: alerts are held and shown, and nobody is
+told, the webhook included. `kubectl -n kernel-observability get
+externalsecret alertmanager-base` says which it is.
+
 ## Where they are shown
 
 The alerts that fire are read from Alertmanager for the consoles: a tenant's
