@@ -48,7 +48,7 @@ that has ended.
 Check it:
 
 ```bash
-kubectl gentian tenants list            # STATE: asleep
+kubectl gentian tenants list            # STATE: hibernated
 kubectl get tenant demo -o jsonpath='{.status.phase}{"\n"}'     # Hibernated
 kubectl get pods -n tenant-demo         # none
 ```
@@ -84,7 +84,8 @@ time early.
 |---|---|
 | **Updates** | No app of the tenant is moved to a newer build, by the mover or by hand; the update report lists it as held because the tenant is asleep. It wakes on the builds it was hibernated with and is moved after that. Kernel updates are not affected: they are the cluster's. |
 | **Backups** | A backup asked for from the console or `kubectl gentian` is refused (`409`). A `TenantExport` created anyway ends in the phase `Skipped` with the reason `TenantAsleep`, which is not a failure. Wake the tenant to take a backup. |
-| **Restores** | Wake the tenant before restoring into it: a restore starts the apps it restores, and a hibernated tenant admits no pod. |
+| **Restores** | A restore into a hibernated tenant is refused before anything is changed: the `TenantRestore` ends as `Failed` with the reason `TenantAsleep`. A restore starts the apps it restores, and a hibernated tenant admits no pod. Wake the tenant first. A tenant whose visitors are removed every night is not put back to its saved state on a night it is hibernated. |
+| **Retire and purge** | Both work on a hibernated tenant: the operator admits pods again for the Jobs that take its stores away, and starts none of its apps. |
 | **Installing or changing apps** | A change to the tenant's entry is committed and is rolled out when the tenant wakes. |
 | **Its bundles** | Existing backup bundles stay where they are and can be read, downloaded and imported elsewhere. |
 

@@ -125,7 +125,11 @@ type Config struct {
 	// a person who has a mailbox cannot be removed through here, because
 	// the decision the removal requires could not be kept.
 	Mailboxes Mailboxes
-	Log       *slog.Logger
+	// AlertSubscriptions is where who is mailed which alerts is kept
+	// (alert_subscriptions.go). Optional: without it the routes answer that
+	// this registrar keeps none.
+	AlertSubscriptions AlertSubscriptions
+	Log                *slog.Logger
 	// Cluster is the id of the one cluster this registrar serves: the object
 	// cluster verbs are checked against, and the only {c} the routes accept.
 	Cluster string
@@ -232,6 +236,9 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.cfg.Invitations != nil {
 		go s.sendInvitations(ctx)
+	}
+	if s.cfg.AlertSubscriptions != nil {
+		go s.keepAlertSubscriptions(ctx)
 	}
 	go func() {
 		<-ctx.Done()
@@ -401,6 +408,9 @@ func (s *Server) routes() {
 	// and the deletion of one that was archived. The relation that guards
 	// removing a person guards these: whoever may decide about a person's
 	// mail at their removal may see what was decided and delete the archive.
+	// Who is mailed which alerts (alert_subscriptions_http.go).
+	s.alertSubscriptionRoutes()
+
 	s.guarded("GET /v1/tenants/{t}/removed-mailboxes", "can_manage_users", tenantObject, s.listRemovedMailboxes)
 	s.action("POST /v1/tenants/{t}/actions/delete-archived-mailbox", "can_manage_users", tenantObject, s.deleteArchivedMailbox)
 

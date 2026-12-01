@@ -50,7 +50,7 @@ func TestATenantIsPutToSleepAndWokenByTheClusterAdministrator(t *testing.T) {
 	if doc := dt.RemoteFile(t, h.remote, dt.TenantPath("demo")); !strings.Contains(doc, "  hibernation:\n    asleep: true") {
 		t.Fatalf("the sleep is not in git:\n%s", doc)
 	}
-	if log := dt.Git(t, "", "--git-dir", h.remote, "log", "-1", "--format=%B", "main"); !strings.Contains(log, "put to sleep") || !strings.Contains(log, "alice") {
+	if log := dt.Git(t, "", "--git-dir", h.remote, "log", "-1", "--format=%B", "main"); !strings.Contains(log, "hibernate") || !strings.Contains(log, "alice") {
 		t.Fatalf("the commit does not name who asked:\n%s", log)
 	}
 	if m := listedTenant(t, h, alice, "demo"); m["asleep"] != true {

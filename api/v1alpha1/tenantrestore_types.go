@@ -293,6 +293,17 @@ type TenantRestoreStatus struct {
 	// +listType=atomic
 	ArchivedMailboxes []RestoredArchive `json:"archivedMailboxes,omitempty"`
 
+	// AlertSubscriptions is who the bundle says was mailed the tenant's
+	// alerts, and ClusterAlertSubscriptions the cluster's. Each list is put
+	// back where the cluster holds none, for the registrar to look at:
+	// nobody on it is mailed before their right was asked again.
+	// +optional
+	// +listType=atomic
+	AlertSubscriptions []AlertSubscriber `json:"alertSubscriptions,omitempty"`
+	// +optional
+	// +listType=atomic
+	ClusterAlertSubscriptions []AlertSubscriber `json:"clusterAlertSubscriptions,omitempty"`
+
 	// ImportRemoved records that the uploaded bundle this restore read was
 	// removed from the import bucket, which happens once the restore has run
 	// to its end. Never set for a restore of a tenant's own backup.
