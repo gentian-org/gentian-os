@@ -30,6 +30,13 @@ import org.keycloak.services.managers.AuthenticationManager;
  * account and ordered after the others, takes the mark off, so the flow
  * finishes as a sign-in to the application the person registered from. It
  * runs once and asks nothing.
+ *
+ * <p>The link the registrar hands a component for an account it made
+ * (internal/registrar/accounts.go) names it beside "update password", so
+ * that link, too, ends signed in. It is a one-time action: Keycloak takes a
+ * link that names it as used once its flow has finished, so the link works
+ * once. Without that, a link of Keycloak's own "execute actions" kind works
+ * until it expires.
  */
 public class SignInAfterLinkFactory implements RequiredActionProvider, RequiredActionFactory {
 
@@ -49,6 +56,11 @@ public class SignInAfterLinkFactory implements RequiredActionProvider, RequiredA
     @Override
     public void processAction(RequiredActionContext context) {
         requiredActionChallenge(context);
+    }
+
+    @Override
+    public boolean isOneTimeAction() {
+        return true;
     }
 
     @Override

@@ -268,6 +268,37 @@ What sign-up changes, and only in that tenant's realm:
   confirmed sign-ups: the restore names every other installed app of the
   saved state, so the sign-ups it has not passed on are not lost.
 
+- **A component it names may make an account for an address it vouches
+  for** (`spec.accountCommissioners: [{tenant, profile}]`, at most eight),
+  so a person who confirmed the address elsewhere -- in another realm of
+  the cluster or of another cluster -- keeps an account here without
+  registering again. The component's profile declares it as well
+  (`requires.services.accounts.commission`), and the grant holds only
+  while the tenant takes sign-ups and has a realm to itself. The operator
+  gives the component the key `RIGHTS_CHECK_KEY` and the registrar's
+  address `REGISTRAR_URL` in its Secret `rights-check-<component>`, a way
+  to the registrar's port, and lists the key's hash with the tenants that
+  name it in the registrar's ConfigMap `registrar-account-commissioners`.
+  With that key, `POST /v1/tenants/<tenant>/accounts` and `{"email":
+  "<address>"}` make an account whose login is the address, recorded as
+  confirmed, without a password; it is given `spec.signUp.positions`
+  (never one that administers) and nothing else. The answer (`201`)
+  carries `link` and `expiresAt`: a link that works once and for fifteen
+  minutes, which shows the address read only, asks for a password and ends
+  signed in at the tenant (*update password* and
+  `gentian-sign-in-after-link`, a one-time action, so the link is spent
+  once its flow has finished). An address that has an account, as its
+  address or its login, gets no account and no link: the answer is `409`
+  with `"exists": true`, and the component sends the person to the
+  ordinary sign-in. Any other key, a person's token, a component the
+  tenant does not name and a tenant that takes no sign-ups are refused
+  (`401`/`403`) before the realm is asked. Each call that reaches the
+  tenant is in the registrar's record of who acted
+  (`commission-account`, `commission-account-exists`), with the component
+  as `component:<tenant>/<profile>`. Such an account is not in the
+  tenant's record of sign-ups: the nightly removal leaves it, and no
+  component is told of it.
+
 - **The administrator's account carries its login as its address,
   recorded as verified.** The realm refuses an account without an address,
   and nothing is delivered to the administrator's: the tenant's mail only

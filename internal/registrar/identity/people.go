@@ -12,10 +12,8 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -744,24 +742,11 @@ func (c *Client) ActivateAccount(ctx context.Context, r Realm, id, email string,
 	if redirectURI != "" {
 		body["redirectUri"] = redirectURI
 	}
-	rel := "/realms/" + url.PathEscape(r.name) + "/gentian-activation/users/" + url.PathEscape(id) + "/link"
-	resp, err := c.doAt(ctx, r, http.MethodPost, rel, "/gentian-activation/users/{id}/link", nil, body)
+	link, expires, err := c.activationLink(ctx, r, id, body)
 	if err != nil {
 		return Activation{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := statusError(resp.StatusCode, http.MethodPost, "/gentian-activation/users/{id}/link", raw); err != nil {
-		return Activation{}, err
-	}
-	var out struct {
-		Link      string `json:"link"`
-		ExpiresAt int64  `json:"expiresAt"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil || out.Link == "" {
-		return Activation{}, fmt.Errorf("the realm answered no activation link")
-	}
-	return Activation{Link: out.Link, ExpiresAt: out.ExpiresAt, Actions: actions, Email: mailTo, MailError: mailError}, nil
+	return Activation{Link: link, ExpiresAt: expires, Actions: actions, Email: mailTo, MailError: mailError}, nil
 }
 
 func containsString(list []string, s string) bool {

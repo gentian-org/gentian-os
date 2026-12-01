@@ -194,6 +194,11 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 	if err := r.ensureRegistrarPositionGivers(ctx); err != nil {
 		return fmt.Errorf("ensure registrar position givers: %w", err)
 	}
+	// And its list of the components that make accounts in the tenants
+	// that name them, from the same Secrets.
+	if err := r.ensureRegistrarAccountCommissioners(ctx); err != nil {
+		return fmt.Errorf("ensure registrar account commissioners: %w", err)
+	}
 	// The confidant's list of the components that keep secrets of people,
 	// from the same Secrets.
 	if err := r.ensureConfidantKeys(ctx); err != nil {

@@ -158,6 +158,10 @@ spec:
             {{- $consents := dig "signUp" "consents" "" $spec }}
             {{- $consentIds := dig "signUp" "consentIds" list $spec }}
             {{- $passwordByLink := dig "signUp" "passwordByLink" false $spec }}
+            {{- /* Components may make accounts whose links end signed in
+                 (spec.accountCommissioners): the realm needs the step that
+                 does it, as for passwordByLink. */}}
+            {{- $signInAfterLink := or $passwordByLink (dig "signUp" "commissionedAccounts" false $spec) }}
             {{- $waiting := dig "signUp" "waiting" false $spec }}
             {{- $provList  := dig "provisioningJobs" list $extraRes }}
             {{- $provCM    := ternary (index $provList 0) dict (gt (len $provList) 0) }}
@@ -3999,10 +4003,12 @@ spec:
                 registrationFlow: gentian-registration
               providerConfigRef:
                 name: keycloak
-            {{- if $passwordByLink }}
+            {{- if $signInAfterLink }}
             {{- /* The last of the link's steps: the flow ends signed in, not
                  on Keycloak's "account updated" page. Given only to accounts
-                 made by gentian-password-by-link, after every other action. */}}
+                 made by gentian-password-by-link, after every other action,
+                 and named in the link a component is handed for an account
+                 it made. */}}
             ---
             apiVersion: realm.keycloak.crossplane.io/v1alpha1
             kind: RequiredAction

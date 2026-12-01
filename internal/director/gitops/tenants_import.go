@@ -155,6 +155,8 @@ func (g *GitOps) DeclareTenant(ctx context.Context, imported ImportedTenant, met
 		// this cluster, deliberately, within this claim's bounds.
 		declared.Partners = nil
 		declared.PartnerCommissioners = nil
+		// Nor who may make accounts in its realm, for the same reason.
+		declared.AccountCommissioners = nil
 		// Nor the components it let give its positions: a tenant and a
 		// component named elsewhere are not this cluster's.
 		declared.PositionGivers = nil
