@@ -96,18 +96,46 @@ kubectl gentian tenants create demo --admins-add-catalogues
 kubectl gentian tenants set demo --admins-add-catalogues=true
 ```
 
-A second switch is chosen when the tenant is made and not changed afterwards:
-whether anybody may make an account in its realm themselves
-(`--self-sign-up`, `spec.signUp.enabled`). The command says what that opens
-before it asks the director: a registration page at the cluster's identity
-provider, an e-mail confirmation and a proof-of-work check, and accounts that
-hold only the positions `spec.signUp.positions` names, none by default, and
-so have nothing of the platform's otherwise. For
-a tenant whose apps serve the public, not for a workspace
-([iam.md §1.1b](../concepts/iam.md)):
+A second switch is the cluster's administrator's as well: whether anybody may
+make an account in the tenant's realm themselves (`--self-sign-up` when it is
+made, `tenants sign-up --set enabled=true` afterwards, `spec.signUp.enabled`).
+`tenants create` says what that opens before it asks the director: a
+registration page at the cluster's identity provider, an e-mail confirmation
+and a proof-of-work check, and accounts that hold only the positions
+`spec.signUp.positions` names, none by default, and so have nothing of the
+platform's otherwise. For a tenant whose apps serve the public, not for a
+workspace ([iam.md §1.1b](../concepts/iam.md)):
 
 ```bash
 kubectl gentian tenants create customers --display-name "Customers" --self-sign-up
+```
+
+`tenants sign-up` shows such a tenant's options and sets them, each `--set`
+one key. What grants something -- `enabled`, `positions` (never one that
+administers the tenant or an app), `notify`, the component told of every
+confirmed address, `expiry=on|off`, the nightly removal, and
+`account-commissioners=<tenant>/<profile>,...`, the components that make
+accounts in it -- is the cluster's administrator's (`PUT
+/v1/clusters/<c>/tenants/<t>/sign-up`, `can_configure`). How the tenant
+receives the people who sign up is its own administrators' (`PUT
+/v1/tenants/<t>/sign-up`, `can_administer`): `admission` (`open`, `capped`
+with `seats`, `approval` with `approvers`), `expiry=<HH:MM>` (the nightly
+removal's time, while it is on), `password-by-link`, `home`, the waiting pages' and mails'
+texts per language (`texts.queued.<lang>`, `texts.pending.<lang>`,
+`texts.seatReady|toApprover|approved.subject|body.<lang>`) and the consents
+(`consents.<id>.version`, `consents.<id>.text.<lang>`; `consents.<id>=`
+removes one). An empty value clears a key. Each half is one signed commit and
+keeps the other; what the Tenant definition or the operator would refuse is
+refused before anything is written (`422`).
+
+```bash
+kubectl gentian tenants sign-up customers                       # what it declares
+kubectl gentian tenants sign-up customers --set enabled=true --set positions=customer --set notify=leads \
+  --set expiry=on --set account-commissioners=team/commerce
+kubectl gentian tenants sign-up customers --set admission=capped --set seats=50 --set expiry=03:00 \
+  --set texts.queued.en='You are number {position}; your seat comes on {date} at {time}.'
+kubectl gentian tenants sign-up customers --set consents.terms.version=2026-12 \
+  --set consents.terms.text.en='I agree to the terms of use.'
 ```
 
 The country the tenant is in (`--country`, ISO 3166-1 alpha-2, `spec.country`)
