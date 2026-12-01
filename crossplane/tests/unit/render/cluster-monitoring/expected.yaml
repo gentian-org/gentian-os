@@ -357,6 +357,14 @@ spec:
                         severity: warning
               alertmanager:
                 alertmanagerSpec:
+                  alertmanagerConfigMatcherStrategy:
+                    type: None
+                  alertmanagerConfigNamespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: kernel-observability
+                  alertmanagerConfigSelector:
+                    matchLabels:
+                      gentianos.io/alert-subscriptions: "true"
                   resources:
                     limits:
                       memory: 128Mi

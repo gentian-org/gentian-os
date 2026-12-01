@@ -60,6 +60,9 @@ type Options struct {
 	// mail to the administrators takes the release numbers and notes from.
 	// Empty sends no release mail.
 	ReleaseFeed string
+	// AlertmanagerURL is where the alerts that fire are read, in place of
+	// the Service the monitoring stack brings. Tests set it.
+	AlertmanagerURL string
 }
 
 // Result is returned from lifecycle operations.

@@ -14,6 +14,23 @@ A rule carries a severity: `critical` for what loses data or locks people out
 if left alone, `warning` for what needs a person within the working day,
 `info` for what is only worth knowing.
 
+## Who is told
+
+Alertmanager is the platform's one notifier. Who it tells is declared in
+`AlertmanagerConfig` objects in the observability namespace that carry the
+label `gentianos.io/alert-subscriptions: "true"`; each adds routes, matched
+on an alert's own labels such as `tenant` and `severity`, and receivers. With
+no such object nobody is told. Beside them, the claim's
+`monitoring.alerts.webhook` names one address every alert is posted to.
+
+## Where they are shown
+
+The alerts that fire are read from Alertmanager for the consoles: a tenant's
+by whoever administers the tenant (`GET /v1/tenants/{t}/alerts` at the
+usher), all of them by whoever may audit the cluster
+(`GET /v1/clusters/{c}/alerts`). An alert somebody silenced is not shown as
+firing, and a resolved one is gone.
+
 ## Backups
 
 ### `TenantExportFailed`

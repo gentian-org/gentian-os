@@ -684,11 +684,19 @@ two kinds of route ([internal/applifecycle](../../internal/applifecycle/)).
   what newer builds of one of its apps left behind; its resource ceiling, the
   plans it may move to, its usage and usage report; its backups and one
   backup; its backup policy; its integrations; its notices; the
-  traffic its published entries receive;
+  traffic its published entries receive; the alerts that fire about it;
 - for the cluster: every tenant's resources; the backup policy; the platform
   security rules in force; the customization report; the usage
   statistics report; the result of the definitions check; what the catalog
-  left behind; what awaits an approver.
+  left behind; what awaits an approver; every alert that fires.
+
+*The alerts that fire.* Alertmanager holds them, and the operator asks it:
+what is active, without what somebody silenced, most urgent first. It is the
+one program outside the observability namespace the network rules admit to
+Alertmanager's API. Nothing is kept a second time, so an alert that resolved
+is gone from the answer. A cluster without monitoring answers
+`{"monitoring": false}`, which is "nobody is watching" and not "all is well"
+([alerts.go](../../internal/applifecycle/alerts.go)).
 
 *What the catalog left behind.* Argo CD applies the catalog directory
 without ever removing anything, so a cluster collects objects that the
@@ -948,6 +956,8 @@ and asks OpenFGA before it answers.
 | A tenant's resources, the plans it may move to, its usage and usage report | `can_view` on the tenant |
 | A tenant's backups and one backup, its backup policy, a restore's progress | `can_view` on the tenant |
 | A tenant's integrations and notices; the traffic its published entries receive | `can_view` on the tenant |
+| The alerts that fire about a tenant | `can_administer` on the tenant |
+| Every alert that fires on the cluster, its tenants' among them | `can_audit` on the cluster |
 | Every tenant's resources; the cluster's backup policy | `can_audit` on the cluster |
 | What awaits an approver | `can_approve`, `can_approve_perimeter` or `can_configure` on the cluster |
 | The platform security rules in force; the customization report; the usage statistics report | `can_audit` on the cluster |

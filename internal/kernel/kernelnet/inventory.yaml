@@ -1017,8 +1017,11 @@ namespaces:
         podLabels: {app.kubernetes.io/name: alertmanager}
         ports:
           - port: 9093
-            what: the alert API
-            closed: Prometheus posts alerts from this namespace
+            what: the alert API; Prometheus posts alerts from this namespace
+            from:
+              - peer: operator
+                why: reads the alerts that fire, for the consoles
+                evidence: [internal/applifecycle/alerts.go:50]
           - port: 9094
             what: cluster gossip between replicas
             closed: one replica, nothing to gossip with

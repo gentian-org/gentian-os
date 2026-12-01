@@ -91,6 +91,10 @@ func (s *Server) stateRoutes() {
 	// published to its people.
 	s.guarded("GET /v1/tenants/{t}/integrations", "can_view", tenantObject, s.relay("/integrations"))
 	s.guarded("GET /v1/tenants/{t}/notifications", "can_view", tenantObject, s.relay("/notifications"))
+	// The alerts that fire about this tenant, for whoever administers it:
+	// a failed backup is the administrator's to act on and no other
+	// person's news. The cluster's auditors read every tenant's below.
+	s.guarded("GET /v1/tenants/{t}/alerts", "can_administer", tenantObject, s.relay("/alerts"))
 
 	if s.cfg.Cluster != "" {
 		// The cluster's own state, read under can_audit: every tenant's
@@ -101,6 +105,10 @@ func (s *Server) stateRoutes() {
 		// backend invoices the cluster's tenants from.
 		s.guarded("GET /v1/clusters/{c}/resources/report", "can_audit", clusterObject, s.clusterResourceReport)
 		s.guarded("GET /v1/clusters/{c}/backup-policy", "can_audit", clusterObject, s.relayCluster("/v1/backup-policy"))
+		// Every alert that fires on the cluster, its tenants' among them,
+		// as Alertmanager holds them; {"monitoring":false} on a cluster
+		// that runs none.
+		s.guarded("GET /v1/clusters/{c}/alerts", "can_audit", clusterObject, s.relayCluster("/v1/alerts"))
 		// The cluster's objects of one add-on's type: the platform tenant's,
 		// where the director writes them under can_configure.
 		s.guarded("GET /v1/clusters/{c}/extensions/{group}/{resource}", "can_audit", clusterObject, s.clusterExtensionObjects)
