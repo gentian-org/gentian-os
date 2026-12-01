@@ -140,6 +140,13 @@ own = {
     "openfga": ("kernel/services/openfga/manifests/values.yaml", "openfga.resources.requests"),
     "kernel-postgres": ("kernel/data/kernel-postgres/values.yaml", "resources.requests"),
     "openbao": ("kernel/openbao/values.yaml", "server.resources.requests"),
+    "tenant-postgres": ("kernel/data/tenant-postgres/values.yaml", "resources.requests"),
+    "infra-mariadb": ("kernel/services/infra-mariadb/manifests/values.yaml", "resources.requests"),
+    "infra-cache": ("kernel/services/infra-cache/manifests/values.yaml", "resources.requests"),
+    "infra-seaweedfs": ("kernel/services/infra-seaweedfs/manifests/values.yaml", "resources.requests"),
+    "gateway-edge": ("kernel/manifests/gateway/chart/values.yaml", "envoy.resources.edge.requests"),
+    "gateway-inside": ("kernel/manifests/gateway/chart/values.yaml", "envoy.resources.inside.requests"),
+    "gateway-outgoing": ("kernel/manifests/gateway/chart/values.yaml", "envoy.resources.outgoing.requests"),
 }
 for component, (path, key) in own.items():
     node = yaml.safe_load(open(f"{sys.argv[2]}/{path}"))
@@ -168,5 +175,24 @@ check "appsets chart: the requests it falls back on are the table's small row" '
 out="$(appsets -f "${TMP}/large.yaml" | grep -A4 "requests: keycloakx\|requests: openfga" | grep "cpu:\|memory:\|memoryLimit:" | awk '{print $2}' | tr '\n' ' ')"
 check "appsets chart: Keycloak and OpenFGA are rendered with the row's requests and memory limit" \
     "[[ \"\${out}\" == \"'1' '3Gi' '4Gi' '1' '512Mi' '2Gi' \" ]]" "${out}"
+
+# The stores of the data plane take their requests from the same row.
+out="$(appsets -f "${TMP}/large.yaml" | grep -A4 "app: tenant-postgres\|app: infra-cache" | grep "cpu:\|memory:" | awk '{print $2}' | tr '\n' ' ')"
+check "appsets chart: the stores are rendered with the row's requests" \
+    "[[ \"\${out}\" == \"'2' '8Gi' '250m' '128Mi' \" ]]" "${out}"
+check "store charts: a request passed as a parameter is the one the server is installed with" \
+    '[[ "$(helm template x "${REPO}/kernel/services/infra-cache/manifests" --set-string resources.requests.memory=64Mi | grep -A2 "requests:" | grep -c "memory: \"64Mi\"")" == "1" ]]'
+
+# --- A-04, A-05 --------------------------------------------------------------
+# shellcheck disable=SC1090
+source <(sed -n '/^_a04_size_args()/,/^}/p' "${REPO}/scripts/steps/A-04-crossplane.sh")
+# shellcheck disable=SC1090
+source <(sed -n '/^gentian_gateway_size_args()/,/^}/p' "${REPO}/scripts/lib/certs.sh")
+out="$(CLUSTER_SIZE=medium _a04_size_args | paste -sd' ' -)"
+check "A-04: Crossplane's requests and memory limit, and its RBAC manager's requests, are the row's" \
+    '[[ "${out}" == "--set-string resourcesCrossplane.requests.cpu=250m --set-string resourcesCrossplane.requests.memory=1Gi --set-string resourcesCrossplane.limits.memory=2Gi --set-string resourcesRBACManager.requests.cpu=50m --set-string resourcesRBACManager.requests.memory=96Mi" ]]' "${out}"
+out="$(CLUSTER_SIZE=medium gentian_gateway_size_args | paste -sd' ' - | grep -o 'envoy[^ ]*' | paste -sd' ' -)"
+check "A-05: each fleet of proxies is rendered with the row's requests" \
+    '[[ "${out}" == "envoy.resources.edge.requests.cpu=250m envoy.resources.edge.requests.memory=384Mi envoy.resources.inside.requests.cpu=100m envoy.resources.inside.requests.memory=192Mi envoy.resources.outgoing.requests.cpu=100m envoy.resources.outgoing.requests.memory=192Mi" ]]' "${out}"
 
 finish

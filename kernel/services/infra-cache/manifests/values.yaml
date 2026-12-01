@@ -26,3 +26,11 @@ networkPolicy:
   ports:
     # The port apps are handed (provisioner.CachePort).
     cache: 6379
+
+# What the server asks the scheduler to set aside. The figures are those of
+# size small; a cluster's own come as parameters from the row of
+# kernel/sizes.yaml its size names.
+resources:
+  requests:
+    cpu: 100m
+    memory: 32Mi

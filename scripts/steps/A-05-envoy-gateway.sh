@@ -15,6 +15,18 @@
 # and it has to exist before the operator creates one: a Service's address is
 # honored at creation only.
 
+# _a05_sizes_current -- each fleet's EnvoyProxy carries the requests of the
+# cluster's size (kernel/sizes.yaml), so a claim whose size changed re-runs
+# the step.
+_a05_sizes_current() {
+    local fleet want
+    for fleet in edge inside outgoing; do
+        want="$(gentian_size "gateway-${fleet}" cpu) $(gentian_size "gateway-${fleet}" memory)" || return 1
+        [[ "$(kubectl get envoyproxy "gentian-${fleet}" -n "$(ns_kernel edge)" \
+            -o jsonpath='{.spec.provider.kubernetes.envoyDeployment.container.resources.requests.cpu} {.spec.provider.kubernetes.envoyDeployment.container.resources.requests.memory}' 2>/dev/null)" == "${want}" ]] || return 1
+    done
+}
+
 check() {
     helm_pinned_ok envoy-gateway envoy-gateway edge &&
         kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1 &&
@@ -33,6 +45,8 @@ check() {
         # The session filter ahead of the bouncer, which is what the operator's
         # policies and the bouncer assume.
         edge_filter_order_ok &&
+        # The proxies' requests are those of the cluster's size.
+        _a05_sizes_current &&
         [[ -n "$(kubectl get gatewayclass "${GENTIAN_GATEWAY_CLASS_NAME:-gentian-envoy}" -o jsonpath='{.spec.parametersRef.name}' 2>/dev/null)" ]]
 }
 

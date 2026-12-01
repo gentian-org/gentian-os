@@ -182,6 +182,18 @@ gentian_dns_credential_present() {
 # gentian_platforms_values — the table both charts are rendered against.
 gentian_platforms_values() { echo "${SCRIPT_DIR}/kernel/platforms.yaml"; }
 
+# gentian_gateway_size_args — what each fleet of proxies requests at the
+# cluster's size (kernel/sizes.yaml), as helm arguments for the gateway
+# chart, one per line.
+gentian_gateway_size_args() {
+    local fleet cpu memory
+    for fleet in edge inside outgoing; do
+        cpu="$(gentian_size "gateway-${fleet}" cpu)" && memory="$(gentian_size "gateway-${fleet}" memory)" || return 1
+        printf '%s\n' --set-string "envoy.resources.${fleet}.requests.cpu=${cpu}" \
+            --set-string "envoy.resources.${fleet}.requests.memory=${memory}"
+    done
+}
+
 # gentian_set_args_from_pairs <prefix> <k=v,k=v> — helm --set-string arguments
 # from the flattened maps the claim reader produces.
 #
@@ -459,6 +471,10 @@ apply_edge_envoyproxy() {
     local svc_type=ClusterIP
     [[ "${NETWORK_MODE:-tunnel}" == "static-ip" ]] && svc_type=LoadBalancer
 
+    local sizes=() size_arg
+    while IFS= read -r size_arg; do sizes+=("${size_arg}"); done < <(gentian_gateway_size_args) || true
+    ((${#sizes[@]} == 12)) || { error "Gateway: no requests for the proxies at this cluster's size."; return 1; }
+
     if [[ "${svc_type}" == "ClusterIP" ]]; then
         info "Edge data plane: ClusterIP (NETWORK_MODE=${NETWORK_MODE:-tunnel}; the tunnel dials out)."
         helm template gentian-edge "${SCRIPT_DIR}/kernel/manifests/gateway/chart" \
@@ -466,6 +482,7 @@ apply_edge_envoyproxy() {
             --set "namespace=${ns}" \
             --set-string "controllerName=${GENTIAN_GATEWAY_CONTROLLER_NAME}" \
             --set-string "envoy.serviceType=ClusterIP" \
+            "${sizes[@]}" \
             | kubectl apply -f -
         kubectl apply -f "${SCRIPT_DIR}/kernel/manifests/gateway/gatewayclass.yaml"
         kubectl patch gatewayclass "${gw_class}" --type=merge -p \
@@ -530,6 +547,7 @@ apply_edge_envoyproxy() {
         --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
         --set-string "addressRef=${EDGE_ADDRESS_REF:-}" \
         --set-string "envoy.serviceType=LoadBalancer" \
+        "${sizes[@]}" \
         "${extra[@]+"${extra[@]}"}" \
         | kubectl apply -f -
 

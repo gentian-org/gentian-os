@@ -124,6 +124,14 @@ case "${verb}" in
                 [[ "${jsonpath}" == *serviceAccountName* ]] && printf 'crossplane-provider-vault'
                 exit 0 ;;
             deployment)
+                # What Crossplane's two Deployments request, at size small.
+                if [[ "${jsonpath}" == *requests* ]]; then
+                    case "${name}" in
+                        crossplane) printf '640Mi 1Gi' ;;
+                        crossplane-rbac-manager) printf '64Mi' ;;
+                    esac
+                    exit 0
+                fi
                 grep -qxF "deployment/${name}" "${STATE}/objects" 2>/dev/null && printf '1'
                 exit 0 ;;
             # The cluster's CA, and the tenant-apps kubeconfig as last

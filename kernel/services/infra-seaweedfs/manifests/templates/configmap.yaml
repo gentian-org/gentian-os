@@ -223,5 +223,5 @@ data:
           # killed for memory part-way through a tenant's import.
           memory: 4Gi
         requests:
-          cpu: 250m
-          memory: 256Mi
+          cpu: {{ .Values.resources.requests.cpu | quote }}
+          memory: {{ .Values.resources.requests.memory | quote }}

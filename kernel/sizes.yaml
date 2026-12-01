@@ -25,6 +25,15 @@ cluster:
     openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
     kernel-postgres: {cpu: 50m, memory: 320Mi}
     openbao: {cpu: 200m, memory: 896Mi}
+    crossplane: {cpu: 100m, memory: 640Mi, memoryLimit: 1Gi}
+    crossplane-rbac-manager: {cpu: 50m, memory: 64Mi}
+    gateway-edge: {cpu: 100m, memory: 256Mi}
+    gateway-inside: {cpu: 50m, memory: 128Mi}
+    gateway-outgoing: {cpu: 50m, memory: 128Mi}
+    tenant-postgres: {cpu: 100m, memory: 512Mi}
+    infra-mariadb: {cpu: 100m, memory: 192Mi}
+    infra-cache: {cpu: 100m, memory: 32Mi}
+    infra-seaweedfs: {cpu: 250m, memory: 256Mi}
   medium:
     argocd-application-controller: {cpu: 500m, memory: 1536Mi}
     argocd-repo-server: {cpu: 100m, memory: 384Mi}
@@ -36,6 +45,15 @@ cluster:
     openfga: {cpu: 500m, memory: 256Mi, memoryLimit: 1Gi}
     kernel-postgres: {cpu: 200m, memory: 768Mi}
     openbao: {cpu: 300m, memory: 1280Mi}
+    crossplane: {cpu: 250m, memory: 1Gi, memoryLimit: 2Gi}
+    crossplane-rbac-manager: {cpu: 50m, memory: 96Mi}
+    gateway-edge: {cpu: 250m, memory: 384Mi}
+    gateway-inside: {cpu: 100m, memory: 192Mi}
+    gateway-outgoing: {cpu: 100m, memory: 192Mi}
+    tenant-postgres: {cpu: 500m, memory: 2Gi}
+    infra-mariadb: {cpu: 250m, memory: 512Mi}
+    infra-cache: {cpu: 100m, memory: 64Mi}
+    infra-seaweedfs: {cpu: 500m, memory: 512Mi}
   large:
     argocd-application-controller: {cpu: "1", memory: 3Gi}
     argocd-repo-server: {cpu: 200m, memory: 512Mi}
@@ -47,3 +65,13 @@ cluster:
     openfga: {cpu: "1", memory: 512Mi, memoryLimit: 2Gi}
     kernel-postgres: {cpu: 500m, memory: 2Gi}
     openbao: {cpu: 500m, memory: 2Gi}
+    crossplane: {cpu: 500m, memory: 2Gi, memoryLimit: 4Gi}
+    crossplane-rbac-manager: {cpu: 100m, memory: 128Mi}
+    gateway-edge: {cpu: 500m, memory: 768Mi}
+    gateway-inside: {cpu: 250m, memory: 384Mi}
+    gateway-outgoing: {cpu: 250m, memory: 384Mi}
+    tenant-postgres: {cpu: "2", memory: 8Gi}
+    infra-mariadb: {cpu: 500m, memory: 1Gi}
+    infra-cache: {cpu: 250m, memory: 128Mi}
+    infra-seaweedfs: {cpu: "1", memory: 1Gi}
+
