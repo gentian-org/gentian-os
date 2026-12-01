@@ -164,6 +164,14 @@ func (r *TenantRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 				restore.Spec.ConfirmTenant, tenantName))
 	}
 
+	// A tenant that sleeps admits no pod, and a restore starts the apps it
+	// restores. Refused before anything is touched; one that has begun is
+	// not, and the tenant does not fall asleep while it runs (hibernation.go).
+	if restore.Status.StartedAt == nil && (tenant.Asleep(time.Now()) || sleeps(tenant)) {
+		return r.fail(ctx, restore, reasonTenantAsleep,
+			fmt.Sprintf("tenant %q is asleep and nothing is restored into it; wake it first", tenantName))
+	}
+
 	if busy, holder, err := r.tenantBusy(ctx, restore); err != nil {
 		return ctrl.Result{}, err
 	} else if busy {

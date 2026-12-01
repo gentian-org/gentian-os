@@ -461,8 +461,8 @@ marks each piece:
 
 The state the window opened in comes from the last event before it. What a
 slept-through interval costs is the biller's decision; the platform reports
-it and prices nothing. `kubectl gentian resources report` prints the
-intervals without this mark; it is in the answer of the route.
+it and prices nothing. `kubectl gentian resources report` prints it in the
+column HIBERNATED.
 
 ---
 

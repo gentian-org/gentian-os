@@ -157,8 +157,9 @@ because it touches none of the tenant's data: no store is copied, emptied or
 destroyed, only the tenant's pods stop
 ([multi-tenancy.md §1.1](multi-tenancy.md#11-a-hibernated-tenant)). What it
 changes for the acts is their timing: a hibernated tenant is not exported
-(the export ends as `Skipped`), and a tenant is not hibernated while an
-export or a restore of it runs.
+(the export ends as `Skipped`) and not restored into (the restore is
+refused), and a tenant is not hibernated while an export or a restore of it
+runs.
 
 **Removing a person** is not one of the eight acts, and it is the one moment
 a single mailbox is decided about. Whoever removes the person chooses:
