@@ -2068,6 +2068,7 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signUp.expiry` | object |  | `Expiry` removes, every night, the accounts people made on the registration page: the tenant is a demo whose visitors come for a day. |
 | `spec.signUp.expiry.at` | string |  | `At` is the time of day, HH:MM on a 24-hour clock, in the tenant's time zone (spec.organization.timeZone; UTC when it names none). |
 | `spec.signUp.home` | string |  | `Home` is where the people of such a tenant are sent instead of its desktop: the page of the app they made their account for, e.g. a website's account page. |
+| `spec.signUp.passwordByLink` | boolean |  | `PasswordByLink` asks for the address alone on the registration page: no password field. |
 | `spec.signUp.positions` | []string |  | `Positions` are the positions of this tenant an account is given when the person made it themself on the registration page: user, all-apps or a name of… |
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |

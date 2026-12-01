@@ -1276,6 +1276,9 @@ func (r *TenantReconciler) buildXTenant(ctx context.Context, tenant *gentianov1a
 			signUp["consents"] = string(raw)
 			signUp["consentIds"] = ids
 		}
+		if tenant.Spec.SignUp.PasswordByLink {
+			signUp["passwordByLink"] = true
+		}
 		spec["signUp"] = signUp
 	}
 	// The same: only where there is one, so a tenant without composes as it

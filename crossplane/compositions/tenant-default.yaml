@@ -157,6 +157,7 @@ spec:
             {{- $signUp := dig "signUp" "enabled" false $spec }}
             {{- $consents := dig "signUp" "consents" "" $spec }}
             {{- $consentIds := dig "signUp" "consentIds" list $spec }}
+            {{- $passwordByLink := dig "signUp" "passwordByLink" false $spec }}
             {{- $provList  := dig "provisioningJobs" list $extraRes }}
             {{- $provCM    := ternary (index $provList 0) dict (gt (len $provList) 0) }}
             {{- $jobsJSON  := dig "data" "jobs.json" "[]" $provCM }}
@@ -3925,9 +3926,10 @@ spec:
               providerConfigRef:
                 name: keycloak
             {{- /* The form's steps in order: the account's fields, the
-                 password, the tenant's consents when it names any, then the
-                 check. */}}
-            {{- $steps := list "registration-user-creation" "registration-password-action" }}
+                 password -- or, with passwordByLink, the step that has the
+                 confirmation link set it -- the tenant's consents when it
+                 names any, then the check. */}}
+            {{- $steps := list "registration-user-creation" (ternary "gentian-password-by-link" "registration-password-action" $passwordByLink) }}
             {{- if $consents }}{{ $steps = append $steps "gentian-consents" }}{{ end }}
             {{- $steps = append $steps "gentian-pow-captcha" }}
             {{- range $i, $auth := $steps }}
@@ -3939,9 +3941,10 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-exec-{{ $auth }}
               name: {{ $tenant }}-registration-exec-{{ $auth }}
             spec:
-              {{- /* A step that is there only while the tenant asks for it is
-                   deleted with the ask, or the realm keeps it in the form. */}}
-              deletionPolicy: {{ ternary "Delete" "Orphan" (eq $auth "gentian-consents") }}
+              {{- /* A step that is there only under a setting -- the
+                   consents, and either password step -- is deleted when the
+                   setting changes, or the realm keeps it in the form. */}}
+              deletionPolicy: {{ ternary "Delete" "Orphan" (has $auth (list "gentian-consents" "gentian-password-by-link" "registration-password-action")) }}
               forProvider:
                 realmId: {{ $realm }}
                 parentFlowAlias: gentian-registration-form
@@ -3985,6 +3988,29 @@ spec:
                 registrationFlow: gentian-registration
               providerConfigRef:
                 name: keycloak
+            {{- if $passwordByLink }}
+            {{- /* The last of the link's steps: the flow ends signed in, not
+                 on Keycloak's "account updated" page. Given only to accounts
+                 made by gentian-password-by-link, after every other action. */}}
+            ---
+            apiVersion: realm.keycloak.crossplane.io/v1alpha1
+            kind: RequiredAction
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-required-action-gentian-sign-in-after-link
+              name: {{ $tenant }}-required-action-gentian-sign-in-after-link
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-sign-in-after-link
+                name: "Signed in after the sign-up link"
+                enabled: true
+                defaultAction: false
+                priority: 1000
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
             {{- end }}{{- /* $signUp */}}
 
             {{- /* ── the tenant realm, observed ──────────────────────────────

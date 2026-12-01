@@ -155,6 +155,20 @@ What sign-up changes, and only in that tenant's realm:
   profile for administrators alone. A changed wording is a new version:
   accounts keep the one they agreed to. The platform carries no text of its
   own.
+- **It may ask for the address alone** (`spec.signUp.passwordByLink`).
+  The form then has no password field: Keycloak's password step is left out
+  of the flow and the platform's `gentian-password-by-link` takes its place,
+  which gives the new account *update password* and
+  `gentian-sign-in-after-link` beside *verify email*. The realm's one mail
+  leads through all three: the link confirms the address, asks for a
+  password, and ends signed in at the application the person registered
+  from -- also in another browser than the form's, where Keycloak would
+  otherwise stop on its "account updated" page with nobody signed in.
+  `gentian-sign-in-after-link` is that difference: ordered after every
+  other action and given to no other account, it takes off the action
+  token's mark to end after the actions. A second use of the link signs
+  nobody in. The form still tells an address that has an account apart
+  from a new one, as Keycloak's registration does.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https
   address such as a website's account page). The tenant's bare domain then
   redirects there rather than to the desktop, and the bouncer answers a
