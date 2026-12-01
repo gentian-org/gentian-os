@@ -18,6 +18,8 @@ spec:
     path: kernel/data/kernel-postgres
     helm:
       parameters:
+      {{- /* The server's requests at the cluster's size. */}}
+      {{- include "sizeParameters" (list . "kernel-postgres" "resources.requests") | nindent 6 }}
       - name: storageClass
         value: {{ .Values.storageClass | quote }}
       {{- /* The NetworkPolicy on the server's pods: the same switch as the

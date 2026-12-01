@@ -70,9 +70,10 @@ unset) says how much the components every tenant shares ask the scheduler to
 set aside. Each reads its requests from the row of
 [`kernel/sizes.yaml`](https://github.com/gentian-org/gentian-os/blob/develop/kernel/sizes.yaml)
 the size names, so moving a cluster to another size is that one word. It
-covers Argo CD and the Crossplane providers. The installer reads it (steps
-A-06 and B-05): after changing it, run those steps, and each component it
-resizes restarts once. `small` is measured on a three-node cluster with a
+covers Argo CD, the Crossplane providers, Keycloak, OpenFGA, the kernel's
+PostgreSQL and the vault. The installer reads it (steps A-06, B-01 and B-05):
+after changing it, run those steps, and each component it resizes restarts
+once; the vault takes its new requests when its pod is next restarted. `small` is measured on a three-node cluster with a
 handful of tenants; `medium` and `large` are estimates.
 
 ## 3. The platform

@@ -36,6 +36,12 @@ networkMode: tunnel
 # Filled by the installer from kernel/namespaces.yaml. Never set by hand.
 namespaces: {}
 
+# What each component requests at the cluster's size: the row of
+# kernel/sizes.yaml the Cluster claim's spec.size names, which B-01 passes in.
+# A component that is not here keeps the requests of its own chart, which are
+# those of size small.
+sizes: {}
+
 # versions.yaml, which B-01 passes in whole. Never set by hand; the empty
 # entries are the components the templates read.
 versions:
