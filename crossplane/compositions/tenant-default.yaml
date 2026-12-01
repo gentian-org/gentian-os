@@ -1467,10 +1467,17 @@ spec:
                  what. Into the access token only; the scope's name in it
                  stays this one. The config is every key Keycloak writes back
                  for these mapper types, so the provider does not update them
-                 forever. */}}
+                 forever.
+
+                 The address is the username, as in every other token of the
+                 realm (the built-in email mapper is pointed at it): the
+                 username is the person's address here and their mailbox,
+                 and only an administrator sets it. The account's e-mail
+                 field is the recovery address, which the person changes
+                 themselves and nothing confirms, so it names nobody. */}}
             {{- range $m := (list
                   (dict "name" "roles" "type" "gentian-app-roles" "config" (dict "claim.name" "gentian_app_roles" "gentian.tenant" $tenant "gentian.app" $p))
-                  (dict "name" "email" "type" "oidc-usermodel-attribute-mapper" "config" (dict "claim.name" "email" "user.attribute" "email" "jsonType.label" "String"))
+                  (dict "name" "email" "type" "oidc-usermodel-attribute-mapper" "config" (dict "claim.name" "email" "user.attribute" "username" "jsonType.label" "String"))
                   (dict "name" "full name" "type" "oidc-full-name-mapper" "config" (dict))) }}
             ---
             apiVersion: client.keycloak.crossplane.io/v1alpha1
