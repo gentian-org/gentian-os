@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"time"
 
@@ -75,6 +76,73 @@ func signUpRecordNamespace() string {
 type signUpEntry struct {
 	// At is when the account was made.
 	At time.Time `json:"at"`
+	// ConfirmedAt is when the person confirmed the address; set only for a
+	// tenant that names a component to tell (spec.signUp.notify), with
+	// what that component is told.
+	ConfirmedAt *time.Time `json:"confirmedAt,omitempty"`
+	// Email and Consents are what the component is told: the confirmed
+	// address, and gentianConsent.<id> as the account recorded it.
+	Email    string            `json:"email,omitempty"`
+	Consents map[string]string `json:"consents,omitempty"`
+	// Delivered is true once the component answered.
+	Delivered bool `json:"delivered,omitempty"`
+	// Removed is true once the account is gone while the component has
+	// not answered yet: the entry stays until it does, and then goes.
+	Removed bool `json:"removed,omitempty"`
+}
+
+// pending reports whether the component is still to be told.
+func (e signUpEntry) pending() bool { return e.ConfirmedAt != nil && e.Email != "" && !e.Delivered }
+
+// readSignUpEntry reads one entry; an entry written before these fields
+// existed reads as made, not confirmed.
+func readSignUpEntry(raw []byte) signUpEntry {
+	var e signUpEntry
+	_ = json.Unmarshal(raw, &e)
+	return e
+}
+
+// writeSignUpEntry replaces one entry of the record.
+func writeSignUpEntry(ctx context.Context, c client.Client, secret *corev1.Secret, sub string, e signUpEntry) error {
+	value, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	return patchSignUpRecord(ctx, c, secret, map[string]any{sub: value})
+}
+
+// signUpRecord reads a tenant's record, or nil when it has none.
+func signUpRecord(ctx context.Context, c client.Client, tenant string) (*corev1.Secret, error) {
+	secret := &corev1.Secret{}
+	key := types.NamespacedName{Name: signUpRecordName(tenant), Namespace: signUpRecordNamespace()}
+	if err := c.Get(ctx, key, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return secret, nil
+}
+
+// retireSignUps takes removed accounts out of the record: an entry whose
+// component is still to be told stays, marked removed, until it is.
+func retireSignUps(ctx context.Context, c client.Client, secret *corev1.Secret, subs []string) error {
+	var forget []string
+	for _, sub := range subs {
+		e := readSignUpEntry(secret.Data[sub])
+		if !e.pending() {
+			forget = append(forget, sub)
+			continue
+		}
+		if e.Removed {
+			continue
+		}
+		e.Removed = true
+		if err := writeSignUpEntry(ctx, c, secret, sub, e); err != nil {
+			return err
+		}
+	}
+	return forgetSignUps(ctx, c, secret, forget)
 }
 
 // recordSignUp notes that sub made an account in tenant on the
@@ -147,6 +215,9 @@ type SignUpExpiry struct {
 	Accounts func(ctx context.Context) (signUpAccounts, error)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// HTTP posts confirmed sign-ups to components; nil is the default
+	// client.
+	HTTP *http.Client
 }
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable: one
@@ -185,7 +256,17 @@ func (e *SignUpExpiry) Pass(ctx context.Context) error {
 	var errs []error
 	for i := range tenants.Items {
 		tenant := &tenants.Items[i]
-		if tenant.DeletionTimestamp != nil || !tenant.SignUpExpires() {
+		if tenant.DeletionTimestamp != nil {
+			continue
+		}
+		// Told before removed: a sign-up confirmed today reaches its
+		// component even when tonight's run removes the account.
+		if tenant.SignUpNotifies() != "" {
+			if err := e.deliver(ctx, tenant); err != nil {
+				errs = append(errs, fmt.Errorf("tenant %s: tell %s: %w", tenant.Name, tenant.SignUpNotifies(), err))
+			}
+		}
+		if !tenant.SignUpExpires() {
 			continue
 		}
 		if err := e.tenant(ctx, tenant); err != nil {
@@ -230,16 +311,15 @@ func (e *SignUpExpiry) done(ctx context.Context, tenant *gentianov1alpha1.Tenant
 
 // remove removes the accounts in the tenant's record, and answers how many.
 func (e *SignUpExpiry) remove(ctx context.Context, tenant *gentianov1alpha1.Tenant) (int, error) {
-	secret := &corev1.Secret{}
-	key := types.NamespacedName{Name: signUpRecordName(tenant.Name), Namespace: signUpRecordNamespace()}
-	if err := e.Client.Get(ctx, key, secret); err != nil {
-		if apierrors.IsNotFound(err) {
-			return 0, nil
-		}
+	secret, err := signUpRecord(ctx, e.Client, tenant.Name)
+	if err != nil || secret == nil {
 		return 0, err
 	}
 	subs := make([]string, 0, len(secret.Data))
-	for sub := range secret.Data {
+	for sub, raw := range secret.Data {
+		if readSignUpEntry(raw).Removed {
+			continue // gone already; kept only until its component is told
+		}
 		subs = append(subs, sub)
 	}
 	sort.Strings(subs)
@@ -259,7 +339,10 @@ func (e *SignUpExpiry) remove(ctx context.Context, tenant *gentianov1alpha1.Tena
 	defer func() {
 		// What was done is written down even when the run stops halfway:
 		// the next run starts from what is left.
-		if err := forgetSignUps(ctx, e.Client, secret, append(gone, kept...)); err != nil {
+		if err := forgetSignUps(ctx, e.Client, secret, kept); err != nil {
+			log.FromContext(ctx).Error(err, "forget kept sign-ups", "tenant", tenant.Name)
+		}
+		if err := retireSignUps(ctx, e.Client, secret, gone); err != nil {
 			log.FromContext(ctx).Error(err, "forget removed sign-ups", "tenant", tenant.Name)
 		}
 	}()

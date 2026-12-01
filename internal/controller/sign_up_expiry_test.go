@@ -52,7 +52,7 @@ func demoTenant(at string) *gentianov1alpha1.Tenant {
 	return t
 }
 
-func signUpRecord(t *testing.T, c client.Client, tenant string) map[string][]byte {
+func signUpsOf(t *testing.T, c client.Client, tenant string) map[string][]byte {
 	t.Helper()
 	s := &corev1.Secret{}
 	err := c.Get(context.Background(), types.NamespacedName{Name: signUpRecordName(tenant), Namespace: signUpRecordNamespace()}, s)
@@ -98,13 +98,13 @@ func TestARegistrationIsRecordedAndARemovalForgotten(t *testing.T) {
 	if err := a.PersonRegistered(ctx, "demo", "u-2"); err != nil {
 		t.Fatal(err)
 	}
-	if got := signUpRecord(t, a.Client, "demo"); len(got) != 2 || got["u-1"] == nil || got["u-2"] == nil {
+	if got := signUpsOf(t, a.Client, "demo"); len(got) != 2 || got["u-1"] == nil || got["u-2"] == nil {
 		t.Fatalf("record = %v, want u-1 and u-2", got)
 	}
 	if err := a.PersonRemoved(ctx, "demo", "u-1"); err != nil {
 		t.Fatal(err)
 	}
-	if got := signUpRecord(t, a.Client, "demo"); len(got) != 1 || got["u-2"] == nil {
+	if got := signUpsOf(t, a.Client, "demo"); len(got) != 1 || got["u-2"] == nil {
 		t.Fatalf("record after removal = %v, want u-2 alone", got)
 	}
 }
@@ -157,7 +157,7 @@ func TestTheNightlyRunRemovesTheRecordedAccounts(t *testing.T) {
 	if !slices.Equal(accounts.deleted, want) || !slices.Equal(departed.removed, want) {
 		t.Fatalf("deleted %v, departures told %v; want %v", accounts.deleted, departed.removed, want)
 	}
-	if got := signUpRecord(t, c, "demo"); len(got) != 0 {
+	if got := signUpsOf(t, c, "demo"); len(got) != 0 {
 		t.Errorf("record after the run = %v, want empty", got)
 	}
 	got := &gentianov1alpha1.Tenant{}

@@ -60,6 +60,12 @@ class WireFormatTest {
     }
 
     @Test
+    void anAnsweredMailIsAConfirmation() {
+        String json = Payload.userConfirmed("shop", "u-1");
+        assertTrue(json.endsWith(",\"realm\":\"shop\",\"type\":\"user.confirmed\",\"user\":\"u-1\"}"), json);
+    }
+
+    @Test
     void onlyAnAccountThePersonMadeIsARegistration() {
         assertTrue(DirectorEventListenerProvider.madeThemself(java.util.Map.of("register_method", "form")));
         assertTrue(DirectorEventListenerProvider.madeThemself(null));
