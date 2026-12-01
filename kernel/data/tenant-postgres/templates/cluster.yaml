@@ -33,6 +33,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   instances: {{ .Values.instances }}
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
   # The operator's provisioning Jobs connect as the superuser to create a role
   # per app. Without this CNPG creates no superuser password at all.
   enableSuperuserAccess: true
