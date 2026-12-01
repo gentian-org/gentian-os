@@ -546,6 +546,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].kernelRequirements.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `spec.extensions[].kernelRequirements.runs.own[].resources.cpu` | int-or-string |  |  |
 | `spec.extensions[].kernelRequirements.runs.own[].resources.memory` | int-or-string |  |  |
+| `spec.extensions[].kernelRequirements.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `spec.extensions[].kernelRequirements.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `spec.extensions[].kernelRequirements.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `spec.extensions[].kernelRequirements.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `spec.extensions[].kernelRequirements.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `spec.extensions[].kernelRequirements.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `spec.extensions[].kernelRequirements.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -861,6 +865,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.services.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `spec.requires.services.runs.own[].resources.cpu` | int-or-string |  |  |
 | `spec.requires.services.runs.own[].resources.memory` | int-or-string |  |  |
+| `spec.requires.services.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `spec.requires.services.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `spec.requires.services.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `spec.requires.services.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `spec.requires.services.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `spec.requires.services.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `spec.requires.services.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -1461,6 +1469,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].kernelRequirements.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `status.profileSpec.extensions[].kernelRequirements.runs.own[].resources.cpu` | int-or-string |  |  |
 | `status.profileSpec.extensions[].kernelRequirements.runs.own[].resources.memory` | int-or-string |  |  |
+| `status.profileSpec.extensions[].kernelRequirements.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `status.profileSpec.extensions[].kernelRequirements.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `status.profileSpec.extensions[].kernelRequirements.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `status.profileSpec.extensions[].kernelRequirements.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `status.profileSpec.extensions[].kernelRequirements.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -1776,6 +1788,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.services.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `status.profileSpec.requires.services.runs.own[].resources.cpu` | int-or-string |  |  |
 | `status.profileSpec.requires.services.runs.own[].resources.memory` | int-or-string |  |  |
+| `status.profileSpec.requires.services.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `status.profileSpec.requires.services.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `status.profileSpec.requires.services.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `status.profileSpec.requires.services.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `status.profileSpec.requires.services.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `status.profileSpec.requires.services.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `status.profileSpec.requires.services.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -2064,6 +2080,8 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signUp.expiry` | object |  | `Expiry` removes, every night, the accounts people made on the registration page: the tenant is a demo whose visitors come for a day. |
 | `spec.signUp.expiry.at` | string |  | `At` is the time of day, HH:MM on a 24-hour clock, in the tenant's time zone (spec.organization.timeZone; UTC when it names none). |
 | `spec.signUp.home` | string |  | `Home` is where the people of such a tenant are sent instead of its desktop: the page of the app they made their account for, e.g. a website's account page. |
+| `spec.signUp.notify` | object |  | `Notify` names a component of this tenant that is told of every account whose address was confirmed: the address, the account and the consents it recorded… |
+| `spec.signUp.notify.component` | string | yes | `Component` is the component's name in the tenant. |
 | `spec.signUp.positions` | []string |  | `Positions` are the positions of this tenant an account is given when the person made it themself on the registration page: user, all-apps or a name of… |
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |

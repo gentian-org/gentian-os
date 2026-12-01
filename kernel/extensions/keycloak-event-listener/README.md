@@ -16,6 +16,7 @@ beyond what a realm is entitled to say about its own people.
 |---|---|
 | user: `LOGIN`, `IDENTITY_PROVIDER_FIRST_LOGIN` through an identity provider | `user.entered`: the provider, and the person's id there (`providerUser`) when the realm holds the link |
 | user: `REGISTER` on the registration page (not through a provider) | `user.registered` |
+| user: `VERIFY_EMAIL`, the realm's mail answered | `user.confirmed` |
 | model: user removed | `user.deleted` |
 
 Statements are sent after the transaction commits, from one background
@@ -29,6 +30,7 @@ X-Gentian-Signature: keyid=<key-id>,t=<unix seconds>,sig=<base64 Ed25519 over "<
 
 {"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.entered","user":"<user id>","provider":"tenant-team","providerUser":"<id at the provider>"}
 {"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.registered","user":"<user id>"}
+{"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.confirmed","user":"<user id>"}
 {"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.deleted","user":"<user id>"}
 ```
 

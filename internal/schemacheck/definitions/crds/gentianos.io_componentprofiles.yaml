@@ -2389,6 +2389,35 @@ spec:
                           required:
                           - callback
                           type: object
+                        signUps:
+                          description: |-
+                            SignUps declares that the component takes the confirmed sign-ups of
+                            its tenant, when the tenant names it (spec.signUp.notify). See
+                            SignUpsRequirement.
+                          properties:
+                            path:
+                              description: Path is where the sign-ups are posted.
+                                Empty means /.
+                              maxLength: 253
+                              pattern: ^(/[A-Za-z0-9._~-]+)*$
+                              type: string
+                            port:
+                              description: Port is the Service's port.
+                              format: int32
+                              maximum: 65535
+                              minimum: 1
+                              type: integer
+                            service:
+                              description: Service is the name of the Service, in
+                                the component's namespace.
+                              maxLength: 63
+                              minLength: 1
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                          required:
+                          - port
+                          - service
+                          type: object
                         storage:
                           description: Storage specifies object storage (S3) and/or
                             filesystem (WebDAV) requirements.
@@ -5095,6 +5124,35 @@ spec:
                             x-kubernetes-list-type: map
                         required:
                         - callback
+                        type: object
+                      signUps:
+                        description: |-
+                          SignUps declares that the component takes the confirmed sign-ups of
+                          its tenant, when the tenant names it (spec.signUp.notify). See
+                          SignUpsRequirement.
+                        properties:
+                          path:
+                            description: Path is where the sign-ups are posted. Empty
+                              means /.
+                            maxLength: 253
+                            pattern: ^(/[A-Za-z0-9._~-]+)*$
+                            type: string
+                          port:
+                            description: Port is the Service's port.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                          service:
+                            description: Service is the name of the Service, in the
+                              component's namespace.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                        required:
+                        - port
+                        - service
                         type: object
                       storage:
                         description: Storage specifies object storage (S3) and/or

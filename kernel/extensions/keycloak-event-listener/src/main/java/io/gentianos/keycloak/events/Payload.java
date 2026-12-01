@@ -31,6 +31,10 @@ final class Payload {
         return head("user.registered", realm).append(",\"user\":").append(quote(user)).append('}').toString();
     }
 
+    static String userConfirmed(String realm, String user) {
+        return head("user.confirmed", realm).append(",\"user\":").append(quote(user)).append('}').toString();
+    }
+
     static String userDeleted(String realm, String user) {
         return head("user.deleted", realm).append(",\"user\":").append(quote(user)).append('}').toString();
     }

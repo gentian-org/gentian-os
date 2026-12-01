@@ -143,6 +143,22 @@ What sign-up changes, and only in that tenant's realm:
   holders of User, which include those of All apps, in such a tenant, not
   its realm's accounts. Making such an account a person
   of the tenant is an administrator giving it a position, as for anybody.
+- **It may tell a component of every confirmed sign-up**
+  (`spec.signUp.notify.component`). The realm's listener states the
+  answered mail (`user.confirmed`); for an account in the tenant's record of
+  sign-ups, the operator reads the address and the recorded consents once
+  and keeps them on the account's entry. Once a minute, and before the
+  nightly removal, it posts each entry not yet delivered to the component,
+  as declared in its profile (`requires.services.signUps`: Service, port,
+  path), as JSON `{"id","tenant","account","email","confirmedAt",
+  "consents":[{"id","version","at"}]}` with the same `id` on every retry.
+  The request is signed: `X-Gentian-Signature: t=<unix>,sig=<hex
+  HMAC-SHA256 over "<t>.<body>">`, keyed with `SIGN_UPS_KEY` of the Secret
+  `sign-ups-<component>` in the tenant's namespace, which the operator
+  writes. A 2xx answer is a delivery; anything else is tried again a minute
+  later. An account removed before its component answered keeps its entry,
+  marked removed, until it does. A component whose profile does not declare
+  the calls is told nothing, and the tenant's events say why.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https
   address such as a website's account page). The tenant's bare domain then
   redirects there rather than to the desktop, and the bouncer answers a

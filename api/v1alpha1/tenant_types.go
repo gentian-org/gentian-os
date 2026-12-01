@@ -79,6 +79,23 @@ type TenantSignUp struct {
 	// worth keeping. Unset, accounts stay until somebody removes them.
 	// +optional
 	Expiry *TenantSignUpExpiry `json:"expiry,omitempty"`
+	// Notify names a component of this tenant that is told of every
+	// account whose address was confirmed: the address, the account and
+	// the consents it recorded, once, retried until the component answers.
+	// The component's profile declares it takes these calls
+	// (requires.services.signUps); one that does not is told nothing. Only
+	// with Enabled.
+	// +optional
+	Notify *TenantSignUpNotify `json:"notify,omitempty"`
+}
+
+// TenantSignUpNotify is the component told of confirmed sign-ups.
+type TenantSignUpNotify struct {
+	// Component is the component's name in the tenant.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Component string `json:"component"`
 }
 
 // TenantSignUpExpiry is when a tenant's signed-up accounts are removed.
@@ -374,6 +391,15 @@ func (t *Tenant) SignUpHome() string {
 // DefaultSignUpExpiryAt is when signed-up accounts are removed when the
 // tenant does not say.
 const DefaultSignUpExpiryAt = "03:00"
+
+// SignUpNotifies names the component told of confirmed sign-ups
+// (spec.signUp.notify), or "" for none.
+func (t *Tenant) SignUpNotifies() string {
+	if !t.SignUpEnabled() || t.Spec.SignUp.Notify == nil {
+		return ""
+	}
+	return t.Spec.SignUp.Notify.Component
+}
 
 // SignUpExpires reports whether the accounts people made on the
 // registration page are removed every night (spec.signUp.expiry).

@@ -75,6 +75,9 @@ type RealmArrivals struct {
 	// (TenantReconciler.RightsTaken): their sessions end, so no token
 	// carries what they no longer hold. Nil ends nothing.
 	RightsTaken func(ctx context.Context, tenant string, subjects []string) error
+	// Users is the realm, read for a confirmed sign-up's address and
+	// consents; nil loads the platform's admin client.
+	Users func(ctx context.Context) (signUpUsers, error)
 }
 
 // tenantsOfRealm are the tenants with that realm to themselves: the ones a
@@ -354,7 +357,8 @@ func (a *RealmArrivals) forgetSignUp(ctx context.Context, tenant, sub string) er
 	if _, ok := secret.Data[sub]; !ok {
 		return nil
 	}
-	if err := forgetSignUps(ctx, a.Client, secret, []string{sub}); err != nil {
+	// An entry whose component is still to be told stays until it is.
+	if err := retireSignUps(ctx, a.Client, secret, []string{sub}); err != nil {
 		return fmt.Errorf("forget the sign-up of a removed person in %s: %w", tenant, err)
 	}
 	return nil
