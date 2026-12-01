@@ -19,6 +19,7 @@ package gitops
 // real answer: unset means unset, and the console says so rather than showing
 // a value nothing will apply.
 var clusterSettingDefaults = map[string]string{
+<<<<<<< HEAD
 	"certificates.acmeEnv":                 "production",
 	"certificates.issuerMode":              "acme-dns01",
 	"llm.enabled":                          "false",
@@ -33,6 +34,21 @@ var clusterSettingDefaults = map[string]string{
 	"tenancyMode":                          "multi",
 	"tenantDefaults.size":                  "small",
 	"tenantDefaults.limitRange.defaultCpu": "500m",
+=======
+	"certificates.acmeEnv":                           "production",
+	"certificates.issuerMode":                        "acme-dns01",
+	"llm.enabled":                                    "false",
+	"llm.gpuAcceleration":                            "false",
+	"monitoring.enabled":                             "false",
+	"mail.serviceMode":                               "relay",
+	"mail.port":                                      "587",
+	"mail.starttls":                                  "true",
+	"mail.ssl":                                       "false",
+	"mail.imap.port":                                 "993",
+	"size":                                           "small",
+	"tenancyMode":                                    "multi",
+	"tenantDefaults.limitRange.defaultCpu":           "500m",
+>>>>>>> feat/1497-settings-api
 	"tenantDefaults.limitRange.defaultMemory":        "512Mi",
 	"tenantDefaults.limitRange.defaultRequestCpu":    "100m",
 	"tenantDefaults.limitRange.defaultRequestMemory": "128Mi",
