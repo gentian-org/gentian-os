@@ -13,6 +13,8 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -503,7 +505,7 @@ func TestTheRealmsShareOneOAuth2BlockAndOneKeyDict(t *testing.T) {
 		"oauth2.inc":      []byte("stale"),
 		"validation-keys": []byte("stale"),
 	}
-	data := dovecotRealmAuthData(existing, "b", "https://id.k.example/realms/b", "shared/y/RS256/kb\n{}\n", "s3cret")
+	data := dovecotRealmAuthData(existing, "b", "https://id.k.example/realms/b", "shared/y/RS256/kb\n{}\n", "b.example", "s3cret")
 	for _, gone := range []string{"old.conf", "old.oauth2.ext"} {
 		if _, ok := data[gone]; ok {
 			t.Errorf("%s was kept", gone)
@@ -516,8 +518,72 @@ func TestTheRealmsShareOneOAuth2BlockAndOneKeyDict(t *testing.T) {
 		t.Errorf("oauth2.inc:\n%s", data["oauth2.inc"])
 	}
 	// The same realm again writes the same bytes.
-	if again := dovecotRealmAuthData(data, "b", "https://id.k.example/realms/b", "shared/y/RS256/kb\n{}\n", "s3cret"); !maps.EqualFunc(again, data, bytes.Equal) {
+	if again := dovecotRealmAuthData(data, "b", "https://id.k.example/realms/b", "shared/y/RS256/kb\n{}\n", "b.example", "s3cret"); !maps.EqualFunc(again, data, bytes.Equal) {
 		t.Error("a second write of the same realm changed the Secret")
+	}
+}
+
+// A realm's token opens mailboxes of the realm's own mail domains: the pairs
+// of issuer and domain the first lookup reads are each realm's own, a domain
+// of one realm is not paired with another's issuer, and the lookups that
+// hold it are in the block Dovecot reads.
+func TestARealmsTokenOpensItsOwnDomainsOnly(t *testing.T) {
+	pair := func(issuer, domain string) string {
+		sum := sha256.Sum256([]byte(issuer))
+		return hex.EncodeToString(sum[:]) + "/" + domain + ":::::::bound=yes\n"
+	}
+	a, b := "https://id.k.example/realms/a", "https://id.k.example/realms/b"
+	data := dovecotRealmAuthData(nil, "a", a, "", "A.example", "s3cret")
+	data = dovecotRealmAuthData(data, "b", b, "", "b.example", "s3cret")
+	if got, want := string(data["issuer-domains"]), pair(a, "a.example")+pair(b, "b.example"); got != want {
+		t.Errorf("issuer-domains:\n%s\nwant\n%s", got, want)
+	}
+	// A tenant's domain changed: the old one stays the realm's, as its
+	// mailboxes do. The kernel realm brings an issuer and no domain.
+	data = dovecotRealmAuthData(data, "b", b, "", "new.example", "s3cret")
+	data = dovecotRealmAuthData(data, "kernel", "https://id.k.example/realms/kernel", "", "", "s3cret")
+	if got, want := string(data["issuer-domains"]), pair(a, "a.example")+pair(b, "b.example")+pair(b, "new.example"); got != want {
+		t.Errorf("issuer-domains after a change and the kernel realm:\n%s\nwant\n%s", got, want)
+	}
+	if got := string(data["unbound"]); got != "unbound:::::::\n" {
+		t.Errorf("unbound: %q", got)
+	}
+	if got, ok := data["unboundyes"]; !ok || len(got) != 0 {
+		t.Errorf("unboundyes: %q, there %v; want an empty file", got, ok)
+	}
+	conf := string(data["oauth2.inc"])
+	for _, want := range []string{
+		"issuer = %{oauth2:iss}\n",
+		"passwd_file_path = /etc/dovecot/realms/issuer-domains\n",
+		"auth_username_format = %{passdb:issuer | sha256 | hexlify}/%{user | domain | lower}\n",
+		"deny = yes\n",
+		"passwd_file_path = /etc/dovecot/realms/unbound%{passdb:bound}\n",
+		"auth_username_format = unbound\n",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("oauth2.inc lacks %q:\n%s", want, conf)
+		}
+	}
+	if strings.Count(conf, "mechanisms_filter = xoauth2 oauthbearer\n") != 2 {
+		t.Errorf("both lookups are for token sign-ins only:\n%s", conf)
+	}
+}
+
+// Dovecot stops at the first passdb that finds the person, so the lookups
+// that keep a token to its realm's domains are read before the app passwords.
+func TestTheTokenLookupsAreReadBeforeTheAppPasswords(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "kernel", "services", "dovecot", "manifests", "templates", "deployment.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(raw)
+	token := strings.Index(conf, "\n    !include_try /etc/dovecot/realms/oauth2.inc\n")
+	passwords := strings.Index(conf, "\n    !include_try /etc/dovecot/apppw/*.inc\n")
+	if token < 0 || passwords < 0 {
+		t.Fatalf("the two includes are not both in the mail server's configuration (token %d, app passwords %d)", token, passwords)
+	}
+	if token > passwords {
+		t.Error("the app passwords are read before the token lookups: a token of another realm opens the mailbox of a person who has an app password")
 	}
 }
 

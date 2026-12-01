@@ -246,6 +246,24 @@ data:
       userdb_static_allow_all_users = yes
     }
 
+    # The token check: one oauth2 block for every Keycloak realm whose people
+    # have mailboxes, written by the operator's mail reconciler into the
+    # dovecot-realm-auth Secret (dovecotOAuth2Conf, mail_reconciler.go). Dovecot
+    # checks a token itself, against the realm's signing keys in the same
+    # Secret: the issuer, gentian-dovecot in the audience, the scope "mailbox"
+    # and the expiry. A token signs in by mechanism, without a passdb.
+    #
+    # The file also holds the two lookups that keep a realm's token to the
+    # realm's own mail domains. Dovecot runs every passdb after it has checked
+    # a token, in the order written, and stops at the first that finds the
+    # person. So this include stands before the app passwords: after them, the
+    # lookups would not be reached for a person who has an app password.
+    #
+    # include_try, not include: the Secret does not exist until the operator has
+    # run, and a required include that is missing stops Dovecot from starting, so
+    # inbound LMTP delivery would break for want of IMAP configuration.
+    !include_try /etc/dovecot/realms/oauth2.inc
+
     # Per-app passwords, one passwd-file per client type.
     #
     # Identities live in Keycloak and the OIDC login never yields a password, so
@@ -267,18 +285,6 @@ data:
     # to this configuration. .inc, not .conf: what Dovecot 2.3 included was
     # *.conf, and the operator wrote 2.3 blocks under that name.
     !include_try /etc/dovecot/apppw/*.inc
-
-    # The token check: one oauth2 block for every Keycloak realm whose people
-    # have mailboxes, written by the operator's mail reconciler into the
-    # dovecot-realm-auth Secret (dovecotOAuth2Conf, mail_reconciler.go). Dovecot
-    # checks a token itself, against the realm's signing keys in the same
-    # Secret: the issuer, gentian-dovecot in the audience, the scope "mailbox"
-    # and the expiry. A token signs in by mechanism, without a passdb.
-    #
-    # include_try, not include: the Secret does not exist until the operator has
-    # run, and a required include that is missing stops Dovecot from starting, so
-    # inbound LMTP delivery would break for want of IMAP configuration.
-    !include_try /etc/dovecot/realms/oauth2.inc
 
     # The final deny. Reached by a plain/login whose name and password no app's
     # passwd-file above holds.

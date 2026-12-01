@@ -110,6 +110,10 @@ admin POST "" '{"realm": "lab", "enabled": true}' >/dev/null
 admin POST "/${REALM}/users" "$(jq -nc --arg p "${PERSON_PW}" '{username: "ada", email: "ada@example.org",
     emailVerified: true, firstName: "Ada", lastName: "Lab", enabled: true,
     credentials: [{type: "password", value: $p, temporary: false}]}')" >/dev/null
+# A person whose address is in a domain that is not the realm's.
+admin POST "/${REALM}/users" "$(jq -nc --arg p "${PERSON_PW}" '{username: "eve", email: "eve@other.example",
+    emailVerified: true, firstName: "Eve", lastName: "Lab", enabled: true,
+    credentials: [{type: "password", value: $p, temporary: false}]}')" >/dev/null
 admin POST "/${REALM}/clients" "$(confidential gentian-dovecot "${DOVECOT_SECRET}")" >/dev/null
 
 # The person's sign-in (the zone's client) names the exchange client in aud.
@@ -200,6 +204,10 @@ WEBMAIL="$(curl -s -X POST "${TOKEN_URL}" -u "webmail:${WEBMAIL_SECRET}" -d user
     --data-urlencode "password=${PERSON_PW}" -d grant_type=password -d "scope=openid mailbox" | jq -r '.access_token // empty')"
 check "an app that declares it signs the person in with mailbox" '[[ -n "${WEBMAIL}" ]] && aud_has "${WEBMAIL}" gentian-dovecot'
 
+ELSEWHERE="$(exchange exchanger "${EXCHANGER_SECRET}" "$(curl -sf -X POST "${TOKEN_URL}" -d client_id=zone -d username=eve \
+    --data-urlencode "password=${PERSON_PW}" -d grant_type=password -d scope=openid | jq -r .access_token)" \
+    "app-${BRIDGE} mailbox" | jq -r '.access_token // empty')"
+
 echo ""
 echo "${DOVECOT}: IMAP with the token"
 echo ""
@@ -234,17 +242,19 @@ userdb static {
   }
   userdb_static_allow_all_users = yes
 }
+!include_try /etc/dovecot/realms/oauth2.inc
 passdb passwd-file {
   passwd_file_path = /etc/dovecot/users
 }
-!include_try /etc/dovecot/realms/oauth2.inc
 service imap-login {
   inet_listener imap {
     port = 143
   }
 }
 CONF
-: >"${WORK}/users"
+# An app password of the person in the other domain: the lookups that keep a
+# token to its realm's domains are read before it, or it would end them.
+echo 'eve@other.example:{plain}an-app-password' >"${WORK}/users"
 cat >"${WORK}/realms/oauth2.inc" <<CONF
 auth_mechanisms {
   xoauth2 = yes
@@ -257,13 +267,37 @@ oauth2 {
   username_attribute = email
   scope = mailbox
   issuers = ${FRONTEND}/realms/${REALM}
+  fields {
+    issuer = %{oauth2:iss}
+  }
   oauth2_local_validation {
     dict file {
       dict_file_path = /etc/dovecot/realms/validation-keys
     }
   }
 }
+passdb issuer-domain {
+  driver = passwd-file
+  mechanisms_filter = xoauth2 oauthbearer
+  passwd_file_path = /etc/dovecot/realms/issuer-domains
+  auth_username_format = %{passdb:issuer | sha256 | hexlify}/%{user | domain | lower}
+  result_success = continue
+  result_failure = continue
+}
+passdb issuer-domain-refuse {
+  driver = passwd-file
+  deny = yes
+  mechanisms_filter = xoauth2 oauthbearer
+  passwd_file_path = /etc/dovecot/realms/unbound%{passdb:bound}
+  auth_username_format = unbound
+}
 CONF
+# The realm's one mail domain, paired with its issuer (dovecotIssuerDomainPairs),
+# and the two files the refusing lookup reads.
+printf '%s/example.org:::::::bound=yes\n' "$(printf '%s' "${FRONTEND}/realms/${REALM}" | sha256sum | cut -d' ' -f1)" \
+    >"${WORK}/realms/issuer-domains"
+echo 'unbound:::::::' >"${WORK}/realms/unbound"
+: >"${WORK}/realms/unboundyes"
 # The realm's signing keys, once for each client that may be given "mailbox"
 # (mailboxTokenClients): the key Dovecot looks up is
 # shared/<the token's azp>/<alg>/<kid>. Here the vouching component's alone.
@@ -305,6 +339,10 @@ check "the mail server signs the person in with the token the bridge is handed" 
 $(docker logs --tail 20 mbx-dovecot 2>&1)"
 GOT="$(imap_login bob@example.org "${MAILBOX}")"
 check "and not into another person's mailbox" '[[ "${GOT}" == refused:* ]]' "  ${GOT}"
+GOT="$(imap_login eve@other.example "${ELSEWHERE}")"
+check "a token of the realm opens no mailbox of a domain that is not the realm's" '[[ -n "${ELSEWHERE}" && "${GOT}" == refused:* ]]' \
+    "  ${GOT}
+$(docker logs --tail 20 mbx-dovecot 2>&1)"
 GOT="$(imap_login ada@example.org "${OTHER_APP}")"
 check "the token another bridge is handed is refused" '[[ "${GOT}" == refused:* ]]' "  ${GOT}"
 GOT="$(imap_login ada@example.org "${WEBMAIL}")"

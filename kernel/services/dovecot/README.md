@@ -29,13 +29,21 @@ reconciler keeps each realm's part in the `dovecot-realm-auth` Secret
   mechanisms `xoauth2` and `oauthbearer`. They come with the block because,
   listed without it, the auth process does not start, and password sign-ins and
   Postfix's SASL go with it.
+- `issuer-domains`: the pairs of a realm's issuer and its tenants' mail
+  domains (`<realm>.domains`), as a passwd-file. A realm's token opens a
+  mailbox of that realm's mail domains only. Dovecot's token check has no such
+  rule, so `oauth2.inc` holds two lookups that run after it: the first finds
+  the pair of the token's issuer (as its SHA-256) and the address's domain, and
+  marks the request; the second refuses a request without the mark, by reading
+  `unbound` (the one entry that refuses) or `unboundyes` (empty). Both apply to
+  token sign-ins only.
 - `validation-keys`: a dict-file of the realms' signing keys. Dovecot looks a
   key up as `shared/<azp>/<alg>/<kid>`, under the app the token was issued to,
   so each key is written once per app of the realm that may be given `mailbox`.
   The kernel realm has none, so it brings its issuer and no keys.
 
-Dovecot reads the dict again when the file changes, so a new app or a realm's
-new key needs no restart. A change to `oauth2.inc` (a realm added) restarts this
+Dovecot reads the dict and the pairs again when the file changes, so a new app,
+a realm's new key or a tenant's new domain needs no restart. A change to `oauth2.inc` (a realm added) restarts this
 Pod: the operator stamps a hash of the Secret, without the keys, on the Pod
 template. A key the realm stopped publishing stays in Dovecot's memory until the
 next restart. Dovecot does not ask Keycloak whether a token is still active: a
@@ -51,7 +59,8 @@ runs this chart's configuration behind the mail edge.
 
 **Known gap:** removing a tenant does not remove its realm from
 `dovecot-realm-auth`. Its issuer stays accepted; the realm is gone, so no token
-of it exists.
+of it exists. A domain a tenant had stays paired with its realm in the same
+way.
 
 ## Install location
 
