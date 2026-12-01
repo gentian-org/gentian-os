@@ -65,6 +65,16 @@ and three of 8 CPU and 32 GiB leave room for several.
 [node-pool-migration.md](node-pool-migration.md) covers moving a running
 cluster to bigger nodes.
 
+`size` in the Cluster claim (`small`, `medium` or `large`; `small` when
+unset) says how much the components every tenant shares ask the scheduler to
+set aside. Each reads its requests from the row of
+[`kernel/sizes.yaml`](https://github.com/gentian-org/gentian-os/blob/develop/kernel/sizes.yaml)
+the size names, so moving a cluster to another size is that one word. It
+covers Argo CD and the Crossplane providers. The installer reads it (steps
+A-06 and B-05): after changing it, run those steps, and each component it
+resizes restarts once. `small` is measured on a three-node cluster with a
+handful of tenants; `medium` and `large` are estimates.
+
 ## 3. The platform
 
 `platform` in the Cluster claim says who runs the machines and answers for a

@@ -44,6 +44,7 @@ RED=$'\033[0;31m'; YELLOW=$'\033[1;33m'; GREEN=$'\033[0;32m'; DIM=$'\033[2m'; NC
 # second opinion rather than the only one.
 CLAIM_BACKED=(
     TENANCY_MODE
+    CLUSTER_SIZE
     NETWORK_MODE
     SECRET_MODE
     NODE_IP
@@ -77,6 +78,7 @@ xrd_default() {
     local field
     case "$1" in
         TENANCY_MODE)      field=tenancyMode ;;
+        CLUSTER_SIZE)      field=size ;;
         NETWORK_MODE)      field=networkMode ;;
         SECRET_MODE)       field=secretMode ;;
         NODE_IP)           field=nodeIp ;;

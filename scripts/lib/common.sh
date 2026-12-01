@@ -1063,7 +1063,7 @@ load_deployments_cluster_settings() {
     # report and no report: the claim field was authored, the Composition read
     # it, and the install.env value won anyway with nothing said.
     local v
-    for v in TENANCY_MODE NETWORK_MODE NODE_IP SECRET_MODE \
+    for v in TENANCY_MODE CLUSTER_SIZE NETWORK_MODE NODE_IP SECRET_MODE \
              STORAGE_CLASS MAIL_SERVICE_MODE LB_PROVIDER LB_ANNOTATIONS \
              PLATFORM PLATFORM_PARAMS EDGE_ADDRESS_REF DNS_PROVIDER DNS_PARAMS DNS_ZONES DNS_RECORDS \
              LLM_SUPPORT LLM_CONSOLE GPU_ACCELERATION \
@@ -1079,6 +1079,7 @@ load_deployments_cluster_settings() {
 
     if [[ -r "${claim_file}" ]]; then
         claim_setting TENANCY_MODE      tenancyMode      "${claim_file}"
+        claim_setting CLUSTER_SIZE      size             "${claim_file}"
         claim_setting NETWORK_MODE      networkMode      "${claim_file}"
         claim_setting SECRET_MODE       secretMode       "${claim_file}"
         claim_setting NODE_IP           nodeIp           "${claim_file}"

@@ -31,6 +31,9 @@ SCRIPT_DIR="${SCRIPT_DIR:-$(cd "${__GENTIAN_SCRIPTS_DIR}/.." && pwd)}"
 # no dependencies of its own by design.
 # shellcheck source=scripts/lib/versions.sh
 source "${__GENTIAN_LIB_DIR}/versions.sh"
+# What each component requests at the cluster's size: needs only versions.sh.
+# shellcheck source=scripts/lib/sizes.sh
+source "${__GENTIAN_LIB_DIR}/sizes.sh"
 # shellcheck source=scripts/lib/compat.sh
 source "${__GENTIAN_LIB_DIR}/compat.sh"
 

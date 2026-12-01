@@ -1,0 +1,35 @@
+# What each component asks the scheduler to set aside, by size.
+#
+# A cluster names one size on its Cluster claim (spec.size); it applies to
+# what every tenant shares. A component reads its request here and nowhere
+# else, so going from one size to another is one word on the claim.
+#
+# Requests only. A Go component's memory target follows its memory request
+# (GOMEMLIMIT reads it), so the memory figure is also what the process aims
+# to stay within.
+#
+# small is measured: a three-node cluster with a handful of tenants, at rest.
+# medium and large are estimates until a cluster of that size has been
+# measured.
+cluster:
+  small:
+    argocd-application-controller: {cpu: 250m, memory: 768Mi}
+    argocd-repo-server: {cpu: 50m, memory: 256Mi}
+    provider-keycloak: {cpu: 50m, memory: 384Mi}
+    provider-vault: {cpu: 200m, memory: 384Mi}
+    provider-helm: {cpu: 20m, memory: 128Mi}
+    provider-kubernetes: {cpu: 20m, memory: 64Mi}
+  medium:
+    argocd-application-controller: {cpu: 500m, memory: 1536Mi}
+    argocd-repo-server: {cpu: 100m, memory: 384Mi}
+    provider-keycloak: {cpu: 100m, memory: 640Mi}
+    provider-vault: {cpu: 300m, memory: 512Mi}
+    provider-helm: {cpu: 50m, memory: 192Mi}
+    provider-kubernetes: {cpu: 50m, memory: 128Mi}
+  large:
+    argocd-application-controller: {cpu: "1", memory: 3Gi}
+    argocd-repo-server: {cpu: 200m, memory: 512Mi}
+    provider-keycloak: {cpu: 200m, memory: 1Gi}
+    provider-vault: {cpu: 500m, memory: 768Mi}
+    provider-helm: {cpu: 100m, memory: 256Mi}
+    provider-kubernetes: {cpu: 100m, memory: 192Mi}
