@@ -16,6 +16,8 @@
 #
 # No cluster, no network.
 # =============================================================================
+# The checks are strings the harness evaluates.
+# shellcheck disable=SC2016
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 REPO="$(pwd)"
@@ -28,7 +30,7 @@ source "${REPO}/scripts/lib/versions.sh"
 source "${REPO}/scripts/lib/sizes.sh"
 # Only the function: the step file itself needs the install library.
 # shellcheck disable=SC1090
-source <(sed -n '/^_b05_sized()/,/^}/p' "${REPO}/scripts/steps/B-05-crossplane-providers.sh")
+source <(sed -n '/^_b05_runtime_configs()/,/^}/p; /^_b05_sized()/,/^}/p' "${REPO}/scripts/steps/B-05-crossplane-providers.sh")
 
 TABLE="${REPO}/kernel/sizes.yaml"
 XRD="${REPO}/crossplane/xrds/cluster.yaml"

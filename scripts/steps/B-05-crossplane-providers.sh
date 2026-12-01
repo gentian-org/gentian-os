@@ -108,6 +108,12 @@ _v5_providers_apply() {
     _b05_sized "${SCRIPT_DIR}/crossplane/providers/${1:?file}" | _kubectl_retry apply -f -
 }
 
+# _b05_runtime_configs <file> -- the providers a file's runtime configs size:
+# <name> for every DeploymentRuntimeConfig <name>-config.
+_b05_runtime_configs() {
+    sed -n '/^kind: DeploymentRuntimeConfig$/,/^spec:/s/^  name: \(.*\)-config$/\1/p' "$1"
+}
+
 # _b05_sized <file> -- the file with each provider's requests at the cluster's
 # size. providers.yaml carries the requests of size small, so a reader of the
 # file sees real figures; here the cpu and memory under every runtime config's
@@ -116,11 +122,11 @@ _v5_providers_apply() {
 # file without runtime configs passes through unchanged.
 _b05_sized() {
     local file="$1" name cpu memory sizes=""
-    for name in $(sed -n '/^kind: DeploymentRuntimeConfig$/,/^spec:/s/^  name: \(.*\)-config$/\1/p' "${file}"); do
+    while IFS= read -r name; do
         cpu="$(gentian_size "provider-${name}" cpu)" || return 1
         memory="$(gentian_size "provider-${name}" memory)" || return 1
         sizes+="${name} ${cpu} ${memory}"$'\n'
-    done
+    done < <(_b05_runtime_configs "${file}")
     awk -v sizes="${sizes}" '
         BEGIN { n = split(sizes, row, "\n"); for (i = 1; i <= n; i++) { split(row[i], f, " "); if (f[1] != "") { cpu[f[1]] = f[2]; mem[f[1]] = f[3] } } }
         /^---/ { config = ""; kind = ""; in_requests = 0 }
@@ -251,11 +257,11 @@ _b05_drop_vault_token() {
 # of the cluster's size, so a claim whose size changed re-runs the step.
 _b05_sizes_current() {
     local name want
-    for name in $(sed -n '/^kind: DeploymentRuntimeConfig$/,/^spec:/s/^  name: \(.*\)-config$/\1/p' "${SCRIPT_DIR}/crossplane/providers/providers.yaml"); do
+    while IFS= read -r name; do
         want="$(gentian_size "provider-${name}" cpu) $(gentian_size "provider-${name}" memory)" || return 1
         [[ "$(kubectl get deploymentruntimeconfig.pkg.crossplane.io "${name}-config" \
-            -o jsonpath='{.spec.deploymentTemplate.spec.template.spec.containers[0].resources.requests.cpu} {.spec.deploymentTemplate.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${want}" ]] || return 1
-    done
+            -o jsonpath='{.spec.deploymentTemplate.spec.template.spec.containers[0].resources.requests.cpu} {.spec.deploymentTemplate.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null </dev/null)" == "${want}" ]] || return 1
+    done < <(_b05_runtime_configs "${SCRIPT_DIR}/crossplane/providers/providers.yaml")
 }
 
 check() {
