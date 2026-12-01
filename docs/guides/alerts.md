@@ -246,3 +246,26 @@ kubectl -n <namespace> get certificaterequests,orders,challenges
 A certificate has not been ready for an hour: it was never issued, or its
 renewal did not finish. What serves under its names has no certificate or
 one that will end. Read on as for `CertificateExpiringSoon`.
+
+### `ManagedResourcesNotSynced`
+
+**Severity:** warning. **Labels:** `gvk`, `pod` (the provider).
+
+A Crossplane provider manages more resources of one kind than it has synced,
+for half an hour: it cannot make what it manages match what is declared. A
+provider that cannot sign in -- to the vault, to the identity provider --
+shows like this for every kind it manages. The resources' `Synced` condition
+carries the provider's error:
+
+```bash
+kubectl get managed | grep -v "True *True"
+kubectl describe <kind> <name>
+```
+
+### `ManagedResourcesNotReady`
+
+**Severity:** warning. **Labels:** `gvk`, `pod` (the provider).
+
+More resources of one kind exist than are ready, for an hour: something the
+platform provisions through Crossplane does not come up. Read on as for
+`ManagedResourcesNotSynced`; the `Ready` condition says what is waited for.

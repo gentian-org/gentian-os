@@ -65,3 +65,34 @@ tests:
               summary: "Certificate tenant-acme/site has not been ready for an hour."
               description: "The certificate was not issued or not renewed. What serves under its names has no certificate, or one that will end."
               runbook_url: "https://docs.gentian.org/guides/alerts#certificatenotready"
+
+  # A provider that syncs one of its three policies no longer, and one that
+  # syncs all it manages.
+  - interval: 1m
+    input_series:
+      - series: 'crossplane_managed_resource_exists{gvk="vault.vault.upbound.io/v1alpha1, Kind=Policy", pod="provider-vault-1"}'
+        values: '3x60'
+      - series: 'crossplane_managed_resource_synced{gvk="vault.vault.upbound.io/v1alpha1, Kind=Policy", pod="provider-vault-1"}'
+        values: '3 3 2x58'
+      - series: 'crossplane_managed_resource_exists{gvk="helm.crossplane.io/v1beta1, Kind=Release", pod="provider-helm-1"}'
+        values: '5x60'
+      - series: 'crossplane_managed_resource_synced{gvk="helm.crossplane.io/v1beta1, Kind=Release", pod="provider-helm-1"}'
+        values: '5x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ManagedResourcesNotSynced
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: ManagedResourcesNotSynced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              gvk: "vault.vault.upbound.io/v1alpha1, Kind=Policy"
+              pod: provider-vault-1
+            exp_annotations:
+              summary: "1 resource(s) of vault.vault.upbound.io/v1alpha1, Kind=Policy have not synced for half an hour."
+              description: >-
+                The provider (provider-vault-1) cannot make what it manages match what is declared.
+                A provider that cannot sign in to the vault or the identity provider shows like this
+                for every kind it manages.
+              runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotsynced"

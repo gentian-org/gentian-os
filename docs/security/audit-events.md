@@ -199,6 +199,8 @@ rules:
 | `ArgoApplicationOutOfSync` | an Argo CD application has been OutOfSync for an hour |
 | `CertificateExpiringSoon` | a certificate has less than fourteen days left |
 | `CertificateNotReady` | a certificate has not been ready for an hour |
+| `ManagedResourcesNotSynced` | a Crossplane provider has not synced resources it manages for half an hour |
+| `ManagedResourcesNotReady` | resources a Crossplane provider manages have not been ready for an hour |
 | availability | pod crash-looping, volume above 85 %, certificate within 14 days, node not ready |
 
 [alerts.md](../guides/alerts.md) says what to do about each of the backup rules.

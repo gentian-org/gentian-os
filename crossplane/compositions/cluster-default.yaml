@@ -2474,6 +2474,21 @@ spec:
                                 podMetricsEndpoints:
                                   - port: http-metrics
                                     interval: 60s
+                              # Crossplane's providers: how many of the resources each manages
+                              # exist, are synced and are ready. A provider that cannot sign in
+                              # to what it manages -- the vault, the identity provider -- shows
+                              # here as resources that do not sync.
+                              - name: crossplane-providers
+                                namespaceSelector:
+                                  matchNames:
+                                    - {{ $provisioningNs }}
+                                selector:
+                                  matchExpressions:
+                                    - key: pkg.crossplane.io/provider
+                                      operator: Exists
+                                podMetricsEndpoints:
+                                  - port: metrics
+                                    interval: 60s
                                     path: /metrics
                             prometheusSpec:
                               # Every ServiceMonitor, PodMonitor and rule in the cluster, not
@@ -2724,6 +2739,24 @@ spec:
                                     summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} has not been ready for an hour."
                                     description: "The certificate was not issued or not renewed. What serves under its names has no certificate, or one that will end."
                                     runbook_url: "https://docs.gentian.org/guides/alerts#certificatenotready"
+                                # Per provider and kind: more resources exist than are synced, or
+                                # than are ready. The pod label says which provider.
+                                - alert: ManagedResourcesNotSynced
+                                  expr: crossplane_managed_resource_exists - crossplane_managed_resource_synced > 0
+                                  for: 30m
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "{{ "{{" }} $value {{ "}}" }} resource(s) of {{ "{{" }} $labels.gvk {{ "}}" }} have not synced for half an hour."
+                                    description: "The provider ({{ "{{" }} $labels.pod {{ "}}" }}) cannot make what it manages match what is declared. A provider that cannot sign in to the vault or the identity provider shows like this for every kind it manages."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotsynced"
+                                - alert: ManagedResourcesNotReady
+                                  expr: crossplane_managed_resource_exists - crossplane_managed_resource_ready > 0
+                                  for: 1h
+                                  labels: { severity: warning }
+                                  annotations:
+                                    summary: "{{ "{{" }} $value {{ "}}" }} resource(s) of {{ "{{" }} $labels.gvk {{ "}}" }} have not been ready for an hour."
+                                    description: "Something the platform provisions through Crossplane ({{ "{{" }} $labels.pod {{ "}}" }}) does not come up."
+                                    runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotready"
                           prometheusOperator:
                             resources:
                               requests: { cpu: 50m, memory: 128Mi }

@@ -696,6 +696,32 @@ spec:
                       for: 1h
                       labels:
                         severity: warning
+                    - alert: ManagedResourcesNotSynced
+                      annotations:
+                        description: The provider ({{ $labels.pod }}) cannot make
+                          what it manages match what is declared. A provider that
+                          cannot sign in to the vault or the identity provider shows
+                          like this for every kind it manages.
+                        runbook_url: https://docs.gentian.org/guides/alerts#managedresourcesnotsynced
+                        summary: '{{ $value }} resource(s) of {{ $labels.gvk }} have
+                          not synced for half an hour.'
+                      expr: crossplane_managed_resource_exists - crossplane_managed_resource_synced
+                        > 0
+                      for: 30m
+                      labels:
+                        severity: warning
+                    - alert: ManagedResourcesNotReady
+                      annotations:
+                        description: Something the platform provisions through Crossplane
+                          ({{ $labels.pod }}) does not come up.
+                        runbook_url: https://docs.gentian.org/guides/alerts#managedresourcesnotready
+                        summary: '{{ $value }} resource(s) of {{ $labels.gvk }} have
+                          not been ready for an hour.'
+                      expr: crossplane_managed_resource_exists - crossplane_managed_resource_ready
+                        > 0
+                      for: 1h
+                      labels:
+                        severity: warning
                 gentian-kernel-services:
                   groups:
                   - name: gentian-kernel-services
@@ -871,11 +897,22 @@ spec:
                     - kernel-edge
                   podMetricsEndpoints:
                   - interval: 60s
-                    path: /metrics
                     port: http-metrics
                   selector:
                     matchLabels:
                       app.kubernetes.io/name: cert-manager
+                - name: crossplane-providers
+                  namespaceSelector:
+                    matchNames:
+                    - kernel-provisioning
+                  podMetricsEndpoints:
+                  - interval: 60s
+                    path: /metrics
+                    port: metrics
+                  selector:
+                    matchExpressions:
+                    - key: pkg.crossplane.io/provider
+                      operator: Exists
                 additionalServiceMonitors:
                 - endpoints:
                   - interval: 30s
