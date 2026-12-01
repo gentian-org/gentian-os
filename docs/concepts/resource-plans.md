@@ -434,6 +434,36 @@ report is marked `incomplete` rather than opening with a guess. A recovered
 opening interval carries **no SKU** — the event names the SKU of the plan it
 moved *to* — because a gap is honest and a wrong price is not.
 
+### 6.5 Hibernation in the history and the report
+
+A hibernated tenant
+([multi-tenancy.md §1.1](multi-tenancy.md#11-a-hibernated-tenant)) keeps its
+plan: the `tenant-quota` ceiling is untouched, and the quota that admits no
+pod is a second one beside it. What changes is what the tenant commits under
+the ceiling, which the samples show falling to what its volumes hold.
+
+Being hibernated and being woken are recorded like a plan change: exactly,
+once, by the operator when it has happened, in `tenant_hibernation_events`
+in the same database, never pruned. Each row says when, whether the tenant
+fell asleep or woke, and who asked (`spec.hibernation.setBy`, which the
+director writes with the commit). A tenant that is hibernated again because
+its `awakeUntil` passed is recorded with no actor: nobody asked then.
+`status.hibernation.recorded` notes that the last change is written, and a
+store that cannot be reached is tried again on a later reconcile.
+
+The report cuts every plan interval where the tenant fell asleep or woke and
+marks each piece:
+
+```json
+{ "plan": "base", "productSku": "sku-1node", "from": "2026-01-10T08:00:00Z",
+  "to": "2026-01-24T08:00:00Z", "seconds": 1209600, "asleep": true }
+```
+
+The state the window opened in comes from the last event before it. What a
+slept-through interval costs is the biller's decision; the platform reports
+it and prices nothing. `kubectl gentian resources report` prints the
+intervals without this mark; it is in the answer of the route.
+
 ---
 
 ## 7. Surfaces
