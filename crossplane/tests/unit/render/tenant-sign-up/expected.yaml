@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 54 more'
+      and 55 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -1626,13 +1626,13 @@ spec:
     name: keycloak
 ---
 apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Bindings
+kind: ExecutionConfig
 metadata:
   annotations:
-    crossplane.io/composition-resource-name: keycloak-registration-bindings
+    crossplane.io/composition-resource-name: keycloak-registration-config-gentian-consents
   labels:
     crossplane.io/composite: render-fixture
-  name: render-fixture-registration-bindings
+  name: render-fixture-registration-config-gentian-consents
   ownerReferences:
   - apiVersion: gentianos.io/v1alpha1
     blockOwnerDeletion: true
@@ -1643,8 +1643,39 @@ metadata:
 spec:
   deletionPolicy: Orphan
   forProvider:
+    alias: gentian-consents
+    config:
+      consents: '[{"id":"contact","version":"2026-12","text":{"en":"I agree.","de":"Ich
+        bin einverstanden."}}]'
+    executionIdRef:
+      name: render-fixture-registration-exec-gentian-consents
     realmId: render-fixture
-    registrationFlow: gentian-registration
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-registration-exec-gentian-consents
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-registration-exec-gentian-consents
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: gentian-consents
+    parentFlowAlias: gentian-registration-form
+    priority: 30
+    realmId: render-fixture
+    requirement: REQUIRED
   providerConfigRef:
     name: keycloak
 ---
@@ -1668,7 +1699,7 @@ spec:
   forProvider:
     authenticator: gentian-pow-captcha
     parentFlowAlias: gentian-registration-form
-    priority: 30
+    priority: 40
     realmId: render-fixture
     requirement: REQUIRED
   providerConfigRef:
@@ -2005,6 +2036,14 @@ spec:
     - displayName: Second factor required
       multiValued: false
       name: gentianRequiresMFA
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
+    - displayName: Consent contact
+      multiValued: false
+      name: gentianConsent.contact
       permissions:
       - edit:
         - admin

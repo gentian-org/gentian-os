@@ -143,6 +143,18 @@ What sign-up changes, and only in that tenant's realm:
   holders of User, which include those of All apps, in such a tenant, not
   its realm's accounts. Making such an account a person
   of the tenant is an administrator giving it a position, as for anybody.
+- **It may ask for consents** (`spec.signUp.consents`: an id, a version
+  and the text per language, at most eight). The registration form shows
+  each as a checkbox with the tenant's text in the page's language
+  (English, else any, when the tenant wrote none for it), escaped, and
+  refuses the registration unless every one is ticked. This is the
+  platform's form action `gentian-consents`, after the password and before
+  the proof-of-work check; the operator writes the consents into its
+  execution's config as JSON. The account records each as the attribute
+  `gentianConsent.<id>` = `<version>@<time>`, declared in the realm's user
+  profile for administrators alone. A changed wording is a new version:
+  accounts keep the one they agreed to. The platform carries no text of its
+  own.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https
   address such as a website's account page). The tenant's bare domain then
   redirects there rather than to the desktop, and the bouncer answers a
@@ -569,6 +581,7 @@ with a token of the tenant's realm only (`internal/registrar/account.go`):
 | `email` / `username` | Primary login id (email) |
 | `gentian.inviteEmail` | Secondary email for invite, password reset, recovery |
 | `gentianRequiresMFA` | The mark the sign-in flow reads: this account gives a second factor (§1.2). Written by the operator; administrators of the realm alone see it |
+| `gentianConsent.<id>` | A consent given at sign-up (§1.1b): `<version>@<time>`. Written by the registration form; administrators of the realm alone see it |
 
 ### 1.6 App access and what the desktop shows
 

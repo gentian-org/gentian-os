@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	goerrors "errors"
 	"fmt"
 	"os"
@@ -1259,7 +1260,23 @@ func (r *TenantReconciler) buildXTenant(ctx context.Context, tenant *gentianov1a
 	// Composition's default, which is off, and a tenant made before the
 	// field existed composes exactly as it did.
 	if tenant.SignUpEnabled() {
-		spec["signUp"] = map[string]interface{}{"enabled": true}
+		signUp := map[string]interface{}{"enabled": true}
+		// The consents go to the registration flow as one JSON value, the
+		// way its execution's config holds them; the realm's user profile
+		// declares an attribute per id.
+		if consents := tenant.Spec.SignUp.Consents; len(consents) > 0 {
+			raw, err := json.Marshal(consents)
+			if err != nil {
+				return nil, fmt.Errorf("the consents of %s: %w", tenant.Name, err)
+			}
+			ids := make([]interface{}, 0, len(consents))
+			for _, c := range consents {
+				ids = append(ids, c.ID)
+			}
+			signUp["consents"] = string(raw)
+			signUp["consentIds"] = ids
+		}
+		spec["signUp"] = signUp
 	}
 	// The same: only where there is one, so a tenant without composes as it
 	// did.

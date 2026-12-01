@@ -61,6 +61,22 @@ spec:
                   properties:
                     enabled:
                       type: boolean
+                    consents:
+                      type: string
+                      maxLength: 65536
+                      description: >
+                        The tenant's consents (spec.signUp.consents) as JSON,
+                        written whole into the registration flow's
+                        gentian-consents execution.
+                    consentIds:
+                      type: array
+                      maxItems: 8
+                      description: >
+                        The ids of those consents: one account attribute
+                        gentianConsent.<id> each in the realm's user profile.
+                      items:
+                        type: string
+                        pattern: '^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$'
                 brokeredTo:
                   type: array
                   maxItems: 8

@@ -74,6 +74,53 @@ func TestSignUpReachesTheXTenantOnlyWhereATenantSaysSo(t *testing.T) {
 	}
 }
 
+// A tenant's consents reach the XTenant as the JSON the registration flow
+// reads and as the ids the user profile declares an attribute for; the XRD
+// declares both, and a tenant without consents projects neither.
+func TestSignUpConsentsReachTheXTenant(t *testing.T) {
+	r := &TenantReconciler{
+		Client:       fake.NewClientBuilder().WithScheme(appStoreScheme(t)).Build(),
+		KernelDomain: "k.example", TenancyMode: "multi",
+	}
+	tenant := &gentianov1alpha1.Tenant{}
+	tenant.Name = "demo"
+	tenant.Spec.DisplayName = "Demo"
+	tenant.Spec.SignUp = &gentianov1alpha1.TenantSignUp{Enabled: true}
+	xr, err := r.buildXTenant(context.Background(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signUp, _ := xr.Object["spec"].(map[string]interface{})["signUp"].(map[string]interface{})
+	if _, ok := signUp["consents"]; ok {
+		t.Fatalf("a tenant without consents projects some: %v", signUp)
+	}
+
+	tenant.Spec.SignUp.Consents = []gentianov1alpha1.TenantSignUpConsent{
+		{ID: "contact", Version: "2026-12", Text: map[string]string{"en": "I agree.", "de": "Einverstanden."}},
+	}
+	xr, err = r.buildXTenant(context.Background(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signUp, _ = xr.Object["spec"].(map[string]interface{})["signUp"].(map[string]interface{})
+	want := `[{"id":"contact","version":"2026-12","text":{"de":"Einverstanden.","en":"I agree."}}]`
+	if signUp["consents"] != want {
+		t.Errorf("consents = %v, want %s", signUp["consents"], want)
+	}
+	if ids, _ := signUp["consentIds"].([]interface{}); len(ids) != 1 || ids[0] != "contact" {
+		t.Errorf("consentIds = %v, want [contact]", signUp["consentIds"])
+	}
+	xrd, err := os.ReadFile("../../crossplane/xrds/tenant.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"consents:", "consentIds:"} {
+		if !strings.Contains(string(xrd), field) {
+			t.Errorf("crossplane/xrds/tenant.yaml does not declare signUp.%s", field)
+		}
+	}
+}
+
 // A tenant's partners reach the XTenant with the claim's defaults, within
 // the claim's allowed issuers, as and salt filled in; a tenant without any
 // and a claim without defaults project none.

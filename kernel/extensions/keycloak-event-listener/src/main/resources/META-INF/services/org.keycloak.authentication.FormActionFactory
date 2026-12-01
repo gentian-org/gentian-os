@@ -1,1 +1,2 @@
 io.gentianos.keycloak.captcha.PowCaptchaFormActionFactory
+io.gentianos.keycloak.consents.ConsentsFormActionFactory
