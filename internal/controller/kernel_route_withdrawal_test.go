@@ -68,7 +68,7 @@ func TestAWithdrawnKernelRouteGoesBeforeItsPolicy(t *testing.T) {
 		},
 	}).Build()
 	r := &GatewayPlatformReconciler{Client: c}
-	if err := r.deleteStaleKernelRoutesAndPolicies(context.Background(), kept, map[string]struct{}{}); err != nil {
+	if err := r.deleteStaleKernelRoutesAndPolicies(context.Background(), kept, map[string]struct{}{}, map[string]struct{}{}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"HTTPRoute/" + kernelRouteLiteLLM, "SecurityPolicy/" + kernelSecurityPolicyName(kernelRouteLiteLLM)}
@@ -93,7 +93,7 @@ func TestAWithdrawnKernelRouteGoesBeforeItsPolicy(t *testing.T) {
 		},
 	}).Build()
 	r = &GatewayPlatformReconciler{Client: broken}
-	if err := r.deleteStaleKernelRoutesAndPolicies(context.Background(), kept, map[string]struct{}{}); err == nil {
+	if err := r.deleteStaleKernelRoutesAndPolicies(context.Background(), kept, map[string]struct{}{}, map[string]struct{}{}); err == nil {
 		t.Fatal("a route that could not be removed was reported as removed")
 	}
 	if !policyLeft(broken) {
