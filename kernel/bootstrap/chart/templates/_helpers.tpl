@@ -22,3 +22,20 @@ address a namespace by a name of its own.
 {{- define "gentianOsRevision" -}}
 {{ .Values.gentianOsRevision | default .Values.gentianOsBranch }}
 {{- end -}}
+
+{{- /* sizeParameters (list . "<component>" "<values path of its requests>")
+     -- the component's cpu and memory request at the cluster's size, as two
+     Helm parameters for the chart that runs it. Nothing when the row passed
+     in (.Values.sizes) does not name the component: its chart's own requests
+     then apply. */ -}}
+{{- define "sizeParameters" -}}
+{{- $root := index . 0 -}}{{- $component := index . 1 -}}{{- $path := index . 2 -}}
+{{- with index ($root.Values.sizes | default dict) $component }}
+- name: {{ $path }}.cpu
+  value: {{ .cpu | toString | quote }}
+  forceString: true
+- name: {{ $path }}.memory
+  value: {{ .memory | toString | quote }}
+  forceString: true
+{{- end }}
+{{- end -}}

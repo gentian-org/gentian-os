@@ -36,12 +36,20 @@ spec:
           - env: dev
       - list:
           elements:
+          # requests: where the app's chart takes its requests, and what they
+          # are at the cluster's size (kernel/sizes.yaml).
           - app: keycloak-idp
             namespace: ns.authentication.placeholder
             release: gentian-idp-keycloak
+            requests: keycloakx.resources.requests
+            cpu: 'size.keycloak.cpu.placeholder'
+            memory: 'size.keycloak.memory.placeholder'
           - app: openfga
             namespace: ns.authorization.placeholder
             release: gentian-openfga
+            requests: openfga.resources.requests
+            cpu: 'size.openfga.cpu.placeholder'
+            memory: 'size.openfga.memory.placeholder'
   template:
     metadata:
       name: '{{.app}}-{{.env}}'
@@ -58,6 +66,12 @@ spec:
           parameters:
             - name: env
               value: '{{.env}}'
+            - name: '{{.requests}}.cpu'
+              value: '{{.cpu}}'
+              forceString: true
+            - name: '{{.requests}}.memory'
+              value: '{{.memory}}'
+              forceString: true
             - name: kernelDomain
               value: 'kernel.domain.placeholder'
             # Kernel data lives on kernel-postgres, in the data namespace:

@@ -653,8 +653,8 @@ spec:
                     scheduler to set aside: the row of kernel/sizes.yaml they
                     read their requests from. Follows the cluster's whole
                     load, users and tenants together. Read by the installer
-                    (steps A-06 and B-05); a change restarts each component
-                    it resizes once.
+                    (steps A-06, B-01 and B-05); a change restarts each
+                    component it resizes once.
                   enum:
                     - small
                     - medium
