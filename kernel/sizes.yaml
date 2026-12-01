@@ -74,4 +74,3 @@ cluster:
     infra-mariadb: {cpu: 500m, memory: 1Gi}
     infra-cache: {cpu: 250m, memory: 128Mi}
     infra-seaweedfs: {cpu: "1", memory: 1Gi}
-
