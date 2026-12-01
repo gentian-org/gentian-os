@@ -22,7 +22,9 @@ tests:
       - eval_time: 45m
         alertname: ArgoApplicationDegraded
         exp_alerts:
-          - exp_labels: { severity: warning, name: keycloak }
+          - exp_labels:
+              severity: warning
+              name: keycloak
             exp_annotations:
               summary: "Argo CD application keycloak has been Degraded for half an hour."
               description: "Something the application installs does not come up."
@@ -43,7 +45,10 @@ tests:
       - eval_time: 2h
         alertname: CertificateExpiringSoon
         exp_alerts:
-          - exp_labels: { severity: critical, namespace: kernel-edge, name: wildcard }
+          - exp_labels:
+              severity: critical
+              namespace: kernel-edge
+              name: wildcard
             exp_annotations:
               summary: "Certificate kernel-edge/wildcard ends in 12d 22h 0m 0s."
               description: "cert-manager renews a certificate a month before it ends. This one has less than fourteen days left, so its renewal is failing."
@@ -51,7 +56,11 @@ tests:
       - eval_time: 2h
         alertname: CertificateNotReady
         exp_alerts:
-          - exp_labels: { severity: warning, namespace: tenant-acme, name: site, condition: "False" }
+          - exp_labels:
+              severity: warning
+              namespace: tenant-acme
+              name: site
+              condition: "False"
             exp_annotations:
               summary: "Certificate tenant-acme/site has not been ready for an hour."
               description: "The certificate was not issued or not renewed. What serves under its names has no certificate, or one that will end."

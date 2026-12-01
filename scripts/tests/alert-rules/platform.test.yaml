@@ -20,7 +20,9 @@ tests:
       - eval_time: 2h
         alertname: ReconcileErrorsPersist
         exp_alerts:
-          - exp_labels: { severity: warning, controller: tenant }
+          - exp_labels:
+              severity: warning
+              controller: tenant
             exp_annotations:
               summary: "The operator's tenant reconciler has been failing for an hour."
               description: "Reconciles of this kind have ended in an error in every half hour of the last hour: what git declares is not being made true."
@@ -40,10 +42,14 @@ tests:
       - eval_time: 40m
         alertname: TenantSecretsNotSynced
         exp_alerts:
-          - exp_labels: { severity: warning, tenant: acme }
+          - exp_labels:
+              severity: warning
+              tenant: acme
             exp_annotations:
               summary: "Secrets of tenant acme are not arriving from the vault."
-              description: "An ExternalSecret of the tenant has not synced for half an hour: an app waits for a credential, or runs on one that is no longer current."
+              description: >-
+                An ExternalSecret of the tenant has not synced for half an hour:
+                an app waits for a credential, or runs on one that is no longer current.
               runbook_url: "https://docs.gentian.org/guides/alerts#tenantsecretsnotsynced"
       - eval_time: 45m
         alertname: TenantSecretsNotSynced
@@ -76,12 +82,20 @@ tests:
       - eval_time: 15m
         alertname: KernelServiceDown
         exp_alerts:
-          - exp_labels: { severity: critical, namespace: kernel-authentication, deployment: keycloak, workload: keycloak }
+          - exp_labels:
+              severity: critical
+              namespace: kernel-authentication
+              deployment: keycloak
+              workload: keycloak
             exp_annotations:
               summary: "keycloak in kernel-authentication has no pod ready."
               description: "A service the platform is made of has been without a ready pod for ten minutes."
               runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicedown"
-          - exp_labels: { severity: critical, namespace: system-postgresql, statefulset: postgres, workload: postgres }
+          - exp_labels:
+              severity: critical
+              namespace: system-postgresql
+              statefulset: postgres
+              workload: postgres
             exp_annotations:
               summary: "postgres in system-postgresql has no pod ready."
               description: "A service the platform is made of has been without a ready pod for ten minutes."
