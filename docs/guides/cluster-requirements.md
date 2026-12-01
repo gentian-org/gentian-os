@@ -73,7 +73,10 @@ the size names, so moving a cluster to another size is that one word. It
 covers Argo CD, the Crossplane providers, Keycloak, OpenFGA, the kernel's
 PostgreSQL and the vault. The installer reads it (steps A-06, B-01 and B-05):
 after changing it, run those steps, and each component it resizes restarts
-once; the vault takes its new requests when its pod is next restarted. `requests` in the Cluster claim names single components the size does not
+once; the vault takes its new requests when its pod is next restarted. `kubectl gentian settings set size=medium` commits the size to the claim and
+names the steps to run.
+
+`requests` in the Cluster claim names single components the size does not
 fit, each with the `cpu`, the `memory` or both it requests instead; whatever
 it does not name follows the size:
 
