@@ -41,6 +41,7 @@ How to do one thing, for operators, tenant administrators and app authors.
 | [edge.md](guides/edge.md) | Using the edge: each way in and out, what to declare, approve and check |
 | [identity-brokering.md](guides/identity-brokering.md) | People of another realm signing in to a tenant |
 | [tenant-backup.md](guides/tenant-backup.md) | Backing up and recovering a workspace, as a tenant administrator |
+| [alerts.md](guides/alerts.md) | What each alert of the platform means and what to do about it |
 | [recovery.md](guides/recovery.md) | Recovering after a loss of a cluster, a tenant or a key |
 | [node-pool-migration.md](guides/node-pool-migration.md) | Moving a cluster to a new node flavor |
 | [cluster-requirements.md](guides/cluster-requirements.md) | What a cluster needs before the install, its size, and its platform and DNS provider entries |

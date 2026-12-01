@@ -636,6 +636,8 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	// Handle deletion
 	if !tenant.DeletionTimestamp.IsZero() {
+		// A tenant that is going has no backups to alert on.
+		forgetExportOutcomes(tenant.Name)
 		if r.tenantGoneFromAPI(ctx, req.NamespacedName) {
 			// The cache is still serving a Tenant the API server no longer has:
 			// its finalizer came off, the object was removed, and this reconcile
