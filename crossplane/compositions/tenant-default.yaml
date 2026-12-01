@@ -155,6 +155,9 @@ spec:
                  off, nothing below renders differently from before the
                  setting existed. */}}
             {{- $signUp := dig "signUp" "enabled" false $spec }}
+            {{- $consents := dig "signUp" "consents" "" $spec }}
+            {{- $consentIds := dig "signUp" "consentIds" list $spec }}
+            {{- $passwordByLink := dig "signUp" "passwordByLink" false $spec }}
             {{- $provList  := dig "provisioningJobs" list $extraRes }}
             {{- $provCM    := ternary (index $provList 0) dict (gt (len $provList) 0) }}
             {{- $jobsJSON  := dig "data" "jobs.json" "[]" $provCM }}
@@ -2950,6 +2953,19 @@ spec:
                     permissions:
                       - view: [admin]
                         edit: [admin]
+                  {{- /* A consent given at sign-up (spec.signUp.consents):
+                       version and time, written by the registration flow.
+                       Administrators alone see and change it. */}}
+                  {{- range $id := $consentIds }}
+                  {{- if regexMatch "^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$" (toString $id) }}
+                  - name: gentianConsent.{{ $id }}
+                    displayName: {{ printf "Consent %s" $id | quote }}
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
+                  {{- end }}
+                  {{- end }}
               providerConfigRef:
                 name: keycloak
 
@@ -3909,7 +3925,14 @@ spec:
                 requirement: REQUIRED
               providerConfigRef:
                 name: keycloak
-            {{- range $i, $auth := (list "registration-user-creation" "registration-password-action" "gentian-pow-captcha") }}
+            {{- /* The form's steps in order: the account's fields, the
+                 password -- or, with passwordByLink, the step that has the
+                 confirmation link set it -- the tenant's consents when it
+                 names any, then the check. */}}
+            {{- $steps := list "registration-user-creation" (ternary "gentian-password-by-link" "registration-password-action" $passwordByLink) }}
+            {{- if $consents }}{{ $steps = append $steps "gentian-consents" }}{{ end }}
+            {{- $steps = append $steps "gentian-pow-captcha" }}
+            {{- range $i, $auth := $steps }}
             ---
             apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
             kind: Execution
@@ -3918,15 +3941,36 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-exec-{{ $auth }}
               name: {{ $tenant }}-registration-exec-{{ $auth }}
             spec:
-              deletionPolicy: Orphan
+              {{- /* A step that is there only under a setting -- the
+                   consents, and either password step -- is deleted when the
+                   setting changes, or the realm keeps it in the form. */}}
+              deletionPolicy: {{ ternary "Delete" "Orphan" (has $auth (list "gentian-consents" "gentian-password-by-link" "registration-password-action")) }}
               forProvider:
                 realmId: {{ $realm }}
                 parentFlowAlias: gentian-registration-form
                 authenticator: {{ $auth }}
                 requirement: REQUIRED
-                {{- /* The order on the form: the account's fields, the
-                     password, then the check. */}}
                 priority: {{ add 10 (mul $i 10) }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- if $consents }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-config-gentian-consents
+              name: {{ $tenant }}-registration-config-gentian-consents
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-registration-exec-gentian-consents
+                alias: gentian-consents
+                config:
+                  consents: {{ $consents | quote }}
               providerConfigRef:
                 name: keycloak
             {{- end }}
@@ -3944,6 +3988,29 @@ spec:
                 registrationFlow: gentian-registration
               providerConfigRef:
                 name: keycloak
+            {{- if $passwordByLink }}
+            {{- /* The last of the link's steps: the flow ends signed in, not
+                 on Keycloak's "account updated" page. Given only to accounts
+                 made by gentian-password-by-link, after every other action. */}}
+            ---
+            apiVersion: realm.keycloak.crossplane.io/v1alpha1
+            kind: RequiredAction
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-required-action-gentian-sign-in-after-link
+              name: {{ $tenant }}-required-action-gentian-sign-in-after-link
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-sign-in-after-link
+                name: "Signed in after the sign-up link"
+                enabled: true
+                defaultAction: false
+                priority: 1000
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
             {{- end }}{{- /* $signUp */}}
 
             {{- /* ── the tenant realm, observed ──────────────────────────────

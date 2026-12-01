@@ -389,6 +389,41 @@ type ServiceRequirements struct {
 	// in its tenant, and of images of its own. See RunsRequirement.
 	// +optional
 	Runs *RunsRequirement `json:"runs,omitempty"`
+
+	// SignUps declares that the component takes the confirmed sign-ups of
+	// its tenant, when the tenant names it (spec.signUp.notify). See
+	// SignUpsRequirement.
+	// +optional
+	SignUps *SignUpsRequirement `json:"signUps,omitempty"`
+}
+
+// SignUpsRequirement declares where a component takes confirmed sign-ups.
+//
+// The operator posts each to Service:Port/Path once the address is
+// confirmed, as JSON: {"id","tenant","account","email","confirmedAt",
+// "consents":[{"id","version","at"}]}. id is the same on every retry of one
+// sign-up. The request carries X-Gentian-Signature: t=<unix seconds>,
+// sig=<hex HMAC-SHA256 over "<t>.<body>">, keyed with SIGN_UPS_KEY of the
+// Secret sign-ups-<component> in the tenant's namespace, which the operator
+// writes and the component mounts. Any 2xx answer is a delivery; anything
+// else is retried a minute later.
+type SignUpsRequirement struct {
+	// Service is the name of the Service, in the component's namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Service string `json:"service"`
+
+	// Port is the Service's port.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+
+	// Path is where the sign-ups are posted. Empty means /.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^(/[A-Za-z0-9._~-]+)*$`
+	Path string `json:"path,omitempty"`
 }
 
 // RunsRequirement declares that the component starts runs through the

@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 54 more'
+      and 55 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -1649,6 +1649,86 @@ spec:
     name: keycloak
 ---
 apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-registration-config-gentian-consents
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-registration-config-gentian-consents
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Delete
+  forProvider:
+    alias: gentian-consents
+    config:
+      consents: '[{"id":"contact","version":"2026-12","text":{"en":"I agree.","de":"Ich
+        bin einverstanden."}}]'
+    executionIdRef:
+      name: render-fixture-registration-exec-gentian-consents
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-registration-exec-gentian-consents
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-registration-exec-gentian-consents
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Delete
+  forProvider:
+    authenticator: gentian-consents
+    parentFlowAlias: gentian-registration-form
+    priority: 30
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-registration-exec-gentian-password-by-link
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-registration-exec-gentian-password-by-link
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Delete
+  forProvider:
+    authenticator: gentian-password-by-link
+    parentFlowAlias: gentian-registration-form
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
 kind: Execution
 metadata:
   annotations:
@@ -1668,33 +1748,7 @@ spec:
   forProvider:
     authenticator: gentian-pow-captcha
     parentFlowAlias: gentian-registration-form
-    priority: 30
-    realmId: render-fixture
-    requirement: REQUIRED
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Execution
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-registration-exec-registration-password-action
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-registration-exec-registration-password-action
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    authenticator: registration-password-action
-    parentFlowAlias: gentian-registration-form
-    priority: 20
+    priority: 40
     realmId: render-fixture
     requirement: REQUIRED
   providerConfigRef:
@@ -1834,6 +1888,33 @@ spec:
     executor:
     - name: gentian-request-bound-redirect
     name: gentian-request-bound-redirect
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: realm.keycloak.crossplane.io/v1alpha1
+kind: RequiredAction
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-required-action-gentian-sign-in-after-link
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-required-action-gentian-sign-in-after-link
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Delete
+  forProvider:
+    alias: gentian-sign-in-after-link
+    defaultAction: false
+    enabled: true
+    name: Signed in after the sign-up link
+    priority: 1000
     realmId: render-fixture
   providerConfigRef:
     name: keycloak
@@ -2005,6 +2086,14 @@ spec:
     - displayName: Second factor required
       multiValued: false
       name: gentianRequiresMFA
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
+    - displayName: Consent contact
+      multiValued: false
+      name: gentianConsent.contact
       permissions:
       - edit:
         - admin

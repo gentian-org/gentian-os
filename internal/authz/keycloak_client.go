@@ -739,3 +739,21 @@ func (c *KeycloakAdminClient) DeleteUser(ctx context.Context, realm, userID stri
 	}
 	return nil
 }
+
+// User reads one account of a realm by id, enabled or not, with its
+// attributes; found is false when the realm has no such account.
+func (c *KeycloakAdminClient) User(ctx context.Context, realm, id string) (user KeycloakUser, found bool, err error) {
+	token, err := c.adminToken(ctx)
+	if err != nil {
+		return KeycloakUser{}, false, err
+	}
+	path := fmt.Sprintf("/admin/realms/%s/users/%s", url.PathEscape(realm), url.PathEscape(id))
+	var rec keycloakUserRecord
+	if err := c.getAdminJSON(ctx, token, path, &rec); err != nil {
+		if strings.Contains(err.Error(), "404") {
+			return KeycloakUser{}, false, nil
+		}
+		return KeycloakUser{}, false, fmt.Errorf("keycloak get user: %w", err)
+	}
+	return KeycloakUser(rec), rec.ID != "", nil
+}

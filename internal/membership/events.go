@@ -58,6 +58,9 @@ const (
 	// TypeUserRegistered states that a person made an account in the realm
 	// themself, on its registration page.
 	TypeUserRegistered = "user.registered"
+	// TypeUserConfirmed states that a person answered the realm's mail: the
+	// account's address is theirs.
+	TypeUserConfirmed = "user.confirmed"
 )
 
 // SignatureHeader carries "keyid=<id>,t=<unix seconds>,sig=<base64>", where
@@ -99,6 +102,12 @@ type Registrations interface {
 	PersonRegistered(ctx context.Context, realm, sub string) error
 }
 
+// Confirmations is told of a person who confirmed the account's address.
+// An Arrivals that is also a Confirmations is told.
+type Confirmations interface {
+	PersonConfirmed(ctx context.Context, realm, sub string) error
+}
+
 // Departures is told of a person who no longer exists in a realm, so that
 // what they held, and what is kept for that person alone, ends with them.
 type Departures interface {
@@ -110,6 +119,7 @@ type Receiver struct {
 	keys          map[string]ed25519.PublicKey
 	arrivals      Arrivals
 	registrations Registrations
+	confirmations Confirmations
 	departures    []Departures
 	log           *slog.Logger
 	now           func() time.Time
@@ -123,7 +133,8 @@ type Receiver struct {
 // rotated without losing events. arrivals may be nil, and departures empty:
 // such an event is then accepted and nothing follows from it. When arrivals
 // is also a Registrations, it is told of the accounts people make
-// themselves; otherwise nothing follows from those either.
+// themselves, and when it is also a Confirmations, of the addresses they
+// confirm; otherwise nothing follows from those either.
 func NewReceiver(keys map[string]ed25519.PublicKey, arrivals Arrivals, log *slog.Logger, departures ...Departures) (*Receiver, error) {
 	if len(keys) == 0 {
 		return nil, errors.New("membership: at least one listener key is required")
@@ -132,7 +143,8 @@ func NewReceiver(keys map[string]ed25519.PublicKey, arrivals Arrivals, log *slog
 		log = slog.Default()
 	}
 	registrations, _ := arrivals.(Registrations)
-	return &Receiver{keys: keys, arrivals: arrivals, registrations: registrations, departures: departures, log: log,
+	confirmations, _ := arrivals.(Confirmations)
+	return &Receiver{keys: keys, arrivals: arrivals, registrations: registrations, confirmations: confirmations, departures: departures, log: log,
 		now: time.Now, seen: map[string]time.Time{}}, nil
 }
 
@@ -195,6 +207,14 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if rc.registrations != nil {
 			err = rc.registrations.PersonRegistered(ctx, ev.Realm, ev.User)
+		}
+	case TypeUserConfirmed:
+		if ev.User == "" {
+			http.Error(w, "malformed event", http.StatusBadRequest)
+			return
+		}
+		if rc.confirmations != nil {
+			err = rc.confirmations.PersonConfirmed(ctx, ev.Realm, ev.User)
 		}
 	case TypeUserDeleted:
 		if ev.User == "" {

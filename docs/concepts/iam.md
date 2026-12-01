@@ -143,6 +143,48 @@ What sign-up changes, and only in that tenant's realm:
   holders of User, which include those of All apps, in such a tenant, not
   its realm's accounts. Making such an account a person
   of the tenant is an administrator giving it a position, as for anybody.
+- **It may tell a component of every confirmed sign-up**
+  (`spec.signUp.notify.component`). The realm's listener states the
+  answered mail (`user.confirmed`); for an account in the tenant's record of
+  sign-ups, the operator reads the address and the recorded consents once
+  and keeps them on the account's entry. Once a minute, and before the
+  nightly removal, it posts each entry not yet delivered to the component,
+  as declared in its profile (`requires.services.signUps`: Service, port,
+  path), as JSON `{"id","tenant","account","email","confirmedAt",
+  "consents":[{"id","version","at"}]}` with the same `id` on every retry.
+  The request is signed: `X-Gentian-Signature: t=<unix>,sig=<hex
+  HMAC-SHA256 over "<t>.<body>">`, keyed with `SIGN_UPS_KEY` of the Secret
+  `sign-ups-<component>` in the tenant's namespace, which the operator
+  writes. A 2xx answer is a delivery; anything else is tried again a minute
+  later. An account removed before its component answered keeps its entry,
+  marked removed, until it does. A component whose profile does not declare
+  the calls is told nothing, and the tenant's events say why.
+- **It may ask for consents** (`spec.signUp.consents`: an id, a version
+  and the text per language, at most eight). The registration form shows
+  each as a checkbox with the tenant's text in the page's language
+  (English, else any, when the tenant wrote none for it), escaped, and
+  refuses the registration unless every one is ticked. This is the
+  platform's form action `gentian-consents`, after the password and before
+  the proof-of-work check; the operator writes the consents into its
+  execution's config as JSON. The account records each as the attribute
+  `gentianConsent.<id>` = `<version>@<time>`, declared in the realm's user
+  profile for administrators alone. A changed wording is a new version:
+  accounts keep the one they agreed to. The platform carries no text of its
+  own.
+- **It may ask for the address alone** (`spec.signUp.passwordByLink`).
+  The form then has no password field: Keycloak's password step is left out
+  of the flow and the platform's `gentian-password-by-link` takes its place,
+  which gives the new account *update password* and
+  `gentian-sign-in-after-link` beside *verify email*. The realm's one mail
+  leads through all three: the link confirms the address, asks for a
+  password, and ends signed in at the application the person registered
+  from -- also in another browser than the form's, where Keycloak would
+  otherwise stop on its "account updated" page with nobody signed in.
+  `gentian-sign-in-after-link` is that difference: ordered after every
+  other action and given to no other account, it takes off the action
+  token's mark to end after the actions. A second use of the link signs
+  nobody in. The form still tells an address that has an account apart
+  from a new one, as Keycloak's registration does.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https
   address such as a website's account page). The tenant's bare domain then
   redirects there rather than to the desktop, and the bouncer answers a
@@ -582,6 +624,7 @@ with a token of the tenant's realm only (`internal/registrar/account.go`):
 | `email` / `username` | Primary login id (email) |
 | `gentian.inviteEmail` | Secondary email for invite, password reset, recovery |
 | `gentianRequiresMFA` | The mark the sign-in flow reads: this account gives a second factor (§1.2). Written by the operator; administrators of the realm alone see it |
+| `gentianConsent.<id>` | A consent given at sign-up (§1.1b): `<version>@<time>`. Written by the registration form; administrators of the realm alone see it |
 
 ### 1.6 App access and what the desktop shows
 
