@@ -446,6 +446,8 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"internal/controller/integration_reconciler.go":         {},
 	// The operator to the component a sign-up tenant names, in that tenant.
 	"internal/controller/sign_up_notify.go": {},
+	// The operator to the desktop of a tenant, in that tenant.
+	"internal/controller/desktop_departures.go": {},
 	// The mail servers', in the mail namespaces.
 	"internal/controller/keycloak_tenant_smtp.go": {},
 	"internal/controller/mail_reconciler.go":      {{"kernel-authentication", 8080}},

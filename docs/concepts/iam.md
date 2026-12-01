@@ -199,11 +199,11 @@ What sign-up changes, and only in that tenant's realm:
   namespace, one key per account id. At the time of day the operator
   removes every account in that record from the realm -- its sessions end
   with it -- and tells the departures at once, as `user.deleted` would:
-  what the person held in the rights store and what the vault keeps for
-  them go with it. Invited accounts, administrators and arrivals through
-  an identity provider are never in the record; an account an
-  administrator has since made an administrator is taken out of it and
-  kept. The first run is at the first time of day after the operator saw
+  what the person held in the rights store, what the vault keeps for
+  them and what the desktop keeps for them go with it (§1.4b). Invited
+  accounts, administrators and arrivals through an identity provider are
+  never in the record; an account an administrator has since made an
+  administrator is taken out of it and kept. The first run is at the first time of day after the operator saw
   the expiry; each run is in the tenant's status (`status.signUp`) and
   events (`SignUpExpiry`). Such a tenant takes no scheduled backup: an
   export labeled with a schedule ends `Skipped` with the reason
@@ -618,6 +618,32 @@ with a token of the tenant's realm only (`internal/registrar/account.go`):
   ending their own sessions is allowed.
 - Keycloak's own account API is not used: it takes only a token made out to
   its `account` client, and no token of the edge is.
+
+### 1.4b When an account is removed
+
+The realm's listener says when an account is gone (`user.deleted`), and the
+nightly removal of a sign-up tenant (§1.1b) tells the same at once. The
+operator then ends what the person held and what is kept for them alone, in
+every tenant whose people are in that realm:
+
+- **Their positions and roles** in the rights store (`RealmArrivals`).
+- **Their secrets in the vault**, everything under the person's part of a
+  tenant's `people/` (`PersonSecretsDepartures`).
+- **What the desktop keeps for them** -- their desktop settings, their tiles,
+  the notices they dismissed (`DesktopDepartures`). The desktop cannot ask the
+  realm who exists, so the operator tells it: it posts `{"sub": "<id>"}` to
+  the API of the tenant's desktop at `/platform/v1/departures`, a path the
+  edge does not route, signed as confirmed sign-ups are (`X-Gentian-Signature:
+  t=<unix>,sig=<hex HMAC-SHA256 over "<t>.<body>">`) with `DEPARTURES_KEY` of
+  the Secret `departures-desktop` in the tenant's namespace. The operator
+  writes that Secret for every tenant that runs a desktop, ahead of any
+  removal, and the desktop mounts it. Each departure is first written into
+  the Secret `tenant-<name>-desktop-departures` in the operator's namespace,
+  one key per account id, and goes once the desktop answered with a 2xx;
+  until then it is posted again once a minute, so an account removed while
+  the desktop is down is still told. A tenant without a desktop is not told
+  and keeps no record. The desktop deletes that person's rows and leaves
+  tenant-wide rows and every other person's as they are.
 
 ### 1.5 User attributes
 

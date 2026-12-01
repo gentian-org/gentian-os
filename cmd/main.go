@@ -742,7 +742,14 @@ func main() {
 		// The accounts people made on a registration page, removed every
 		// night where the tenant says so; the departures are told as the
 		// listener would tell them.
-		expiryDepartures := []membership.Departures{arrivals}
+		// What the desktop keeps for a person ends too: it is told, and
+		// told again until it answered.
+		desktopDepartures := &controller.DesktopDepartures{Client: mgr.GetClient()}
+		if err := mgr.Add(desktopDepartures); err != nil {
+			setupLog.Error(err, "unable to add the desktop departures")
+			os.Exit(1)
+		}
+		expiryDepartures := []membership.Departures{arrivals, desktopDepartures}
 		if departures != nil {
 			expiryDepartures = append(expiryDepartures, departures)
 		}
@@ -755,7 +762,7 @@ func main() {
 			setupLog.Error(err, "unable to add the sign-up expiry")
 			os.Exit(1)
 		}
-		listener, err := controller.NewMembershipListener(arrivals, slog.New(slog.NewJSONHandler(os.Stderr, nil)), arrivals, departures)
+		listener, err := controller.NewMembershipListener(arrivals, slog.New(slog.NewJSONHandler(os.Stderr, nil)), arrivals, departures, desktopDepartures)
 		if err != nil {
 			setupLog.Error(err, "unable to create the membership listener")
 			os.Exit(1)
