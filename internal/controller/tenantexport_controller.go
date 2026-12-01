@@ -239,6 +239,14 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			fmt.Sprintf("tenant %q is asleep and is not exported; wake it to take a backup", tenantName))
 	}
 
+	// A tenant whose visitors are removed every night takes no scheduled
+	// backup: the removal runs in its place. An export a person asks for
+	// is taken as for any tenant.
+	if export.Status.Bundle == nil && tenant.SignUpExpires() && export.Labels[gentianov1alpha1.TenantExportScheduleLabel] != "" {
+		return r.end(ctx, export, gentianov1alpha1.TenantExportPhaseSkipped, reasonSignUpExpiry,
+			fmt.Sprintf("tenant %q removes its signed-up accounts every night and takes no scheduled backup", tenantName))
+	}
+
 	// One export or restore at a time per tenant, or per app for exports
 	// that capture apps alone. Two concurrent captures of one app would pause
 	// it twice and race each other's resume.

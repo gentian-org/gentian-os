@@ -739,6 +739,22 @@ func main() {
 				Vault:  secrets.NewKVClient(addr, envvar.Or("BAO_ROLE", "gentian-os-operator"), ""),
 			}
 		}
+		// The accounts people made on a registration page, removed every
+		// night where the tenant says so; the departures are told as the
+		// listener would tell them.
+		expiryDepartures := []membership.Departures{arrivals}
+		if departures != nil {
+			expiryDepartures = append(expiryDepartures, departures)
+		}
+		if err := mgr.Add(&controller.SignUpExpiry{
+			Client:     mgr.GetClient(),
+			Rights:     graph,
+			Recorder:   mgr.GetEventRecorderFor("sign-up-expiry"), //nolint:staticcheck
+			Departures: expiryDepartures,
+		}); err != nil {
+			setupLog.Error(err, "unable to add the sign-up expiry")
+			os.Exit(1)
+		}
 		listener, err := controller.NewMembershipListener(arrivals, slog.New(slog.NewJSONHandler(os.Stderr, nil)), arrivals, departures)
 		if err != nil {
 			setupLog.Error(err, "unable to create the membership listener")

@@ -2061,6 +2061,8 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signInTo` | []string |  | `SignInTo` are other tenants of this cluster this tenant's people may sign in to with their account here: this tenant's half of the other's spec.signInFrom. |
 | `spec.signUp` | object |  | `SignUp` is whether people make their own accounts in the realm. |
 | `spec.signUp.enabled` | boolean |  | `Enabled` opens the realm's registration page: anybody on the internet may make an account, with an e-mail address as the login, a message to that address to… |
+| `spec.signUp.expiry` | object |  | `Expiry` removes, every night, the accounts people made on the registration page: the tenant is a demo whose visitors come for a day. |
+| `spec.signUp.expiry.at` | string |  | `At` is the time of day, HH:MM on a 24-hour clock, in the tenant's time zone (spec.organization.timeZone; UTC when it names none). |
 | `spec.signUp.home` | string |  | `Home` is where the people of such a tenant are sent instead of its desktop: the page of the app they made their account for, e.g. a website's account page. |
 | `spec.signUp.positions` | []string |  | `Positions` are the positions of this tenant an account is given when the person made it themself on the registration page: user, all-apps or a name of… |
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
@@ -2098,6 +2100,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `status.provisionedApps` | []string |  | `ProvisionedApps` lists apps that have been successfully provisioned. |
 | `status.readyApps` | integer |  | `ReadyApps` is the number of apps that have been successfully provisioned. |
 | `status.resourcePlan` | string |  | `ResourcePlan` is the plan whose selection was last recorded in the tenant's usage history: the value of the resource-plan annotation at the time the plan event… |
+| `status.signUp` | object |  | `SignUp` is what the operator last did about the accounts people made on the registration page; absent for a tenant without an expiry. |
+| `status.signUp.lastExpiry` | string (date-time) |  | `LastExpiry` is when the nightly removal last ran, or when the operator first saw the expiry: the next run is the first time of day after it. |
+| `status.signUp.removed` | integer |  | `Removed` is how many accounts that run removed. |
 
 ## 19. TenantDomain
 
