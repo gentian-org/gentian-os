@@ -298,7 +298,17 @@ func (e *SignUpExpiry) tenant(ctx context.Context, tenant *gentianov1alpha1.Tena
 	}
 	log.FromContext(ctx).Info("signed-up accounts removed", "tenant", tenant.Name, "removed", removed)
 	e.Recorder.Eventf(tenant, corev1.EventTypeNormal, reasonSignUpExpiry, "Removed %d signed-up account(s)", removed)
-	return e.done(ctx, tenant, now, removed)
+	if err := e.done(ctx, tenant, now, removed); err != nil {
+		return err
+	}
+	// Then what they put into the apps and the desktop: the data goes
+	// back to the saved state. Started here, run by the restore's own
+	// reconciler; a failed start is said and tried again next night.
+	if err := e.reset(ctx, tenant, now); err != nil {
+		e.Recorder.Eventf(tenant, corev1.EventTypeWarning, reasonSignUpReset, "The data was not put back to the saved state: %v", err)
+		return err
+	}
+	return nil
 }
 
 // done notes the run on the tenant's status.

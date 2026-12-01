@@ -1586,6 +1586,11 @@ spec:
 EOF
 ```
 
+`dataOnly: true` puts back the apps' data and the desktop's database only:
+the realm and its accounts, the rights store's entries and the mailboxes stay
+as they are, and nobody needs a password reset afterwards. The nightly reset
+of a sign-up workspace uses it (`kubectl gentian tenants save-state`).
+
 Where the identity comes from depends on `spec.backup.escrowIdentity`. With it
 `true` (the default) OpenBao holds a copy at `gentian-os/kernel/backup/identity`,
 readable by `cluster-admin` and denied to External Secrets — so a cluster

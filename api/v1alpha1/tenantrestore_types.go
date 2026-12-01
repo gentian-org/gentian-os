@@ -84,6 +84,14 @@ type TenantRestoreSpec struct {
 	// +optional
 	SkipVersionCheck bool `json:"skipVersionCheck,omitempty"`
 
+	// DataOnly puts back the apps' data and the desktop's database and
+	// nothing else of the tenant's own: the realm and its accounts, the
+	// rights store's entries and the mailboxes stay as they are. It is how
+	// a sign-up tenant's data goes back to its saved state every night
+	// without touching who may sign in.
+	// +optional
+	DataOnly bool `json:"dataOnly,omitempty"`
+
 	// IntoNewTenant says the tenant restored into was made new for this
 	// bundle: an import. It changes two things, and nothing else.
 	//

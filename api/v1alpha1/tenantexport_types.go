@@ -43,6 +43,12 @@ const TenantExportScheduleLabel = "gentianos.io/tenant-export-schedule"
 // schedule sets it when it creates the export.
 const TenantExportNextDueAnnotation = "gentianos.io/next-export-due"
 
+// TenantExportSavedStateLabel marks an export as the saved state of a
+// sign-up tenant whose visitors are removed every night: its data is put
+// back to the newest such export after each removal (spec.signUp.expiry).
+// Taken like any backup a person asks for, with this label on it.
+const TenantExportSavedStateLabel = "gentianos.io/saved-state"
+
 // TenantExportReasonLabel says why the platform took an export nobody asked
 // for; TenantExportReasonMove is one taken before an app moved to another
 // build, kept for going back.

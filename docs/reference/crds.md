@@ -2270,6 +2270,7 @@ TenantRestore restores a tenant's data from a bundle.
 | `spec.bundle.prefix` | string |  | `Prefix` is the directory-like key prefix this bundle occupies. |
 | `spec.bundle.region` | string |  | `Region` accompanies Endpoint for tooling that needs it. |
 | `spec.confirmTenant` | string | yes | `ConfirmTenant` must equal the tenant being restored into. |
+| `spec.dataOnly` | boolean |  | `DataOnly` puts back the apps' data and the desktop's database and nothing else of the tenant's own: the realm and its accounts, the rights store's entries and… |
 | `spec.decryption` | object |  | `Decryption` supplies the key material for the bundle. |
 | `spec.decryption.identitySecretRef` | object |  | `IdentitySecretRef` holds an age identity (AGE-SECRET-KEY-1…) for a recipient-encrypted bundle. |
 | `spec.decryption.identitySecretRef.key` | string |  | `Key` defaults to "passphrase". |
