@@ -37,6 +37,7 @@
 - [Dispatcher API and the run contract](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/dispatcher-api.md): What a component that starts runs calls, what a run's pod is told, and what the component answers.
 - [Install flags and steps](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/install-steps.md): The options `install.sh` accepts, in the order it parses them, with the help `install.sh --help` prints for each.
 - [Install reference](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/install.md): Everything about installing that is not the first-install walkthrough.
+- [Metrics](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/metrics.md): The metrics the platform's own programs expose, in Prometheus' format.
 - [Namespace layout](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/namespaces.md): The cluster's namespace layout by tier, as `kernel/namespaces.yaml` declares it: the one list the installer creates from, the operator selects on and the lints check against.
 - [The store API](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/store-api/store-api.md): What a store serves, written for whoever builds one.
 - [Component versions](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/versions.md): Every external component the installer pulls, pinned once for the release, with each value exactly as `versions.yaml` writes it; `scripts/lib/versions.sh` reads the same file for the installer.

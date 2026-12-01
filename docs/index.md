@@ -62,6 +62,7 @@ Complete and exact: every flag, command and field.
 | [install-steps.md](reference/install-steps.md) | The installer's flags and steps, generated from `install.sh` and `scripts/steps/` |
 | [versions.md](reference/versions.md) | The pinned component versions, generated from `versions.yaml` |
 | [namespaces.md](reference/namespaces.md) | The namespace layout by tier, generated from `kernel/namespaces.yaml` |
+| [metrics.md](reference/metrics.md) | The metrics the platform's programs expose, with their types and labels: what a rule or a dashboard is written against |
 
 The generated pages are written by `scripts/gen/gen-docs.py` (`make gen-docs`), which also writes [llms.txt](llms.txt) for language models.
 
