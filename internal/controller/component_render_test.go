@@ -15,7 +15,9 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -122,5 +124,81 @@ func TestAFailedReleaseSaysWhyRatherThanThatItWaits(t *testing.T) {
 	}
 	if !strings.Contains(msg, "template: wiki/templates/x.yaml: bad") {
 		t.Errorf("message = %q, want the Helm error", msg)
+	}
+}
+
+// A change Helm never deployed leaves the revision before in place. Writing
+// back what that revision was deployed from makes no later one, so nothing
+// is waited for; another change is waited for as any.
+func TestWritingBackWhatIsDeployedWaitsForNoRevision(t *testing.T) {
+	ctx := context.Background()
+	release := func(version string) *unstructured.Unstructured {
+		r := &unstructured.Unstructured{}
+		r.SetGroupVersionKind(helmReleaseGVK)
+		r.SetName("tenant-acme-wiki")
+		_ = unstructured.SetNestedField(r.Object, "wiki", "spec", "forProvider", "chart", "name")
+		_ = unstructured.SetNestedField(r.Object, version, "spec", "forProvider", "chart", "version")
+		_ = unstructured.SetNestedMap(r.Object, map[string]interface{}{"replicas": int64(1)}, "spec", "forProvider", "values")
+		return r
+	}
+	comp := &gentianov1alpha1.Component{ObjectMeta: metav1.ObjectMeta{Name: "wiki", Namespace: "tenant-acme"}}
+	scheme := runtime.NewScheme()
+	_ = gentianov1alpha1.AddToScheme(scheme)
+	r := &ComponentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme}
+	live := func() *unstructured.Unstructured {
+		t.Helper()
+		got := &unstructured.Unstructured{}
+		got.SetGroupVersionKind(helmReleaseGVK)
+		if err := r.Get(ctx, types.NamespacedName{Name: "tenant-acme-wiki"}, got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	apply := func(version string) {
+		t.Helper()
+		if _, err := r.applyObject(ctx, comp, "acme", release(version)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deployed := func(revision int64) {
+		t.Helper()
+		got := live()
+		_ = unstructured.SetNestedField(got.Object, revision, "status", "atProvider", "revision")
+		if err := r.Update(ctx, got); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	apply("1.0.0")
+	deployed(20)
+
+	// The move: a chart that is never pulled, so no revision 21.
+	apply("2.0.0")
+	if releaseAwaitsRevision(live()) == "" {
+		t.Fatal("a changed chart is not waited for")
+	}
+	// Another change on top of it is still waited for.
+	apply("3.0.0")
+	if releaseAwaitsRevision(live()) == "" {
+		t.Fatal("a second change that was not deployed either is not waited for")
+	}
+	// The rollback: what revision 20 was deployed from.
+	apply("1.0.0")
+	got := live()
+	if waiting := releaseAwaitsRevision(got); waiting != "" {
+		t.Errorf("writing back what is deployed still waits: %s", waiting)
+	}
+	if _, kept := got.GetAnnotations()[releaseDeployedFromAnnotation]; kept {
+		t.Error("the note of what the revision was deployed from is kept")
+	}
+
+	// A retry of the move is waited for again, and ends when Helm deploys it.
+	apply("2.0.0")
+	if releaseAwaitsRevision(live()) == "" {
+		t.Fatal("the retried change is not waited for")
+	}
+	deployed(21)
+	if waiting := releaseAwaitsRevision(live()); waiting != "" {
+		t.Errorf("a deployed retry still waits: %s", waiting)
 	}
 }

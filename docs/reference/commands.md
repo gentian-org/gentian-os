@@ -510,7 +510,7 @@ update mode's to say, and the move exports first, verifies after and rolls
 back by itself ([custom-catalogs.md §6](../guides/custom-catalogs.md)). Installing
 the build the app is already pinned to changes nothing, unless the move to it
 was rolled back or did not start: then the director asks for the move once
-more, under the same rights as a move, and says why the last one ended
+more, for whoever may install in the tenant, and says why the last one ended
 (`retrying the move that was rolled back: …`). `apps outdated` prints the
 command for every such app, and `apps move-outdated` retries them all, an app
 the catalogs leave to the store too. Each retry exports afresh. The

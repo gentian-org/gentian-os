@@ -292,8 +292,8 @@ func (r *ComponentReconciler) finishMove(
 			reason, what = conditionReasonMoveFailed, "did not start"
 		}
 		res, err := r.status(ctx, comp, metav1.ConditionTrue, reason, fmt.Sprintf(
-			"runs %s; the move to %s %s: %s. Install the build again to try once more",
-			profilebundle.Short(ro.Digest), profilebundle.Short(ro.Target), what, ro.Message), 0)
+			"the update to %s failed, it %s: %s. It runs %s as before; updating is halted until the update is retried",
+			profilebundle.Short(ro.Target), what, ro.Message, profilebundle.Short(ro.Digest)), 0)
 		return true, res, err
 	}
 	return false, ctrl.Result{}, nil
