@@ -288,7 +288,14 @@ written by the tenant's own administrators through the director
 (`can_administer`), from the command line
 (`kubectl gentian tenants platform-access <tenant> on|off`) or from the
 switch *Platform administrators may enter this tenant* on the tenant
-console's *Security* screen. When it is on, the tenant's realm composes the
+console's *Security* screen. The cluster's administrator turns it on at one
+time only: when creating the tenant (`platformAccess.adminsEnter` in the
+create request, `kubectl gentian tenants create <tenant> --admins-enter`).
+Beside the switch the manifest keeps who turned it on and when (`setBy`,
+`setAt`), and `setAtCreation` when it was the cluster's administrator
+creating the tenant; the director answers with them, so that the tenant's
+administrators see a choice they did not make themselves, and they turn it
+off as they would their own. When it is on, the tenant's realm composes the
 identity provider `kernel`, and the kernel realm the client `broker-to-<t>`
 it authenticates to, by the JWT the tenant's realm signs, checked against its
 published keys -- no secret crosses. The provider requires the token's

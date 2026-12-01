@@ -19,7 +19,7 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian tenants list
   kubectl gentian tenants show <name>
   kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues]
-                                 [--self-sign-up]
+                                 [--self-sign-up] [--admins-enter]
                                  [--country <ISO 3166-1 alpha-2, e.g. CH>] [--reuse-name]
                                  (sign-up is off, and is said out loud when it is on:
                                  anybody may make an account; --reuse-name approves

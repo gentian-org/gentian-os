@@ -1139,7 +1139,19 @@ director, this one the sign-in).
 ```bash
 kubectl gentian tenants platform-access acme on      # the cluster's administrators may enter acme as its administrators
 kubectl gentian tenants platform-access acme off
+kubectl gentian tenants platform-access acme         # whether they may, and who turned it on
 ```
+
+The cluster's administrator turns it on at one time only, when creating the
+tenant:
+
+```bash
+kubectl gentian tenants create acme --admins-enter
+```
+
+The tenant then says who turned it on, when, and that it was at creation
+(`setBy`, `setAt`, `setAtCreation`), which the tenant's administrators read
+and its console shows them. They turn it off as they would their own.
 
 The way in is *Enter tenant* in the platform console, which is
 `https://desktop.acme.<kernel-domain>/?kc_idp_hint=kernel`; the tenant's own

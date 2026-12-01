@@ -149,7 +149,7 @@ type Repository interface {
 	LastAccessReview(ctx context.Context) (*gitops.AccessReview, error)
 	RecordAccessReview(ctx context.Context, next time.Time, reviewed []string, meta gitops.Meta) (gitops.Result, error)
 	RemoveRoleHolder(ctx context.Context, role, tenant, subject string, meta gitops.Meta) (gitops.Result, error)
-	TenantPlatformAccess(ctx context.Context, tenant string) (bool, error)
+	TenantPlatformAccess(ctx context.Context, tenant string) (gitops.PlatformAccess, error)
 	SetTenantPlatformAccess(ctx context.Context, tenant string, on bool, meta gitops.Meta) (gitops.Result, error)
 	TenantExposures(ctx context.Context, tenant string) ([]gitops.Exposure, error)
 	PublishExposure(ctx context.Context, tenant string, e gitops.Exposure, meta gitops.Meta) (gitops.Result, error)
@@ -2152,7 +2152,8 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 	var body gitops.NewTenant
 	if err := decode(r, &body); err != nil {
 		s.fail(w, r, http.StatusBadRequest, `body must be {"name": "<name>", "displayName": "<name>"}, optionally with `+
-			`"requireMFA": false, "catalogue": {"delegated": true}, "signUp": true, "country": "CH", "reuseName": true`)
+			`"requireMFA": false, "catalogue": {"delegated": true}, "platformAccess": {"adminsEnter": true}, "signUp": true, `+
+			`"country": "CH", "reuseName": true`)
 		return
 	}
 	if !gentianov1alpha1.ValidTenantName(body.Name) {
@@ -2187,7 +2188,8 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 		s.repoError(w, r, err)
 		return
 	}
-	answer := map[string]any{"status": res.Status, "signUp": body.SignUp, "country": body.Country}
+	answer := map[string]any{"status": res.Status, "signUp": body.SignUp, "country": body.Country,
+		"adminsEnter": body.PlatformAccess != nil && body.PlatformAccess.AdminsEnter}
 	if res.Warning != "" {
 		answer["warning"] = res.Warning
 	}
