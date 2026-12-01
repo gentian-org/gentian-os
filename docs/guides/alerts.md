@@ -23,6 +23,22 @@ on an alert's own labels such as `tenant` and `severity`, and receivers. With
 no such object nobody is told. Beside them, the claim's
 `monitoring.alerts.webhook` names one address every alert is posted to.
 
+The registrar writes these objects, one per tenant (`alerts-tenant-<name>`)
+and one for the cluster (`alerts-cluster`), from its actions:
+
+| Request | Who may ask | Who may be put on the list |
+|---|---|---|
+| `POST /v1/tenants/{t}/actions/subscribe-alerts` with `{"person": "<account id>", "minSeverity": "critical\|warning\|info"}` | `can_administer` on the tenant | a person of the tenant who holds `can_administer` on it |
+| `POST /v1/clusters/{c}/actions/subscribe-alerts`, the same body | `can_configure` on the cluster | a person of the platform tenant who holds `can_audit` on the cluster |
+| `…/actions/unsubscribe-alerts` with `{"person": "<account id>"}` | as above | |
+| `GET …/alert-subscriptions` | as above | |
+
+A person is told of the severity named and of every more urgent one, at the
+address of their account. The cluster's list is told of every tenant's
+alerts as well. Whoever loses the right, or the account, is taken off within
+ten minutes. Do not edit the objects by hand: the registrar renders them
+from the list it keeps on each.
+
 ## Where they are shown
 
 The alerts that fire are read from Alertmanager for the consoles: a tenant's
