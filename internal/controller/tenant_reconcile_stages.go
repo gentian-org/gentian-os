@@ -589,6 +589,9 @@ func (r *TenantReconciler) reconcileTenantStageFinalize(ctx context.Context, sta
 		provisioningDuration.WithLabelValues(tenant.Name).Observe(time.Since(state.start).Seconds())
 	}
 	tenantAppsTotal.WithLabelValues(tenant.Name).Set(float64(tenant.Status.AppCount))
+	// Whether the quota admits what the tenant's components ask for at its
+	// size (tenant_quota_fit.go).
+	r.reportQuotaFit(ctx, tenant, state.nsName)
 	// A plan change that Argo CD has synced is recorded in the usage history
 	// here, before the status it is noted on is written.
 	r.recordResourcePlan(ctx, tenant)

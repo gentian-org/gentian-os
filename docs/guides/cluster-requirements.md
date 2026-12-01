@@ -99,6 +99,11 @@ renders each of the tenant's components with the block of the tenant's size,
 so a small and a large tenant on one cluster get different pods. A change
 restarts the tenant's components that state requests for the new size.
 
+A tenant's plan limits what its namespace may request in all, whatever its
+size. When the quota refuses a pod, the Tenant's `QuotaFits` condition is
+`False` and names the workloads, the size and the plan: a smaller size or a
+larger plan lets them start.
+
 `small` is measured on a three-node cluster with a
 handful of tenants; `medium` and `large` are estimates.
 
