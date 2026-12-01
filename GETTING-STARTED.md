@@ -609,10 +609,11 @@ until a position they hold is given the app in the administration console
 
 The App Store app comes from the store's catalog,
 with the Aluvian Center beside it and the Operations Console in the
-platform tenant: step 0 places the three profiles, the *extra services*,
-unless `./install.sh --no-extra-services` (recorded on the claim as
-`spec.catalogue.extraServices: false`) leaves them out. A tenant has the App
-Store while four things hold, which a default installation arranges: the
+platform tenant: step 0 places the profiles, the *extra services*, when
+asked with `./install.sh --extra-services` (recorded on the claim as
+`spec.catalogue.extraServices: true`). A cluster installed without the flag
+has none of them. A tenant has the App
+Store while four things hold, which an installation with the flag arranges: the
 profile is placed, the cluster reports its usage statistics, the claim names a
 store, and that store is not an address a cluster's own App Store app could
 have (`store.<a domain a cluster is installed under>`). Tenants created later
@@ -635,7 +636,7 @@ order:
 
 1. *Is the app placed?* `kubectl get component -A | grep app-store` shows
    one for the tenant. If it does not, first `kubectl get componentprofile
-   app-store-pe`: none means step 0 did not place it (`--no-extra-services`, or
+   app-store-pe`: none means step 0 did not place it (installed without `--extra-services`, or
    the catalog's index did not list it yet; step 0 says which). Otherwise:
 
    ```bash

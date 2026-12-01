@@ -242,15 +242,16 @@ spec:
                         supported: its own catalogues are then all there is.
                     extraServices:
                       type: boolean
-                      default: true
+                      default: false
                       description: >
                         Whether the installer places the store's extra
                         services from its catalogue: the Operations Console
-                        (platform tenant), the App Store app and the
-                        Subscription Center (every other tenant, while the
-                        cluster offers a store). false is what
-                        --no-extra-services records, so that a later run
-                        without the flag keeps them out. Read by the
+                        and what comes with it (platform tenant), the App
+                        Store app and the Aluvian Center (every other tenant,
+                        while the cluster offers a store). true is what
+                        --extra-services records and false what
+                        --no-extra-services does, so that a later run
+                        without a flag keeps what was said. Read by the
                         installer; the operator places whatever profiles the
                         cluster's catalogue holds.
                     updates:

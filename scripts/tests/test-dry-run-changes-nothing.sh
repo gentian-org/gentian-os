@@ -386,7 +386,7 @@ if [[ "$(manifest "${HOME_DIR}")" != "${before}" ]]; then ok "one byte appended 
 unset CALLS VIOLATIONS CLUSTER
 
 # --- the runs ---------------------------------------------------------------
-scenario "--dry-run on a host with only the checkout, against an empty cluster" bare empty 0 --dry-run
+scenario "--dry-run on a host with only the checkout, against an empty cluster" bare empty 0 --dry-run --extra-services
 says "  it reached the end of the plan" "Dry run complete"
 says "  it says what an install would commit and push" "Would commit these changes in clusters/sandbox"
 says "  it names the uncommitted edit" "kernel/claims/cluster.yaml"

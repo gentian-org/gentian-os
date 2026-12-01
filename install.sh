@@ -205,16 +205,17 @@ Other options:
                         Console's service and the API-extension grant it needs
                         -- out of the scaffold. Everything of Gentian OS stays:
                         export, import, purge and the bundle need no extension
-  --no-extra-services   leave out the store's extra services, which a cluster
-                        otherwise gets from the store's catalog: the
-                        Operations Console and the operations sync (platform
-                        tenant), the App Store app and the Aluvian Center
-                        (every other tenant, new ones included, while the
-                        cluster offers a store),
-                        and the store's vendor as every tenant's partner.
-                        Recorded on the Cluster claim (spec.catalogue.
-                        extraServices: false), so a later run keeps them out;
-                        GENTIAN_NO_EXTRA_SERVICES=0 brings them back
+  --extra-services      place the store's extra services from the store's
+                        catalog: the Operations Console, its backup scheduler
+                        and the operations sync (platform tenant), the App
+                        Store app and the Aluvian Center (every other tenant,
+                        new ones included, while the cluster offers a store),
+                        and the store's vendor as every tenant's partner. A
+                        cluster has none of them unless asked. Recorded on the
+                        Cluster claim (spec.catalogue.extraServices: true), so
+                        a later run keeps them
+  --no-extra-services   take them away again, and record that on the claim
+                        (extraServices: false)
   --no-cluster-infra    do not issue the kernel wildcard certificate (C-03).
                         That is all it leaves out: cert-manager, CNPG and
                         Reloader are installed as always. The same as
@@ -297,6 +298,7 @@ parse_driver_args() {
             --disable-api-extensions) export GENTIAN_DISABLE_API_EXTENSIONS="1" ;;
             # Unlisted: accepted, and kept out of the help and the reference.
             --no-usage-statistics) export GENTIAN_NO_USAGE_STATISTICS="1" ;;
+            --extra-services)    export GENTIAN_NO_EXTRA_SERVICES="0" ;;
             --no-extra-services) export GENTIAN_NO_EXTRA_SERVICES="1" ;;
             --no-cluster-infra)  INSTALL_CLUSTER_INFRA="0" ;;
             --cluster-infra)     INSTALL_CLUSTER_INFRA="1"; GENTIAN_PURGE_CLUSTER_INFRA=1 ;;

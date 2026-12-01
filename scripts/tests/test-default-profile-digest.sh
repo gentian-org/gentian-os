@@ -103,12 +103,15 @@ publish() {
 }
 # run <shell> [VAR=value ...] -- the library in a fresh shell, as the
 # installer loads it and under the options it runs with.
+# The extra services are asked for (GENTIAN_NO_EXTRA_SERVICES=0, what
+# --extra-services sets) unless a case says otherwise: empty for a run that
+# says nothing, 1 for --no-extra-services.
 run() {
     local script="$1"; shift
     # shellcheck disable=SC2016 # the inner script is for the child shell to expand
     env -i HOME="${SB}/home" PATH="${BIN}:${PATH}" SCRIPT_DIR="${REPO}" CATALOGUE="${CATALOGUE}" CURL_LOG="${CURL_LOG}" \
         GENTIAN_DEPLOYMENTS_PATH="${CHECKOUT}" GENTIAN_DEPLOYMENTS_CLUSTER_ID="${CLUSTER}" KERNEL_DOMAIN="k.example.test" \
-        GENTIAN_STORE_CATALOGUE_URL="${BASE}" SCRIPT="${script}" "$@" \
+        GENTIAN_STORE_CATALOGUE_URL="${BASE}" SCRIPT="${script}" GENTIAN_NO_EXTRA_SERVICES=0 "$@" \
         bash -c 'source "${SCRIPT_DIR}/scripts/lib/load.sh" >/dev/null 2>&1; trap - ERR; set +e; eval "${SCRIPT}"' 2>&1 < /dev/null
 }
 # shellcheck disable=SC2016 # literal text, not for this shell to expand
@@ -380,7 +383,7 @@ strict() {
     # shellcheck disable=SC2016 # the inner script is for the child shell to expand
     env -i HOME="${SB}/home" PATH="${BIN}:${PATH}" SCRIPT_DIR="${REPO}" CATALOGUE="${CATALOGUE}" CURL_LOG="${CURL_LOG}" \
         GENTIAN_DEPLOYMENTS_PATH="${CHECKOUT}" GENTIAN_DEPLOYMENTS_CLUSTER_ID="${CLUSTER}" KERNEL_DOMAIN="k.example.test" \
-        GENTIAN_STORE_CATALOGUE_URL="${BASE}" SCRIPT="${script}" "$@" \
+        GENTIAN_STORE_CATALOGUE_URL="${BASE}" SCRIPT="${script}" GENTIAN_NO_EXTRA_SERVICES=0 "$@" \
         bash -c 'source "${SCRIPT_DIR}/scripts/lib/load.sh" >/dev/null 2>&1; trap - ERR; set -euo pipefail; eval "${SCRIPT}"' 2>&1 < /dev/null
 }
 new_world; publish operations-console-ee 1.0.0
@@ -567,7 +570,7 @@ fi
 
 # --- the extra services ----------------------------------------------------------
 echo ""
-echo "The extra services: in the default list, and left out by --no-extra-services"
+echo "The extra services: placed when asked for, and not otherwise"
 CLAIM_OF() { printf '%s' "${CHECKOUT}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"; }
 
 new_world; publish something-else 1.0.0
@@ -576,6 +579,27 @@ if [[ "${out}" == *"rc=0"* && "${out}" == *"lists no app-store-pe; that extra se
     ok "the default list, at a catalog that lists none of them: warned, nothing placed, the install goes on"
 else
     bad "the default list, at a catalogue that lists none of them: warned, nothing placed, the install goes on" "${out}"
+fi
+
+new_world; publish operations-console-ee 1.0.0
+out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
+if [[ "${out}" == *"rc=0"* ]] && nothing_written && [[ ! -s "${CURL_LOG}" ]]; then
+    ok "a run that says nothing, on a cluster that has none: nothing placed, the catalog not asked"
+else
+    bad "a run that says nothing, on a cluster that has none: nothing placed, the catalogue not asked" "${out}"$'\n'"$(cat "${CURL_LOG}")"
+fi
+
+# A cluster an earlier installer gave them, when they came unasked: a run
+# that says nothing keeps them, and the claim is given the record.
+new_world; publish operations-console-ee 1.0.0
+scaffold >/dev/null
+printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
+out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
+run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
+if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]] && [[ "$(grep -c '^    extraServices: true$' "$(CLAIM_OF)")" == "1" ]]; then
+    ok "a cluster that has them from an earlier installer keeps them, and its claim records extraServices: true"
+else
+    bad "a cluster that has them from an earlier installer keeps them, and its claim records extraServices: true" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
 fi
 
 new_world; publish operations-console-ee 1.0.0
@@ -588,7 +612,7 @@ fi
 
 new_world; publish operations-console-ee 1.0.0
 printf 'spec:\n  catalogue:\n    extraServices: false\n    sources: []\n' > "$(CLAIM_OF)"
-out="$(scaffold)"
+out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
 if [[ "${out}" == *"rc=0"* ]] && nothing_written; then
     ok "a claim that records extraServices: false keeps them out on a run without the flag"
 else
@@ -596,9 +620,9 @@ else
 fi
 out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=0)"
 if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]]; then
-    ok "GENTIAN_NO_EXTRA_SERVICES=0 places them all the same"
+    ok "--extra-services places them all the same"
 else
-    bad "GENTIAN_NO_EXTRA_SERVICES=0 places them all the same" "${out}"
+    bad "--extra-services places them all the same" "${out}"
 fi
 out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=1)"
 if [[ "${out}" == *"rc=0"* && "${out}" == *"removed operations-console-ee from the cluster's catalogue"* ]] \
@@ -633,28 +657,49 @@ new_world
 printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
 run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
 run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
-if [[ "$(grep -c '^    extraServices: false$' "$(CLAIM_OF)")" == "1" && "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"')" == "false" ]]; then
+if [[ "$(grep -c '^    extraServices: false$' "$(CLAIM_OF)")" == "1" && "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "false" ]]; then
     ok "--no-extra-services is recorded on the claim, once"
 else
     bad "--no-extra-services is recorded on the claim, once" "$(cat "$(CLAIM_OF)")"
 fi
-run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' >/dev/null
+run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
 if grep -q '^    extraServices: false$' "$(CLAIM_OF)"; then
     ok "a run that says nothing leaves the record"
 else
     bad "a run that says nothing leaves the record" "$(cat "$(CLAIM_OF)")"
 fi
 run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=0 >/dev/null
-if [[ "$(cat "$(CLAIM_OF)")" == $'spec:\n  catalogue:\n    sources: []' ]]; then
-    ok "GENTIAN_NO_EXTRA_SERVICES=0 removes it, comment and all"
+if [[ "$(grep -c 'extraServices' "$(CLAIM_OF)")" == "1" && "$(grep -c '^    extraServices: true$' "$(CLAIM_OF)")" == "1" ]] \
+    && ! grep -q 'no-extra-services' "$(CLAIM_OF)" \
+    && [[ "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "true" ]]; then
+    ok "--extra-services replaces the record with extraServices: true, which a later run that says nothing follows"
 else
-    bad "GENTIAN_NO_EXTRA_SERVICES=0 removes it, comment and all" "$(cat "$(CLAIM_OF)")"
+    bad "--extra-services replaces the record with extraServices: true, which a later run that says nothing follows" "$(cat "$(CLAIM_OF)")"
+fi
+printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
+run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
+if [[ "$(cat "$(CLAIM_OF)")" == $'spec:\n  catalogue:\n    sources: []' && "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "false" ]]; then
+    ok "a claim that records nothing, on a cluster that has none: no extra services, and nothing is written"
+else
+    bad "a claim that records nothing, on a cluster that has none: no extra services, and nothing is written" "$(cat "$(CLAIM_OF)")"
 fi
 section="$(run '_claim_catalogue_section' GENTIAN_NO_EXTRA_SERVICES=1 GENTIAN_NO_USAGE_STATISTICS=0)"
 if [[ "${section}" == *$'\n    extraServices: false\n    sources:'* ]]; then
     ok "a new claim's catalog section records it"
 else
     bad "a new claim's catalogue section records it" "${section}"
+fi
+section="$(run '_claim_catalogue_section' GENTIAN_NO_USAGE_STATISTICS=0)"
+if [[ "${section}" == *$'\n    extraServices: true\n    sources:'* ]]; then
+    ok "a new claim's catalog section records --extra-services"
+else
+    bad "a new claim's catalogue section records --extra-services" "${section}"
+fi
+section="$(run '_claim_catalogue_section' GENTIAN_NO_EXTRA_SERVICES= GENTIAN_NO_USAGE_STATISTICS=0)"
+if [[ "${section}" != *extraServices* ]]; then
+    ok "a new claim that says nothing has no line for it"
+else
+    bad "a new claim that says nothing has no line for it" "${section}"
 fi
 
 # The store's vendor as every tenant's partner, with the extra services.
