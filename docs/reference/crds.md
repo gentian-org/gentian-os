@@ -2076,6 +2076,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signInFrom[].tenant` | string | yes | `Tenant` is the other tenant. |
 | `spec.signInTo` | []string |  | `SignInTo` are other tenants of this cluster this tenant's people may sign in to with their account here: this tenant's half of the other's spec.signInFrom. |
 | `spec.signUp` | object |  | `SignUp` is whether people make their own accounts in the realm. |
+| `spec.signUp.admission` | string |  | `Admission` is how a confirmed account comes in: open (the default) gives it Positions at once; capped gives them while fewer than Seats accounts hold them and… |
+| `spec.signUp.approval` | object |  | `Approval` is who is asked in approval admission. |
+| `spec.signUp.approval.notify` | []string |  | `Notify` are the addresses mailed for every new pending account. |
 | `spec.signUp.consents` | []object |  | `Consents` are what a person must agree to before the account is made: one checkbox each on the registration page, with the tenant's own text, and the form is… |
 | `spec.signUp.consents[].id` | string | yes | `ID` names the consent; it is the form field and the account attribute (gentianConsent.\<id>). |
 | `spec.signUp.consents[].text` | map[string]string | yes | `Text` is the wording per language (en, de, ...): the page shows the one of its language, else English, else any. |
@@ -2088,6 +2091,19 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signUp.notify.component` | string | yes | `Component` is the component's name in the tenant. |
 | `spec.signUp.passwordByLink` | boolean |  | `PasswordByLink` asks for the address alone on the registration page: no password field. |
 | `spec.signUp.positions` | []string |  | `Positions` are the positions of this tenant an account is given when the person made it themself on the registration page: user, all-apps or a name of… |
+| `spec.signUp.seats` | integer (int32) |  | `Seats` is how many accounts made on the registration page hold Positions at once in capped admission. |
+| `spec.signUp.texts` | object |  | `Texts` are the tenant's wording of the waiting pages and the mails, per language; the platform's own wording stands in for what is not set. |
+| `spec.signUp.texts.approved` | object |  | `Approved` is the mail an approved account gets. |
+| `spec.signUp.texts.approved.body` | map[string]string |  |  |
+| `spec.signUp.texts.approved.subject` | map[string]string |  |  |
+| `spec.signUp.texts.pending` | map[string]string |  | `Pending` is the page an account waiting for approval signs in to. |
+| `spec.signUp.texts.queued` | map[string]string |  | `Queued` is the page a queued account signs in to. |
+| `spec.signUp.texts.seatReady` | object |  | `SeatReady` is the mail a queued account gets with its seat. |
+| `spec.signUp.texts.seatReady.body` | map[string]string |  |  |
+| `spec.signUp.texts.seatReady.subject` | map[string]string |  |  |
+| `spec.signUp.texts.toApprover` | object |  | `ToApprover` is the mail to Approval.Notify for a new pending account. |
+| `spec.signUp.texts.toApprover.body` | map[string]string |  |  |
+| `spec.signUp.texts.toApprover.subject` | map[string]string |  |  |
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |
 | `spec.storeTerms.version` | string | yes | `Version` is the version of the terms the store named when they were accepted. |

@@ -78,6 +78,9 @@ type RealmArrivals struct {
 	// Users is the realm, read for a confirmed sign-up's address and
 	// consents; nil loads the platform's admin client.
 	Users func(ctx context.Context) (signUpUsers, error)
+	// Admission decides how a new sign-up comes in where the tenant
+	// queues or approves; nil seats every one.
+	Admission *SignUpAdmission
 }
 
 // tenantsOfRealm are the tenants with that realm to themselves: the ones a
@@ -275,9 +278,6 @@ func (a *RealmArrivals) PersonRegistered(ctx context.Context, realm, sub string)
 		return err
 	}
 	for _, tenant := range tenants {
-		if err := a.give(ctx, tenant, sub, notAdministrators(tenant.SignUpPositions()), "at", "sign-up"); err != nil {
-			return err
-		}
 		// Noted for every tenant that takes sign-ups, with an expiry or
 		// not: the record is what tells a visitor's account from an
 		// invited one when an expiry is set later.
@@ -285,6 +285,21 @@ func (a *RealmArrivals) PersonRegistered(ctx context.Context, realm, sub string)
 			if err := recordSignUp(ctx, a.Client, tenant.Name, sub, time.Now()); err != nil {
 				return fmt.Errorf("note the sign-up in %s: %w", tenant.Name, err)
 			}
+		}
+		// A tenant that queues or approves seats the account only when
+		// there is room for it, or once it is approved.
+		seated := true
+		if a.Admission != nil && personID.MatchString(sub) {
+			var err error
+			if seated, err = a.Admission.Admit(ctx, tenant, sub); err != nil {
+				return fmt.Errorf("admit the sign-up in %s: %w", tenant.Name, err)
+			}
+		}
+		if !seated {
+			continue
+		}
+		if err := a.give(ctx, tenant, sub, notAdministrators(tenant.SignUpPositions()), "at", "sign-up"); err != nil {
+			return err
 		}
 	}
 	return nil

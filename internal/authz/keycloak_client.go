@@ -757,3 +757,46 @@ func (c *KeycloakAdminClient) User(ctx context.Context, realm, id string) (user 
 	}
 	return KeycloakUser(rec), rec.ID != "", nil
 }
+
+// SetRequiredAction gives an account a required action, or takes it off
+// when on is false. The account is read whole and written back with only
+// its required actions changed.
+func (c *KeycloakAdminClient) SetRequiredAction(ctx context.Context, realm, userID, action string, on bool) error {
+	token, err := c.adminToken(ctx)
+	if err != nil {
+		return err
+	}
+	path := fmt.Sprintf("/admin/realms/%s/users/%s", url.PathEscape(realm), url.PathEscape(userID))
+	account := map[string]any{}
+	if err := c.getAdminJSON(ctx, token, path, &account); err != nil {
+		return fmt.Errorf("keycloak get user: %w", err)
+	}
+	var actions []string
+	has := false
+	if list, ok := account["requiredActions"].([]any); ok {
+		for _, a := range list {
+			name, _ := a.(string)
+			if name == action {
+				has = true
+				if !on {
+					continue
+				}
+			}
+			actions = append(actions, name)
+		}
+	}
+	if has == on {
+		return nil
+	}
+	if on {
+		actions = append(actions, action)
+	}
+	if actions == nil {
+		actions = []string{}
+	}
+	account["requiredActions"] = actions
+	if _, err := c.doAdminExpect(ctx, token, http.MethodPut, path, account, http.StatusNoContent, http.StatusOK); err != nil {
+		return fmt.Errorf("keycloak update user: %w", err)
+	}
+	return nil
+}
