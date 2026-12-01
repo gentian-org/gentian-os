@@ -59,12 +59,18 @@ var ErrAsleep = errors.New("the tenant is asleep")
 // ErrExists is something an act would make that is there already.
 var ErrExists = errors.New("already exists")
 
+// ErrNotApplicable is an act the tenant has no use for as it is set up.
+var ErrNotApplicable = errors.New("not applicable to this tenant")
+
 // Backup is one backup as the director asks for it.
 type Backup struct {
 	Name        string                              `json:"name"`
 	Apps        []string                            `json:"apps"`
 	Recipients  []string                            `json:"recipients"`
 	Destination *gentianov1alpha1.ExportDestination `json:"destination"`
+	// SavedState takes it as the tenant's saved state: what a sign-up
+	// tenant's data is put back to every night.
+	SavedState bool `json:"savedState"`
 }
 
 // Exports writes the record a backup is taken from. The work is the
@@ -171,6 +177,8 @@ func (a *Acts) failed(w http.ResponseWriter, r *http.Request, action, tenant, ob
 		actsRefuse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrAsleep):
 		actsRefuse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, ErrNotApplicable):
+		actsRefuse(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		actsRefuse(w, http.StatusBadGateway, err.Error())
 	}
@@ -184,7 +192,11 @@ func (a *Acts) startBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if backup.Name == "" {
-		backup.Name = "manual-" + a.now().UTC().Format("20060102-150405")
+		prefix := "manual-"
+		if backup.SavedState {
+			prefix = "saved-state-"
+		}
+		backup.Name = prefix + a.now().UTC().Format("20060102-150405")
 	}
 	if !dnsLabel.MatchString(backup.Name) {
 		actsRefuse(w, http.StatusBadRequest, fmt.Sprintf("%q is not a name a backup can have", backup.Name))

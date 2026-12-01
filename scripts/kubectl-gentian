@@ -42,6 +42,8 @@
 #                                                             selfhosted, external, transport-only, disabled
 #   kubectl gentian tenants hibernate <name>                   put it to sleep: it runs nothing and keeps its data
 #   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it sleeps again by itself
+#   kubectl gentian tenants save-state <name>                  a tenant whose visitors are removed every night: take a
+#                                                             backup its data is put back to after each removal
 #   kubectl gentian tenants sign-in <name> [--from <tenant> --positions <p>,... | --remove <tenant>]
 #                                                             people of another tenant of this cluster signing in here
 #   kubectl gentian tenants partners <name>                    realms of other clusters its realm links accounts with
@@ -1804,6 +1806,20 @@ cmd_tenants_mail_mode() {
 # tenants hibernate and wake: a sleeping tenant runs nothing and keeps
 # everything it has; what that takes is the operator's. Each is one commit of
 # the tenant's manifest, the cluster administrator's to make.
+# tenants save-state: the backup a sign-up tenant's data goes back to every
+# night, after its visitors are removed (spec.signUp.expiry). An ordinary
+# backup, marked as the saved state; the newest one counts.
+cmd_tenants_save_state() {
+    local name="${1:-}" answer
+    [[ -n "${name}" && $# -eq 1 ]] || die "usage: kubectl gentian tenants save-state <name>"
+    _tenant "The tenant" "${name}"
+    need jq
+    _discover
+    answer="$(_call POST "/v1/tenants/${name}/actions/backup" '{"savedState": true}')" || exit 1
+    echo "Tenant ${name}: saved state $(printf '%s' "${answer}" | jq -r '.name // "?"') is being taken."
+    echo "Once it is Ready, every nightly removal puts the apps' data and the desktop back to it."
+}
+
 cmd_tenants_hibernate() {
     local name="${1:-}" answer
     [[ -n "${name}" && $# -eq 1 ]] || die "usage: kubectl gentian tenants hibernate <name>"
@@ -3562,11 +3578,12 @@ main() {
                 domain) cmd_tenants_domain "$@" ;;
                 mail-mode) cmd_tenants_mail_mode "$@" ;;
                 hibernate) cmd_tenants_hibernate "$@" ;;
+                save-state) cmd_tenants_save_state "$@" ;;
                 wake) cmd_tenants_wake "$@" ;;
                 partners) cmd_tenants_partners "$@" ;;
                 sign-in) cmd_tenants_sign_in "$@" ;;
                 platform-access) cmd_tenants_platform_access "$@" ;;
-                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|hibernate|wake|partners|groups|sign-in|platform-access" ;;
+                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|hibernate|wake|save-state|partners|groups|sign-in|platform-access" ;;
             esac
             ;;
         app|apps) cmd_apps "$@" ;;

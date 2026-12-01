@@ -13,6 +13,7 @@ package dispatcher
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -64,8 +65,10 @@ func startActs(t *testing.T, director string) *actsHarness {
 	elsewhere.Spec.Isolation = &gentianov1alpha1.TenantIsolation{Namespace: "somewhere-else"}
 	asleep := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "dozing"}}
 	asleep.Spec.Hibernation = &gentianov1alpha1.TenantHibernation{Asleep: true}
+	demo := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "demo"}}
+	demo.Spec.SignUp = &gentianov1alpha1.TenantSignUp{Enabled: true, Expiry: &gentianov1alpha1.TenantSignUpExpiry{}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		&gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}, elsewhere, asleep).Build()
+		&gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}, elsewhere, asleep, demo).Build()
 	out := &bytes.Buffer{}
 	acts := NewActs(ClusterExports{Client: c}, tokens{"director": directorName, "usher": "system:serviceaccount:kernel-control:gentian-os-usher"},
 		director, slog.New(slog.NewJSONHandler(out, nil)))
@@ -127,6 +130,32 @@ func TestABackupOfASleepingTenantIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(h.audit.String(), `"outcome":"failed"`) {
 		t.Fatalf("the refusal is not on record: %s", h.audit.String())
+	}
+}
+
+// A saved state is a backup marked as one, of a tenant whose visitors are
+// removed every night; a tenant without that has no use for one.
+func TestASavedStateIsAMarkedBackupOfATenantWithAnExpiry(t *testing.T) {
+	h := startActs(t, directorName)
+	status, body := h.post("director", "/v1/tenants/demo/actions/backup", `{"savedState":true}`)
+	if status != http.StatusAccepted || !strings.Contains(body, `"name":"saved-state-`) {
+		t.Fatalf("status %d, body %s", status, body)
+	}
+	var answer struct{ Name string }
+	_ = json.Unmarshal([]byte(body), &answer)
+	export, err := h.read("tenant-demo", answer.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if export.Labels[gentianov1alpha1.TenantExportSavedStateLabel] != "true" {
+		t.Fatalf("labels = %v", export.Labels)
+	}
+	status, body = h.post("director", "/v1/tenants/acme/actions/backup", `{"name":"not-a-state","savedState":true}`)
+	if status != http.StatusUnprocessableEntity || !strings.Contains(body, "no saved state") {
+		t.Fatalf("status %d, body %s", status, body)
+	}
+	if _, err := h.read("tenant-acme", "not-a-state"); err == nil {
+		t.Fatal("a record of the refused saved state was written")
 	}
 }
 

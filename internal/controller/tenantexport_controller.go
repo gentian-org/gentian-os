@@ -243,6 +243,21 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			fmt.Sprintf("tenant %q is asleep and is not exported; wake it to take a backup", tenantName))
 	}
 
+	// A saved state is encrypted to the tenant's own saved-state key, so
+	// the nightly reset opens it with that key and never with the
+	// platform's (sign_up_reset.go). Set before anything is captured.
+	if export.Status.Bundle == nil && export.Labels[gentianov1alpha1.TenantExportSavedStateLabel] == "true" && export.Spec.Encryption == nil {
+		recipient, err := ensureSavedStateKey(ctx, r.Client, export.Namespace, tenantName)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		export.Spec.Encryption = &gentianov1alpha1.ExportEncryption{
+			Mode: gentianov1alpha1.ExportEncryptionRecipient, Recipients: []string{recipient},
+		}
+		// The update is an event of its own, which brings the export back.
+		return ctrl.Result{}, r.Update(ctx, export)
+	}
+
 	// A tenant whose visitors are removed every night takes no scheduled
 	// backup: the removal runs in its place. An export a person asks for
 	// is taken as for any tenant.
