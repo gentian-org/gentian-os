@@ -540,7 +540,7 @@ is in both and is never counted.
 | | `multi` | `single` |
 |---|---|---|
 | Tenants for users | any number, created after the install by the platform admin | exactly one, named `user`, created by the install after the handover; any other is refused |
-| **Platform admin** — in charge of the platform | `https://platform.<kernel-domain>/` as `admin@<kernel-domain>`, kernel realm; admin console `admin.platform.<kernel-domain>` | the same |
+| **Platform admin** — in charge of the platform | `https://platform.<kernel-domain>/` as `admin@<kernel-domain>`, kernel realm; admin console `admin.platform.<kernel-domain>` | the same, with the admin console at `cluster-admin.<kernel-domain>` |
 | In charge of a tenant and its users | a **tenant admin** per tenant: `https://desktop.<tenant>.<kernel-domain>/` as `admin@<tenant>.<kernel-domain>`, the tenant's realm | the **user admin**: `https://desktop.<kernel-domain>/` as `user-admin@<kernel-domain>`, realm `user` |
 | A tenant's admin console and apps | `admin.<tenant>.<kernel-domain>`, `<app>.<tenant>.<kernel-domain>` | `admin.<kernel-domain>`, `<app>.<kernel-domain>` |
 | `https://<kernel-domain>/`, `www.` | the page that asks for an e-mail address | the user tenant's desktop |
@@ -607,9 +607,12 @@ kubectl gentian tenants set user --admins-add-catalogues=true             # the 
 kubectl gentian tenants show user
 ```
 
-The platform tenant's admin console is two labels under the cluster's domain,
-so it has a wildcard certificate of its own, `*.platform.<kernel-domain>`,
-issued by the DNS-01 issuer every tenant's wildcard is issued by.
+On a multi-tenancy cluster the platform tenant's admin console is two labels
+under the cluster's domain, so it has a wildcard certificate of its own,
+`*.platform.<kernel-domain>`, issued by the DNS-01 issuer every tenant's
+wildcard is issued by. On a single-tenancy cluster every address is one label
+under the cluster's domain: the platform tenant's components other than its
+desktop answer at `cluster-<label>.<kernel-domain>`.
 
 ### Image tags
 

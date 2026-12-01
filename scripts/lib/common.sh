@@ -1762,15 +1762,28 @@ prompt_cluster_settings() {
     return 0
 }
 
+# platform_admin_console_host — where the platform admin's console answers.
+# Below the platform tenant's own name on a multi-tenancy cluster; directly
+# under the cluster's domain on a single-tenancy one, where every address is
+# one label deep (the operator's rule: internal/addresses, Host).
+platform_admin_console_host() {
+    local domain="${1:-${KERNEL_DOMAIN:-<kernel-domain>}}"
+    if [[ "${TENANCY_MODE:-multi}" == "single" ]]; then
+        echo "cluster-admin.${domain}"
+    else
+        echo "admin.platform.${domain}"
+    fi
+}
+
 # explain_tenancy_mode — what the tenancyMode answer settles: which addresses
 # the cluster has, and whether the install creates a tenant for users.
 #
 # Said at the question because it is the one setting that moves every address
 # a person will be given, and because single makes the install go on after
-# the handover. Either way the platform admin's addresses are the same.
+# the handover. Either way the platform admin signs in at platform.<domain>.
 explain_tenancy_mode() {
     local domain="${KERNEL_DOMAIN:-<kernel-domain>}"
-    _decided "the platform admin signs in at platform.${domain} (admin console: admin.platform.${domain})."
+    _decided "the platform admin signs in at platform.${domain} (admin console: $(platform_admin_console_host "${domain}"))."
     if [[ "${TENANCY_MODE:-multi}" == "single" ]]; then
         _decided "single: the platform tenant plus exactly one user tenant, named user."
         _decided "  Its desktop is desktop.${domain}, its admin console admin.${domain}, its apps"

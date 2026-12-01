@@ -1558,6 +1558,7 @@ cluster runs in one of two modes, chosen at install:
 | User tenants | any number | exactly one, named `user` |
 | A user tenant's desktop | `desktop.<tenant>.<domain>` | `desktop.<domain>` |
 | Its admin console | `admin.<tenant>.<domain>` | `admin.<domain>` |
+| The platform admin's console | `admin.platform.<domain>` | `cluster-admin.<domain>` |
 | Its apps | `<app>.<tenant>.<domain>` | `<app>.<domain>` |
 | Who administers it | the tenant admin | the user admin |
 | The bare domain `<domain>` | the concierge's page | leads to the user tenant's desktop |
@@ -1565,7 +1566,7 @@ cluster runs in one of two modes, chosen at install:
 The same in both modes:
 
 - The platform admin signs in at `platform.<domain>` (the platform tenant's
-  desktop) and administers the cluster at `admin.platform.<domain>`.
+  desktop).
 - Keycloak is at `id.<domain>`.
 - A tenant can be given a custom domain; its addresses then sit under that
   domain. The user tenant of a single-tenancy cluster needs none: it is on

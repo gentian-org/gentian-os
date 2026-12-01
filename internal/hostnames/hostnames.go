@@ -105,6 +105,10 @@ var platformLabels = []Reserved{
 // and the platform tenant's zone
 // (platform, and admin.platform below it). The object store, the secret
 // store and the registry publish no host.
+//
+// On a single-tenancy cluster the platform tenant's components are at this
+// level as well, behind ClusterPrefix (cluster-admin), and so every label
+// that starts with it is refused beside these (kernelMatch).
 var kernelLabels = []Reserved{
 	{Label: "argocd", Why: "the GitOps console"},
 	{Label: "headlamp", Why: "the cluster console"},
@@ -116,6 +120,39 @@ var kernelLabels = []Reserved{
 	{Label: "monitoring", Why: "the platform's metrics dashboards, where monitoring is on"},
 	{Label: gentianov1alpha1.PlatformTenantName, Why: "the platform administrator's desktop, and the platform tenant's zone below it"},
 	{Label: "www", Why: "an alias of the cluster's main address"},
+}
+
+// ClusterPrefix is what the label of a component of the platform tenant starts
+// with on a single-tenancy cluster, where it answers directly under the
+// cluster's domain: cluster-admin.<cluster> (addresses.Host). A label that
+// starts with it is refused wherever the kernel's own names are, so that no
+// component of the user tenant and no alias can stand where the platform
+// administrator's consoles are or will be.
+const ClusterPrefix = "cluster-"
+
+// clusterPrefixed is the reservation a label behind ClusterPrefix would take,
+// or nil. It names the label itself: every such name is kept, whichever
+// component of the platform tenant has it.
+func clusterPrefixed(label string) *Reserved {
+	label = strings.ToLower(strings.TrimSpace(label))
+	for _, part := range strings.Split(label, ".") {
+		// x.cluster-admin is under cluster-admin, as x.admin is under admin.
+		if strings.HasPrefix(part, ClusterPrefix) {
+			return &Reserved{Label: part, Why: "names that start with " + ClusterPrefix +
+				" are the platform tenant's components on a single-tenancy cluster"}
+		}
+	}
+	return nil
+}
+
+// kernelMatch is the entry a label directly under the cluster's domain would
+// take of the kernel's own: one of kernelLabels, or a name behind
+// ClusterPrefix.
+func kernelMatch(label string) *Reserved {
+	if reserved := match(kernelLabels, label); reserved != nil {
+		return reserved
+	}
+	return clusterPrefixed(label)
 }
 
 // PlatformLabels is the tier reserved in every tenant.
@@ -152,7 +189,7 @@ func match(tier []Reserved, label string) *Reserved {
 // which no component owns: nothing is admitted to a kept name there, not
 // even the component the platform ships for it.
 func Kept(label string) *Reserved {
-	if reserved := match(kernelLabels, label); reserved != nil {
+	if reserved := kernelMatch(label); reserved != nil {
 		return reserved
 	}
 	return match(platformLabels, label)
@@ -229,8 +266,8 @@ func (r *Refusal) Message() string {
 		return fmt.Sprintf(
 			"exposure %q would answer on %s.%s, and %s.%s is the platform's own address on this cluster (%s): "+
 				"its tenancy mode is single, so this tenant's hosts are directly under the cluster's domain. "+
-				"The names a component may not take here are: %s",
-			r.Exposure, r.Label, domain, r.Reserved.Label, domain, r.Reserved.Why, Names(kernelLabels))
+				"The names a component may not take here are: %s, and every name that starts with %s",
+			r.Exposure, r.Label, domain, r.Reserved.Label, domain, r.Reserved.Why, Names(kernelLabels), ClusterPrefix)
 	}
 	who := "nothing may take it"
 	if r.Reserved.Owner != "" {
@@ -275,7 +312,7 @@ func Check(component string, profile *gentianov1alpha1.ComponentProfile, zone Zo
 		// level: nothing is admitted to them, and the reason given is the
 		// one that is true there.
 		if zone.OnClusterDomain {
-			if reserved := match(kernelLabels, label); reserved != nil {
+			if reserved := kernelMatch(label); reserved != nil {
 				return &Refusal{Exposure: e.Name, Label: label, Reserved: *reserved, Kernel: true, domain: zone.Domain}
 			}
 		}

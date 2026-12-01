@@ -1,0 +1,38 @@
+# Tenant/platform on a single-tenancy cluster (tenancyMode single in
+# required-resources/cluster-config.yaml). Everything is as in tenant-platform
+# except where the platform tenant's components answer: its desktop stays at
+# platform.<kernel>, and every other one is directly under the cluster's
+# domain, as cluster-admin.<kernel> and cluster-operations.<kernel>, so the
+# kernel zone's client admits redirects to those and to no
+# admin.platform.<kernel>.
+apiVersion: gentianos.io/v1alpha1
+kind: XTenant
+metadata:
+  name: platform
+  annotations:
+    crossplane.io/external-name: platform
+spec:
+  displayName: Platform
+  adminEmail: admin@platform.platform.example.test
+  kernelDomain: platform.example.test
+  isolation:
+    keycloakRealm: kernel
+    databasePrefix: platform_
+    s3Prefix: platform-
+  deletionPolicy: Retain
+  # The tenants the platform's administrators may enter, as the operator
+  # projects them: one, and a second whose name is not a label, which
+  # composes nothing.
+  kernelEnter:
+    - tenant: acme
+      realm: acme
+    - tenant: Not_A_Label
+      realm: x
+  quotas:
+    requestsCpu: "4"
+    requestsMemory: 16Gi
+    cpu: "16"
+    memory: 32Gi
+    storage: 50Gi
+  compositeDeletePolicy: Background
+  resourceRefs: []
