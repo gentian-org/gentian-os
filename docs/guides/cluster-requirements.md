@@ -99,8 +99,15 @@ renders each of the tenant's components with the block of the tenant's size,
 so a small and a large tenant on one cluster get different pods. The cluster
 administrator sets a tenant's size through the director
 (`PUT /v1/clusters/<c>/tenants/<t>/size`, `can_configure`), and `DELETE` on the
-same route puts the tenant back on the cluster's default. A change
-restarts the tenant's components that state requests for the new size. The
+same route puts the tenant back on the cluster's default:
+
+```bash
+kubectl gentian tenants size demo            # what git declares, or the cluster's default
+kubectl gentian tenants size demo medium     # one commit: small, medium or large
+kubectl gentian tenants size demo default    # back to the cluster's default
+```
+
+A change restarts the tenant's components that state requests for the new size. The
 desktop states its own under `desktop.sizes` in the operator chart's values.
 
 A tenant's plan limits what its namespace may request in all, whatever its

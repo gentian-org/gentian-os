@@ -275,6 +275,49 @@ gentian tenants mail-mode globex disabled
 has "a tenant that has the mode already commits nothing" "${OUT}" "nothing was committed"
 
 echo ""
+echo "kubectl gentian tenants size"
+echo ""
+
+SIZE_TENANTS='{"cluster":"c1","tenants":[{"name":"globex","apps":[],"protected":false},{"name":"acme","apps":[],"protected":false,"size":"large"}]}'
+SIZE_ROUTE="/v1/clusters/c1/tenants/globex/size"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size
+refused "no tenant named is a usage error"
+is "... and asks the director nothing" "$(cat "${CALLS}")" ""
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size acme
+has "a name alone shows the size git declares" "${OUT}" "size large"
+is "... and only reads" "$(cat "${CALLS}")" "GET /v1/clusters/c1/tenants "
+gentian tenants size globex
+has "a tenant that names none is said to take the cluster's default" "${OUT}" "names no size"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size globex huge
+refused "a word that is not a size is refused"
+is "... before the director is asked to write" "$(writes)" ""
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply PUT "${SIZE_ROUTE}" 202 '{"status":"updated","commit":"0123456789abcdef"}'
+gentian tenants size globex medium
+is "setting a size is one PUT to the director's route" "$(writes)" "PUT ${SIZE_ROUTE} {
+  \"size\": \"medium\"
+}"
+has "... and names the commit" "${OUT}" "committed (01234567)"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply PUT "${SIZE_ROUTE}" 200 '{"status":"unchanged"}'
+gentian tenants size globex medium
+has "a tenant that has the size already commits nothing" "${OUT}" "nothing was committed"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply DELETE "${SIZE_ROUTE}" 202 '{"status":"updated","commit":"0123456789abcdef"}'
+gentian tenants size globex default
+has "default is one DELETE on the same route" "$(writes)" "DELETE ${SIZE_ROUTE}"
+has "... and says the cluster's default applies again" "${OUT}" "cluster's default size applies again"
+
+echo ""
 echo "kubectl gentian tenants hibernate and wake"
 echo ""
 
