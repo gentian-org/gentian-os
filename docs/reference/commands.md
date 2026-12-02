@@ -1246,6 +1246,30 @@ kubectl get integrationbindings -A
 kubectl describe application -n kernel-gitops gentian-os
 ```
 
+
+### Alerts, and who is mailed them
+
+The alerts that fire are read at the usher, and who is mailed which is kept
+by the registrar ([alerts.md](../guides/alerts.md)). Without `--tenant` a
+command is about the cluster: every alert, its tenants' among them, and the
+cluster's list, whose people are the platform tenant's who may audit the
+cluster. With `--tenant` it is that tenant's alerts and its own list, whose
+people are the tenant's administrators. A person is named by login; the
+address mailed is the account's own.
+
+```bash
+kubectl gentian alerts                                                  # SEVERITY ALERT TENANT SINCE SUMMARY, most urgent first
+kubectl gentian alerts --tenant acme                                    # the alerts about acme
+kubectl gentian alerts subscriptions [--tenant acme]                    # ADDRESS FROM SEVERITY NAME BY SINCE
+kubectl gentian alerts subscribe ops@<kernel-domain> --severity critical   # mailed the cluster's critical alerts
+kubectl gentian alerts subscribe it@acme.example --tenant acme          # mailed acme's alerts from warning upward
+kubectl gentian alerts unsubscribe it@acme.example --tenant acme
+```
+
+A list has no default: nobody is mailed until somebody is subscribed. A
+person who loses the right over what the alerts are about is taken off
+within ten minutes.
+
 ### Reaching OpenBao with the `bao` CLI
 
 OpenBao has no public address. From a machine with a kubeconfig for the
