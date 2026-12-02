@@ -59,6 +59,9 @@ func alertsHarness(t *testing.T, rights dt.Table) (*harness, *fakeIdentity, memo
 		"u2": {ID: "u2", Email: "bert@demo.example", Enabled: true},
 		"u3": {ID: "u3", Email: "", Enabled: true},
 		"u4": {ID: "u4", Email: "off@demo.example", Enabled: false},
+		// The platform's administrator: the address is the login, and the
+		// e-mail field is empty.
+		"u5": {ID: "u5", Username: "admin@demo.example", Enabled: true},
 	}
 	tenants := fakeTenants{"demo": ownRealm("demo"), "platform": {Name: "platform", Realm: "gentian"}}
 	h := startWithTenants(t, f, rights, tenants, newFakeMailboxes())
@@ -73,6 +76,7 @@ func TestOnlyWhoAdministersATenantIsToldOfItsAlerts(t *testing.T) {
 	h, _, store := alertsHarness(t, dt.Table{
 		"user:tom can_administer tenant:demo": true,
 		"user:u1 can_administer tenant:demo":  true,
+		"user:u5 can_administer tenant:demo":  true,
 	})
 	tok := h.token(t, "tenant-demo", "tom")
 	post := func(action, body string) (int, map[string]any) {
@@ -93,6 +97,10 @@ func TestOnlyWhoAdministersATenantIsToldOfItsAlerts(t *testing.T) {
 			t.Errorf("%s: %d %v, want %d", body, status, answer, want)
 		}
 	}
+	if status, answer := post("subscribe-alerts", `{"person":"u5"}`); status != http.StatusOK || answer["address"] != "admin@demo.example" {
+		t.Errorf("an account whose login is its address and has no e-mail: %d %v", status, answer)
+	}
+	post("unsubscribe-alerts", `{"person":"u5"}`)
 	if list := store["demo"]; len(list) != 1 || list[0].Person != "u1" || list[0].MinSeverity != "critical" || list[0].By == "" {
 		t.Fatalf("the list holds %+v", list)
 	}

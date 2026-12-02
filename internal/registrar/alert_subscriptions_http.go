@@ -162,7 +162,8 @@ func (s *Server) subscribeAlerts(w http.ResponseWriter, r *http.Request, c call)
 		s.fail(w, r, http.StatusBadGateway, "the identity provider did not answer")
 		return
 	}
-	if !person.Enabled || person.Email == "" {
+	address := personAddress(person)
+	if !person.Enabled || address == "" {
 		s.fail(w, r, http.StatusConflict, "that account is switched off or has no address: there is nowhere to mail")
 		return
 	}
@@ -187,7 +188,7 @@ func (s *Server) subscribeAlerts(w http.ResponseWriter, r *http.Request, c call)
 	}
 	now := metav1.NewTime(time.Now().UTC().Truncate(time.Second))
 	entry := AlertSubscription{
-		Person: person.ID, Realm: realm.Name(), Address: person.Email, Name: person.Name,
+		Person: person.ID, Realm: realm.Name(), Address: address, Name: person.Name,
 		MinSeverity: body.MinSeverity, By: c.name, At: &now,
 	}
 	replaced := false
@@ -239,6 +240,22 @@ func (s *Server) unsubscribeAlerts(w http.ResponseWriter, r *http.Request, c cal
 	}
 	s.recordIdentityAction(r, c, "unsubscribe-alerts", realm, body.Person)
 	s.json(w, http.StatusOK, map[string]any{"person": body.Person, "subscribed": false})
+}
+
+// personAddress is where a person receives mail: the login, where it is an
+// address -- what a realm creates its people with -- and otherwise the
+// account's e-mail. The mail server reads it the same way
+// (internal/controller/mail_apppassword.go, mailAddress): an account made
+// with its address as the login may have no e-mail field at all, as the
+// platform's administrator does.
+func personAddress(p identity.Person) string {
+	if strings.Contains(p.Username, "@") {
+		return p.Username
+	}
+	if strings.Contains(p.Email, "@") {
+		return p.Email
+	}
+	return ""
 }
 
 // keepAlertSubscriptions looks at every list now and then.
@@ -297,12 +314,12 @@ func (s *Server) ReviewAlertSubscriptions(ctx context.Context) {
 				// they had where the bundle was taken: the account of that
 				// address here is the person meant, and is asked about
 				// like anybody.
-				if found, ferr := s.cfg.Identity.FindUser(ctx, realm, sub.Address); ferr == nil && strings.EqualFold(found.Email, sub.Address) {
+				if found, ferr := s.cfg.Identity.FindUser(ctx, realm, sub.Address); ferr == nil && strings.EqualFold(personAddress(found), sub.Address) {
 					person, err = found, nil
 					sub.Person = found.ID
 				}
 			}
-			if errors.Is(err, identity.ErrNotFound) || err == nil && (!person.Enabled || person.Email == "") {
+			if errors.Is(err, identity.ErrNotFound) || err == nil && (!person.Enabled || personAddress(person) == "") {
 				log.InfoContext(ctx, "taken off the alert subscriptions: no such account, or one with nowhere to mail", "scope", scope, "person", sub.Person)
 				continue
 			}
@@ -315,7 +332,7 @@ func (s *Server) ReviewAlertSubscriptions(ctx context.Context) {
 				log.InfoContext(ctx, "taken off the alert subscriptions: the right is gone", "scope", scope, "person", sub.Person)
 				continue
 			}
-			sub.Address, sub.Name = person.Email, person.Name
+			sub.Address, sub.Name = personAddress(person), person.Name
 			kept = append(kept, sub)
 		}
 		// Written every time, changed or not: what Alertmanager reads is
