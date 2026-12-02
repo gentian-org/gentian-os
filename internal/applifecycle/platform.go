@@ -177,15 +177,7 @@ func (s *Service) Integrations(ctx context.Context, tenantName string) (*Integra
 		if row.GrantedCapabilities == nil {
 			row.GrantedCapabilities = []string{}
 		}
-		permitted := map[string]bool{}
-		for _, c := range allowed {
-			permitted[c] = true
-		}
-		for _, want := range info.Capabilities {
-			if !permitted[want] {
-				row.Ungranted = append(row.Ungranted, want)
-			}
-		}
+		row.Ungranted = append(row.Ungranted, ungranted(info.Capabilities, allowed)...)
 		if placed[b.Spec.Consumer.App] && len(row.Ungranted) == 0 {
 			continue
 		}
@@ -197,6 +189,72 @@ func (s *Service) Integrations(ctx context.Context, tenantName string) (*Integra
 	out.Summary.GrantCount = len(out.Grants)
 	sort.Slice(out.Bindings, func(i, j int) bool { return out.Bindings[i].Name < out.Bindings[j].Name })
 	sort.Slice(out.Grants, func(i, j int) bool { return out.Grants[i].Name < out.Grants[j].Name })
+	return out, nil
+}
+
+// ungranted is what a binding asks for and a grant does not permit.
+func ungranted(asked, granted []string) []string {
+	permitted := map[string]bool{}
+	for _, c := range granted {
+		permitted[c] = true
+	}
+	var out []string
+	for _, want := range asked {
+		if !permitted[want] {
+			out = append(out, want)
+		}
+	}
+	return out
+}
+
+// awaitedIntegrations are the tenant's bindings whose consumer may not
+// consume all the binding asks for, by consumer: what an app waits for
+// somebody to grant. The same two objects the integrations overview joins,
+// read the same way, so the two answers cannot disagree.
+func (s *Service) awaitedIntegrations(ctx context.Context, tenantName string) (map[string][]AwaitedIntegration, error) {
+	ns := client.InNamespace(layout.Tenant(tenantName))
+	var bindings gentianov1alpha1.IntegrationBindingList
+	if err := s.client.List(ctx, &bindings, ns); err != nil {
+		return nil, fmt.Errorf("list bindings for %s: %w", tenantName, err)
+	}
+	if len(bindings.Items) == 0 {
+		return nil, nil
+	}
+	var grants gentianov1alpha1.AppGrantList
+	if err := s.client.List(ctx, &grants, ns); err != nil {
+		return nil, fmt.Errorf("list grants for %s: %w", tenantName, err)
+	}
+	granted := map[string]map[string][]string{}
+	for i := range grants.Items {
+		g := &grants.Items[i]
+		for _, c := range g.Spec.Consume {
+			if granted[g.Spec.App] == nil {
+				granted[g.Spec.App] = map[string][]string{}
+			}
+			granted[g.Spec.App][c.Contract] = c.Granted
+		}
+	}
+	out := map[string][]AwaitedIntegration{}
+	for i := range bindings.Items {
+		b := &bindings.Items[i]
+		consumer := b.Spec.Consumer.App
+		missing := ungranted(b.Spec.Capabilities, granted[consumer][b.Spec.Contract])
+		if len(missing) == 0 {
+			continue
+		}
+		out[consumer] = append(out[consumer], AwaitedIntegration{
+			Contract: b.Spec.Contract, Provider: b.Spec.Provider.App, Ungranted: missing,
+		})
+	}
+	for consumer := range out {
+		list := out[consumer]
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Contract != list[j].Contract {
+				return list[i].Contract < list[j].Contract
+			}
+			return list[i].Provider < list[j].Provider
+		})
+	}
 	return out, nil
 }
 

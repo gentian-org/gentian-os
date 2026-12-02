@@ -12,6 +12,7 @@ package applifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -343,5 +344,84 @@ func TestAPendingEgressRequestSaysWhoNamesItsHosts(t *testing.T) {
 	if len(got) != 2 || !got[0].HostsAtApproval || len(got[0].Hosts) != 0 ||
 		got[1].HostsAtApproval || !reflect.DeepEqual(got[1].Hosts, []string{"graph.microsoft.com"}) {
 		t.Errorf("pending = %+v", got)
+	}
+}
+
+func binding(consumer, contract, provider string, capabilities ...string) *gentianov1alpha1.IntegrationBinding {
+	return &gentianov1alpha1.IntegrationBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo--" + consumer + "--" + contract, Namespace: "tenant-demo"},
+		Spec: gentianov1alpha1.IntegrationBindingSpec{
+			Contract:     contract,
+			Consumer:     gentianov1alpha1.AppEndpoint{App: consumer, Namespace: "tenant-demo"},
+			Provider:     gentianov1alpha1.AppEndpoint{App: provider, Namespace: "tenant-demo"},
+			Capabilities: capabilities,
+		},
+	}
+}
+
+func grant(app string, consume ...gentianov1alpha1.ConsumeGrantSpec) *gentianov1alpha1.AppGrant {
+	return &gentianov1alpha1.AppGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: app, Namespace: "tenant-demo"},
+		Spec:       gentianov1alpha1.AppGrantSpec{App: app, Consume: consume},
+	}
+}
+
+// An app that is bound to a provider and may not consume from it yet is
+// ready all the same: it runs without that integration. What it waits for
+// is said beside its phase, so that whoever looks at the app is told that
+// an approval is the missing piece. A grant that covers the binding ends
+// it; one that covers part of it leaves the rest.
+func TestAnAppNamesTheIntegrationsThatWaitForAGrant(t *testing.T) {
+	s := appsService(t, demoTenant(),
+		component("mail", "Ready", "release deployed", true),
+		component("tasks", "Ready", "release deployed", true),
+		component("notes", "Ready", "release deployed", true),
+		component("wiki", "Ready", "release deployed", true),
+		// mail: nothing granted. Two contracts, to show the order.
+		binding("mail", "contacts-store", "drive", "carddav:read", "carddav:write"),
+		binding("mail", "calendar-store", "drive", "caldav:read"),
+		// tasks: half of it granted.
+		binding("tasks", "calendar-store", "drive", "caldav:read", "caldav:write"),
+		grant("tasks", gentianov1alpha1.ConsumeGrantSpec{Contract: "calendar-store", Granted: []string{"caldav:read"}}),
+		// notes: all of it granted, and a grant for a contract of another app's.
+		binding("notes", "file-store", "drive", "webdav:read"),
+		grant("notes", gentianov1alpha1.ConsumeGrantSpec{Contract: "file-store", Granted: []string{"webdav:read", "webdav:write"}}),
+		// wiki consumes nothing.
+	)
+	states, err := s.AppStates(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byProfile(t, states)
+
+	mail := got["mail"]
+	if mail.Phase != AppPhaseReady || !mail.Ready {
+		t.Errorf("an app that waits for a grant is still ready: %+v", mail)
+	}
+	want := []AwaitedIntegration{
+		{Contract: "calendar-store", Provider: "drive", Ungranted: []string{"caldav:read"}},
+		{Contract: "contacts-store", Provider: "drive", Ungranted: []string{"carddav:read", "carddav:write"}},
+	}
+	if !reflect.DeepEqual(mail.AwaitingIntegrations, want) {
+		t.Errorf("mail waits for %+v, want %+v", mail.AwaitingIntegrations, want)
+	}
+
+	want = []AwaitedIntegration{{Contract: "calendar-store", Provider: "drive", Ungranted: []string{"caldav:write"}}}
+	if !reflect.DeepEqual(got["tasks"].AwaitingIntegrations, want) {
+		t.Errorf("tasks waits for %+v, want %+v", got["tasks"].AwaitingIntegrations, want)
+	}
+	for _, name := range []string{"notes", "wiki"} {
+		if len(got[name].AwaitingIntegrations) != 0 {
+			t.Errorf("%s waits for nothing, got %+v", name, got[name].AwaitingIntegrations)
+		}
+	}
+
+	// Left out of the answer where there is nothing to say.
+	raw, err := json.Marshal(got["wiki"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "awaitingIntegrations") {
+		t.Errorf("an app that waits for nothing does not carry the field: %s", raw)
 	}
 }
