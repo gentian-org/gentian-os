@@ -1123,7 +1123,7 @@ spec:
       id.token.claim: "false"
       introspection.token.claim: "true"
       jsonType.label: String
-      user.attribute: email
+      user.attribute: username
       userinfo.token.claim: "false"
     name: email
     protocol: openid-connect
@@ -1279,7 +1279,7 @@ spec:
       id.token.claim: "false"
       introspection.token.claim: "true"
       jsonType.label: String
-      user.attribute: email
+      user.attribute: username
       userinfo.token.claim: "false"
     name: email
     protocol: openid-connect

@@ -681,7 +681,7 @@ func (r *TenantReconciler) ensureMailSelfhosted(ctx context.Context, tenant *gen
 		if err != nil {
 			return false, fmt.Errorf("list the apps that open mailboxes with a token: %w", err)
 		}
-		if err := r.ensureDovecotRealmAuth(ctx, keycloakRealmName(tenant), clients); err != nil {
+		if err := r.ensureDovecotRealmAuth(ctx, keycloakRealmName(tenant), clients, mailDomain(tenant, r.KernelDomain, r.TenancyMode)); err != nil {
 			return false, fmt.Errorf("configure Dovecot realm auth: %w", err)
 		}
 	}
@@ -1329,7 +1329,7 @@ func (r *TenantReconciler) ensureKernelMail(ctx context.Context) error {
 	// 3. Kernel realm in Dovecot's XOAUTH2 configuration, then reload if changed.
 	// No app of the kernel realm is given "mailbox" (tenantHasTokenMailboxes),
 	// so the realm brings its issuer and no keys.
-	if err := r.ensureDovecotRealmAuth(ctx, r.KernelRealm, nil); err != nil {
+	if err := r.ensureDovecotRealmAuth(ctx, r.KernelRealm, nil, ""); err != nil {
 		return fmt.Errorf("configure kernel realm auth: %w", err)
 	}
 	return r.ensureDovecotAuthReload(ctx)
@@ -1402,14 +1402,26 @@ func (r *TenantReconciler) ensureDovecotDomainConfig(ctx context.Context, tenant
 // "mailbox", and the expiry. The mailbox opened is the one of the token's email
 // claim, and the name the mail program gave has to be that address.
 //
+// A realm's token opens a mailbox of that realm's mail domains and of no
+// other. Dovecot's token check knows every issuer and has no such rule, so
+// two lookups after it hold it (dovecotOAuth2Conf): the first looks the pair
+// of the token's issuer and the address's domain up among the pairs written
+// here, and marks the request where it is one; the second refuses a request
+// without the mark.
+//
 // Dovecot 2.4 has one oauth2 configuration for the whole server, not one per
 // realm, so what each realm adds is kept in entries of its own and the two
 // files Dovecot reads are written from all of them:
 //
 //   - <realm>.issuer  the realm's issuer, as its discovery document names it;
 //   - <realm>.keys    the realm's signing keys, in Dovecot's dict-file format;
-//   - oauth2.inc      the oauth2 block, every registered issuer in it;
-//   - validation-keys every realm's keys, the dict Dovecot looks keys up in.
+//   - <realm>.domains the mail domains of the realm's tenants, one a line;
+//   - oauth2.inc      the oauth2 block, every registered issuer in it, and
+//     the two lookups;
+//   - validation-keys every realm's keys, the dict Dovecot looks keys up in;
+//   - issuer-domains  every realm's pairs of issuer and domain;
+//   - unbound, unboundyes  what the second lookup reads: the entry that
+//     refuses, and nothing.
 //
 // Dovecot looks a key up as shared/<azp>/<alg>/<kid>: under the app the token
 // was issued to. So each key is written once for every app of the realm that
@@ -1429,6 +1441,10 @@ const (
 	dovecotValidationKeys  = "validation-keys"
 	dovecotRealmIssuerExt  = ".issuer"
 	dovecotRealmKeysExt    = ".keys"
+	dovecotRealmDomainsExt = ".domains"
+	dovecotIssuerDomains   = "issuer-domains"
+	dovecotUnbound         = "unbound"
+	dovecotUnboundBound    = "unboundyes"
 	dovecotLegacyRealmExt  = ".oauth2.ext"
 	dovecotLegacyRealmConf = ".conf"
 )
@@ -1548,25 +1564,79 @@ auth_mechanisms {
 }
 oauth2 {
   introspection_mode = local
-  client_id = %s
-  client_secret = %s
+  client_id = %[1]s
+  client_secret = %[2]s
   username_attribute = email
-  scope = %s
-  issuers = %s
+  scope = %[3]s
+  issuers = %[4]s
+  # The token's issuer, for the lookup below.
+  fields {
+    issuer = %%{oauth2:iss}
+  }
   oauth2_local_validation {
     dict file {
-      dict_file_path = %s/%s
+      dict_file_path = %[5]s/%[6]s
     }
   }
 }
+# A realm's token opens a mailbox of that realm's mail domains only. Dovecot
+# runs the lookups below after it has checked a token. The first finds the
+# pair of the token's issuer and the address's domain among the pairs the
+# operator wrote, and marks the request "bound". The second refuses: it reads
+# the file with the one entry where the request has no mark, and the empty
+# file where it has one. A lookup that finds nobody refuses nothing, which is
+# why it takes two.
+passdb issuer-domain {
+  driver = passwd-file
+  mechanisms_filter = xoauth2 oauthbearer
+  passwd_file_path = %[5]s/%[7]s
+  auth_username_format = %%{passdb:issuer | sha256 | hexlify}/%%{user | domain | lower}
+  result_success = continue
+  result_failure = continue
+}
+passdb issuer-domain-refuse {
+  driver = passwd-file
+  deny = yes
+  mechanisms_filter = xoauth2 oauthbearer
+  passwd_file_path = %[5]s/%[8]s%%{passdb:bound}
+  auth_username_format = %[8]s
+}
 `, dovecotOIDCClientID, clientSecret, mailboxScopeName, strings.Join(issuers, " "),
-		dovecotRealmAuthMountPath, dovecotValidationKeys)
+		dovecotRealmAuthMountPath, dovecotValidationKeys, dovecotIssuerDomains, dovecotUnbound)
+}
+
+// dovecotIssuerDomainPairs is the passwd-file the first lookup reads: a line
+// for each pair of an issuer and a mail domain of its realm. The issuer is
+// written as its SHA-256, since an address of the web holds the colons that
+// separate a passwd-file's fields.
+func dovecotIssuerDomainPairs(issuer string, domains []string) string {
+	if issuer == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(issuer))
+	var b strings.Builder
+	for _, d := range domains {
+		fmt.Fprintf(&b, "%s/%s:::::::bound=yes\n", hex.EncodeToString(sum[:]), d)
+	}
+	return b.String()
+}
+
+// realmMailDomains is a realm's mail domains with one more: lower case, no
+// doubles, in order. A domain a tenant had before stays the realm's: its
+// mailboxes are still there (docs/concepts/mail.md §5b).
+func realmMailDomains(existing []byte, domain string) []string {
+	domains := strings.Fields(string(existing))
+	if d := strings.ToLower(strings.TrimSpace(domain)); d != "" {
+		domains = append(domains, d)
+	}
+	slices.Sort(domains)
+	return slices.Compact(domains)
 }
 
 // dovecotRealmAuthData is the Secret's data after one realm's entries are set:
 // the realm's own entries, the two files written from every realm's, and the
 // realm files of Dovecot 2.3 gone.
-func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clientSecret string) map[string][]byte {
+func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, domain, clientSecret string) map[string][]byte {
 	data := map[string][]byte{}
 	for k, v := range existing {
 		if strings.HasSuffix(k, dovecotLegacyRealmExt) ||
@@ -1577,6 +1647,7 @@ func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clien
 	}
 	data[realm+dovecotRealmIssuerExt] = []byte(issuer)
 	data[realm+dovecotRealmKeysExt] = []byte(keys)
+	data[realm+dovecotRealmDomainsExt] = []byte(strings.Join(realmMailDomains(existing[realm+dovecotRealmDomainsExt], domain), "\n"))
 
 	var names []string
 	for k := range data {
@@ -1586,19 +1657,26 @@ func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clien
 	}
 	slices.Sort(names)
 	var issuers []string
-	var all strings.Builder
+	var all, pairs strings.Builder
 	for _, name := range names {
-		issuers = append(issuers, string(data[name+dovecotRealmIssuerExt]))
+		issuer := string(data[name+dovecotRealmIssuerExt])
+		issuers = append(issuers, issuer)
 		all.Write(data[name+dovecotRealmKeysExt])
+		pairs.WriteString(dovecotIssuerDomainPairs(issuer, strings.Fields(string(data[name+dovecotRealmDomainsExt]))))
 	}
 	data[dovecotOAuth2Include] = []byte(dovecotOAuth2Conf(issuers, clientSecret))
 	data[dovecotValidationKeys] = []byte(all.String())
+	data[dovecotIssuerDomains] = []byte(pairs.String())
+	data[dovecotUnbound] = []byte(dovecotUnbound + ":::::::\n")
+	data[dovecotUnboundBound] = []byte{}
 	return data
 }
 
 // ensureDovecotRealmAuth sets one realm's entries in the shared Dovecot auth
 // Secret and writes the two files Dovecot reads from all of them. clients are
-// the apps of the realm that may be given "mailbox", by client id.
+// the apps of the realm that may be given "mailbox", by client id, and domain
+// is the mail domain of the tenant whose realm it is; the kernel realm has no
+// mailboxes and brings none.
 //
 // A Secret, not a ConfigMap, because oauth2.inc carries gentian-dovecot's
 // secret.
@@ -1607,7 +1685,7 @@ func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clien
 // rewrote it on every tenant reconcile — so with two tenants the last one to
 // reconcile owned the only introspection target and the other tenant's users could
 // not log in. Its shape assumed one tenant.
-func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName string, clients []string) error {
+func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName string, clients []string, domain string) error {
 	if realmName == "" {
 		return fmt.Errorf("realm name is empty")
 	}
@@ -1634,13 +1712,13 @@ func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName
 				Namespace: mailNamespace,
 				Labels:    map[string]string{managedByLabel: managedByValue},
 			},
-			Data: dovecotRealmAuthData(nil, realmName, issuer, dovecotRealmKeys(clients, keys), clientSecret),
+			Data: dovecotRealmAuthData(nil, realmName, issuer, dovecotRealmKeys(clients, keys), domain, clientSecret),
 		})
 	}
 	if err != nil {
 		return err
 	}
-	want := dovecotRealmAuthData(secret.Data, realmName, issuer, dovecotRealmKeys(clients, keys), clientSecret)
+	want := dovecotRealmAuthData(secret.Data, realmName, issuer, dovecotRealmKeys(clients, keys), domain, clientSecret)
 	if maps.EqualFunc(secret.Data, want, bytes.Equal) {
 		return nil
 	}
@@ -1721,10 +1799,12 @@ func (r *TenantReconciler) ensureDovecotAuthReload(ctx context.Context) error {
 	// The validation keys are left out: Dovecot reads that dict again when
 	// the file changes, so a new app or a new key of a realm needs no restart.
 	// A key the realm stopped publishing stays in Dovecot's memory until the
-	// next restart.
+	// next restart. The pairs of issuer and domain are a passwd-file, which
+	// Dovecot reads again when it changes as well.
 	keys := make([]string, 0, len(secret.Data))
 	for k := range secret.Data {
-		if k == dovecotValidationKeys || strings.HasSuffix(k, dovecotRealmKeysExt) {
+		if k == dovecotValidationKeys || strings.HasSuffix(k, dovecotRealmKeysExt) ||
+			k == dovecotIssuerDomains || strings.HasSuffix(k, dovecotRealmDomainsExt) {
 			continue
 		}
 		keys = append(keys, k)

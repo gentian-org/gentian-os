@@ -239,7 +239,7 @@ mail, and who reads it:
 | ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks of the cluster's own pods (exempt from the limits per client address; no address may relay), and the logins with a sending limit of their own, which the container beside Postfix reads. The mount is required |
 | Secret `postfix-dkim-tenants` | `system-mail` | Postfix's pod mounts the signing keys and tables |
 | Secret `dovecot-app-passwords` | `system-mail` | Dovecot's pod mounts the passwd-files: app passwords and every submission credential |
-| Secret `dovecot-realm-auth` | `system-mail` | Dovecot's pod mounts the per-realm token settings |
+| Secret `dovecot-realm-auth` | `system-mail` | Dovecot's pod mounts the per-realm token settings: each realm's issuer, signing keys and mail domains. A realm's token opens mailboxes of its own domains only |
 | ConfigMaps `mail-postfix-virtual-domains`, `mail-dovecot-domains`; Secrets `dkim-<tenant>`, `dkim-kernel`, `mail-apppw-seed-<tenant>` | `system-mail` | the operator alone |
 | Secret `mail-submission-<tenant>` | `kernel-authentication` | the Job that configures the realm's mail, and the realm the tenant's Composition declares |
 | Secrets `mail-app-passwords`, `smtp-credentials-<tenant>` | the tenant's namespace | the tenant's mail client and apps |

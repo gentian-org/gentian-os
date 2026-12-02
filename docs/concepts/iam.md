@@ -969,6 +969,14 @@ checks an XOAUTH2 token itself, against the realm's keys, and requires `gentian-
 - Dovecot requires the scope too (`scope = mailbox` in each realm's oauth2
   settings), opens the mailbox of the token's `email` claim, and refuses a
   mail program that names another address.
+- The `email` claim is the username in every token of the realm, the token a
+  vouching component obtains by exchange included. The username is the
+  person's address and their mailbox, and only an administrator sets it; the
+  account's e-mail field is the recovery address, which the person changes
+  themselves.
+- A realm's token opens mailboxes of that realm's mail domains only: Dovecot
+  refuses a token whose issuer is not paired with the domain of the address
+  ([dovecot README](../../kernel/services/dovecot/README.md)).
 
 `gentian-dovecot` does not carry the client attribute that switches the audience
 check off for it. The kernel realm has no `mailbox` scope, so no token of the
