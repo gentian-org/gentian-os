@@ -347,6 +347,36 @@ desktop:
   # so that the profile's exposures can name the Services.
   extraValues:
     fullnameOverride: desktop-gentian-portal
+  # The desktop's values for a tenant of a larger size, over the chart's own,
+  # which are a small tenant's (Tenant.spec.size, else the Cluster claim's
+  # tenantDefaults.size). Small is measured; these two are estimates.
+  sizes:
+    medium:
+      api:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 192Mi
+          limits:
+            cpu: "1"
+            memory: 384Mi
+    large:
+      api:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "2"
+            memory: 512Mi
+      web:
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
 
 # The administration console: the second component every tenant gets, built
 # from the app template and a client of the director. Off by default; the v5

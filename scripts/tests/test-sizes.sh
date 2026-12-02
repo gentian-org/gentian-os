@@ -195,4 +195,10 @@ out="$(CLUSTER_SIZE=medium gentian_gateway_size_args | paste -sd' ' - | grep -o 
 check "A-05: each fleet of proxies is rendered with the row's requests" \
     '[[ "${out}" == "envoy.resources.edge.requests.cpu=250m envoy.resources.edge.requests.memory=384Mi envoy.resources.inside.requests.cpu=100m envoy.resources.inside.requests.memory=192Mi envoy.resources.outgoing.requests.cpu=100m envoy.resources.outgoing.requests.memory=192Mi" ]]' "${out}"
 
+# --- the desktop --------------------------------------------------------------
+# The one component the OS ships itself states its own values per tenant size.
+out="$(helm template x "${REPO}/charts/gentian-os" --set desktop.enabled=true | awk '/^kind: ComponentProfile/{p=1} p' | sed -n '/^    sizes:/,/^  [a-z]/p' | grep -c "^      medium:\|^      large:")"
+check "operator chart: the desktop's profile carries a block for medium and for large" \
+    '[[ "${out}" == "2" ]]' "${out}"
+
 finish
