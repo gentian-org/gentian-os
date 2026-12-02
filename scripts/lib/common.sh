@@ -1335,7 +1335,7 @@ explain_issuer_mode() {
         acme-dns01)
             _decided "a DNS API token for the zone is asked for with the credentials."
             if [[ "${NETWORK_MODE:-tunnel}" == "static-ip" ]]; then
-                _decided "external-dns is installed and writes every record of the zone, pointing at nodeIp."
+                _decided "external-dns is installed and writes every record of the zone, pointing at the edge's public address (nodeIp)."
             else
                 _decided "external-dns is installed and writes every record of the zone, pointing at the tunnel."
             fi
@@ -1383,7 +1383,8 @@ prompt_mail_mode() {
             info "  external : a mail server outside the cluster holds the mailboxes. Needs its"
             info "             submission and IMAP addresses, and credentials to send with."
             if [[ "${offer}" == *internal* ]]; then
-                info "  internal : in-cluster Postfix/Dovecot, at nodeIp."
+                info "  internal : in-cluster Postfix/Dovecot. Inbound mail takes a second public address"
+                info "             of its own, and sending a third."
             else
                 info "  (internal, in-cluster mail, needs networkMode static-ip: a tunnel carries HTTP(S) only.)"
             fi
@@ -1851,7 +1852,8 @@ prompt_network_mode() {
     echo ""
     info "Networking mode — how external traffic reaches this cluster:"
     info "  tunnel    : cluster is behind a tunnel/proxy (e.g. Cloudflare Tunnel)"
-    info "  static-ip : cluster node has a public reachable static IP"
+    info "  static-ip : the edge answers on one fixed public address: a floating IP reserved"
+    info "              at the cloud provider, or the address of a single machine"
     local v
     while true; do
         read -rp "  NETWORK_MODE [tunnel|static-ip] (default: tunnel): " v
@@ -1905,10 +1907,11 @@ _prompt_node_ip() {
     fi
 
     echo ""
-    info "NETWORK_MODE=static-ip: DNS for this cluster points straight at one address."
+    info "NETWORK_MODE=static-ip: DNS for this cluster points straight at the edge's public address."
+    info "  At a cloud provider: the floating IP you reserved. On a single machine: its address."
     local v
     while true; do
-        read -rp "  NODE_IP (the address DNS resolves to): " v
+        read -rp "  NODE_IP (the edge's public address): " v
         if [[ -n "$v" ]] && _is_ip_address "$v"; then
             break
         fi
