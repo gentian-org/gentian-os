@@ -392,6 +392,21 @@ func OwnsRelease(tenant *gentianov1alpha1.Tenant, app string, profile *gentianov
 	return IsAppRelease(release, TenantNamespace(tenant), app, extensions, profile != nil)
 }
 
+// PodsOwn reports whether a claim is a pod's own: the claim of a generic
+// ephemeral volume (a pod's volumes[].ephemeral), which Kubernetes makes with
+// the pod, names after it and deletes with it. It holds what the pod may
+// lose, so it is not the app's data. It is not there to copy either: an
+// export pauses the app first, the pod goes, and its claim is being deleted
+// by the time a capture would mount it.
+func PodsOwn(pvc corev1.PersistentVolumeClaim) bool {
+	for _, owner := range pvc.OwnerReferences {
+		if owner.Kind == "Pod" && owner.APIVersion == "v1" && owner.Controller != nil && *owner.Controller {
+			return true
+		}
+	}
+	return false
+}
+
 // AppVolumes are the claims in the tenant's namespace that are this app's:
 // what an export copies, what a purge deletes, and what the read of retained
 // data reports. One rule for the three, so that what is reported as kept is
@@ -417,6 +432,8 @@ func OwnsRelease(tenant *gentianov1alpha1.Tenant, app string, profile *gentianov
 // one of the app's counts -- unless it is the release of an app the tenant
 // has. A claim that names no release is matched by label and name alone.
 //
+// A claim a pod owns is nobody's data (PodsOwn), and is none of the three's.
+//
 // The chart's name is what a claim's app.kubernetes.io/name is likely to be
 // when it is not the install's own name. Without a profile it is empty, which
 // only narrows the match. vetoed says, per claim left out, whose release it
@@ -429,6 +446,9 @@ func AppVolumes(claims []corev1.PersistentVolumeClaim, tenant *gentianov1alpha1.
 	}
 	for _, pvc := range claims {
 		if !PVCBelongsToApp(pvc, app, chart) {
+			continue
+		}
+		if PodsOwn(pvc) {
 			continue
 		}
 		if release := ClaimRelease(pvc); release != "" && !OwnsRelease(tenant, app, profile, release) {
