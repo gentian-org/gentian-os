@@ -61,7 +61,9 @@ alert's own labels such as `tenant` and `severity`, and receivers. With no
 such object nobody is told.
 
 The registrar writes these objects, one per tenant (`alerts-tenant-<name>`)
-and one for the cluster (`alerts-cluster`), from its actions:
+and one for the cluster (`alerts-cluster`), from its actions, which
+`kubectl gentian alerts subscribe` and `unsubscribe` call
+([commands.md](../reference/commands.md#alerts-and-who-is-mailed-them)):
 
 | Request | Who may ask | Who may be put on the list |
 |---|---|---|

@@ -1533,4 +1533,48 @@ is "... and asks the director nothing" "$(cat "${CALLS}")" ""
 has "the token reaches curl as a header it reads from a file" "$(cat "${CALLS}.headers")" "Authorization: Bearer stub-access-token"
 lacks "... and is none of curl's arguments" "$(cat "${CALLS}.argv")" "stub-access-token"
 
+echo ""
+echo "kubectl gentian alerts"
+# The alerts that fire are the usher's answer, and who is mailed them the
+# registrar's: a person is named by login and sent by account id.
+fresh; reply GET /v1/clusters/c1/alerts 200 '{"monitoring":true,"alerts":[{"name":"TenantBackupMissed","severity":"critical","tenant":"acme","summary":"The scheduled backup of tenant acme is overdue.","startsAt":"2026-12-02T02:00:00Z","labels":{}}]}'
+gentian alerts
+is "alerts asks the usher for the cluster's" "$(cat "${CALLS}")" "GET /v1/clusters/c1/alerts "
+has "... and lists what fires" "${OUT}" "TenantBackupMissed"
+fresh; reply GET /v1/tenants/acme/alerts 200 '{"monitoring":true,"tenant":"acme","alerts":[]}'
+gentian alerts --tenant acme
+is "alerts --tenant asks for that tenant's" "$(cat "${CALLS}")" "GET /v1/tenants/acme/alerts "
+has "... and says when none fires" "${OUT}" "No alert fires"
+fresh; reply GET /v1/clusters/c1/alerts 200 '{"monitoring":false,"alerts":[]}'
+gentian alerts
+has "a cluster without monitoring is said to be unwatched, not quiet" "${OUT}" "runs no monitoring"
+
+fresh; reply GET /v1/clusters/c1/alert-subscriptions 200 '{"subscriptions":[{"person":"u1","address":"ops@k.example","minSeverity":"warning","by":"ops@k.example","at":"2026-12-02T10:00:00Z"}],"severities":["critical","warning","info"]}'
+gentian alerts subscriptions
+is "subscriptions asks the registrar for the cluster's list" "$(cat "${CALLS}")" "GET /v1/clusters/c1/alert-subscriptions "
+has "... and lists who is mailed, from which severity" "${OUT}" "ops@k.example  warning"
+
+fresh; reply GET '/v1/tenants/platform/people?search=ops%40k.example' 200 '{"tenant":"platform","people":[{"id":"u1","username":"ops@k.example","email":"ops@k.example","enabled":true}]}'
+reply POST /v1/clusters/c1/actions/subscribe-alerts 200 '{"person":"u1","address":"ops@k.example","minSeverity":"critical"}'
+gentian alerts subscribe ops@k.example --severity critical
+is "subscribe sends the account's id and the severity to the cluster's list" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/subscribe-alerts{"person":"u1","minSeverity":"critical"}'
+has "... and says who is mailed from which severity" "${OUT}" "ops@k.example is mailed the cluster's alerts from critical upward"
+
+fresh; reply GET '/v1/tenants/acme/people?search=it%40acme.example' 200 '{"tenant":"acme","people":[{"id":"t7","username":"it@acme.example","email":"it@acme.example","enabled":true}]}'
+reply POST /v1/tenants/acme/actions/subscribe-alerts 200 '{"person":"t7","address":"it@acme.example","minSeverity":"warning"}'
+gentian alerts subscribe it@acme.example --tenant acme
+is "subscribe --tenant names a person of that tenant on its own list, with no severity of its own" "$(writes | tr -d ' \n')" 'POST/v1/tenants/acme/actions/subscribe-alerts{"person":"t7"}'
+
+fresh; reply GET '/v1/tenants/platform/people?search=nobody%40k.example' 200 '{"tenant":"platform","people":[]}'
+gentian alerts subscribe nobody@k.example
+refused "a login nobody of the platform tenant has is refused"
+is "... and nothing is sent" "$(writes)" ""
+
+fresh; reply GET '/v1/tenants/platform/people?search=ops%40k.example' 200 '{"tenant":"platform","people":[{"id":"u1","username":"ops@k.example","email":"ops@k.example","enabled":true}]}'
+reply POST /v1/clusters/c1/actions/unsubscribe-alerts 200 '{"person":"u1","subscribed":false}'
+gentian alerts unsubscribe ops@k.example
+is "unsubscribe sends the account's id" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/unsubscribe-alerts{"person":"u1"}'
+gentian alerts subscribe ops@k.example --severity loud
+refused "a severity that is none of the three is refused"
+
 finish

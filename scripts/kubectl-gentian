@@ -72,6 +72,13 @@
 #   kubectl gentian platform-roles members                     the platform tenant's role holders, as the kernel realm knows them
 #   kubectl gentian platform-roles review [--next <RFC 3339>]  review both lists and record it on the claim
 #
+#   kubectl gentian alerts [--tenant <tenant>]                 the alerts that fire: the cluster's, or one tenant's
+#   kubectl gentian alerts subscriptions [--tenant <tenant>]   who is mailed them
+#   kubectl gentian alerts subscribe <login> [--tenant <tenant>] [--severity critical|warning|info]
+#                                                             mail a person the alerts of that severity and of
+#                                                             every more urgent one (warning unless said)
+#   kubectl gentian alerts unsubscribe <login> [--tenant <tenant>]   no longer
+#
 #   kubectl gentian credentials list [--tenant <tenant>]       what is asked for, and whether it is set
 #   kubectl gentian credentials set <name> --field <key>=@<file> [--field <key>=-]
 #                                                             set one; a value from a file, or from stdin (once)
@@ -2177,6 +2184,95 @@ cmd_tenants_platform_access() {
 # add looks the login up in the candidates through the registrar and commits
 # the account's subject; remove takes the claim's entry by the login, or by
 # the subject.
+# alerts: the alerts that fire, read at the usher, and who is mailed them,
+# kept by the registrar. Without --tenant it is the cluster's: every alert,
+# its tenants' among them, and the cluster's list, for a person of the
+# platform tenant who may audit the cluster. With --tenant it is that
+# tenant's alerts and its own list, for a person who administers it.
+cmd_alerts() {
+    local sub="" tenant="" severity="" login=""
+    local usage="usage: kubectl gentian alerts [subscriptions | subscribe <login> [--severity critical|warning|info] | unsubscribe <login>] [--tenant <tenant>]"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --tenant) [[ $# -ge 2 ]] || die "${usage}"; tenant="$2"; shift 2 ;;
+            --severity) [[ $# -ge 2 ]] || die "${usage}"; severity="$2"; shift 2 ;;
+            -*) die "unknown option $1" ;;
+            *)
+                if [[ -z "${sub}" ]]; then sub="$1"
+                elif [[ -z "${login}" ]]; then login="$1"
+                else die "${usage}"; fi
+                shift ;;
+        esac
+    done
+    need jq
+    [[ -z "${tenant}" ]] || _tenant "The tenant" "${tenant}"
+    _discover
+    # Where the list and the alerts of this scope are, and whose people may
+    # be on the list: the tenant's own, or the platform tenant's.
+    local scope="/v1/clusters/${_CLUSTER}" realm_of="platform" whose="the cluster's"
+    if [[ -n "${tenant}" ]]; then
+        scope="/v1/tenants/${tenant}"; realm_of="${tenant}"; whose="${tenant}'s"
+    fi
+    local answer
+    case "${sub}" in
+        "")
+            [[ -z "${login}" && -z "${severity}" ]] || die "${usage}"
+            answer="$(_call_usher GET "${scope}/alerts")" || exit 1
+            if [[ "$(jq -r '.monitoring' <<<"${answer}")" != "true" ]]; then
+                echo "This cluster runs no monitoring: nothing watches it, which is not the same as nothing firing."
+                return 0
+            fi
+            if [[ "$(jq '.alerts | length' <<<"${answer}")" == "0" ]]; then
+                echo "No alert fires."
+                return 0
+            fi
+            jq -r '(["SEVERITY","ALERT","TENANT","SINCE","SUMMARY"] | @tsv),
+                (.alerts[] | [.severity, .name, (.tenant // "-" | if . == "" then "-" else . end), .startsAt, (.summary // "")] | @tsv)' <<<"${answer}" |
+                column -t -s $'\t'
+            ;;
+        subscriptions)
+            [[ -z "${login}" && -z "${severity}" ]] || die "${usage}"
+            answer="$(_call_registrar GET "${scope}/alert-subscriptions")" || exit 1
+            if [[ "$(jq '.subscriptions | length' <<<"${answer}")" == "0" ]]; then
+                echo "Nobody is mailed ${whose} alerts."
+                echo "  kubectl gentian alerts subscribe <login>${tenant:+ --tenant ${tenant}}"
+                return 0
+            fi
+            jq -r '(["ADDRESS","FROM SEVERITY","NAME","BY","SINCE"] | @tsv),
+                (.subscriptions[] | [.address, .minSeverity, (.name // "-" | if . == "" then "-" else . end), (.by // "-"), (.at // "-")] | @tsv)' <<<"${answer}" |
+                column -t -s $'\t'
+            ;;
+        subscribe|unsubscribe)
+            [[ -n "${login}" ]] || die "${usage}"
+            [[ "${sub}" == "subscribe" || -z "${severity}" ]] || die "${usage}"
+            case "${severity}" in
+                ""|critical|warning|info) ;;
+                *) die "--severity is critical, warning or info" ;;
+            esac
+            # The registrar takes an account, not an address: the one of
+            # this scope's people who signs in as, or receives at, the login.
+            local people person
+            people="$(_call_registrar GET "/v1/tenants/${realm_of}/people?search=$(jq -rn --arg s "${login}" '$s | @uri')")" || exit 1
+            person="$(jq -c --arg l "${login}" '[(.people // [])[] |
+                select((.username | ascii_downcase) == ($l | ascii_downcase) or ((.email // "") | ascii_downcase) == ($l | ascii_downcase) or .id == $l)] | first // empty' <<<"${people}")"
+            [[ -n "${person}" ]] || die "nobody of ${realm_of} signs in as, or receives at, ${login}"
+            local id address body
+            id="$(jq -r '.id' <<<"${person}")"
+            address="$(jq -r '.email // .username' <<<"${person}")"
+            if [[ "${sub}" == "subscribe" ]]; then
+                body="$(jq -n --arg p "${id}" --arg s "${severity}" '{person: $p} + (if $s != "" then {minSeverity: $s} else {} end)')"
+                answer="$(_call_registrar POST "${scope}/actions/subscribe-alerts" "${body}")" || exit 1
+                echo "$(jq -r '.address' <<<"${answer}") is mailed ${whose} alerts from $(jq -r '.minSeverity' <<<"${answer}") upward."
+            else
+                body="$(jq -n --arg p "${id}" '{person: $p}')"
+                _call_registrar POST "${scope}/actions/unsubscribe-alerts" "${body}" >/dev/null || exit 1
+                echo "${address} is no longer mailed ${whose} alerts."
+            fi
+            ;;
+        *) die "${usage}" ;;
+    esac
+}
+
 cmd_platform_roles() {
     local sub="${1:-}"
     shift || true
@@ -3754,6 +3850,7 @@ main() {
         release) cmd_release "$@" ;;
         domain|domains) cmd_domains "$@" ;;
         platform-role|platform-roles) cmd_platform_roles "$@" ;;
+        alert|alerts) cmd_alerts "$@" ;;
         exposure|exposures) cmd_exposures "$@" ;;
         trusted-domains) cmd_trusted_domains "$@" ;;
         approval|approvals) cmd_approvals "$@" ;;
