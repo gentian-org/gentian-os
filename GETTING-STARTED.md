@@ -251,6 +251,14 @@ one. Every question shows its default; Enter takes it.
 | `llm.console.enabled` | `false` | Not asked; set it in the claim. Platform administrators should have the model gateway's own console at `llm.<kernel-domain>`. Off, there is no such address and the gateway is reached from inside the cluster only. A cluster installed before this setting existed has it off after its next run, and the install says so |
 | `llm.providers`, `llm.instances` | none | Not asked; set them in the claim. The models the gateway offers: external OpenAI-compatible providers' models, and the models a cluster with GPUs serves itself. A commit to the claim changes the gateway's model list, with no run of the install. A provider's token is a credential, entered in the administration console; it appears there with the run after the claim first names the provider. An instance is offered by the gateway and not started by the platform ([reference/install.md](docs/reference/install.md), [llms.md](docs/concepts/llms.md)) |
 
+`./install.sh --lite` answers these itself for one machine behind a tunnel,
+for one organization: `networkMode: tunnel`, `acme-dns01` at Cloudflare, mail
+through a relay, `tenancyMode: single`, no models, and the default for every
+other setting. It asks for the domain, the relay's host and
+`controlPlane.secretsAtRest`, then for the credentials. `--llm` answers
+`llm.enabled: true`, with or without `--lite`. Both answer a first run only: a
+cluster that has its claim is not changed by them.
+
 Two common installs answer like this; everything not listed takes its
 default:
 

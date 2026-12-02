@@ -200,6 +200,17 @@ Other options:
   --activate-admin      issue a new activation link for the cluster administrator
                         (admin@<kernel-domain>), mailed or shown once — for a lost
                         password when nobody can sign in to ask the director
+  --lite                answer the first run's questions about the cluster for
+                        one machine behind a tunnel, for one organization:
+                        networkMode tunnel, certificates through acme-dns01
+                        at Cloudflare, mail through a relay, tenancyMode
+                        single, no models, and the default for every other
+                        setting. Still asked: the domain, the relay's host,
+                        whether Secrets are encrypted at rest, and the
+                        credentials. A cluster that has its claim is not
+                        changed by it
+  --llm                 answer llm.enabled true on that first run, with or
+                        without --lite: the cluster runs the model gateway
   --disable-api-extensions
                         leave the store's extensions -- the Operations
                         Console's service and the API-extension grant it needs
@@ -295,6 +306,8 @@ parse_driver_args() {
                 shift; [[ $# -gt 0 ]] || { error "$0: --recover requires a kit path"; exit 1; }
                 GENTIAN_RECOVER_FROM="$1" ;;
             --rotate-break-glass-key) GENTIAN_ROTATE_BREAK_GLASS="rotate" ;;
+            --lite) export GENTIAN_LITE="1" ;;
+            --llm)  export GENTIAN_LLM="1" ;;
             --disable-api-extensions) export GENTIAN_DISABLE_API_EXTENSIONS="1" ;;
             # Unlisted: accepted, and kept out of the help and the reference.
             --no-usage-statistics) export GENTIAN_NO_USAGE_STATISTICS="1" ;;
@@ -532,7 +545,11 @@ ensure_cluster_deployment() {
     # terminal, an install that stopped.
     if [[ -f "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml" ]]; then
         info "clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml exists; its settings are read from it."
+        if [[ "${GENTIAN_LITE:-}" == "1" || "${GENTIAN_LLM:-}" == "1" ]]; then
+            info "--lite and --llm answer a first run's questions; this cluster has its claim, so they change nothing."
+        fi
     else
+        apply_first_run_presets
         prompt_network_mode
         explain_network_mode
         prompt_issuer_mode
