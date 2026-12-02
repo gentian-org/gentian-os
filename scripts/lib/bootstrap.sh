@@ -479,6 +479,28 @@ external_secrets_missing_derived_keys() {
 }
 
 # =============================================================================
+# kv_seeds_without_input — the name of every input Secret a vault seed of the
+# Cluster composition reads and the provisioning namespace does not hold.
+#
+# The composition seeds a vault path from a Secret create_crossplane_secrets
+# writes. A release that adds a seed ships the composed resource, and Argo CD
+# applies it on its own; the Secret it reads comes only from B-07. Until then
+# the seed cannot create its path, and nothing that reads the path need say
+# so: an ExternalSecret whose path is absent may report itself Ready with no
+# Secret made.
+# =============================================================================
+kv_seeds_without_input() {
+    local ns name
+    ns="$(ns_kernel provisioning)"
+    kubectl get secretv2.kv.vault.upbound.io -o json 2>/dev/null |
+        jq -r '.items[].spec.forProvider.dataJsonSecretRef.name // empty
+               | select(startswith("gentian-os-kernel-"))' 2>/dev/null | sort -u |
+        while IFS= read -r name; do
+            kubectl get secret "${name}" -n "${ns}" >/dev/null 2>&1 || printf '%s\n' "${name}"
+        done
+}
+
+# =============================================================================
 # report_unready_composed <xr-name> — which composed resources are holding it up
 #
 # Prints the kind, name and the provider's own message for anything not Ready
