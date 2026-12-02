@@ -414,6 +414,22 @@ create_crossplane_secrets() {
             --rawfile oidc <(printf '%s' "$(_derive dovecot oidcClientSecret)") \
             '{doveadm_password:$doveadm,oidc_client_secret:$oidc}')"
 
+    # ── mail/system-submission (the platform's own sender, on its own mail) ───
+    # gentian-system@<kernel domain>, the login the kernel realm sends with
+    # (D-03, _keycloak_smtp_settings), for what else of the platform sends
+    # mail: a monitoring stack's Alertmanager reads it from the vault. Derived
+    # under secretMode random too, as D-03 derives it: both hold one value.
+    # Seeded through the composition like the paths above, so that a cluster
+    # whose bootstrap token is gone still gets the path.
+    if [[ "$(gentian_mail_service_mode)" == "internal" && -n "${KERNEL_DOMAIN:-}" ]]; then
+        _kv_secret "gentian-os-kernel-mail-system-submission" \
+            "$(jq -nc \
+                --arg user "gentian-system@${KERNEL_DOMAIN}" \
+                --rawfile pass <(printf '%s' "$(_derived smtp password)") \
+                '{username:$user,password:$pass}')" \
+            "gentian-os/kernel/mail/system-submission"
+    fi
+
     # ── oidc/openbao (the Keycloak client secret OpenBao authenticates with) ──
     # Derived rather than operator-supplied: it is shared between two machines,
     # never typed by a human, and so belongs to the generated class. Both ends
@@ -423,7 +439,7 @@ create_crossplane_secrets() {
             --rawfile a <(printf '%s' "$(_derive openbao oidcClientSecret)") \
             '{client_secret:$a}')"
 
-    success "All 10 input Secrets applied to ${CROSSPLANE_NAMESPACE}."
+    success "The input Secrets are applied to ${CROSSPLANE_NAMESPACE}."
 }
 
 # =============================================================================

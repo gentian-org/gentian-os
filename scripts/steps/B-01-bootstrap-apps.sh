@@ -349,6 +349,13 @@ check() {
             -o jsonpath='{.spec.sources[?(@.path=="charts/gentian-os")].helm.valuesObject.kernelNetworkPolicies}' 2>/dev/null)"
         [[ "${told_rules:-false}" == "${want_rules}" ]] || return 1
     fi
+    # The repository of the monitoring chart the claim names, admitted by the
+    # project: a chart named after this step last ran is otherwise never
+    # admitted, and its Application cannot sync.
+    if [[ -n "${MONITORING_CHART_REPOSITORY:-}" ]]; then
+        kubectl get appproject gentian -n "${ns}" -o jsonpath='{.spec.sourceRepos}' 2>/dev/null \
+            | grep -qF "\"${MONITORING_CHART_REPOSITORY}\"" || return 1
+    fi
     # And the build: a run from a newer checkout is how a cluster takes it.
     _v5_os_build_pinned || return 1
     # And the Applications themselves, against what the checkout renders for

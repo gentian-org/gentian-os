@@ -1496,6 +1496,11 @@ spec:
                   "mail/dovecot"
                   "oidc/openbao"
             }}
+            {{- /* The platform's own sender, where the cluster runs its own
+                 mail: what a monitoring stack's Alertmanager logs in as. */}}
+            {{- if eq $mailMode "internal" }}
+            {{- $kvSeeds = append $kvSeeds "mail/system-submission" }}
+            {{- end }}
             {{- range $kvSeeds }}
             {{- $safeName := . | replace "/" "-" }}
             ---
