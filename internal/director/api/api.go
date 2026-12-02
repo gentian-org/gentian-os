@@ -42,6 +42,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/director/gitops"
 	"github.com/gentian-org/gentian-os/internal/director/lifecycle"
 	"github.com/gentian-org/gentian-os/internal/guard"
+	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/platformversion"
 	"github.com/gentian-org/gentian-os/internal/profilebundle"
 	"github.com/gentian-org/gentian-os/internal/schemacheck"
@@ -2231,6 +2232,10 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 		s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
 			"a tenant name is a DNS label of at most %d characters: lower-case letters, digits and hyphens, starting and ending with a letter or digit",
 			gentianov1alpha1.MaxTenantNameLength))
+		return
+	}
+	if reserved := hostnames.TenantName(body.Name); reserved != nil {
+		s.fail(w, r, http.StatusBadRequest, hostnames.TenantNameRefusal(body.Name, reserved))
 		return
 	}
 	country, err := gitops.NormaliseCountry(body.Country)
