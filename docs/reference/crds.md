@@ -366,6 +366,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].protocol` | string | yes | `Protocol` is what the calls are made in. |
 | `spec.bridge.ways[].root` | string |  | `Root` is where a calendar or contact program that found the door by its discovery address (RFC 6764: /.well-known/caldav, /.well-known/carddav) is sent, to ask… |
 | `spec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
+| `spec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
+| `spec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
+| `spec.bridge.ways[].tools[].name` | string | yes | `Name` is the tool's name without its version: the server lists the tool as \<name>.v\<version>. |
+| `spec.bridge.ways[].tools[].version` | integer (int32) | yes | `Version` is the tool's version. |
 | `spec.classes` | []string | yes | `Classes` lists the modes this component may be deployed under. |
 | `spec.comesWith` | []string |  | `ComesWith` names the profiles of the apps this app is installed together with. |
 | `spec.customization` | object |  | `Customization` declares what a tenant may change about this component. |
@@ -1297,6 +1301,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].protocol` | string | yes | `Protocol` is what the calls are made in. |
 | `status.profileSpec.bridge.ways[].root` | string |  | `Root` is where a calendar or contact program that found the door by its discovery address (RFC 6764: /.well-known/caldav, /.well-known/carddav) is sent, to ask… |
 | `status.profileSpec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
+| `status.profileSpec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
+| `status.profileSpec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
+| `status.profileSpec.bridge.ways[].tools[].name` | string | yes | `Name` is the tool's name without its version: the server lists the tool as \<name>.v\<version>. |
+| `status.profileSpec.bridge.ways[].tools[].version` | integer (int32) | yes | `Version` is the tool's version. |
 | `status.profileSpec.classes` | []string | yes | `Classes` lists the modes this component may be deployed under. |
 | `status.profileSpec.comesWith` | []string |  | `ComesWith` names the profiles of the apps this app is installed together with. |
 | `status.profileSpec.customization` | object |  | `Customization` declares what a tenant may change about this component. |

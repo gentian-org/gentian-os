@@ -41,7 +41,8 @@ import (
 //	{"odoo-adapter-ee": {"url": "<its Service, port and path>", "app": "odoo"}}
 //
 // and, for a bridge whose calls need more than the app's scope, the scopes
-// the caller asks the realm for with it (agentBridgeListEntry.Scopes).
+// the caller asks the realm for with it (agentBridgeListEntry.Scopes), and
+// the classes its profile gives its tools (agentBridgeListEntry.Tools).
 //
 // It follows installs: an agent bridge is on it while it is installed and
 // says where it answers (the endpoint of its way from the agents). It holds
@@ -70,6 +71,10 @@ type agentBridgeListEntry struct {
 	// a person signs in. Absent for a bridge inside the tenant, which is
 	// asked for its tools.
 	Outside *gentianov1alpha1.OutsideToolServer `json:"outside,omitempty"`
+	// Tools are the tools of a bridge inside the tenant as its profile
+	// classes them (spec.bridge.ways[].tools). The bridge is asked what its
+	// tools are; a caller takes each tool's class from here.
+	Tools []gentianov1alpha1.BridgeTool `json:"tools,omitempty"`
 	// Scopes are the scopes a caller asks the realm for beside the app's
 	// when it obtains a person's token for a call to this bridge: "mailbox"
 	// for a bridge that opens mailboxes, on a tenant whose realm has the
@@ -98,7 +103,8 @@ func agentBridgeList(namespace string, bridges []string, profiles map[string]*ge
 		if app == "" {
 			continue
 		}
-		entry := agentBridgeListEntry{URL: contractURL(profile.AgentWay().Endpoint, namespace), App: app}
+		way := profile.AgentWay()
+		entry := agentBridgeListEntry{URL: contractURL(way.Endpoint, namespace), App: app, Tools: way.Tools}
 		if mailboxes && bridgeOpensMailboxes(profile) {
 			entry.Scopes = []string{mailboxScopeName}
 		}

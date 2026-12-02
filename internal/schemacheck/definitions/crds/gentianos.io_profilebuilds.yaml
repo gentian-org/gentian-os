@@ -669,6 +669,53 @@ spec:
                               - person
                               - tenant
                               type: string
+                            tools:
+                              description: |-
+                                Tools are the tools of the tool server at Endpoint, each with its
+                                class, as they were when the profile was reviewed. The server is still
+                                asked for its tools, their descriptions and their inputs; what a tool
+                                is allowed to be called as, whether it reads, changes or changes what
+                                cannot be undone, is what is written here. The callers are handed the
+                                list beside the endpoint. A tool the server offers and the list does
+                                not name has no class, which its callers take as the strictest.
+                              items:
+                                description: |-
+                                  BridgeTool is one tool of a bridge's tool server inside the tenant, as the
+                                  profile classes it.
+                                properties:
+                                  class:
+                                    description: |-
+                                      Class is read for a tool that changes nothing, change for one whose
+                                      change can be taken back, and irreversible for one whose change
+                                      cannot.
+                                    enum:
+                                    - read
+                                    - change
+                                    - irreversible
+                                    type: string
+                                  name:
+                                    description: |-
+                                      Name is the tool's name without its version: the server lists the
+                                      tool as <name>.v<version>.
+                                    maxLength: 63
+                                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                                    type: string
+                                  version:
+                                    description: Version is the tool's version.
+                                    format: int32
+                                    minimum: 1
+                                    type: integer
+                                required:
+                                - class
+                                - name
+                                - version
+                                type: object
+                              maxItems: 256
+                              type: array
+                              x-kubernetes-list-map-keys:
+                              - name
+                              - version
+                              x-kubernetes-list-type: map
                           required:
                           - callee
                           - caller
@@ -708,6 +755,11 @@ spec:
                               the bridge''s tool server: only for a way whose caller
                               is agents'
                             rule: '!has(self.endpoint) || self.caller == ''agents'''
+                          - message: 'tools are the tools of the bridge''s tool server
+                              inside the tenant: only for a way with an endpoint;
+                              a tool server outside the platform lists its tools under
+                              outside'
+                            rule: '!has(self.tools) || has(self.endpoint)'
                         maxItems: 16
                         minItems: 1
                         type: array
