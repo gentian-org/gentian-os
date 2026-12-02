@@ -69,15 +69,86 @@ func Refused(quota *corev1.ResourceQuota, deployments []appsv1.Deployment, state
 func headroom(quota *corev1.ResourceQuota) corev1.ResourceList {
 	left := corev1.ResourceList{}
 	for _, name := range []corev1.ResourceName{corev1.ResourceRequestsCPU, corev1.ResourceRequestsMemory} {
-		hard, limited := quota.Status.Hard[name]
-		if !limited {
-			continue
+		if rest, limited := remaining(quota, name); limited {
+			left[name] = rest
 		}
-		rest := hard.DeepCopy()
-		rest.Sub(quota.Status.Used[name])
-		left[name] = rest
 	}
 	return left
+}
+
+// remaining is what the quota has left of one resource, and whether it
+// limits that resource at all.
+func remaining(quota *corev1.ResourceQuota, name corev1.ResourceName) (resource.Quantity, bool) {
+	hard, limited := quota.Status.Hard[name]
+	if !limited {
+		return resource.Quantity{}, false
+	}
+	rest := hard.DeepCopy()
+	rest.Sub(quota.Status.Used[name])
+	return rest, true
+}
+
+// Waiting names the workloads of a tenant's namespace with a pod that waits
+// for a volume the quota refuses, sorted.
+//
+// A pod's own volume (a generic ephemeral volume) is claimed for it after the
+// pod is admitted. A namespace at its storage limit refuses the claim, and
+// the pod stays Pending: it exists, so its workload reports no refusal, and
+// only the pod's events say why. Such a pod is found by what is missing: it
+// is Pending, a claim of its own does not exist, and the claims it still
+// lacks ask for more storage than the quota has left.
+func Waiting(quota *corev1.ResourceQuota, pods []corev1.Pod, claims []corev1.PersistentVolumeClaim) []string {
+	if quota == nil {
+		return nil
+	}
+	left, limited := remaining(quota, corev1.ResourceRequestsStorage)
+	if !limited {
+		return nil
+	}
+	exists := make(map[string]bool, len(claims))
+	for i := range claims {
+		exists[claims[i].Name] = true
+	}
+	named := map[string]bool{}
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Status.Phase != corev1.PodPending || pod.DeletionTimestamp != nil {
+			continue
+		}
+		lacking := resource.Quantity{}
+		for _, volume := range pod.Spec.Volumes {
+			if volume.Ephemeral == nil || volume.Ephemeral.VolumeClaimTemplate == nil || exists[pod.Name+"-"+volume.Name] {
+				continue
+			}
+			lacking.Add(volume.Ephemeral.VolumeClaimTemplate.Spec.Resources.Requests[corev1.ResourceStorage])
+		}
+		if !lacking.IsZero() && lacking.Cmp(left) > 0 {
+			named[workloadOf(pod)] = true
+		}
+	}
+	out := make([]string, 0, len(named))
+	for name := range named {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// workloadOf names what a pod belongs to, as Refused names it: the
+// Deployment of a ReplicaSet's pod, else its controller, else the pod.
+func workloadOf(pod *corev1.Pod) string {
+	for _, owner := range pod.OwnerReferences {
+		if owner.Controller == nil || !*owner.Controller {
+			continue
+		}
+		if owner.Kind == "ReplicaSet" {
+			if cut := strings.LastIndex(owner.Name, "-"); cut > 0 {
+				return "deployment/" + owner.Name[:cut]
+			}
+		}
+		return strings.ToLower(owner.Kind) + "/" + owner.Name
+	}
+	return "pod/" + pod.Name
 }
 
 // podRequests is what one pod of the template requests, under the quota's
