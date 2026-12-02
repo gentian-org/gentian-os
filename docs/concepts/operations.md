@@ -129,10 +129,11 @@ catalog directories, not each tenant app install.
 ## 6. Metrics
 
 The operator exposes Prometheus metrics (`internal/controller/metrics.go`) on
-port 8080, plain HTTP. With the Cluster claim's `monitoring.enabled`, the
-platform's Prometheus in `kernel-observability` scrapes them; the operator's
-NetworkPolicy admits those Prometheus pods to the port and no other source,
-so with monitoring off nothing reaches it. The chart also ships a
+port 8080, plain HTTP. A Prometheus in `kernel-observability` scrapes them,
+where the Cluster claim names a monitoring chart
+([alerts.md](../guides/alerts.md)); the operator's NetworkPolicy admits
+those Prometheus pods to the port and no other source, so without one
+nothing reaches it. The chart also ships a
 `ServiceMonitor`, off unless `metrics.serviceMonitor` is enabled.
 
 [metrics.md](../reference/metrics.md) lists every metric with its type and

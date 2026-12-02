@@ -66,6 +66,10 @@ versions:
 
 # The realm the kernel signs people in against. Tenants have their own.
 kernelRealm: kernel
+# The repository of the chart the Cluster claim names for the monitoring stack
+# (spec.monitoring.chart.repository), which the gentian project then admits
+# as a source. Empty on a cluster that names none.
+monitoringChartRepository: ""
 
 headlamp:
   oidc:

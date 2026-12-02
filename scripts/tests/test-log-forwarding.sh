@@ -17,11 +17,11 @@
 #     audit line keeps its fields and routes to the audit stream; a credential
 #     -- an Authorization field, a bearer, a JWT, a code in a query -- does
 #     not leave the node; a text line routes to the operations stream;
-#   - with Docker, promtool accepts the audit rules the Composition's
-#     monitoring carries.
+#   - monitoring is one Application of the chart the claim names, and
+#     nothing of a stack or of rules is the Composition's own.
 #
-# Without Docker the last two are skipped and said to be; in CI the images
-# are pulled.
+# Without Docker the Vector tests are skipped and said to be; in CI the image
+# is pulled.
 # =============================================================================
 # shellcheck disable=SC2016,SC2034
 set -uo pipefail
@@ -77,17 +77,17 @@ repo="$(sed -n '/^logForwarding:/,/^$/s/^  repo: \(.*\)/\1/p' versions.yaml)"
 check "the Composition's chart is versions.yaml's pin (${pin})" \
     'grep -q "targetRevision: \"${pin}\"" crossplane/compositions/cluster-default.yaml && grep -q "repoURL: ${repo}\$" crossplane/compositions/cluster-default.yaml'
 
-# Monitoring is the same Composition's, and the audit rules ride on it.
-check "monitoring off: no stack" '! has Application monitoring "${off}"'
+# Monitoring is the same Composition's: one Application of the chart the
+# claim names, told what the cluster is, and nothing without a chart named.
+check "monitoring off: no chart" '! has Application monitoring-chart "${off}"'
 monitoring="$(objects "${FIXTURES}/cluster-monitoring/expected.yaml")"
-check "monitoring on: the stack" 'has Application monitoring "${monitoring}"'
-check "monitoring: the audit rules" 'grep -q gentian-audit <<<"${monitoring}"'
-check "monitoring: the operator's metrics" 'grep -q additionalServiceMonitors <<<"${monitoring}"'
-check "monitoring: alerts go where the claim says" 'grep -q "hooks.example.org/alerts" <<<"${monitoring}"'
-mpin="$(sed -n '/^monitoring:/,/^$/s/^  chart: "\(.*\)"/\1/p' versions.yaml)"
-mrepo="$(sed -n '/^monitoring:/,/^$/s/^  repo: \(.*\)/\1/p' versions.yaml)"
-check "the Composition's monitoring chart is versions.yaml's pin (${mpin})" \
-    'grep -q "\"targetRevision\": \"${mpin}\"" <<<"${monitoring}" && grep -q "\"repoURL\": \"${mrepo}\"" <<<"${monitoring}"'
+check "monitoring on, a chart named: its Application" 'has Application monitoring-chart "${monitoring}"'
+check "monitoring: the chart, its repository and its version are the claim's" \
+    'grep -q "\"repoURL\": \"ghcr.io/example/charts\"" <<<"${monitoring}" && grep -q "\"targetRevision\": \"1.2.3\"" <<<"${monitoring}"'
+check "monitoring: the chart is told the cluster's domain and where alerts go" \
+    'grep -q "\"kernelDomain\": \"platform.example.test\"" <<<"${monitoring}" && grep -q "hooks.example.org/alerts" <<<"${monitoring}"'
+check "monitoring: the platform brings no stack and no rules of its own" \
+    '! grep -q "kube-prometheus-stack\|additionalPrometheusRulesMap" <<<"${monitoring}"'
 
 printf '%s\n%s\n' "${on}" "${monitoring}" > "${SB}/on.json"
 python3 - "${SB}" <<'PY'
@@ -117,10 +117,6 @@ for line in open(f"{sb}/on.json"):
                  'assert!(!contains(string!(.message), "sekrit-code"))'}]}]},
         ]
         yaml.safe_dump(cfg, open(f"{sb}/vector.yaml", "w"))
-    if d.get("kind") == "Application" and d["metadata"]["name"] == "monitoring":
-        rules = d["spec"]["source"]["helm"]["valuesObject"].get("additionalPrometheusRulesMap", {}).get("gentian-audit")
-        if rules:
-            yaml.safe_dump(rules, open(f"{sb}/rules.yaml", "w"))
 PY
 
 docker_image() {
@@ -137,12 +133,6 @@ if [[ "${vector_image}" != "timberio/vector:" ]] && docker_image "${vector_image
     check "Vector's own tests of the transforms pass" '[[ "${out}" != *failed* && "${out}" == *passed* ]]' "${out}"
 else
     echo "  ${YELLOW}skipped${NC}: the Vector image is not here (helm repo add vector https://helm.vector.dev; docker pull ${vector_image})."
-fi
-if [[ -s "${SB}/rules.yaml" ]] && docker_image prom/prometheus:v3.5.0; then
-    out="$(docker run --rm --entrypoint promtool -v "${SB}/rules.yaml:/rules.yaml:ro" prom/prometheus:v3.5.0 check rules /rules.yaml 2>&1)"
-    check "promtool accepts the audit rules" '[[ "${out}" == *SUCCESS* ]]' "${out}"
-else
-    echo "  ${YELLOW}skipped${NC}: promtool's image is not here (docker pull prom/prometheus:v3.5.0)."
 fi
 
 finish

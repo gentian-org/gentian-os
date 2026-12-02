@@ -592,28 +592,51 @@ spec:
                 monitoring:
                   type: object
                   description: >
-                    The platform's own metrics and alerts
-                    (docs/security/audit-events.md §5). The Cluster Composition
-                    composes kube-prometheus-stack into the observability
-                    namespace while enabled, and removes it when not.
+                    The monitoring stack beside the platform. The platform
+                    exposes metrics (docs/reference/metrics.md) and brings no
+                    Prometheus of its own: while enabled is true and a chart
+                    is named, the Cluster Composition composes one Argo CD
+                    Application of that chart into the observability
+                    namespace, and removes it when not.
                   properties:
                     enabled:
                       type: boolean
                       default: false
                       description: >
-                        true installs Prometheus, Alertmanager, node-exporter
-                        and kube-state-metrics with the platform's alert rules.
-                        Every ServiceMonitor and PrometheusRule in the cluster
-                        is picked up. About 0.4 CPU, 1.5 GiB and a 20 GiB volume.
+                        Whether this cluster runs a monitoring stack. true
+                        routes its Grafana at monitoring.<kernelDomain> and,
+                        with a chart named, installs the chart.
+                    chart:
+                      type: object
+                      description: >
+                        The chart that brings the stack: any chart that
+                        installs an Alertmanager called
+                        monitoring-alertmanager and a Grafana called
+                        monitoring-grafana into the release's namespace. It
+                        is given the cluster's kernelDomain, oidc.realm,
+                        namespaces, mail settings and alerts.webhook as
+                        values. Its repository must be one the cluster's
+                        Argo CD project admits.
+                      properties:
+                        repository:
+                          type: string
+                          description: >
+                            The chart repository: an https address, or an OCI
+                            registry path without a scheme
+                            (ghcr.io/example/charts).
+                        name:
+                          type: string
+                        version:
+                          type: string
                     alerts:
                       type: object
                       properties:
                         webhook:
                           type: string
                           description: >
-                            Where Alertmanager sends alerts, as an HTTPS URL
-                            taking Alertmanager's webhook body. Empty holds
-                            them in Alertmanager.
+                            One address every alert is posted to, as an HTTPS
+                            URL taking Alertmanager's webhook body. Handed to
+                            the chart as alerts.webhook.
                 metricsServer:
                   type: object
                   description: >

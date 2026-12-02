@@ -11,6 +11,10 @@ a monitoring stack built on them keeps working across releases, and a metric
 is renamed or loses a label only with a release note that says so.
 `make lint-docs` holds this page to the code.
 
+The platform exposes the metrics and brings no Prometheus, no rules and no
+Alertmanager of its own. What reads them is the chart the Cluster claim
+names ([alerts.md](../guides/alerts.md)).
+
 ## 1. The operator
 
 Port 8080 of the operator's pods in `kernel-control`, plain HTTP, path
@@ -61,8 +65,6 @@ admitted to.
 
 The alerts that fire are read from an Alertmanager at the usher
 (`GET /v1/clusters/{c}/alerts`, `GET /v1/tenants/{t}/alerts`), and who is
-mailed which is kept by the registrar
-([alerts.md](../guides/alerts.md)). Both work with any monitoring stack that
-runs an Alertmanager as `monitoring-alertmanager` in `kernel-observability`
-and selects `AlertmanagerConfig` objects labeled
-`gentianos.io/alert-subscriptions: "true"` there.
+mailed which is kept by the registrar. Both work with any monitoring stack
+that keeps what [alerts.md](../guides/alerts.md#the-monitoring-chart) asks
+of the chart a cluster names.

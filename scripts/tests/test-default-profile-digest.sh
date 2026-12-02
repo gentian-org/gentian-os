@@ -702,6 +702,49 @@ else
     bad "a new claim that says nothing has no line for it" "${section}"
 fi
 
+# The monitoring chart, with the extra services: named on a claim that says
+# nothing about monitoring, left alone on one that does, and taken out again
+# without them unless somebody changed it.
+new_world
+printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
+run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' >/dev/null
+run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' >/dev/null
+if [[ "$(grep -c '^  monitoring:$' "$(CLAIM_OF)")" == "1" ]] && grep -q '^      repository: ghcr.io/aluvian-hq/charts$' "$(CLAIM_OF)" \
+    && grep -q '^      name: monitoring$' "$(CLAIM_OF)" && grep -q '^      version: "0.1.0-main"$' "$(CLAIM_OF)" \
+    && python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); assert d["spec"]["monitoring"]["enabled"] is True' "$(CLAIM_OF)"; then
+    ok "the extra services name the store's monitoring chart on the claim, once, as valid YAML under spec"
+else
+    bad "the extra services name the store's monitoring chart on the claim, once, as valid YAML under spec" "$(cat "$(CLAIM_OF)")"
+fi
+run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
+if ! grep -q 'monitoring' "$(CLAIM_OF)" && [[ "$(tail -1 "$(CLAIM_OF)")" == "    sources: []" ]]; then
+    ok "--no-extra-services takes the chart out again, comment and all"
+else
+    bad "--no-extra-services takes the chart out again, comment and all" "$(cat "$(CLAIM_OF)")"
+fi
+printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  monitoring:\n    enabled: false\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
+before="$(cat "$(CLAIM_OF)")"
+run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' >/dev/null
+run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
+if [[ "$(cat "$(CLAIM_OF)")" == "${before}" ]]; then
+    ok "a claim that has a monitoring section is somebody's: neither added to nor taken from"
+else
+    bad "a claim that has a monitoring section is somebody's: neither added to nor taken from" "$(cat "$(CLAIM_OF)")"
+fi
+printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
+run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
+if ! grep -q 'monitoring' "$(CLAIM_OF)"; then
+    ok "without the extra services no chart is named"
+else
+    bad "without the extra services no chart is named" "$(cat "$(CLAIM_OF)")"
+fi
+section="$(run '_claim_monitoring_lines' GENTIAN_MONITORING_CHART_REPOSITORY=registry.example/charts GENTIAN_MONITORING_CHART_VERSION=9.9.9)"
+if [[ "${section}" == *"repository: registry.example/charts"* && "${section}" == *'version: "9.9.9"'* ]]; then
+    ok "another chart is named by GENTIAN_MONITORING_CHART_*"
+else
+    bad "another chart is named by GENTIAN_MONITORING_CHART_*" "${section}"
+fi
+
 # The store's vendor as every tenant's partner, with the extra services.
 new_world
 printf 'spec:\n  catalogue:\n    storeUrl: https://store.example\n' > "$(CLAIM_OF)"

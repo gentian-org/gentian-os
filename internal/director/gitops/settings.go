@@ -68,6 +68,10 @@ var dnsRecord = regexp.MustCompile(`^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z]{2,}
 // nothing, which removes the forwarder.
 var httpsURL = regexp.MustCompile(`^(https://\S+)?$`)
 
+// chartVersion is a chart's version as a registry tags it: semantic, with an
+// optional prerelease part.
+var chartVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+
 // logStream is one stream the log forwarder sends.
 var logStream = regexp.MustCompile(`^(audit|operations)$`)
 
@@ -120,8 +124,9 @@ var clusterSettings = []ClusterSetting{
 	{Path: "llm.gpuAcceleration", Doc: "Whether model serving uses a GPU.", OneOf: []string{"true", "false"}},
 	{Path: "logForwarding.destination.endpoint", Doc: "Where the log forwarder sends the platform's logs: an HTTPS URL taking newline-delimited JSON, with the log-destination credential as its bearer. Empty: no forwarder.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
 	{Path: "logForwarding.destination.streams", Doc: "Which streams the forwarder sends: audit, the audit records; operations, every other line. Comma-separated; both when empty.", List: true, Each: logStream, Shape: "audit or operations"},
-	{Path: "monitoring.enabled", Doc: "Whether the platform's metrics and alerts run: Prometheus, Alertmanager, Grafana and the platform's rules. About 0.4 CPU, 1.5 GiB and a 20 GiB volume.", OneOf: []string{"true", "false"}},
-	{Path: "monitoring.alerts.webhook", Doc: "Where Alertmanager sends alerts: an HTTPS URL taking Alertmanager's webhook body. Empty holds them in Alertmanager.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
+	{Path: "monitoring.enabled", Doc: "Whether this cluster runs a monitoring stack: its Grafana is routed at monitoring.<kernelDomain>, and the chart the claim names (monitoring.chart) is installed.", OneOf: []string{"true", "false"}},
+	{Path: "monitoring.chart.version", Doc: "The version of the monitoring chart the claim names. The chart's repository and name are the claim's own, set where the cluster is installed: the repository has to be one the cluster's Argo CD project admits.", Match: chartVersion, Shape: "a chart version, such as 1.2.3 or 0.1.0-main"},
+	{Path: "monitoring.alerts.webhook", Doc: "One address every alert is posted to: an HTTPS URL taking Alertmanager's webhook body, handed to the monitoring chart. Empty: none.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
 	{Path: "mail.serviceMode", Doc: "Where the cluster's mail is: relay sends through a provider and has no mailboxes, external is a mail server outside the cluster that holds them, internal is the platform's own mail stack in system-mail.", OneOf: []string{"relay", "external", "internal"}},
 	{Path: "mail.host", Doc: "Where mail is submitted: the relay's hostname when mail is relay, the external mail server's when it is external."},
 	{Path: "mail.port", Doc: "The submission port of the relay or the external mail server."},
