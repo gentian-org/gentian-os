@@ -41,6 +41,8 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian tenants domain <name> --remove [--yes]     back to its default address
   kubectl gentian tenants mail-mode <name> [<mode>]          what the operator provisions for its mail:
                                                             selfhosted, external, transport-only, disabled
+  kubectl gentian tenants size <name> [<size>]               how much its components request: small, medium, large,
+                                                            or default for the cluster's default
   kubectl gentian tenants hibernate <name>                   hibernate it: it runs nothing and keeps its data
   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it is hibernated again by itself
   kubectl gentian tenants sign-ups <name> [approve|refuse <address>]

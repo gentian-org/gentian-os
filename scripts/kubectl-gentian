@@ -40,6 +40,8 @@
 #   kubectl gentian tenants domain <name> --remove [--yes]     back to its default address
 #   kubectl gentian tenants mail-mode <name> [<mode>]          what the operator provisions for its mail:
 #                                                             selfhosted, external, transport-only, disabled
+#   kubectl gentian tenants size <name> [<size>]               how much its components request: small, medium, large,
+#                                                             or default for the cluster's default
 #   kubectl gentian tenants hibernate <name>                   hibernate it: it runs nothing and keeps its data
 #   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it is hibernated again by itself
 #   kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
@@ -1809,6 +1811,49 @@ cmd_tenants_mail_mode() {
         return 0
     fi
     echo "Tenant ${name}: mail mode ${mode}, committed ($(_committed "${answer}")). The operator provisions accordingly."
+}
+
+# tenants size: which block of each profile's requests the tenant's
+# components are rendered with (docs/guides/cluster-requirements.md). A name
+# alone shows what git declares; with a size it is one commit, and "default"
+# takes the tenant's own size out so the cluster's default applies again.
+cmd_tenants_size() {
+    local name="${1:-}" size="${2:-}" tenants current answer
+    [[ -n "${name}" && $# -le 2 ]] || die "usage: kubectl gentian tenants size <name> [small|medium|large|default]"
+    need jq
+    _discover
+    tenants="$(_call GET "/v1/clusters/${_CLUSTER}/tenants")" || exit 1
+    printf '%s' "${tenants}" | jq -e --arg n "${name}" '.tenants[]? | select(.name == $n)' >/dev/null ||
+        die "no tenant named ${name} in git (kubectl gentian tenants list)"
+    current="$(printf '%s' "${tenants}" | jq -r --arg n "${name}" '.tenants[] | select(.name == $n) | .size // ""')"
+    if [[ -z "${size}" ]]; then
+        if [[ -n "${current}" ]]; then
+            echo "Tenant ${name}: size ${current}."
+        else
+            echo "Tenant ${name} names no size: the cluster's default applies (tenantDefaults.size in the Cluster claim)."
+        fi
+        return 0
+    fi
+    case "${size}" in
+        small|medium|large)
+            answer="$(_call PUT "/v1/clusters/${_CLUSTER}/tenants/${name}/size" "$(jq -n --arg s "${size}" '{size: $s}')")" || exit 1
+            if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "unchanged" ]]; then
+                echo "Tenant ${name} already has size ${size}; nothing was committed."
+                return 0
+            fi
+            echo "Tenant ${name}: size ${size}, committed ($(_committed "${answer}")). Its components that state requests for"
+            echo "that size restart; the Tenant's QuotaFits condition says so if its quota refuses one."
+            ;;
+        default)
+            answer="$(_call DELETE "/v1/clusters/${_CLUSTER}/tenants/${name}/size")" || exit 1
+            if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "unchanged" ]]; then
+                echo "Tenant ${name} names no size already; nothing was committed."
+                return 0
+            fi
+            echo "Tenant ${name}: the cluster's default size applies again, committed ($(_committed "${answer}"))."
+            ;;
+        *) die "not a size: ${size} (small, medium, large, or default)" ;;
+    esac
 }
 
 # tenants hibernate and wake: a hibernated tenant runs nothing and keeps
@@ -3735,6 +3780,7 @@ main() {
                 delegate-trusted-domains) cmd_tenants_delegate_trusted_domains "$@" ;;
                 domain) cmd_tenants_domain "$@" ;;
                 mail-mode) cmd_tenants_mail_mode "$@" ;;
+                size) cmd_tenants_size "$@" ;;
                 hibernate) cmd_tenants_hibernate "$@" ;;
                 save-state) cmd_tenants_save_state "$@" ;;
                 sign-up) cmd_tenants_sign_up "$@" ;;
@@ -3743,7 +3789,7 @@ main() {
                 partners) cmd_tenants_partners "$@" ;;
                 sign-in) cmd_tenants_sign_in "$@" ;;
                 platform-access) cmd_tenants_platform_access "$@" ;;
-                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|hibernate|wake|save-state|sign-up|sign-ups|partners|groups|sign-in|platform-access" ;;
+                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|size|hibernate|wake|save-state|sign-up|sign-ups|partners|groups|sign-in|platform-access" ;;
             esac
             ;;
         app|apps) cmd_apps "$@" ;;
