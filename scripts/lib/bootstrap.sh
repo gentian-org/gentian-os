@@ -1607,18 +1607,36 @@ _claim_cluster_fields() {
     fi
 
     printf '\n'
-    printf '  # The platform'"'"'s own metrics and alerts: kube-prometheus-stack in the\n'
-    printf '  # observability namespace. Off unless true; webhook is where alerts go.\n'
-    if [[ "${MONITORING_ENABLED:-}" == "true" ]]; then
+    # The platform exposes metrics and brings no monitoring stack: a cluster
+    # names the chart that does. With the store's extra services it is the
+    # store's; without them, whatever MONITORING_CHART_* name, or none.
+    if [[ "$(gentian_extra_services_enabled)" == "true" && "${MONITORING_ENABLED:-}" != "false" && -z "${MONITORING_CHART_REPOSITORY:-}" ]]; then
+        _claim_monitoring_lines
+    elif [[ "${MONITORING_ENABLED:-}" == "true" ]]; then
+        printf '  # The monitoring stack beside the platform: the chart named here is\n'
+        printf '  # installed into the observability namespace. webhook is one address\n'
+        printf '  # every alert is posted to.\n'
         printf '  monitoring:\n'
         printf '    enabled: true\n'
+        if [[ -n "${MONITORING_CHART_REPOSITORY:-}" && -n "${MONITORING_CHART_NAME:-}" && -n "${MONITORING_CHART_VERSION:-}" ]]; then
+            printf '    chart:\n'
+            printf '      repository: %s\n' "${MONITORING_CHART_REPOSITORY}"
+            printf '      name: %s\n' "${MONITORING_CHART_NAME}"
+            printf '      version: "%s"\n' "${MONITORING_CHART_VERSION}"
+        fi
         if [[ -n "${MONITORING_ALERTS_WEBHOOK:-}" ]]; then
             printf '    alerts:\n'
             printf '      webhook: "%s"\n' "${MONITORING_ALERTS_WEBHOOK}"
         fi
     else
+        printf '  # The monitoring stack beside the platform: none unless a chart is\n'
+        printf '  # named. The platform exposes metrics and brings no Prometheus.\n'
         printf '  # monitoring:\n'
         printf '  #   enabled: false\n'
+        printf '  #   chart:\n'
+        printf '  #     repository: ""\n'
+        printf '  #     name: ""\n'
+        printf '  #     version: ""\n'
         printf '  #   alerts:\n'
         printf '  #     webhook: ""\n'
     fi
@@ -2425,6 +2443,60 @@ _claim_record_extra_services() {
     return 0
 }
 
+# _claim_monitoring_lines -- spec.monitoring naming the store's monitoring
+# chart, as a claim is given it with the extra services.
+_claim_monitoring_lines() {
+    printf '  # The monitoring stack, with the store'"'"'s extra services: Prometheus,\n'
+    printf '  # Alertmanager and Grafana with the alert rules, from the store'"'"'s chart.\n'
+    printf '  monitoring:\n'
+    printf '    enabled: true\n'
+    printf '    chart:\n'
+    printf '      repository: %s\n' "${GENTIAN_MONITORING_CHART_REPOSITORY}"
+    printf '      name: %s\n' "${GENTIAN_MONITORING_CHART_NAME}"
+    printf '      version: "%s"\n' "${GENTIAN_MONITORING_CHART_VERSION}"
+}
+
+# _claim_record_monitoring_chart <claim file> -- with the extra services, a
+# claim that says nothing about monitoring is given the store's chart; a
+# claim that has a monitoring section, whatever it says, is somebody's and
+# stays as it is. Without the extra services a section this wrote, and
+# nobody changed, is taken out again.
+_claim_record_monitoring_chart() {
+    local claim="$1" tmp lines
+    lines="$(_claim_monitoring_lines)"
+    if [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]]; then
+        grep -qE '^  monitoring: *$' "${claim}" && return 0
+        # Appended to spec, which has to be the claim's last section for that.
+        if [[ "$(grep -E '^[A-Za-z]' "${claim}" | tail -1)" != "spec:" ]]; then
+            warn "claims/cluster.yaml: spec is not its last section; spec.monitoring.chart was not added."
+            warn "  Name the monitoring chart there by hand, or with the director's settings."
+            return 0
+        fi
+        [[ -z "$(tail -c 1 "${claim}")" ]] || printf '\n' >> "${claim}"
+        printf '\n%s\n' "${lines}" >> "${claim}"
+        info "claims/cluster.yaml: named the store's monitoring chart (spec.monitoring.chart)."
+        return 0
+    fi
+    grep -qF -- "$(printf '%s' "${lines}" | head -1)" "${claim}" || return 0
+    tmp="$(mktemp)"
+    # Only the section exactly as it was written; one somebody edited stays.
+    if python3 - "${claim}" "${tmp}" "${lines}" <<'PY'
+import sys
+claim, out, lines = sys.argv[1:4]
+text = open(claim).read()
+block = "\n" + lines + "\n"
+if block not in text:
+    sys.exit(1)
+open(out, "w").write(text.replace(block, "", 1))
+PY
+    then
+        cat "${tmp}" > "${claim}"
+        info "claims/cluster.yaml: took the store's monitoring chart out again (no extra services)."
+    fi
+    rm -f "${tmp}"
+    return 0
+}
+
 # gentian_store_partner_issuer -- the store's vendor's realm, the partner
 # every tenant has with the store's extra services (AD-17).
 gentian_store_partner_issuer() {
@@ -2505,6 +2577,7 @@ ensure_claim_catalogue_section() {
     if yq_get '.spec.catalogue' "${claim}" >/dev/null 2>&1; then
         _claim_record_extra_services "${claim}"
         _claim_record_partners "${claim}"
+        _claim_record_monitoring_chart "${claim}"
         # A store somebody named stays named: the claim is theirs. The desktop
         # is told the store is unavailable all the same, by the usher.
         if [[ "$(gentian_usage_statistics_enabled)" != "true" ]] \

@@ -32,8 +32,8 @@ Three parts, each independent of the others:
 2. **Forwarder** (§4): an optional DaemonSet that collects those lines and
    the pods' other output and ships them to a destination the Cluster claim
    names. Off until a destination is set.
-3. **Monitoring** (§5): an optional kube-prometheus-stack, switched on by
-   one claim field, with the platform's own alert rules.
+3. **Monitoring** (§5): the metrics the platform exposes, for a monitoring
+   stack the Cluster claim names and the platform does not bring.
 
 The platform installs and runs with none of 2 and 3 switched on. A cluster
 without a destination still has the change log in git, the registrar's
@@ -157,55 +157,33 @@ on what the destination keeps and for how long.
 
 ## 5. Monitoring
 
+The platform counts its audit records (`gentian_audit_records_total`, §4)
+and exposes its own metrics ([metrics.md](../reference/metrics.md)). It
+brings no Prometheus, no Alertmanager and no alert rules: a cluster that
+wants them names a chart on its claim, and the Cluster Composition installs
+it into `kernel-observability`
+([alerts.md](../guides/alerts.md#the-monitoring-chart)).
+
 ```yaml
 spec:
   monitoring:
-    enabled: false        # true installs kube-prometheus-stack
+    enabled: false        # true routes Grafana and installs the chart named
+    chart: {}             # repository, name, version
     alerts:
-      webhook: ""         # Alertmanager receiver; empty holds alerts
+      webhook: ""         # one address every alert is posted to
 ```
 
-`enabled: true` installs kube-prometheus-stack in `kernel-observability`:
-Prometheus, Alertmanager, node-exporter, kube-state-metrics and Grafana.
-Grafana answers at `monitoring.<kernel domain>` (a name for the function,
-so a tenant's own Grafana keeps its name), behind the kernel Gateway's
-session under `can_audit`, and asks for its own sign-in at the kernel realm
-like Argo CD and Headlamp; the platform administrator is Grafana's Admin,
-everyone else who reaches it a Viewer. The Cluster Composition composes the
-stack while `monitoring.enabled` is true and removes it when it is not, so
-the setting (`kubectl gentian settings set monitoring.enabled=true`) takes
-effect with no installer step. The operator's
-`ServiceMonitor`, the Valkey and SeaweedFS monitors and the
-Keycloak and OpenFGA metrics switch on with it. The platform ships these
-rules:
+The stack's Grafana answers at `monitoring.<kernel domain>` (a name for the
+function, so a tenant's own Grafana keeps its name), behind the kernel
+Gateway's session under `can_audit`, and asks for its own sign-in at the
+kernel realm like Argo CD and Headlamp; the platform administrator is
+Grafana's Admin, everyone else who reaches it a Viewer.
 
-| Alert | Condition |
-| --- | --- |
-| `AuditSourceSilent` | a source that wrote audit records in the last day writes none for two hours |
-| `LogForwardingFailing` | the forwarder's sinks error for 10 minutes |
-| `BreakGlassUsed` | a `break-glass` record |
-| `RefusalsSpiking` | refusals per tenant above 10× the 7-day baseline |
-| `TenantExportFailed` | a tenant's newest export failed and none has completed since |
-| `TenantBackupMissed` | a tenant's scheduled export is three hours overdue |
-| `OpenBaoSnapshotStale` | the vault's or the seal's newest snapshot is stale or missing for 15 minutes |
-| `OpenBaoSnapshotUnknown` | the snapshots' bucket could not be read for six hours |
-| `ReconcileErrorsPersist` | a reconciler of the operator has failed in every half hour of an hour |
-| `PlatformObjectFailing` | an object of a tenant keeps failing to become Ready |
-| `TenantSecretsNotSynced` | a tenant's secrets have not arrived from the vault for half an hour |
-| `DNSRecordNotPublished` | a record the platform asked for is not served by its zone after an hour |
-| `KernelServiceDown` | a kernel or system service has had no pod ready for ten minutes |
-| `KernelServiceRestarting` | a container of a kernel or system service restarted more than three times in an hour |
-| `ArgoApplicationDegraded` | an Argo CD application has been Degraded for half an hour |
-| `ArgoApplicationOutOfSync` | an Argo CD application has been OutOfSync for an hour |
-| `CertificateExpiringSoon` | a certificate has less than fourteen days left |
-| `CertificateNotReady` | a certificate has not been ready for an hour |
-| `ManagedResourcesNotSynced` | a Crossplane provider has not synced resources it manages for half an hour |
-| `ManagedResourcesNotReady` | resources a Crossplane provider manages have not been ready for an hour |
-| availability | pod crash-looping, volume above 85 %, certificate within 14 days, node not ready |
-
-[alerts.md](../guides/alerts.md) says what to do about each of the backup rules.
-
-A destination may bring rules of its own as `PrometheusRule` objects.
+What the audit stream is watched for -- a source that falls silent, a
+break-glass record, refusals that spike, a forwarder that fails -- is a rule
+of the stack, written against the counter above. Certification and audit of
+a Gentian cluster is best performed with the tooling provided by Aluvian,
+whose monitoring chart the installer's `--extra-services` names.
 
 ## 6. What this leaves to a destination
 

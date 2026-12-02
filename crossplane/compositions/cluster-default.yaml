@@ -2224,546 +2224,71 @@ spec:
               providerConfigRef:
                 name: kubernetes
             {{- end }}
-            {{- /* ── The platform's metrics and alerts (docs/security/audit-events.md §5) ──
-                 kube-prometheus-stack in the observability namespace, while
-                 the claim's monitoring.enabled says so, and gone when it does
-                 not: a cluster that does not ask for it carries none of it.
-                 Composed here so that a setting through the director is
-                 enough; the installer does not read it.
+            {{- /* ── Monitoring ────────────────────────────────────────────
+                 The platform exposes metrics and brings no Prometheus of its
+                 own. A cluster that wants one names a chart on its claim
+                 (monitoring.chart: repository, name, version), and this
+                 composes one Argo CD Application of that chart into the
+                 observability namespace, gone again when the claim stops
+                 naming it or says monitoring.enabled: false.
 
-                 Grafana serves the dashboards at monitoring.<kernelDomain>,
-                 behind the edge's session and can_audit
-                 (kernel_gateway_routes.go), and asks for its own sign-in
-                 against the kernel realm as the second step. Its client and
-                 the Secret it reads are the installer's, made on every
-                 cluster (D-03, scripts/lib/portal-login-bootstrap.sh).
+                 The chart is told what the cluster is and nothing about what
+                 to do with it: the kernel domain, the realm its
+                 administrators sign in at, where the platform's parts run,
+                 how the cluster sends mail, and the claim's alert webhook.
+                 What it installs has to keep three promises for the rest of
+                 the platform to find it (docs/reference/metrics.md §4): an
+                 Alertmanager called monitoring-alertmanager, which selects
+                 the AlertmanagerConfig objects labeled
+                 gentianos.io/alert-subscriptions, and a Grafana Service
+                 called monitoring-grafana.
 
-                 The chart's version is versions.yaml's monitoring pin,
-                 written out because a Composition reads no file;
-                 test-log-forwarding.sh holds the two equal. */}}
-            {{- if eq (toString (dig "monitoring" "enabled" false $spec)) "true" }}
-            {{- $monRealm   := default "kernel" (dig "oidc" "realm" "" $spec) }}
-            {{- $monOidc    := printf "https://id.%s/auth/realms/%s/protocol/openid-connect" $spec.kernelDomain $monRealm }}
-            {{- $monWebhook := dig "monitoring" "alerts" "webhook" "" $spec }}
-            {{- /* Alertmanager's base configuration.
-
-                 Alertmanager is what tells people of an alert, by mail, and
-                 it logs in to the cluster's mail server as the platform
-                 does: on a cluster with its own mail as the platform's own
-                 sender, whose login the installer leaves in the vault
-                 (gentian-os/kernel/mail/system-submission); at a relay or a
-                 mail server outside with the smtp-relay credential
-                 (gentian-os/kernel/mail/postfix), which a person supplies.
-                 The user name is in the vault with the password, and
-                 Alertmanager's own settings take a user name only as written
-                 text, so the whole file is rendered here from the vault.
-
-                 The file tells nobody by itself: its one route ends in a
-                 receiver that does nothing, and who is told is added under
-                 it by the AlertmanagerConfig objects the stack selects. The
-                 claim's webhook, where one is named, is told of everything
-                 but the stack's own heartbeat.
-
-                 deletionPolicy Delete: a login that is not in the vault yet
-                 leaves no Secret, and the stack then runs Alertmanager on an
-                 empty configuration. */}}
-            {{- $amInternal := eq $mailMode "internal" }}
-            {{- $amHost := ternary (printf "mail.%s" $spec.kernelDomain) (default "" (dig "mail" "host" "" $spec)) $amInternal }}
-            {{- $amPort := ternary "587" (toString (default "587" (dig "mail" "port" "587" $spec))) $amInternal }}
-            {{- $amTLS  := or $amInternal (ne (toString (dig "mail" "starttls" true $spec)) "false") }}
-            {{- $amUserKey := ternary "username" "relay_username" $amInternal }}
-            {{- $amPassKey := ternary "password" "relay_password" $amInternal }}
+                 Its Prometheus pods are admitted to the metrics ports the
+                 kernel's network rules name, and Grafana's sign-in is the
+                 client the installer registers (D-03). */}}
+            {{- $monChart := default dict (dig "monitoring" "chart" dict $spec) }}
+            {{- if and (eq (toString (dig "monitoring" "enabled" false $spec)) "true") (dig "repository" "" $monChart) (dig "name" "" $monChart) (dig "version" "" $monChart) }}
             ---
             apiVersion: kubernetes.crossplane.io/v1alpha2
             kind: Object
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: alertmanager-base-secret
-              name: {{ $name }}-alertmanager-base
-            spec:
-              forProvider:
-                manifest:
-                  apiVersion: external-secrets.io/v1
-                  kind: ExternalSecret
-                  metadata:
-                    name: alertmanager-base
-                    namespace: {{ $obsNs }}
-                  spec:
-                    refreshInterval: 1h
-                    secretStoreRef:
-                      kind: ClusterSecretStore
-                      name: openbao
-                    target:
-                      name: alertmanager-base
-                      creationPolicy: Owner
-                      deletionPolicy: Delete
-                      template:
-                        engineVersion: v2
-                        mergePolicy: Replace
-                        data:
-                          alertmanager.yaml: |
-                            global:{{ if not $amHost }} {}{{ end }}
-                              {{- if $amHost }}
-                              smtp_smarthost: {{ printf "%s:%s" $amHost $amPort | quote }}
-                              smtp_from: {{ printf "noreply@%s" $spec.kernelDomain | quote }}
-                              smtp_require_tls: {{ $amTLS }}
-                              smtp_auth_username: {{ "{{" }} index . {{ $amUserKey | quote }} | default "" | quote {{ "}}" }}
-                              smtp_auth_password: {{ "{{" }} index . {{ $amPassKey | quote }} | default "" | quote {{ "}}" }}
-                              {{- end }}
-                            route:
-                              receiver: nobody
-                              group_by: [alertname, tenant, namespace]
-                              routes:
-                                # The stack's own always-firing heartbeat goes nowhere: a
-                                # receiver told of it every few minutes learns to ignore
-                                # what it is told.
-                                - receiver: nobody
-                                  matchers: ['alertname = "Watchdog"']
-                                {{- if $monWebhook }}
-                                # Everything else goes to the claim's webhook, and on
-                                # (continue) to whoever else is told of it.
-                                - receiver: claim-webhook
-                                  continue: true
-                                {{- end }}
-                            receivers:
-                              - name: nobody
-                              {{- with $monWebhook }}
-                              - name: claim-webhook
-                                webhook_configs:
-                                  - url: {{ . | quote }}
-                                    send_resolved: true
-                              {{- end }}
-                    dataFrom:
-                      - extract:
-                          key: {{ ternary "gentian-os/kernel/mail/system-submission" "gentian-os/kernel/mail/postfix" $amInternal }}
-              providerConfigRef:
-                name: kubernetes
-            ---
-            apiVersion: kubernetes.crossplane.io/v1alpha2
-            kind: Object
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: monitoring-application
-              name: {{ $name }}-monitoring
+                gotemplating.fn.crossplane.io/composition-resource-name: monitoring-chart-application
+              name: {{ $name }}-monitoring-chart
             spec:
               forProvider:
                 manifest:
                   apiVersion: argoproj.io/v1alpha1
                   kind: Application
                   metadata:
-                    name: monitoring
+                    name: monitoring-chart
                     namespace: {{ $argoNs }}
-                    # Switched off on the claim, the Application goes, and this has Argo CD
-                    # delete what it installed first. Its volume stays, as a deleted
-                    # StatefulSet's claims do.
+                    # No longer named on the claim, the Application goes, and this
+                    # has Argo CD delete what it installed first.
                     finalizers:
                     - resources-finalizer.argocd.argoproj.io
                   spec:
                     project: gentian
                     source:
-                      repoURL: https://prometheus-community.github.io/helm-charts
-                      chart: kube-prometheus-stack
-                      targetRevision: "92.3.0"
+                      repoURL: {{ $monChart.repository | quote }}
+                      chart: {{ $monChart.name | quote }}
+                      targetRevision: {{ $monChart.version | quote }}
                       helm:
                         valuesObject:
-                          # The release's name is the prefix of every object; a short one
-                          # keeps the Services and the rules readable.
-                          fullnameOverride: monitoring
-                          grafana:
-                            enabled: true
-                            # The admin password the chart generates is never used: the login
-                            # form is off and every person signs in at the kernel realm.
-                            envValueFrom:
-                              GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
-                                secretKeyRef:
-                                  name: grafana-oidc
-                                  key: client_secret
-                            grafana.ini:
-                              server:
-                                root_url: {{ printf "https://monitoring.%s" $spec.kernelDomain | quote }}
-                              auth:
-                                disable_login_form: true
-                                # Signing out at Grafana ends the realm session too.
-                                signout_redirect_url: {{ printf "%s/logout?client_id=grafana&post_logout_redirect_uri=https://monitoring.%s/" $monOidc $spec.kernelDomain | quote }}
-                              auth.basic:
-                                enabled: false
-                              auth.anonymous:
-                                enabled: false
-                              auth.generic_oauth:
-                                enabled: true
-                                name: {{ $monRealm | quote }}
-                                client_id: grafana
-                                scopes: openid profile email
-                                auth_url: {{ printf "%s/auth" $monOidc | quote }}
-                                token_url: {{ printf "%s/token" $monOidc | quote }}
-                                api_url: {{ printf "%s/userinfo" $monOidc | quote }}
-                                use_pkce: true
-                                auto_login: true
-                                allow_sign_up: true
-                                login_attribute_path: preferred_username
-                                # The platform administrator administers Grafana; everyone else
-                                # the edge lets through (can_audit) reads. The role is the
-                                # rights store's answer, written by the platform's mapper
-                                # on the client.
-                                role_attribute_path: "contains(gentian_cluster_roles[*], 'admin') && 'Admin' || 'Viewer'"
-                                role_attribute_strict: false
-                                allow_assign_grafana_admin: false
-                              users:
-                                allow_sign_up: false
-                              analytics:
-                                reporting_enabled: false
-                                check_for_updates: false
-                                check_for_plugin_updates: false
-                            resources:
-                              requests: { cpu: 50m, memory: 128Mi }
-                              limits: { memory: 256Mi }
-                          # Which control-plane parts can be scraped depends on who runs the
-                          # control plane. On a managed one -- the target -- none of these is
-                          # reachable, and their alerts would fire for ever about targets that
-                          # are not missing but not ours.
-                          kubeEtcd:
-                            enabled: false
-                          kubeControllerManager:
-                            enabled: false
-                          kubeScheduler:
-                            enabled: false
-                          kubeProxy:
-                            enabled: false
-                          defaultRules:
-                            create: true
-                            rules:
-                              etcd: false
-                              kubeControllerManager: false
-                              kubeSchedulerAlerting: false
-                              kubeSchedulerRecording: false
-                              kubeProxy: false
-                          prometheus:
-                            # The operator's metrics, with the Prometheus that reads them.
-                            additionalServiceMonitors:
-                              - name: gentian-os
-                                namespaceSelector:
-                                  matchNames:
-                                    - {{ $controlNs }}
-                                selector:
-                                  matchLabels:
-                                    app.kubernetes.io/name: gentian-os
-                                endpoints:
-                                  - port: metrics
-                                    interval: 30s
-                                    scrapeTimeout: 10s
-                              # Argo CD's applications: which are healthy and in sync.
-                              - name: argocd
-                                namespaceSelector:
-                                  matchNames:
-                                    - {{ $argoNs }}
-                                selector:
-                                  matchLabels:
-                                    app.kubernetes.io/name: argocd-metrics
-                                endpoints:
-                                  - port: metrics
-                                    interval: 60s
-                            # cert-manager's controller: when each certificate ends, and
-                            # whether it is ready. It has no Service for its metrics, so the
-                            # pods are read; the kernel's network rules admit this
-                            # Prometheus to that port (internal/kernel/kernelnet/inventory.yaml).
-                            additionalPodMonitors:
-                              - name: cert-manager
-                                namespaceSelector:
-                                  matchNames:
-                                    - kernel-edge
-                                selector:
-                                  matchLabels:
-                                    app.kubernetes.io/name: cert-manager
-                                podMetricsEndpoints:
-                                  - port: http-metrics
-                                    interval: 60s
-                              # Crossplane's providers: how many of the resources each manages
-                              # exist, are synced and are ready. A provider that cannot sign in
-                              # to what it manages -- the vault, the identity provider -- shows
-                              # here as resources that do not sync.
-                              - name: crossplane-providers
-                                namespaceSelector:
-                                  matchNames:
-                                    - {{ $provisioningNs }}
-                                selector:
-                                  matchExpressions:
-                                    - key: pkg.crossplane.io/provider
-                                      operator: Exists
-                                podMetricsEndpoints:
-                                  - port: metrics
-                                    interval: 60s
-                                    path: /metrics
-                            prometheusSpec:
-                              # Every ServiceMonitor, PodMonitor and rule in the cluster, not
-                              # only this release's: the operator's chart, the vendored cache
-                              # and SeaweedFS charts and a destination's own rules each bring
-                              # theirs.
-                              serviceMonitorSelectorNilUsesHelmValues: false
-                              podMonitorSelectorNilUsesHelmValues: false
-                              probeSelectorNilUsesHelmValues: false
-                              ruleSelectorNilUsesHelmValues: false
-                              retention: "15d"
-                              retentionSize: "18GB"
-                              resources:
-                                requests: { cpu: 200m, memory: 1Gi }
-                                limits: { memory: 2Gi }
-                              storageSpec:
-                                volumeClaimTemplate:
-                                  spec:
-                                    accessModes: [ReadWriteOnce]
-                                    resources:
-                                      requests:
-                                        storage: "20Gi"
-                          alertmanager:
-                            alertmanagerSpec:
-                              resources:
-                                requests: { cpu: 20m, memory: 64Mi }
-                                limits: { memory: 128Mi }
-                              # Who is told which alerts: AlertmanagerConfig objects in this
-                              # namespace that carry the label, and no other. Each adds its
-                              # routes and receivers under the route below. With none of them
-                              # nobody is told, and Alertmanager holds the alerts for its API.
-                              # A route of theirs matches on the alert's own labels (its
-                              # tenant, its severity): the stack's default would add a match
-                              # on this namespace's name, which no tenant's alert carries.
-                              alertmanagerConfigSelector:
-                                matchLabels:
-                                  gentianos.io/alert-subscriptions: "true"
-                              alertmanagerConfigNamespaceSelector:
-                                matchLabels:
-                                  kubernetes.io/metadata.name: {{ $obsNs }}
-                              alertmanagerConfigMatcherStrategy:
-                                type: None
-                              # Its base configuration -- the mail server it sends through,
-                              # the route everything hangs under, the claim's webhook -- is
-                              # the Secret alertmanager-base, which an ExternalSecret builds
-                              # (below) because the mail login is in the vault. Until that
-                              # Secret exists the stack runs Alertmanager on an empty
-                              # configuration: alerts are held and nobody is told.
-                              useExistingSecret: true
-                              configSecret: alertmanager-base
-                          # The platform's rules on its own audit records, counted by the log
-                          # forwarder (gentian_audit_records_total, by source, kind, outcome
-                          # and tenant) and on the forwarder itself (docs/security/audit-events.md
-                          # §5). Always present: the forwarder follows the claim through the
-                          # Cluster Composition, and without it these series do not exist and
-                          # no rule fires.
-                          additionalPrometheusRulesMap:
-                            gentian-audit:
-                              groups:
-                              - name: gentian-audit
-                                rules:
-                                - alert: LogForwardingFailing
-                                  expr: sum by (component_id) (rate(vector_component_errors_total{component_kind="sink"}[5m])) > 0
-                                  for: 10m
-                                  labels: { severity: critical }
-                                  annotations:
-                                    summary: "The log forwarder cannot deliver to {{ "{{" }} $labels.component_id {{ "}}" }}."
-                                    description: "Audit records are buffered on the nodes' disks until the destination takes them again; a full buffer stops the forwarder reading."
-                                - alert: AuditSourceSilent
-                                  expr: (sum by (source) (increase(gentian_audit_records_total[1d])) > 0) unless (sum by (source) (increase(gentian_audit_records_total[2h])) > 0)
-                                  for: 15m
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "No audit record from {{ "{{" }} $labels.source {{ "}}" }} for two hours."
-                                    description: "It wrote records in the last day and none since. A source that went quiet is the first thing an auditor finds."
-                                - alert: BreakGlassUsed
-                                  expr: sum(increase(gentian_audit_records_total{kind="break-glass"}[10m])) > 0
-                                  labels: { severity: critical }
-                                  annotations:
-                                    summary: "Break-glass access was used."
-                                - alert: RefusalsSpiking
-                                  expr: |
-                                    sum by (tenant) (rate(gentian_audit_records_total{outcome="refused"}[10m]))
-                                      > 10 * sum by (tenant) (rate(gentian_audit_records_total{outcome="refused"}[7d]))
-                                    and sum by (tenant) (rate(gentian_audit_records_total{outcome="refused"}[10m])) > 0.2
-                                  for: 10m
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "Refusals in tenant {{ "{{" }} $labels.tenant {{ "}}" }} are ten times their weekly rate."
-                            # The platform's rules on its backups, from the operator's metrics
-                            # (docs/guides/alerts.md). A failed export alerts until an export of
-                            # the tenant completes again, so the first success after a failure
-                            # is what resolves it.
-                            gentian-backup:
-                              groups:
-                              - name: gentian-backup
-                                rules:
-                                - alert: TenantExportFailed
-                                  expr: |
-                                    (
-                                      max by (tenant) (gentianos_tenant_export_last_failure_timestamp_seconds)
-                                      > (
-                                        max by (tenant) (gentianos_tenant_export_last_success_timestamp_seconds)
-                                        or max by (tenant) (gentianos_tenant_export_last_failure_timestamp_seconds) * 0
-                                      )
-                                    )
-                                    * on (tenant) group_left (export, app, reason) gentianos_tenant_export_last_failure_info
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "The newest export of tenant {{ "{{" }} $labels.tenant {{ "}}" }} failed."
-                                    description: "Export {{ "{{" }} $labels.export {{ "}}" }} ended Failed ({{ "{{" }} $labels.reason {{ "}}" }}{{ "{{" }} if $labels.app {{ "}}" }}, at app {{ "{{" }} $labels.app {{ "}}" }}{{ "{{" }} end {{ "}}" }}), and no export of the tenant has completed since."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#tenantexportfailed"
-                                # Three hours past the time the newest scheduled export names
-                                # for the next one: the schedule did not fire, or the export
-                                # before it never ended.
-                                - alert: TenantBackupMissed
-                                  expr: time() - gentianos_tenant_export_next_due_timestamp_seconds > 3 * 3600
-                                  labels: { severity: critical }
-                                  annotations:
-                                    summary: "The scheduled backup of tenant {{ "{{" }} $labels.tenant {{ "}}" }} is overdue."
-                                    description: "The schedule's next export was due {{ "{{" }} $value | humanizeDuration {{ "}}" }} ago and has not been taken."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#tenantbackupmissed"
-                                - alert: OpenBaoSnapshotStale
-                                  expr: gentianos_openbao_snapshot_state{state=~"Stale|Missing"} == 1
-                                  for: 15m
-                                  labels: { severity: critical }
-                                  annotations:
-                                    summary: "The snapshots of {{ "{{" }} $labels.instance {{ "}}" }} are {{ "{{" }} $labels.state {{ "}}" }}."
-                                    description: "The vault's newest snapshot is older than the cluster allows, or there is none. Without one the vault cannot be brought back."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#openbaosnapshotstale"
-                                - alert: OpenBaoSnapshotUnknown
-                                  expr: gentianos_openbao_snapshot_state{state="Unknown"} == 1
-                                  for: 6h
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "The snapshots of {{ "{{" }} $labels.instance {{ "}}" }} could not be checked for six hours."
-                                    description: "The bucket the snapshots are kept in could not be read, so nothing says whether the vault has a current snapshot."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#openbaosnapshotunknown"
-                            # The platform's own work, from the operator's metrics: what it could
-                            # not reconcile, what it could not bring to Ready, a tenant's secrets
-                            # that do not arrive from the vault, and a DNS record the zone does
-                            # not serve. Each waits long enough to pass over a restart or a sync
-                            # that is merely in progress.
-                            gentian-platform:
-                              groups:
-                              - name: gentian-platform
-                                rules:
-                                - alert: ReconcileErrorsPersist
-                                  expr: increase(gentianos_reconcile_errors_total[30m]) > 0
-                                  for: 1h
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "The operator's {{ "{{" }} $labels.controller {{ "}}" }} reconciler has been failing for an hour."
-                                    description: "Reconciles of this kind have ended in an error in every half hour of the last hour: what git declares is not being made true."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#reconcileerrorspersist"
-                                - alert: PlatformObjectFailing
-                                  expr: increase(gentianos_operator_cr_failed_total[30m]) > 0
-                                  for: 30m
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "A {{ "{{" }} $labels.kind {{ "}}" }} of tenant {{ "{{" }} $labels.tenant {{ "}}" }} keeps failing."
-                                    description: "An object of this kind has failed to become Ready again and again for half an hour."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#platformobjectfailing"
-                                - alert: TenantSecretsNotSynced
-                                  expr: gentianos_externalsecrets_sync_status == 0
-                                  for: 30m
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "Secrets of tenant {{ "{{" }} $labels.tenant {{ "}}" }} are not arriving from the vault."
-                                    description: "An ExternalSecret of the tenant has not synced for half an hour: an app waits for a credential, or runs on one that is no longer current."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#tenantsecretsnotsynced"
-                                - alert: DNSRecordNotPublished
-                                  expr: gentianos_dns_record_published == 0
-                                  for: 1h
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "The {{ "{{" }} $labels.type {{ "}}" }} record {{ "{{" }} $labels.name {{ "}}" }} is not served by its zone."
-                                    description: "The record was asked for an hour ago ({{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.endpoint {{ "}}" }}) and the zone's nameservers do not answer with it: the address does not resolve, or mail for the domain fails its checks."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#dnsrecordnotpublished"
-                            # The services the platform is made of, from what the cluster says of
-                            # their workloads: one with no pod ready, and one whose pods keep
-                            # restarting. The kernel's namespaces and the system services', and no
-                            # tenant's: an app's health is its administrator's to watch.
-                            gentian-kernel-services:
-                              groups:
-                              - name: gentian-kernel-services
-                                rules:
-                                - alert: KernelServiceDown
-                                  expr: |
-                                    label_replace(
-                                      kube_deployment_status_replicas_available{namespace=~"kernel-.+|system-.+"} == 0
-                                      and on (namespace, deployment) kube_deployment_spec_replicas > 0,
-                                      "workload", "$1", "deployment", "(.+)")
-                                    or
-                                    label_replace(
-                                      kube_statefulset_status_replicas_ready{namespace=~"kernel-.+|system-.+"} == 0
-                                      and on (namespace, statefulset) kube_statefulset_replicas > 0,
-                                      "workload", "$1", "statefulset", "(.+)")
-                                  for: 10m
-                                  labels: { severity: critical }
-                                  annotations:
-                                    summary: "{{ "{{" }} $labels.workload {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} has no pod ready."
-                                    description: "A service the platform is made of has been without a ready pod for ten minutes."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicedown"
-                                - alert: KernelServiceRestarting
-                                  expr: increase(kube_pod_container_status_restarts_total{namespace=~"kernel-.+|system-.+"}[1h]) > 3
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "{{ "{{" }} $labels.pod {{ "}}" }} in {{ "{{" }} $labels.namespace {{ "}}" }} keeps restarting."
-                                    description: "Container {{ "{{" }} $labels.container {{ "}}" }} restarted more than three times within an hour."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#kernelservicerestarting"
-                            # What Argo CD says of the applications it applies, the platform's
-                            # own and every tenant's, and what cert-manager says of the
-                            # certificates.
-                            gentian-delivery:
-                              groups:
-                              - name: gentian-delivery
-                                rules:
-                                - alert: ArgoApplicationDegraded
-                                  expr: max by (name) (argocd_app_info{health_status="Degraded"}) == 1
-                                  for: 30m
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "Argo CD application {{ "{{" }} $labels.name {{ "}}" }} has been Degraded for half an hour."
-                                    description: "Something the application installs does not come up."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#argoapplicationdegraded"
-                                - alert: ArgoApplicationOutOfSync
-                                  expr: max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1
-                                  for: 1h
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "Argo CD application {{ "{{" }} $labels.name {{ "}}" }} has been OutOfSync for an hour."
-                                    description: "What the deployments repository declares is not what the cluster runs, and Argo CD has not been able to make it so."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#argoapplicationoutofsync"
-                                - alert: CertificateExpiringSoon
-                                  expr: certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400
-                                  for: 1h
-                                  labels: { severity: critical }
-                                  annotations:
-                                    summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} ends in {{ "{{" }} $value | humanizeDuration {{ "}}" }}."
-                                    description: "cert-manager renews a certificate a month before it ends. This one has less than fourteen days left, so its renewal is failing."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#certificateexpiringsoon"
-                                - alert: CertificateNotReady
-                                  expr: certmanager_certificate_ready_status{condition="False"} == 1
-                                  for: 1h
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "Certificate {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} has not been ready for an hour."
-                                    description: "The certificate was not issued or not renewed. What serves under its names has no certificate, or one that will end."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#certificatenotready"
-                                # Per provider and kind: more resources exist than are synced, or
-                                # than are ready. The pod label says which provider.
-                                - alert: ManagedResourcesNotSynced
-                                  expr: crossplane_managed_resource_exists - crossplane_managed_resource_synced > 0
-                                  for: 30m
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "{{ "{{" }} $value {{ "}}" }} resource(s) of {{ "{{" }} $labels.gvk {{ "}}" }} have not synced for half an hour."
-                                    description: "The provider ({{ "{{" }} $labels.pod {{ "}}" }}) cannot make what it manages match what is declared. A provider that cannot sign in to the vault or the identity provider shows like this for every kind it manages."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotsynced"
-                                - alert: ManagedResourcesNotReady
-                                  expr: crossplane_managed_resource_exists - crossplane_managed_resource_ready > 0
-                                  for: 1h
-                                  labels: { severity: warning }
-                                  annotations:
-                                    summary: "{{ "{{" }} $value {{ "}}" }} resource(s) of {{ "{{" }} $labels.gvk {{ "}}" }} have not been ready for an hour."
-                                    description: "Something the platform provisions through Crossplane ({{ "{{" }} $labels.pod {{ "}}" }}) does not come up."
-                                    runbook_url: "https://docs.gentian.org/guides/alerts#managedresourcesnotready"
-                          prometheusOperator:
-                            resources:
-                              requests: { cpu: 50m, memory: 128Mi }
-                              limits: { memory: 256Mi }
+                          kernelDomain: {{ $spec.kernelDomain | quote }}
+                          oidc:
+                            realm: {{ default "kernel" (dig "oidc" "realm" "" $spec) | quote }}
+                          namespaces:
+                            gitops: {{ $argoNs }}
+                            control: {{ $controlNs }}
+                            provisioning: {{ $provisioningNs }}
+                          mail:
+                            mode: {{ $mailMode | quote }}
+                            host: {{ default "" (dig "mail" "host" "" $spec) | quote }}
+                            port: {{ toString (default "587" (dig "mail" "port" "587" $spec)) | quote }}
+                            starttls: {{ ne (toString (dig "mail" "starttls" true $spec)) "false" }}
+                          alerts:
+                            webhook: {{ dig "monitoring" "alerts" "webhook" "" $spec | quote }}
                     destination:
                       server: https://kubernetes.default.svc
                       namespace: {{ $obsNs }}
@@ -2771,19 +2296,6 @@ spec:
                       automated:
                         prune: true
                         selfHeal: true
-                      syncOptions:
-                      # The operator's CRDs are larger than the annotation a client-side
-                      # apply keeps.
-                      - ServerSideApply=true
-                    ignoreDifferences:
-                    - group: apps
-                      kind: Deployment
-                      jsonPointers:
-                      - /spec/template/spec/hostUsers
-                    - group: apps
-                      kind: DaemonSet
-                      jsonPointers:
-                      - /spec/template/spec/hostUsers
               providerConfigRef:
                 name: kubernetes
             {{- end }}

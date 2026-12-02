@@ -480,6 +480,12 @@ GENTIAN_USAGE_STATISTICS_URL="${GENTIAN_USAGE_STATISTICS_URL:-}"
 # a flag keeps what was said. Unset says nothing either way
 # (gentian_extra_services_enabled).
 GENTIAN_NO_EXTRA_SERVICES="${GENTIAN_NO_EXTRA_SERVICES:-}"
+# The monitoring chart that comes with the extra services: the store's, at
+# the version that follows its released branch. A cluster names it on its
+# claim (spec.monitoring.chart), where another chart can be named instead.
+GENTIAN_MONITORING_CHART_REPOSITORY="${GENTIAN_MONITORING_CHART_REPOSITORY:-ghcr.io/aluvian-hq/charts}"
+GENTIAN_MONITORING_CHART_NAME="${GENTIAN_MONITORING_CHART_NAME:-monitoring}"
+GENTIAN_MONITORING_CHART_VERSION="${GENTIAN_MONITORING_CHART_VERSION:-0.1.0-main}"
 # Operator-managed env files (config + secrets). These are optional, but when
 # present they are sourced automatically before prompting so installs can be
 # fully declarative and non-interactive.
@@ -1109,6 +1115,9 @@ load_deployments_cluster_settings() {
         claim_setting SECRETS_AT_REST   controlPlane.secretsAtRest "${claim_file}"
         claim_setting MONITORING_ENABLED monitoring.enabled "${claim_file}"
         claim_setting MONITORING_ALERTS_WEBHOOK monitoring.alerts.webhook "${claim_file}"
+        claim_setting MONITORING_CHART_REPOSITORY monitoring.chart.repository "${claim_file}"
+        claim_setting MONITORING_CHART_NAME monitoring.chart.name "${claim_file}"
+        claim_setting MONITORING_CHART_VERSION monitoring.chart.version "${claim_file}"
         claim_setting LOG_FORWARDING_ENDPOINT logForwarding.destination.endpoint "${claim_file}"
         claim_list_setting LOG_FORWARDING_STREAMS logForwarding.destination.streams "${claim_file}"
         claim_setting SECRETS_AT_REST_EVIDENCE controlPlane.evidence "${claim_file}"

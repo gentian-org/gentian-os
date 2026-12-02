@@ -29,5 +29,9 @@ spec:
     port: 587
   monitoring:
     enabled: true
+    chart:
+      repository: ghcr.io/example/charts
+      name: monitoring
+      version: 1.2.3
   compositeDeletePolicy: Background
   resourceRefs: []
