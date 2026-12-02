@@ -18,6 +18,7 @@
 #   - the chart renders the relay ExternalSecret for relay and external, and
 #     none for internal.
 # =============================================================================
+# shellcheck disable=SC2016 # check evaluates its condition later
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 REPO="$(pwd)"
