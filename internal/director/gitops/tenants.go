@@ -178,6 +178,9 @@ type Tenant struct {
 	// MailMode is spec.mail.mode as the manifest states it; empty where it
 	// names none and the cluster's default applies.
 	MailMode string `json:"mailMode,omitempty"`
+	// Size is spec.size as the manifest states it; empty where it names
+	// none and the cluster's default applies.
+	Size string `json:"size,omitempty"`
 	// Protected is true for a tenant the director refuses to retire.
 	Protected bool `json:"protected"`
 	// Purging is true once a purge was asked for: the manifest says
@@ -349,6 +352,7 @@ func (g *GitOps) TenantDetails(ctx context.Context) ([]Tenant, error) {
 						Mail struct {
 							Mode string `json:"mode"`
 						} `json:"mail"`
+						Size        string      `json:"size"`
 						Hibernation Hibernation `json:"hibernation"`
 					} `json:"spec"`
 				}
@@ -359,6 +363,7 @@ func (g *GitOps) TenantDetails(ctx context.Context) ([]Tenant, error) {
 					t.Country = doc.Spec.Country
 					t.DisplayName = doc.Spec.DisplayName
 					t.MailMode = doc.Spec.Mail.Mode
+					t.Size = doc.Spec.Size
 					if h := doc.Spec.Hibernation; h.Asleep && !t.Protected && !adoptsAnotherRealm(string(b), name) {
 						t.Asleep = h.asleepAt(now)
 						if !t.Asleep {
