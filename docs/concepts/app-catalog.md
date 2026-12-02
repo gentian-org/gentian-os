@@ -482,8 +482,8 @@ An action is one image at one build that another component runs as a step.
 Its package is exactly one entry of `package.images` and nothing else, and
 `spec.action` says what a run starts (`command`), what it takes and returns
 (`inputs`, `outputs`, as JSON Schema), the longest one attempt may take
-(`deadlineSeconds`), what it is given (`resources`) and which bridges the
-calling component may call on its behalf (`bridges`). It has `launch: none`,
+(`deadlineSeconds`), what it is given (`resources`) and which agent bridges
+the calling component may call on its behalf (`agentBridges`). It has `launch: none`,
 exposes, provides and integrates nothing, requires no service, is never
 placed, and asks for no privilege but egress. Installing it deploys nothing:
 the Component is `Ready` once its profile is the one the install names, and
@@ -631,7 +631,7 @@ invitations.
 |---|---|---|
 | where | `spec.requires.services` | `spec.provides`, `spec.integrations` |
 | shape | closed set, one typed struct per member | open set, a name and a protocol |
-| members | `identity`, `database`, `storage`, `cache`, `mail`, `mcp`, `llm`, `rights`, `logDestination`, `vouching`, `partners`, `authorization`, `turn` | `file-store`, `project-management`, `central-navigation`, … |
+| members | `identity`, `database`, `storage`, `cache`, `mail`, `mcp`, `llm`, `rights`, `logDestination`, `vouching`, `personSecrets`, `partners`, `authorization`, `turn`, `runs`, `signUps`, `accounts` | `file-store`, `project-management`, `central-navigation`, … |
 | fulfilled by | a system engine ([kernel.md §7](kernel.md)), or something outside the cluster (a relay, a bucket at a cloud provider) | another component |
 
 The word is `services` and not `resources`, because *resources* already means
