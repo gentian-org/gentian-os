@@ -253,21 +253,16 @@ Think of a master password of at least 16 characters and store it in your
 password manager. Then:
 
 ```bash
-./install.sh
+./install.sh --lite
 ```
 
-Answer the questions like this. Press Enter at every question that is not in
-the table.
+Answer the questions like this:
 
 | Question | Answer |
 |---|---|
 | Kernel domain | your domain, for example `example.com` |
-| `networkMode` | `tunnel` |
-| `certificates.issuerMode` | `acme-dns01` |
-| `certificates.dnsProvider` | `cloudflare` |
-| `mail.serviceMode` | `relay` |
 | `mail.host` | `smtp.gmail.com` |
-| `tenancyMode` | `single` |
+| `controlPlane.secretsAtRest` | `cluster` |
 | `deployments-repository` | your GitHub user name, and the GitHub token as the password |
 | `master-password` | your master password |
 | DNS provider credential | the Cloudflare API token |
