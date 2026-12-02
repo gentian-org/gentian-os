@@ -1617,7 +1617,7 @@ _claim_cluster_fields() {
     printf '\n'
     printf '  # How traffic reaches this cluster.\n'
     printf '  #   tunnel     behind a reverse proxy or tunnel; nodeIp is not used\n'
-    printf '  #   static-ip  DNS points straight at nodeIp, which is then required\n'
+    printf '  #   static-ip  DNS points straight at nodeIp, the edge'"'"'s public address, which is then required\n'
     printf '  networkMode: %s\n' "${nm}"
     if [[ "${nm}" == "static-ip" ]]; then
         printf '  nodeIp: %s\n' "${NODE_IP:-}"

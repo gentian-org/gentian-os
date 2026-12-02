@@ -69,7 +69,7 @@ what the cluster is:
 | Question | Answer |
 |---|---|
 | `networkMode` | `static-ip` |
-| `NODE_IP` (the address DNS resolves to) | the floating IP, as an address, not a name |
+| `NODE_IP` (the edge's public address) | the floating IP, as an address, not a name |
 | `platform` | leave it empty: the installer detects `openstack` from the cluster's nodes |
 
 The installer gives the edge's Service that address and two settings for
@@ -125,9 +125,10 @@ openstack floating ip delete 203.0.113.10
 
 ## 3. Mail on a fixed address
 
-A cluster that runs the platform's own mail server needs more from the
-provider than the address: its reverse DNS, an address to send from, and
-outbound port 25.
+A cluster that runs the platform's own mail server needs three public
+addresses, not one: the edge's address of this guide, a second load-balancer
+address for inbound mail, and a floating IP on one node to send from. It also
+needs reverse DNS for the sending address, and outbound port 25.
 [mail.md §9c](../concepts/mail.md#9c-installing-a-cluster-with-its-own-mail-what-is-yours-to-do)
 has the list. Skip it if the cluster relays its mail.
 
