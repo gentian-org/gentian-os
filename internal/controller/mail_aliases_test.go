@@ -11,6 +11,7 @@ SPDX-License-Identifier: MPL-2.0
 package controller
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -25,35 +26,52 @@ func TestParseMailAliases(t *testing.T) {
 		"gentian.cloud":        true,
 		"finnor.gentian.cloud": true,
 	}
+	// ada has a mailbox on the cluster; whether carl has one cannot be found
+	// out (his domain's people could not be listed); nobody else is known.
+	person := func(address string) (bool, bool) {
+		switch address {
+		case "ada@gentian.cloud":
+			return true, true
+		case "carl@finnor.gentian.cloud":
+			return false, false
+		}
+		return false, true
+	}
 
 	byDomain, refused := parseMailAliases(
 		" hello@gentian.cloud=someone@example.net , Sales@Finnor.gentian.cloud=sales@example.net,"+
-			"hello@gentian.cloud=other@example.net,"+ // a duplicate address keeps the first target
+			"hello@gentian.cloud=other@example.net,"+ // a second target of the same address
+			"hello@gentian.cloud=Someone@example.net,"+ // the same target again counts once
+			"security@gentian.cloud=ada@gentian.cloud,"+ // a person on the cluster
+			"security@gentian.cloud=archive@example.net,"+ // and somebody off it
+			"sales@finnor.gentian.cloud=carl@finnor.gentian.cloud,"+ // could not be checked: let through
 			"info@elsewhere.example=someone@example.net,"+ // not hosted
-			"ops@gentian.cloud=admin@gentian.cloud,"+ // a target on the cluster
+			"ops@gentian.cloud=admin@gentian.cloud,"+ // on the cluster, and no person's
+			"ada@gentian.cloud=ada@gentian.cloud,"+ // to itself
 			"nonsense,"+ // no pair
 			"=someone@example.net,"+ // no address
 			"hello@gentian.cloud=,"+ // no target
 			"bare=someone@example.net", // not an address
-		hosted,
+		hosted, person,
 	)
 
-	if got := len(byDomain["gentian.cloud"]); got != 1 {
-		t.Fatalf("gentian.cloud aliases = %d, want 1: %+v", got, byDomain["gentian.cloud"])
+	want := map[string][]mailAlias{
+		"gentian.cloud": {
+			{address: "hello@gentian.cloud", to: []string{"someone@example.net", "other@example.net"}},
+			{address: "security@gentian.cloud", to: []string{"ada@gentian.cloud", "archive@example.net"}},
+		},
+		"finnor.gentian.cloud": {
+			{address: "sales@finnor.gentian.cloud", to: []string{"sales@example.net", "carl@finnor.gentian.cloud"}},
+		},
 	}
-	if a := byDomain["gentian.cloud"][0]; a.address != "hello@gentian.cloud" || a.to != "someone@example.net" {
-		t.Errorf("gentian.cloud alias = %+v, want hello@gentian.cloud -> someone@example.net", a)
-	}
-	if got := byDomain["finnor.gentian.cloud"]; len(got) != 1 || got[0].address != "sales@finnor.gentian.cloud" || got[0].to != "sales@example.net" {
-		t.Errorf("finnor aliases = %+v, want the address lower-cased and the target as written", got)
-	}
-	if len(byDomain) != 2 {
-		t.Errorf("domains with aliases = %v, want exactly the two hosted ones", byDomain)
+	if !reflect.DeepEqual(byDomain, want) {
+		t.Errorf("aliases = %+v\nwant      %+v", byDomain, want)
 	}
 
 	wantRefused := []string{
 		"does not accept mail for elsewhere.example",
-		"the target is inside a domain this cluster hosts",
+		"is no person's address there",
+		"an address is not forwarded to itself",
 		`"nonsense" is not address=target`,
 		`"=someone@example.net" is not address=target`,
 		`"hello@gentian.cloud=" is not address=target`,
@@ -67,12 +85,19 @@ func TestParseMailAliases(t *testing.T) {
 			t.Errorf("refused[%d] = %q, want it to say %q", i, refused[i], want)
 		}
 	}
+
+	// With nobody known, as for the admin contact: every target on the
+	// cluster is refused.
+	_, refused = parseMailAliases("security@gentian.cloud=ada@gentian.cloud", hosted, nil)
+	if len(refused) != 1 || !strings.Contains(refused[0], "set it to an address off this cluster") {
+		t.Errorf("with nobody known: %v", refused)
+	}
 }
 
 func TestParseMailAliasesEmpty(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{"", " ", ",", " , "} {
-		byDomain, refused := parseMailAliases(raw, map[string]bool{"gentian.cloud": true})
+		byDomain, refused := parseMailAliases(raw, map[string]bool{"gentian.cloud": true}, nil)
 		if len(byDomain) != 0 || len(refused) != 0 {
 			t.Errorf("parseMailAliases(%q) = %v, %v; want nothing and no complaint", raw, byDomain, refused)
 		}

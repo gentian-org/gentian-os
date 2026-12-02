@@ -245,30 +245,49 @@ func resolveRoleAliasTarget(contact string, hosted map[string]bool) (target, rej
 	if contact == "" {
 		return "", ""
 	}
-	if problem := aliasTargetProblem(contact, hosted); problem != "" {
+	if problem := aliasTargetProblem(contact, hosted, nil); problem != "" {
 		return "", "MAIL_ADMIN_CONTACT " + problem + "; abuse@ and postmaster@ stay unreadable"
 	}
 	return contact, ""
 }
 
-// aliasTargetProblem says why target may not be aliased to, or "" when it may:
-// it is not an address, or it is inside a domain this cluster hosts and would
-// alias into a mailbox nobody can open.
-func aliasTargetProblem(target string, hosted map[string]bool) string {
+// hostedPerson says whether an address inside a hosted domain is a person's,
+// who has a mailbox for it here, and whether that could be found out at all:
+// checked is false when the people of its domain could not be listed.
+type hostedPerson func(address string) (person, checked bool)
+
+// aliasTargetProblem says why target may not be aliased to, or "" when it may.
+// It is not an address; or it is inside a domain this cluster hosts and is no
+// person's address there, so it would alias into a mailbox nobody can open.
+// A person who has a mailbox here reads what is forwarded to them, so their
+// address is a target like one off the cluster. person nil knows of nobody:
+// every hosted target is refused, which is the rule for the admin contact.
+//
+// A target whose domain's people could not be listed is let through: the
+// forward was accepted when they could be, and taking it away for one failed
+// lookup would deliver the mail to the unread mailbox it was set up to avoid.
+func aliasTargetProblem(target string, hosted map[string]bool, person hostedPerson) string {
 	at := strings.LastIndex(target, "@")
 	if at < 1 || at == len(target)-1 {
 		return "is not an e-mail address"
 	}
-	if hosted[strings.ToLower(target[at+1:])] {
+	if !hosted[strings.ToLower(target[at+1:])] {
+		return ""
+	}
+	if person == nil {
 		return "is inside a domain this cluster hosts, so it would alias into a mailbox nobody can open; set it to an address off this cluster"
+	}
+	if is, checked := person(strings.ToLower(target)); !is && checked {
+		return "is inside a domain this cluster hosts and is no person's address there, so it would alias into a mailbox nobody can open; set it to a person's address or to one off this cluster"
 	}
 	return ""
 }
 
 // mailAlias is one configured forward: an address of a hosted domain and the
-// off-cluster address it is delivered to.
+// addresses it is delivered to, each off this cluster or a person's here.
 type mailAlias struct {
-	address, to string
+	address string
+	to      []string
 }
 
 // parseMailAliases reads MAIL_ALIASES, "address=target" pairs separated by
@@ -277,10 +296,11 @@ type mailAlias struct {
 // it; a target is kept as written. An entry whose domain this cluster does
 // not host is refused rather than written, because Postfix never asks the
 // alias map about a domain it does not accept, so the line could never
-// match. Duplicates of one address keep the first target.
-func parseMailAliases(raw string, hosted map[string]bool) (byDomain map[string][]mailAlias, refused []string) {
+// match. An address given more than once is delivered to every target given
+// for it, in the order given; the same target twice counts once.
+func parseMailAliases(raw string, hosted map[string]bool, person hostedPerson) (byDomain map[string][]mailAlias, refused []string) {
 	byDomain = map[string][]mailAlias{}
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, entry := range strings.Split(raw, ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
@@ -288,30 +308,104 @@ func parseMailAliases(raw string, hosted map[string]bool) (byDomain map[string][
 		}
 		address, to, ok := strings.Cut(entry, "=")
 		address, to = strings.ToLower(strings.TrimSpace(address)), strings.TrimSpace(to)
-		at := strings.LastIndex(address, "@")
+		sign := strings.LastIndex(address, "@")
 		switch {
 		case !ok || address == "" || to == "":
 			refused = append(refused, fmt.Sprintf("%q is not address=target", entry))
 			continue
-		case at < 1 || at == len(address)-1:
+		case sign < 1 || sign == len(address)-1:
 			refused = append(refused, fmt.Sprintf("%q: the address is not an e-mail address", entry))
 			continue
-		case !hosted[address[at+1:]]:
-			refused = append(refused, fmt.Sprintf("%q: this cluster does not accept mail for %s", entry, address[at+1:]))
+		case !hosted[address[sign+1:]]:
+			refused = append(refused, fmt.Sprintf("%q: this cluster does not accept mail for %s", entry, address[sign+1:]))
+			continue
+		case strings.EqualFold(address, to):
+			refused = append(refused, fmt.Sprintf("%q: an address is not forwarded to itself", entry))
 			continue
 		}
-		if problem := aliasTargetProblem(to, hosted); problem != "" {
+		if problem := aliasTargetProblem(to, hosted, person); problem != "" {
 			refused = append(refused, fmt.Sprintf("%q: the target %s", entry, problem))
 			continue
 		}
-		if seen[address] {
+		domain := address[sign+1:]
+		i, known := at[address]
+		if !known {
+			at[address] = len(byDomain[domain])
+			byDomain[domain] = append(byDomain[domain], mailAlias{address: address, to: []string{to}})
 			continue
 		}
-		seen[address] = true
-		domain := address[at+1:]
-		byDomain[domain] = append(byDomain[domain], mailAlias{address: address, to: to})
+		alias := &byDomain[domain][i]
+		again := false
+		for _, have := range alias.to {
+			again = again || strings.EqualFold(have, to)
+		}
+		if !again {
+			alias.to = append(alias.to, to)
+		}
 	}
 	return byDomain, refused
+}
+
+// hostedPeople answers hostedPerson from the realms behind the registry: an
+// address is a person's when the people of a registry key that hosts its
+// domain receive at it. The cluster's own domain is the kernel realm's
+// people's and, where the cluster names a mail tenant for it, that tenant's
+// people's under the same local part (mailTarget is the tenant's domain).
+// Each key's people are listed once, and only when a target asks.
+func (r *TenantReconciler) hostedPeople(ctx context.Context, registry map[string]string, mailTarget string) hostedPerson {
+	type listed struct {
+		addresses map[string]bool
+		ok        bool
+	}
+	cache := map[string]listed{}
+	people := func(key string) listed {
+		if l, done := cache[key]; done {
+			return l
+		}
+		l := listed{addresses: map[string]bool{}}
+		realm, addrs, err := r.mailOwnersForRegistryKey(ctx, key)
+		if err != nil {
+			log.FromContext(ctx).Error(err, "could not list the people of a mail domain; a forward to an address in it is not checked", "registryKey", key)
+		} else if realm != "" {
+			l.ok = true
+			for _, a := range addrs {
+				l.addresses[strings.ToLower(a)] = true
+			}
+		}
+		cache[key] = l
+		return l
+	}
+	kernel := strings.ToLower(r.KernelDomain)
+	return func(address string) (bool, bool) {
+		address = strings.ToLower(address)
+		local, domain, _ := strings.Cut(address, "@")
+		candidates := []string{address}
+		if domain == kernel && mailTarget != "" {
+			candidates = append(candidates, local+"@"+strings.ToLower(mailTarget))
+		}
+		checked := true
+		for _, candidate := range candidates {
+			_, d, _ := strings.Cut(candidate, "@")
+			keys := []string{}
+			if d == kernel {
+				keys = append(keys, kernelMailRegistryKey)
+			}
+			for key, hosted := range registry {
+				if key != kernelMailRegistryKey && strings.ToLower(hosted) == d {
+					keys = append(keys, key)
+				}
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				l := people(key)
+				if l.addresses[candidate] {
+					return true, true
+				}
+				checked = checked && l.ok
+			}
+		}
+		return false, checked
+	}
 }
 
 const (
@@ -892,7 +986,11 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 	case aliasTarget == "":
 		log.FromContext(ctx).Info("no MAIL_ADMIN_CONTACT set: abuse@ and postmaster@ are accepted but unreadable. RFC 5321 and RFC 2142 require them to work, and Microsoft's JMRP/SNDS enrolment mails them")
 	}
-	configuredAliases, refusedAliases := parseMailAliases(aliases, hostedDomains)
+	// The cluster's domain, delivered to and sent from by its mail tenant's
+	// people as well (mainAddress.mailTenant).
+	mailTenant := clusterConfigValueOr(ctx, r.Client, clusterConfigMailTenantKey, "")
+	mailTarget := kernelDomainMailTarget(registry.Data, mailTenant, r.KernelDomain)
+	configuredAliases, refusedAliases := parseMailAliases(aliases, hostedDomains, r.hostedPeople(ctx, registry.Data, mailTarget))
 	for _, why := range refusedAliases {
 		log.FromContext(ctx).Error(nil, "MAIL_ALIASES entry not written", "reason", why)
 	}
@@ -969,16 +1067,24 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		// not defaulted to a local address: aliasing abuse@ to another mailbox
 		// in a domain this cluster hosts moves the mail without giving it a
 		// reader, so it would report success while changing nothing.
+		//
+		// A role address a configured forward names follows the forward:
+		// what is stated for one address wins over the default for all.
+		forwarded := map[string]bool{}
+		for _, a := range configuredAliases[d] {
+			forwarded[a.address] = true
+		}
 		if aliasTarget != "" {
 			for _, lp := range roleAliasLocalParts {
-				fmt.Fprintf(&aliasFile, "%s@%s %s\n", lp, d, aliasTarget)
+				if !forwarded[lp+"@"+strings.ToLower(d)] {
+					fmt.Fprintf(&aliasFile, "%s@%s %s\n", lp, d, aliasTarget)
+				}
 			}
 		}
-		// The configured forwards of this domain, after the role addresses
-		// and in the order configured: a role address named here as well
-		// keeps the admin contact, since Postfix takes the first match.
+		// The configured forwards of this domain, in the order configured,
+		// each to every target given for it.
 		for _, a := range configuredAliases[d] {
-			fmt.Fprintf(&aliasFile, "%s %s\n", a.address, a.to)
+			fmt.Fprintf(&aliasFile, "%s %s\n", a.address, strings.Join(a.to, ", "))
 		}
 	}
 	desiredDomains, desiredMaps := domainsFile.String(), mapsFile.String()
@@ -1011,10 +1117,6 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 	if err != nil {
 		return err
 	}
-	// The cluster's domain, delivered to and sent from by its mail tenant's
-	// people as well (mainAddress.mailTenant).
-	mailTenant := clusterConfigValueOr(ctx, r.Client, clusterConfigMailTenantKey, "")
-	mailTarget := kernelDomainMailTarget(registry.Data, mailTenant, r.KernelDomain)
 	if mailTenant != "" && mailTarget == "" {
 		log.FromContext(ctx).Error(nil, "mainAddress.mailTenant names a tenant whose mail domain cannot take the cluster's: it has none here, or it is the cluster's already. Nothing is delivered to it",
 			"tenant", mailTenant)

@@ -1518,11 +1518,16 @@ spec:
                       type: array
                       maxItems: 64
                       description: >
-                        Other addresses of a hosted domain delivered to an
-                        address off this cluster, each "address=target", such as
-                        hello@example.org=someone@example.net. An address whose
-                        domain the cluster does not host is logged and skipped;
-                        the target is held to the rule adminContact is.
+                        Other addresses of a hosted domain and who reads them,
+                        each "address=target", such as
+                        hello@example.org=someone@example.net. A target is an
+                        address off this cluster, or the address of a person
+                        who has a mailbox on it; an address listed more than
+                        once goes to every target. An address whose domain the
+                        cluster does not host, and a target on the cluster that
+                        is no person's, are logged and skipped. abuse@ or
+                        postmaster@ listed here follows its own targets and
+                        not adminContact.
                       items:
                         type: string
                         maxLength: 510

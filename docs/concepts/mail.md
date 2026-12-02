@@ -18,7 +18,7 @@ Three layers are easy to conflate:
 | **Cluster** | `mail.serviceMode` on the Cluster claim (`relay` \| `external` \| `internal`) | Where the cluster's mail is: sent through a provider with no mailboxes (`relay`), on a mail server outside the cluster (`external`, §8a), or on the cluster's own Postfix and Dovecot (`internal`). A claim that says `system` or `kernel`, the former names of `internal`, is refused, and so is one that says `external` and names no `mail.imap.host`, which is what `relay` used to be called |
 | **Per tenant** | `Tenant.spec.mail.mode` | What the operator provisions: the tenant's mail domain, its entries in the Postfix maps, and its Dovecot realm auth |
 | **Per app** | `ComponentProfile` `spec.requires.services.mail.smtp` / `.imap` | Whether the operator hands an app kernel or external mail endpoints |
-| **Cluster** | `spec.mail.adminContact` and `spec.mail.aliases` on the Cluster claim, set through the director's cluster settings (`PATCH /v1/clusters/{c}/settings`, `mail.adminContact`, `mail.aliases` as `address=target` items) | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded: an address off the cluster, written into Postfix's `virtual_alias` map by the operator. The chart's `mailAdminContact` and `mailAliases` are read beside them while a cluster still carries them; the claim's contact and the claim's target for an address win |
+| **Cluster** | `spec.mail.adminContact` and `spec.mail.aliases` on the Cluster claim, set through the director's cluster settings (`PATCH /v1/clusters/{c}/settings`, `mail.adminContact`, `mail.aliases` as `address=target` items) | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded, written into Postfix's `virtual_alias` map by the operator. The contact is an address off the cluster. A listed address goes to every target given for it (the address listed once per target), each off the cluster or the address of a person who has a mailbox on it; a target on the cluster that is no person's is not written, and the operator's log says so. `abuse@` or `postmaster@` of a domain, listed, follows its own targets and not the contact. The chart's `mailAdminContact` and `mailAliases` are read beside them while a cluster still carries them; the claim's contact and the claim's target for an address win |
 
 On a cluster with its own mail (`internal`), Postfix and Dovecot run in
 `system-mail`, and the operator writes what they
@@ -397,7 +397,9 @@ test-mail-edge-lab`, part a2).
 - An IMAP session that was open when the person was removed is not ended.
 - The platform has no shared mailboxes. The only aliases are `abuse@` and
   `postmaster@`, forwarded to the claim's `mail.adminContact`, and the
-  addresses its `mail.aliases` forward; all have no mailbox.
+  addresses its `mail.aliases` forward, each to one or more readers: people
+  with a mailbox here, or addresses off the cluster. An alias has no mailbox
+  of its own.
 - The record of a mailbox that is gone is removed after 30 days, and its
   address is refused for those 30 days. The record of an archived mailbox
   stays as long as the archive.
