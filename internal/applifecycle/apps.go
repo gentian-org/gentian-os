@@ -94,6 +94,12 @@ type AppState struct {
 	// app is not up: it waits for them. A bundle carries none, so an
 	// imported app waits for them until they are set.
 	AwaitingCredentials []credentialprobe.Awaited `json:"awaitingCredentials,omitempty"`
+	// AwaitingIntegrations are the contracts the app consumes from another
+	// app that are bound and not granted, or not in full: each waits for
+	// somebody who may grant. The app is not held by it. It is ready and
+	// runs without that integration, which is why its phase does not say so
+	// and this list does.
+	AwaitingIntegrations []AwaitedIntegration `json:"awaitingIntegrations,omitempty"`
 	// Reserved is what the app's pods request: what it costs against the
 	// tenant's ceiling, not what it happens to be using. Absent for an app
 	// with no pods.
@@ -110,6 +116,17 @@ type AppState struct {
 	// cluster no longer has.
 	TrustTier string `json:"trustTier,omitempty"`
 	Holds     []Hold `json:"holds,omitempty"`
+}
+
+// AwaitedIntegration is one contract an app is bound to a provider of and
+// may not consume yet, or not all of.
+type AwaitedIntegration struct {
+	Contract string `json:"contract"`
+	// Provider is the app the contract is bound to.
+	Provider string `json:"provider"`
+	// Ungranted is what the binding asks for and the app's grant does not
+	// permit.
+	Ungranted []string `json:"ungranted"`
 }
 
 // AddonState is one add-on of an app, as its own Component has it.
@@ -328,6 +345,10 @@ func (s *Service) AppStates(ctx context.Context, tenantName string) ([]AppState,
 	if err != nil {
 		return nil, err
 	}
+	awaited, err := s.awaitedIntegrations(ctx, tenantName)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]AppState, 0, len(list.Items))
 	bases := make([]*gentianov1alpha1.Component, 0, len(list.Items))
 	addons := map[string]AddonState{}
@@ -357,6 +378,7 @@ func (s *Service) AppStates(ctx context.Context, tenantName string) ([]AppState,
 			state.PendingPrivilegeApprovals = pendingApprovals(comp, cp, allowed, time.Now())
 			state.TrustTier, state.Holds = string(cp.Spec.TrustTier), holdsOf(cp)
 		}
+		state.AwaitingIntegrations = awaited[comp.Name]
 		pods, err := s.componentPods(ctx, comp)
 		if err != nil {
 			return nil, err
