@@ -153,6 +153,7 @@ type BridgedApp struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.outside) || (self.caller == 'agents' && self.callee == 'outside' && self.protocol == 'mcp')",message="outside describes a tool server outside the platform that the tenant's agents call: only for a way from agents to outside in mcp"
 // +kubebuilder:validation:XValidation:rule="!has(self.outside) || !has(self.endpoint)",message="a way names where its tool server answers once: endpoint inside the tenant, or outside with the entry's baseUrl"
 // +kubebuilder:validation:XValidation:rule="!has(self.endpoint) || self.caller == 'agents'",message="endpoint is where the tenant's agents reach the bridge's tool server: only for a way whose caller is agents"
+// +kubebuilder:validation:XValidation:rule="!has(self.tools) || has(self.endpoint)",message="tools are the tools of the bridge's tool server inside the tenant: only for a way with an endpoint; a tool server outside the platform lists its tools under outside"
 type BridgeWay struct {
 	// Name names the way within the bridge, and in the tenant's approvals.
 	// +kubebuilder:validation:MinLength=1
@@ -209,6 +210,20 @@ type BridgeWay struct {
 	// +optional
 	Endpoint *ContractEndpoint `json:"endpoint,omitempty"`
 
+	// Tools are the tools of the tool server at Endpoint, each with its
+	// class, as they were when the profile was reviewed. The server is still
+	// asked for its tools, their descriptions and their inputs; what a tool
+	// is allowed to be called as, whether it reads, changes or changes what
+	// cannot be undone, is what is written here. The callers are handed the
+	// list beside the endpoint. A tool the server offers and the list does
+	// not name has no class, which its callers take as the strictest.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +listMapKey=version
+	// +kubebuilder:validation:MaxItems=256
+	Tools []BridgeTool `json:"tools,omitempty"`
+
 	// Outside describes a tool server outside the platform, for a way from
 	// the tenant's agents to the outside in mcp, on a bridge packaged as an
 	// api whose baseUrl is the server's address. With it the platform tells
@@ -217,6 +232,29 @@ type BridgeWay struct {
 	// here: the tools that may be called and where a person signs in.
 	// +optional
 	Outside *OutsideToolServer `json:"outside,omitempty"`
+}
+
+// BridgeToolClass says what a call of a tool does to the app's data.
+// +kubebuilder:validation:Enum=read;change;irreversible
+type BridgeToolClass string
+
+// BridgeTool is one tool of a bridge's tool server inside the tenant, as the
+// profile classes it.
+type BridgeTool struct {
+	// Name is the tool's name without its version: the server lists the
+	// tool as <name>.v<version>.
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Version is the tool's version.
+	// +kubebuilder:validation:Minimum=1
+	Version int32 `json:"version"`
+
+	// Class is read for a tool that changes nothing, change for one whose
+	// change can be taken back, and irreversible for one whose change
+	// cannot.
+	Class BridgeToolClass `json:"class"`
 }
 
 // OutsideToolServer is what an entry says of a tool server the platform does
