@@ -342,12 +342,15 @@ check "random: _derive gives a value of its own on each call" \
 # What the installer hands the composition to seed the object store's
 # administrator from: s3-admin and the value derived under "s3".
 fresh
-VAULT_UP='' lib derived 'CROSSPLANE_NAMESPACE=xp-test
+VAULT_UP='' lib derived 'CROSSPLANE_NAMESPACE=xp-test; MAIL_SERVICE_MODE=internal
     kubectl() { local a; printf "%s\n" "$*" >> "${K8S}/argv"; for a; do [[ "${a}" == --from-file=data.json=* ]] && printf "%s %s\n" "$4" "$(cat "${a#--from-file=data.json=}")" >> "${K8S}/applied"; done; return 0; }
     create_crossplane_secrets' >/dev/null
 s3_seed="$(awk '$1 == "gentian-os-kernel-storage-s3" { print $2 }' "${SB}/k8s/applied" 2>/dev/null)"
 check "derived: the installer seeds the object store's administrator as s3-admin with the written-down value" \
     '[[ "$(jq -r .root_user <<<"${s3_seed}")" == "s3-admin" && "$(jq -r .root_password <<<"${s3_seed}")" == "${G_S3}" ]]' "${s3_seed}"
+sub_seed="$(awk '$1 == "gentian-os-kernel-mail-system-submission" { print $2 }' "${SB}/k8s/applied" 2>/dev/null)"
+check "own mail: the installer hands the composition the platform's sender to seed, with the password the realm is given" \
+    '[[ "$(jq -r .username <<<"${sub_seed}")" == "gentian-system@example.test" && "$(jq -r .password <<<"${sub_seed}")" == "$(MASTER_PASSWORD="${MASTER}" DERIVATION_SALT="${SALT}" bash -c "source \"${REPO}/scripts/lib/derive.sh\"; _derived smtp password")" ]]' "${sub_seed}"
 check "derived: no derived value and not the master password is one of kubectl's arguments" \
     '[[ -s "${SB}/k8s/argv" ]] && ! grep -qF -e "${G_S3}" -e "${G_PG}" -e "${MASTER}" "${SB}/k8s/argv"' "$(cat "${SB}/k8s/argv" 2>/dev/null)"
 
