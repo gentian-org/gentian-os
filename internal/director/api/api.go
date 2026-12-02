@@ -81,6 +81,9 @@ type Repository interface {
 	PendingPurges(ctx context.Context) ([]string, error)
 	SetTenantDomain(ctx context.Context, tenant, domain string, meta gitops.Meta) (gitops.Result, error)
 	SetTenantMailMode(ctx context.Context, tenant, mode string, meta gitops.Meta) (gitops.Result, error)
+	// SetTenantSize writes the tenant's spec.size, or takes it out for an
+	// empty size.
+	SetTenantSize(ctx context.Context, tenant, size string, meta gitops.Meta) (gitops.Result, error)
 	SetTenantHibernation(ctx context.Context, tenant string, want gitops.Hibernation, meta gitops.Meta) (gitops.Result, error)
 	TenantStoreTerms(ctx context.Context, tenant string) (*gitops.StoreTerms, error)
 	SetTenantStoreTerms(ctx context.Context, tenant, version string, now time.Time, meta gitops.Meta) (gitops.Result, error)
@@ -660,6 +663,11 @@ func (s *Server) routes() {
 		// tenant: it moves the tenant's hosts, mail and logins.
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/domain", "can_configure", s.clusterObject, s.setTenantDomain)
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/mail-mode", "can_configure", s.clusterObject, s.setTenantMailMode)
+		// A tenant's size: which block of each profile's requests its
+		// components are rendered with. can_configure, because a larger
+		// size takes more of the cluster's capacity.
+		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/size", "can_configure", s.clusterObject, s.setTenantSize)
+		s.guarded("DELETE /v1/clusters/{c}/tenants/{t}/size", "can_configure", s.clusterObject, s.clearTenantSize)
 		s.guarded("DELETE /v1/clusters/{c}/tenants/{t}/domain", "can_configure", s.clusterObject, s.clearTenantDomain)
 		// Putting a tenant to sleep and waking it (hibernation.go):
 		// can_configure, because it decides what the cluster runs.
@@ -2329,6 +2337,34 @@ func (s *Server) setTenantMailMode(w http.ResponseWriter, r *http.Request, c cal
 		s.fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	s.written(w, r, res, err)
+}
+
+// setTenantSize writes the tenant's spec.size: the block of each profile's
+// spec.package.sizes its components are rendered with. The cluster's
+// administrator's decision, because a larger size takes more of the
+// cluster's capacity. A size the tenant's quota does not admit is written
+// all the same; the Tenant's QuotaFits condition reports what is refused.
+func (s *Server) setTenantSize(w http.ResponseWriter, r *http.Request, c call) {
+	var body struct {
+		Size string `json:"size"`
+	}
+	if err := decode(r, &body); err != nil || strings.TrimSpace(body.Size) == "" {
+		s.fail(w, r, http.StatusBadRequest, `body must be {"size": "small|medium|large"}; DELETE puts the tenant back on the cluster's default`)
+		return
+	}
+	res, err := s.cfg.Repo.SetTenantSize(r.Context(), r.PathValue("t"), body.Size, c.meta)
+	if errors.Is(err, gitops.ErrInvalidTenantSize) {
+		s.fail(w, r, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	s.written(w, r, res, err)
+}
+
+// clearTenantSize takes the tenant's own size away: it follows the cluster's
+// default again.
+func (s *Server) clearTenantSize(w http.ResponseWriter, r *http.Request, c call) {
+	res, err := s.cfg.Repo.SetTenantSize(r.Context(), r.PathValue("t"), "", c.meta)
 	s.written(w, r, res, err)
 }
 
