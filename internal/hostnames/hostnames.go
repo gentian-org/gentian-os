@@ -195,6 +195,25 @@ func Kept(label string) *Reserved {
 	return match(platformLabels, label)
 }
 
+// TenantName is the reserved name a new tenant's name would take, or nil. A
+// tenant answers at <name>.<cluster>, the level the kernel's own names and
+// every alias are at, so its name is held to what an alias is (Kept). The
+// platform tenant is the one tenant whose name is a kept one: the name is
+// kept for it.
+func TenantName(name string) *Reserved {
+	if name == gentianov1alpha1.PlatformTenantName {
+		return nil
+	}
+	return Kept(name)
+}
+
+// TenantNameRefusal says why a tenant cannot have a kept name.
+func TenantNameRefusal(name string, reserved *Reserved) string {
+	return fmt.Sprintf("tenant %q: the name is kept for the platform (%s: %s), because a tenant answers at <name>.<cluster's domain>. "+
+		"Choose another name; the kept ones are %s, %s, and every name that starts with %s",
+		name, reserved.Label, reserved.Why, Names(kernelLabels), Names(platformLabels), ClusterPrefix)
+}
+
 // PlatformShipped reports a profile the platform's own chart ships, as
 // opposed to one that reached the cluster from a catalog.
 //

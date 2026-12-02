@@ -24,6 +24,7 @@ import (
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/backup"
+	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/tenancy"
 )
 
@@ -519,6 +520,9 @@ func (g *GitOps) createTenant(
 ) (Result, error) {
 	if !gentianov1alpha1.ValidTenantName(name) {
 		return Result{}, fmt.Errorf("%w: tenant %q", ErrInvalidName, name)
+	}
+	if reserved := hostnames.TenantName(name); reserved != nil {
+		return Result{}, fmt.Errorf("%w: %s", ErrInvalidName, hostnames.TenantNameRefusal(name, reserved))
 	}
 	if err := g.refuseInSingleTenancy(ctx, name); err != nil {
 		return Result{}, err
