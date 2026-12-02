@@ -105,7 +105,7 @@ case "${verb}" in
                 # A-04's check() holds them to the cluster's size.
                 if [[ "${out}" == *requests* ]]; then
                     case "${name}" in
-                        crossplane) printf '640Mi 1Gi' ;;
+                        crossplane) printf '800Mi 1Gi' ;;
                         crossplane-rbac-manager) printf '64Mi' ;;
                     esac
                     exit 0

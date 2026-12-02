@@ -25,7 +25,7 @@ cluster:
     openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
     kernel-postgres: {cpu: 50m, memory: 320Mi}
     openbao: {cpu: 200m, memory: 896Mi}
-    crossplane: {cpu: 100m, memory: 640Mi, memoryLimit: 1Gi}
+    crossplane: {cpu: 100m, memory: 800Mi, memoryLimit: 1Gi}
     crossplane-rbac-manager: {cpu: 50m, memory: 64Mi}
     gateway-edge: {cpu: 100m, memory: 256Mi}
     gateway-inside: {cpu: 50m, memory: 128Mi}
