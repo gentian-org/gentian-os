@@ -31,6 +31,7 @@ How to do one thing, for operators, tenant administrators and app authors.
 
 | Document | What it covers |
 |---|---|
+| [quickstart-mac-mini.md](guides/quickstart-mac-mini.md) | From a new Mac mini to a running Gentian OS for one team, step by step: MicroK8s, the Cloudflare tunnel, the install |
 | [microk8s.md](guides/microk8s.md) | Setting up a one-machine cluster with MicroK8s on Ubuntu or a Mac mini, with the tools the installer runs |
 | [cloudflare.md](guides/cloudflare.md) | A domain, a tunnel run in the cluster, and the API token from Cloudflare |
 | [static-ip.md](guides/static-ip.md) | A fixed IP address for the cluster, the alternative to the tunnel: reserving one on OpenStack |
