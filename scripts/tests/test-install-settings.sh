@@ -309,7 +309,7 @@ out="$(printf 'smtp.example.net\ncluster\n' | run GENTIAN_LITE=1 GENTIAN_LLM=1 K
 has "--lite --llm: the same, with the model gateway" "${out}" "ten=single llm=true sar=cluster"
 out="$(printf 'smtp.example.net\ncluster\n' | run GENTIAN_LITE=1 TENANCY_MODE=multi KERNEL_DOMAIN=example.com -- "${interview}")"
 has "a value exported for the run is kept under --lite" "${out}" "ten=multi llm=false"
-out="$(run GENTIAN_LLM=1 -- 'apply_first_run_presets; echo "nm=${NETWORK_MODE:-unset} ten=${TENANCY_MODE:-unset} llm=${LLM_SUPPORT:-unset}"')"
-is "--llm alone answers the one question" "${out}" "nm=unset ten=unset llm=true"
+out="$(run GENTIAN_LLM=1 -- 'apply_first_run_presets; echo "nm=[${NETWORK_MODE:-}] ten=[${TENANCY_MODE:-}] llm=[${LLM_SUPPORT:-}]"')"
+is "--llm alone answers the one question" "${out}" "nm=[] ten=[] llm=[true]"
 
 finish

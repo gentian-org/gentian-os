@@ -1725,17 +1725,27 @@ check_dns_params() {
 #
 # --lite is one machine behind a tunnel, for one organization. What it does
 # not name here takes its default unasked (prompt_claim_value).
+# _preset <variable> <answer> — the answer to a question, unless the operator
+# exported one for this run. It is an answer and not a default: the defaults
+# are the XRD's.
+_preset() {
+    if [[ -z "${!1:-}" ]]; then
+        printf -v "$1" '%s' "$2"
+    fi
+    export "${1?}"
+}
+
 apply_first_run_presets() {
     if [[ "${GENTIAN_LLM:-}" == "1" ]]; then
-        export LLM_SUPPORT="${LLM_SUPPORT:-true}"
+        _preset LLM_SUPPORT true
     fi
     [[ "${GENTIAN_LITE:-}" == "1" ]] || return 0
-    export NETWORK_MODE="${NETWORK_MODE:-tunnel}"
-    export CERT_ISSUER_MODE="${CERT_ISSUER_MODE:-acme-dns01}"
-    export DNS_PROVIDER="${DNS_PROVIDER:-cloudflare}"
-    export MAIL_SERVICE_MODE="${MAIL_SERVICE_MODE:-relay}"
-    export TENANCY_MODE="${TENANCY_MODE:-single}"
-    export LLM_SUPPORT="${LLM_SUPPORT:-false}"
+    _preset NETWORK_MODE tunnel
+    _preset CERT_ISSUER_MODE acme-dns01
+    _preset DNS_PROVIDER cloudflare
+    _preset MAIL_SERVICE_MODE relay
+    _preset TENANCY_MODE single
+    _preset LLM_SUPPORT false
     info "--lite: one machine behind a tunnel, for one organization. Asked: the domain, the mail relay, Secrets at rest."
     return 0
 }
