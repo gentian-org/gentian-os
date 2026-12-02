@@ -52,6 +52,28 @@ func TestATenantSaysWhatItsQuotaRefuses(t *testing.T) {
 		}}},
 	}
 	running := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "desktop", Namespace: ns}}
+	// A namespace at its storage limit, and a pod whose own volume it refuses:
+	// the pod exists and waits, so its Deployment reports nothing.
+	full := &corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{Name: usage.TenantQuotaName, Namespace: ns},
+		Status: corev1.ResourceQuotaStatus{
+			Hard: corev1.ResourceList{corev1.ResourceRequestsStorage: resource.MustParse("100Gi")},
+			Used: corev1.ResourceList{corev1.ResourceRequestsStorage: resource.MustParse("97Gi")},
+		},
+	}
+	controller := true
+	waiting := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "openproject-web-86c4cd456f-72vgr", Namespace: ns,
+			OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "openproject-web-86c4cd456f", Controller: &controller}}},
+		Spec: corev1.PodSpec{Volumes: []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{
+			Ephemeral: &corev1.EphemeralVolumeSource{VolumeClaimTemplate: &corev1.PersistentVolumeClaimTemplate{
+				Spec: corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")},
+				}},
+			}},
+		}}}},
+		Status: corev1.PodStatus{Phase: corev1.PodPending},
+	}
 	tenant := func() *gentianov1alpha1.Tenant {
 		return &gentianov1alpha1.Tenant{
 			ObjectMeta: metav1.ObjectMeta{Name: "acme", Annotations: map[string]string{gentianov1alpha1.ResourcePlanAnnotation: "base"}},
@@ -67,6 +89,8 @@ func TestATenantSaysWhatItsQuotaRefuses(t *testing.T) {
 	}{
 		{"a pod the quota refuses", []client.Object{quota, refused, running}, metav1.ConditionFalse, "QuotaExceeded",
 			[]string{"deployment/nextcloud", "Size: large", "Plan: base", "requests.memory 3Gi of 4Gi"}},
+		{"a pod waiting for a volume the quota refuses", []client.Object{full, waiting, running}, metav1.ConditionFalse, "QuotaExceeded",
+			[]string{"deployment/openproject-web", "requests.storage 97Gi of 100Gi"}},
 		{"everything admitted", []client.Object{quota, running}, metav1.ConditionTrue, "WithinQuota", nil},
 		{"no quota", []client.Object{running}, metav1.ConditionTrue, "NoQuota", nil},
 	} {

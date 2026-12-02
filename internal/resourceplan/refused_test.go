@@ -78,3 +78,60 @@ func TestRefusedWithoutAQuotaOnRequests(t *testing.T) {
 		t.Errorf("a quota that limits no requests: refused %v", got)
 	}
 }
+
+func ownPod(name, owner, ownerKind string, phase corev1.PodPhase, volumes map[string]string) corev1.Pod {
+	controller := true
+	pod := corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, OwnerReferences: []metav1.OwnerReference{{Kind: ownerKind, Name: owner, Controller: &controller}}},
+		Status:     corev1.PodStatus{Phase: phase},
+	}
+	for volume, size := range volumes {
+		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: volume, VolumeSource: corev1.VolumeSource{
+			Ephemeral: &corev1.EphemeralVolumeSource{VolumeClaimTemplate: &corev1.PersistentVolumeClaimTemplate{
+				Spec: corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)},
+				}},
+			}},
+		}})
+	}
+	return pod
+}
+
+func storageQuota(hard, used string) *corev1.ResourceQuota {
+	return &corev1.ResourceQuota{Status: corev1.ResourceQuotaStatus{
+		Hard: corev1.ResourceList{corev1.ResourceRequestsStorage: resource.MustParse(hard)},
+		Used: corev1.ResourceList{corev1.ResourceRequestsStorage: resource.MustParse(used)},
+	}}
+}
+
+func TestWaitingNamesPodsWhoseVolumeTheQuotaRefuses(t *testing.T) {
+	claim := func(name string) corev1.PersistentVolumeClaim {
+		return corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	}
+	pods := []corev1.Pod{
+		// Pending, its volume not claimed, and 5Gi is more than the 3Gi left.
+		ownPod("web-7bf98f7c99-c5dh6", "web-7bf98f7c99", "ReplicaSet", corev1.PodPending, map[string]string{"tmp": "5Gi"}),
+		ownPod("seeder-70-jfpjh", "seeder-70", "Job", corev1.PodPending, map[string]string{"tmp": "5Gi"}),
+		// Pending for another reason: its claim exists.
+		ownPod("worker-d5dbcbf5b-w4g57", "worker-d5dbcbf5b", "ReplicaSet", corev1.PodPending, map[string]string{"tmp": "5Gi"}),
+		// Pending and unclaimed, but the volume fits: it is merely early.
+		ownPod("small-6d878cf869-np7f2", "small-6d878cf869", "ReplicaSet", corev1.PodPending, map[string]string{"tmp": "1Gi"}),
+		// Running pods wait for nothing.
+		ownPod("up-54bbcfbc84-9zs9b", "up-54bbcfbc84", "ReplicaSet", corev1.PodRunning, map[string]string{"tmp": "5Gi"}),
+	}
+	got := Waiting(storageQuota("100Gi", "97Gi"), pods, []corev1.PersistentVolumeClaim{claim("worker-d5dbcbf5b-w4g57-tmp")})
+	want := []string{"deployment/web", "job/seeder-70"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("Waiting = %v, want %v", got, want)
+	}
+}
+
+func TestWaitingWithoutAQuotaOnStorage(t *testing.T) {
+	pods := []corev1.Pod{ownPod("web-7bf98f7c99-c5dh6", "web-7bf98f7c99", "ReplicaSet", corev1.PodPending, map[string]string{"tmp": "5Gi"})}
+	if got := Waiting(nil, pods, nil); got != nil {
+		t.Fatalf("without a quota Waiting = %v", got)
+	}
+	if got := Waiting(quotaOf("8", "1", "32Gi", "1Gi"), pods, nil); got != nil {
+		t.Fatalf("with no storage limit Waiting = %v", got)
+	}
+}

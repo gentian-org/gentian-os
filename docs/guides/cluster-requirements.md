@@ -101,7 +101,8 @@ restarts the tenant's components that state requests for the new size. The
 desktop states its own under `desktop.sizes` in the operator chart's values.
 
 A tenant's plan limits what its namespace may request in all, whatever its
-size. When the quota refuses a pod, the Tenant's `QuotaFits` condition is
+size. When the quota refuses a pod, or the volume a pod waits for, the Tenant's
+`QuotaFits` condition is
 `False` and names the workloads, the size and the plan: a smaller size or a
 larger plan lets them start.
 
