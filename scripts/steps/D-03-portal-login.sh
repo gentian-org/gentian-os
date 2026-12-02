@@ -184,8 +184,15 @@ check() {
     # did not know the mode by its name has neither, and a re-run puts both
     # there. With a relay the Secret is an ExternalSecret's and arrives with
     # the credential, after the install: nothing to look for here.
+    # A Secret the relay's ExternalSecret wrote, on a cluster that has its
+    # own mail, is not this step's: it says relay, carries no login, and is
+    # what a cluster whose identity service was not told the mode was left
+    # with. It is replaced here.
     if [[ "$(gentian_mail_service_mode)" == "internal" ]]; then
-        kubectl get secret keycloak-smtp-credentials -n "${IDENTITY_NAMESPACE}" >/dev/null 2>&1 || return "${CHECK_MISSING}"
+        local said
+        said="$(kubectl get secret keycloak-smtp-credentials -n "${IDENTITY_NAMESPACE}" \
+            -o jsonpath='{.data.mail_service_mode}' 2>/dev/null)" || return "${CHECK_MISSING}"
+        [[ "$(printf '%s' "${said}" | base64 -d 2>/dev/null)" == "internal" ]] || return "${CHECK_MISSING}"
     fi
     return 0
 }

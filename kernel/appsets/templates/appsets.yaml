@@ -66,6 +66,7 @@
      | replace "deployments.cluster.placeholder" $.Values.deploymentsCluster
      | replace "storage.class.placeholder" ($.Values.storageClass | default "")
      | replace "mail.relay.placeholder" ($.Values.relayHost | default "")
+     | replace "mail.mode.placeholder" (ternary "internal" ($.Values.mailServiceMode | default "relay") (eq ($.Values.mailServiceMode | default "relay") "system"))
      | replace "mail.egress.placeholder" ($.Values.egressHost | default "")
      | replace "mail.submission.placeholder" $mailPorts.mailSubmission
      | replace "mail.imaps.placeholder" $mailPorts.mailImaps
