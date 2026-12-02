@@ -10,8 +10,8 @@ order. Run every command in the Terminal app on the Mac.
 
 ## What you need
 
-- A Mac mini with Apple silicon, 32 GB of memory and 200 GB of free disk,
-  connected to the network by cable.
+- A Mac mini with Apple silicon, 16 GB of memory or more and 150 GB of free
+  disk, connected to the network by cable.
 - A credit card or a domain you already own: the platform needs a domain of
   its own.
 - A password manager, and an authenticator app on your phone.
@@ -36,7 +36,9 @@ them, paste them into the Terminal and press Enter.
 ```bash
 brew install --cask multipass
 brew install ubuntu/microk8s/microk8s
-microk8s install --channel=1.35/stable --cpu=8 --mem=24 --disk=150
+CPU=$(( $(sysctl -n hw.ncpu) - 2 ))
+MEM=$(( $(sysctl -n hw.memsize) / 1073741824 - 4 ))
+microk8s install --channel=1.35/stable --cpu=$CPU --mem=$MEM --disk=120
 microk8s status --wait-ready
 microk8s enable dns rbac hostpath-storage
 ```
