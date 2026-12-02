@@ -1568,7 +1568,8 @@ prompt_claim_value() {
         export "${var?}"
         return 0
     fi
-    if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+    # --lite takes every default it did not answer itself, unasked.
+    if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
         if [[ -n "${default}" ]]; then
             printf -v "${var}" '%s' "${default}"
             export "${var?}"
@@ -1715,6 +1716,30 @@ check_dns_params() {
     return 0
 }
 
+# apply_first_run_presets — what --lite and --llm answer for a first run.
+#
+# Called only where the interview is about to run, on a cluster without a
+# claim: a value in the environment wins over the claim (claim_setting), so
+# setting these on a later run would undo an edit of the claim. A value the
+# operator exported for this run is kept.
+#
+# --lite is one machine behind a tunnel, for one organization. What it does
+# not name here takes its default unasked (prompt_claim_value).
+apply_first_run_presets() {
+    if [[ "${GENTIAN_LLM:-}" == "1" ]]; then
+        export LLM_SUPPORT="${LLM_SUPPORT:-true}"
+    fi
+    [[ "${GENTIAN_LITE:-}" == "1" ]] || return 0
+    export NETWORK_MODE="${NETWORK_MODE:-tunnel}"
+    export CERT_ISSUER_MODE="${CERT_ISSUER_MODE:-acme-dns01}"
+    export DNS_PROVIDER="${DNS_PROVIDER:-cloudflare}"
+    export MAIL_SERVICE_MODE="${MAIL_SERVICE_MODE:-relay}"
+    export TENANCY_MODE="${TENANCY_MODE:-single}"
+    export LLM_SUPPORT="${LLM_SUPPORT:-false}"
+    info "--lite: one machine behind a tunnel, for one organization. Asked: the domain, the mail relay, Secrets at rest."
+    return 0
+}
+
 # prompt_cluster_settings — the rest of what the Cluster claim decides.
 #
 # The exposure model, the issuer and the mail model are asked by their own
@@ -1744,7 +1769,9 @@ prompt_cluster_settings() {
         info "    none     : not encrypted, or not known. Pre-flight warns on every run until it is."
         info "  The platform cannot see this on a managed control plane; the claim records your answer."
     fi
-    prompt_claim_value SECRETS_AT_REST "controlPlane.secretsAtRest" none "provider cluster none"
+    # Asked under --lite as well: it is a statement about the cluster that
+    # only its operator can make, and no default is true of every machine.
+    GENTIAN_LITE="" prompt_claim_value SECRETS_AT_REST "controlPlane.secretsAtRest" none "provider cluster none"
     if [[ "${SECRETS_AT_REST:-}" == "provider" ]]; then
         prompt_claim_value SECRETS_AT_REST_EVIDENCE "controlPlane.evidence (where the provider states it, and when)" ""
     fi
