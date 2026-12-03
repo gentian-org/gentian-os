@@ -356,6 +356,9 @@ _address_origin_name() {
 # Store app and the Aluvian Center in every other tenant while the cluster
 # offers a store, tenants made later included.
 _EXTRA_SERVICE_PROFILES="operations-console-ee backup-scheduler-ee operations-sync-ee app-store-pe aluvian-center-pe"
+# The enterprise services among them, which --no-enterprise-services leaves
+# out while the App Store app and the Aluvian Center stay.
+_ENTERPRISE_SERVICE_PROFILES="operations-console-ee backup-scheduler-ee operations-sync-ee"
 
 # _default_profiles_configured [cluster] -- the list, as GENTIAN_DEFAULT_PROFILES
 # gives it or, unset, the extra services at the store's catalog. Without the
@@ -372,14 +375,20 @@ _default_profiles_configured() {
         done
     fi
     [[ -n "${cluster}" ]] && claim="${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml"
-    if [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]]; then
+    local left=""
+    if [[ "$(gentian_extra_services_enabled "${claim}")" != "true" ]]; then
+        left="${_EXTRA_SERVICE_PROFILES}"
+    elif [[ "$(gentian_enterprise_services_enabled "${claim}")" != "true" ]]; then
+        left="${_ENTERPRISE_SERVICE_PROFILES}"
+    fi
+    if [[ -z "${left}" ]]; then
         printf '%s' "${list}"
         return 0
     fi
     local -a entries=()
     IFS=',' read -r -a entries <<< "${list}"
     for entry in ${entries[@]+"${entries[@]}"}; do
-        _default_profile_is_extra_service "${entry}" && continue
+        _default_profile_is_one_of "${entry}" "${left}" && continue
         out="${out:+${out},}${entry}"
     done
     printf '%s' "${out}"
@@ -388,12 +397,18 @@ _default_profiles_configured() {
 # _default_profile_is_extra_service <entry> -- whether the entry names one of
 # the extra services' profiles (<catalogue>/profiles/<name>.yaml[@pin]).
 _default_profile_is_extra_service() {
+    _default_profile_is_one_of "$1" "${_EXTRA_SERVICE_PROFILES}"
+}
+
+# _default_profile_is_one_of <entry> <names> -- whether the entry names one
+# of the profiles in the space-separated <names>.
+_default_profile_is_one_of() {
     local item name extra
     item="$(printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
     item="${item%@*}"
     name="${item##*/}"
     name="${name%.yaml}"
-    for extra in ${_EXTRA_SERVICE_PROFILES}; do
+    for extra in $2; do
         [[ "${name}" == "${extra}" ]] && return 0
     done
     return 1
@@ -414,14 +429,15 @@ _is_store_catalogue_origin() {
     [[ "$2" == "$(_default_profile_origin "${base}" "$1")" || "$2" == "cluster/$(_address_origin_name "${base}")" ]]
 }
 
-# _default_extra_services_remove <catalogue dir> -- without the
-# extra services, the profiles an earlier run placed for them leave the
+# _default_extra_services_remove <catalogue dir> [names] [flag] -- without
+# the extra services (or, given the enterprise names, without the enterprise
+# services), the profiles an earlier run placed for them leave the
 # cluster's catalogue: the profile, its bundle patch and their lines in the
 # kustomization. The ProfileBuilds stay: a tenant that runs a build keeps it.
 # The Components the operator placed of them go once the profiles do
 # (ensureDefaultComponents).
 _default_extra_services_remove() {
-    local dir="$1" names="${_EXTRA_SERVICE_PROFILES}" name kust tmp removed=""
+    local dir="$1" names="${2:-${_EXTRA_SERVICE_PROFILES}}" flag="${3:---no-extra-services}" name kust tmp removed=""
     kust="${dir}/kustomization.yaml"
     for name in ${names}; do
         [[ -f "${dir}/${name}.yaml" ]] || continue
@@ -453,7 +469,7 @@ _default_extra_services_remove() {
         ' "${kust}" > "${tmp}" && cat "${tmp}" > "${kust}"
         rm -f "${tmp}"
     fi
-    info "Extra services off (--no-extra-services): removed ${removed} from the cluster's catalogue."
+    info "Off (${flag}): removed ${removed} from the cluster's catalogue."
 }
 
 # _default_profile_parse <entry> -- reads one entry of the list into
@@ -711,6 +727,8 @@ preview_default_profiles() {
     fi
     if [[ "$(gentian_extra_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml")" != "true" ]]; then
         info "Default profiles: the extra services (${_EXTRA_SERVICE_PROFILES// /, }) would not be placed (--no-extra-services)."
+    elif [[ "$(gentian_enterprise_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml")" != "true" ]]; then
+        info "Default profiles: the enterprise services (${_ENTERPRISE_SERVICE_PROFILES// /, }) would not be placed (--no-enterprise-services)."
     fi
     list="$(_default_profiles_configured "${cluster}")"
     [[ -n "${list}" ]] || { info "Default profiles: none would be placed."; return 0; }

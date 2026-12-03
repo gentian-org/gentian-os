@@ -474,14 +474,21 @@ GENTIAN_USAGE_STATISTICS_URL="${GENTIAN_USAGE_STATISTICS_URL:-}"
 # the App Store app and the Aluvian Center -- at the digests that
 # catalog's index lists; empty means none.
 #
-# They are placed when asked for: --extra-services (GENTIAN_NO_EXTRA_SERVICES=0)
-# places them and --no-extra-services (1) takes them away, and the Cluster
-# claim records either (spec.catalogue.extraServices), so a later run without
-# a flag keeps what was said. Unset says nothing either way
-# (gentian_extra_services_enabled).
+# They are placed unless asked not to: --no-extra-services
+# (GENTIAN_NO_EXTRA_SERVICES=1) takes them all away and --extra-services (0)
+# brings them back, and the Cluster claim records either
+# (spec.catalogue.extraServices), so a later run without a flag keeps what was
+# said (gentian_extra_services_enabled).
 GENTIAN_NO_EXTRA_SERVICES="${GENTIAN_NO_EXTRA_SERVICES:-}"
-# The monitoring chart that comes with the extra services: the store's, at
-# its current version on the released branch, which the installer asks the
+# The enterprise services among them: the Operations Console with what comes
+# with it, and the monitoring chart. --no-enterprise-services
+# (GENTIAN_NO_ENTERPRISE_SERVICES=1) leaves those out and keeps the App Store
+# app and the Aluvian Center; --enterprise-services (0) brings them back. The
+# claim records it (spec.catalogue.enterpriseServices;
+# gentian_enterprise_services_enabled).
+GENTIAN_NO_ENTERPRISE_SERVICES="${GENTIAN_NO_ENTERPRISE_SERVICES:-}"
+# The monitoring chart that comes with the enterprise services: the store's,
+# at its current version on the released branch, which the installer asks the
 # registry for (gentian_monitoring_chart_version). A version set here is
 # named instead, always. A cluster names the chart on its claim
 # (spec.monitoring.chart), where another chart can be named instead.
@@ -800,6 +807,7 @@ load_operator_config() {
 # Prompt for the gentian-deployments repo URL/branch, cluster id and stage.
 # The repository's address has no default: it is this cluster's own, and an
 # invented one is an install that runs until the first thing reads it.
+# --lite takes the defaults of the other three unasked.
 # The answers reach ~/.gentian/config, where the kubectl-gentian plugin finds
 # the deployments repository, through save_kubectl_gentian_config -- once the
 # run has confirmed they describe the cluster it reaches.
@@ -828,7 +836,7 @@ prompt_app_repos() {
     fi
 
     if [[ -z "${GENTIAN_DEPLOYMENTS_BRANCH:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
             GENTIAN_DEPLOYMENTS_BRANCH="${default_deploy_branch}"
         else
             read -rp "  gentian-deployments branch [${default_deploy_branch}]: " v
@@ -837,7 +845,7 @@ prompt_app_repos() {
     fi
 
     if [[ -z "${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
             GENTIAN_DEPLOYMENTS_CLUSTER_ID="${default_deploy_cluster}"
         else
             read -rp "  deployment cluster ID [${default_deploy_cluster}]: " v
@@ -846,7 +854,7 @@ prompt_app_repos() {
     fi
 
     if [[ -z "${GENTIAN_DEPLOYMENTS_STAGE:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
             GENTIAN_DEPLOYMENTS_STAGE="${default_deploy_stage}"
         else
             read -rp "  gentian-deployments stage [${default_deploy_stage}]: " v
@@ -1751,7 +1759,14 @@ apply_first_run_presets() {
     _preset MAIL_SERVICE_MODE relay
     _preset TENANCY_MODE single
     _preset LLM_SUPPORT false
-    info "--lite: one machine behind a tunnel, for one organization, no mail to start with. Asked: the domain, Secrets at rest."
+    # The quickstart's MicroK8s does not encrypt Secrets in etcd, and the
+    # claim says so: pre-flight warns on every run until somebody arranges it
+    # and records it.
+    _preset SECRETS_AT_REST none
+    # The App Store app and the Aluvian Center, without the enterprise
+    # services: one small machine.
+    _preset GENTIAN_NO_ENTERPRISE_SERVICES 1
+    info "--lite: one machine behind a tunnel, for one organization, no mail to start with, no enterprise services. Asked: the domain."
     return 0
 }
 
@@ -1784,9 +1799,7 @@ prompt_cluster_settings() {
         info "    none     : not encrypted, or not known. Pre-flight warns on every run until it is."
         info "  The platform cannot see this on a managed control plane; the claim records your answer."
     fi
-    # Asked under --lite as well: it is a statement about the cluster that
-    # only its operator can make, and no default is true of every machine.
-    GENTIAN_LITE="" prompt_claim_value SECRETS_AT_REST "controlPlane.secretsAtRest" none "provider cluster none"
+    prompt_claim_value SECRETS_AT_REST "controlPlane.secretsAtRest" none "provider cluster none"
     if [[ "${SECRETS_AT_REST:-}" == "provider" ]]; then
         prompt_claim_value SECRETS_AT_REST_EVIDENCE "controlPlane.evidence (where the provider states it, and when)" ""
     fi
@@ -2774,13 +2787,10 @@ gentian_usage_statistics_enabled() {
 # cluster get the store's extra services (the Operations Console and what
 # comes with it, the App Store app, the Aluvian Center)?
 #
-# They are asked for: --extra-services (GENTIAN_NO_EXTRA_SERVICES=0) says yes
-# and --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1) says no. A run that
-# says neither keeps what the Cluster claim records
-# (spec.catalogue.extraServices), and a claim that records nothing has none --
-# unless the cluster's catalogue already holds one of their profiles, from an
-# installer that placed them unasked: that cluster keeps them, and the claim
-# is given the record.
+# It does unless told not to: --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1)
+# says no and --extra-services (0) says yes. A run that says neither keeps
+# what the Cluster claim records (spec.catalogue.extraServices), and a claim
+# that records nothing has them.
 #
 # A cluster without usage statistics (--no-usage-statistics, or turned off
 # earlier) gets none of them whatever else is said: the store's services are
@@ -2792,31 +2802,41 @@ gentian_extra_services_enabled() {
         echo false
         return 0
     fi
-    case "${GENTIAN_NO_EXTRA_SERVICES:-}" in
+    _gentian_catalogue_switch "${GENTIAN_NO_EXTRA_SERVICES:-}" extraServices "${claim}"
+}
+
+# gentian_enterprise_services_enabled [claim file] — "true" or "false": does
+# this cluster get the enterprise services among the extra services (the
+# Operations Console and what comes with it, the monitoring chart)?
+#
+# Only with the extra services. Then it does unless told not to:
+# --no-enterprise-services (GENTIAN_NO_ENTERPRISE_SERVICES=1) says no and
+# --enterprise-services (0) says yes; a run that says neither keeps what the
+# claim records (spec.catalogue.enterpriseServices), and a claim that records
+# nothing has them. --lite says no on its first run.
+gentian_enterprise_services_enabled() {
+    local claim="${1:-}"
+    if [[ "$(gentian_extra_services_enabled "${claim}")" != "true" ]]; then
+        echo false
+        return 0
+    fi
+    _gentian_catalogue_switch "${GENTIAN_NO_ENTERPRISE_SERVICES:-}" enterpriseServices "${claim}"
+}
+
+# _gentian_catalogue_switch <said> <key> [claim file] — "true" or "false" for
+# a switch under spec.catalogue that is on unless said or recorded off: what
+# the run said (1 off, 0 on), else what the claim records, else on.
+_gentian_catalogue_switch() {
+    local said="$1" key="$2" claim="${3:-}"
+    case "${said}" in
         1) echo false; return 0 ;;
         0) echo true; return 0 ;;
     esac
-    if [[ -n "${claim}" && -f "${claim}" ]]; then
-        if grep -qE '^    extraServices: *false *(#.*)?$' "${claim}"; then
-            echo false
-            return 0
-        fi
-        if grep -qE '^    extraServices: *true *(#.*)?$' "${claim}"; then
-            echo true
-            return 0
-        fi
-        # Neither said nor recorded. A cluster an earlier installer gave them,
-        # when they came unasked, keeps them: its catalogue holds one of their
-        # profiles.
-        local name dir="${claim%/kernel/claims/cluster.yaml}/catalogue"
-        for name in ${_EXTRA_SERVICE_PROFILES:-}; do
-            if [[ -f "${dir}/${name}.yaml" ]]; then
-                echo true
-                return 0
-            fi
-        done
+    if [[ -n "${claim}" && -f "${claim}" ]] && grep -qE "^    ${key}: *false *(#.*)?\$" "${claim}"; then
+        echo false
+        return 0
     fi
-    echo false
+    echo true
 }
 
 # =============================================================================

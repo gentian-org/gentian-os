@@ -204,12 +204,16 @@ Other options:
                         one machine behind a tunnel, for one organization:
                         networkMode tunnel, certificates through acme-dns01
                         at Cloudflare, no mail to start with, tenancyMode
-                        single, no models, and the default for every other
-                        setting. Still asked: the domain, whether Secrets
-                        are encrypted at rest, and the credentials. A
-                        cluster that has its claim is not changed by it.
-                        Without GENTIAN_DEPLOYMENTS_REPO, the deployments
-                        repository is kept inside the cluster (in-cluster)
+                        single, no models, Secrets at rest not encrypted
+                        (secretsAtRest none), no enterprise services
+                        (--no-enterprise-services), and the default for every
+                        other setting. Still asked: the domain and the
+                        credentials; one Cloudflare token serves DNS and the
+                        tunnel. A cluster that has its claim is not changed
+                        by it. Without GENTIAN_DEPLOYMENTS_REPO, the
+                        deployments repository is kept inside the cluster
+                        (in-cluster); the deployments branch, cluster ID and
+                        stage take their defaults, so no install.env is needed
   --llm                 answer llm.enabled true on that first run, with or
                         without --lite: the cluster runs the model gateway
   --disable-api-extensions
@@ -217,17 +221,28 @@ Other options:
                         Console's service and the API-extension grant it needs
                         -- out of the scaffold. Everything of Gentian OS stays:
                         export, import, purge and the bundle need no extension
-  --extra-services      place the store's extra services from the store's
-                        catalog: the Operations Console, its backup scheduler
-                        and the operations sync (platform tenant), the App
-                        Store app and the Aluvian Center (every other tenant,
-                        new ones included, while the cluster offers a store),
-                        and the store's vendor as every tenant's partner. A
-                        cluster has none of them unless asked. Recorded on the
-                        Cluster claim (spec.catalogue.extraServices: true), so
-                        a later run keeps them
-  --no-extra-services   take them away again, and record that on the claim
-                        (extraServices: false)
+  --no-extra-services   leave out the store's extra services, which are
+                        placed from the store's catalog by default: the
+                        Operations Console, its backup scheduler and the
+                        operations sync (platform tenant), the App Store app
+                        and the Aluvian Center (every other tenant, new ones
+                        included, while the cluster offers a store), and the
+                        store's vendor as every tenant's partner. Recorded on
+                        the Cluster claim (spec.catalogue.extraServices:
+                        false), so a later run keeps it
+  --extra-services      have the extra services again after
+                        --no-extra-services, and record that on the claim
+  --no-enterprise-services
+                        of the extra services, leave out the enterprise ones:
+                        the Operations Console with what comes with it, and
+                        the monitoring chart. The App Store app and the
+                        Aluvian Center stay. Recorded on the claim
+                        (spec.catalogue.enterpriseServices: false). --lite
+                        implies it
+  --enterprise-services
+                        have the enterprise services again after
+                        --no-enterprise-services or --lite, and record that
+                        on the claim
   --no-cluster-infra    do not issue the kernel wildcard certificate (C-03).
                         That is all it leaves out: cert-manager, CNPG and
                         Reloader are installed as always. The same as
@@ -314,6 +329,8 @@ parse_driver_args() {
             --no-usage-statistics) export GENTIAN_NO_USAGE_STATISTICS="1" ;;
             --extra-services)    export GENTIAN_NO_EXTRA_SERVICES="0" ;;
             --no-extra-services) export GENTIAN_NO_EXTRA_SERVICES="1" ;;
+            --enterprise-services)    export GENTIAN_NO_ENTERPRISE_SERVICES="0" ;;
+            --no-enterprise-services) export GENTIAN_NO_ENTERPRISE_SERVICES="1" ;;
             --no-cluster-infra)  INSTALL_CLUSTER_INFRA="0" ;;
             --cluster-infra)     INSTALL_CLUSTER_INFRA="1"; GENTIAN_PURGE_CLUSTER_INFRA=1 ;;
             --config-file)
