@@ -1153,6 +1153,19 @@ spec:
                           displayName:
                             type: string
                             description: Human name for the provider, for operator-facing output.
+                          api:
+                            type: string
+                            description: >
+                              Which API the endpoint speaks, which is how the
+                              gateway writes its requests and reads its
+                              answers. openai: the OpenAI chat format, which
+                              most providers serve. mistral: Mistral's own
+                              API, whose reasoning models answer with a list
+                              of thinking and text parts where the OpenAI
+                              format has one text; read as openai, such an
+                              answer is an error at the gateway.
+                            enum: [openai, mistral]
+                            default: openai
                           apiBase:
                             type: string
                             description: >

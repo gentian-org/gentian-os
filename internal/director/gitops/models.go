@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,8 +87,10 @@ type ProviderModel struct {
 // ModelProvider is one entry of spec.llm.providers: an external,
 // OpenAI-compatible endpoint and the models of it the gateway offers.
 type ModelProvider struct {
-	Name           string          `json:"name"`
-	DisplayName    string          `json:"displayName,omitempty"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName,omitempty"`
+	// API is which API the endpoint speaks: openai (the default) or mistral.
+	API            string          `json:"api,omitempty"`
 	APIBase        string          `json:"apiBase"`
 	APIKeyProperty string          `json:"apiKeyProperty"`
 	Models         []ProviderModel `json:"models"`
@@ -140,6 +143,10 @@ type GatewayModel struct {
 	// Reason says why, for every state but declared.
 	Reason string `json:"reason,omitempty"`
 }
+
+// ProviderAPIs are the APIs a provider's endpoint may speak, as
+// spec.llm.providers[].api names them. Unset is the first: openai.
+var ProviderAPIs = []string{"", "openai", "mistral"}
 
 // ProviderCredential is the name of the credential a provider's token is
 // entered under.
@@ -298,6 +305,10 @@ func ValidateModelSettings(m ModelSettings) error {
 		at := fmt.Sprintf("spec.llm.providers[%d]", i)
 		once("provider name", p.Name, at+".name")
 		line(at+".displayName", p.DisplayName, false)
+		if !slices.Contains(ProviderAPIs, p.API) {
+			problems = append(problems, fmt.Sprintf(
+				"%s.api must be one of %s", at, strings.Join(ProviderAPIs[1:], ", ")))
+		}
 		line(at+".apiBase", p.APIBase, true)
 		if err := catalogue.CheckAddress(p.APIBase); err != nil {
 			problems = append(problems, at+".apiBase is refused: "+AddressRefusal(err))
@@ -474,6 +485,9 @@ func renderProviders(providers []ModelProvider) []string {
 		out = append(out, "      - name: "+textScalar(p.Name))
 		if p.DisplayName != "" {
 			out = append(out, "        displayName: "+textScalar(p.DisplayName))
+		}
+		if p.API != "" {
+			out = append(out, "        api: "+textScalar(p.API))
 		}
 		out = append(out, "        apiBase: "+textScalar(p.APIBase), "        apiKeyProperty: "+textScalar(p.APIKeyProperty))
 		if len(p.Models) == 0 {
