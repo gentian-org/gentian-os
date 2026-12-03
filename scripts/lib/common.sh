@@ -1488,8 +1488,11 @@ prompt_mail_mode() {
     # Git, while the username and password are a credential and belong in
     # OpenBao. Asking for all three together would put a password in a file the
     # operator is about to commit.
+    #
+    # --lite does not ask: it starts without mail. Invitations are then shown
+    # as links to whoever invites, and a relay is set on the claim later.
     if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}" && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" && "${GENTIAN_LITE:-}" != "1" ]]; then
             echo ""
             if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
                 info "  Where mail is submitted — the mail server's hostname, e.g. smtp.example.com."
@@ -1535,7 +1538,7 @@ prompt_mail_mode() {
         if [[ -n "${EXTERNAL_SMTP_HOST:-}" ]]; then
             export EXTERNAL_SMTP_HOST
         else
-            _decided "mail.host: unset — nothing sends mail until it is set on the claim."
+            _decided "mail.host: unset — no mail until a relay is set on the claim. Invitations are shown as links to whoever invites."
         fi
     fi
     return 0
@@ -1746,7 +1749,7 @@ apply_first_run_presets() {
     _preset MAIL_SERVICE_MODE relay
     _preset TENANCY_MODE single
     _preset LLM_SUPPORT false
-    info "--lite: one machine behind a tunnel, for one organization. Asked: the domain, the mail relay, Secrets at rest."
+    info "--lite: one machine behind a tunnel, for one organization, no mail to start with. Asked: the domain, Secrets at rest."
     return 0
 }
 

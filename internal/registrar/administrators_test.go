@@ -143,6 +143,7 @@ func theRoutesRefuse(t *testing.T, role string) {
 		{"requiring a second factor of a role holder", "require-totp", `{"person":"root1","mail":true}`},
 		{"removing a role holder's second factor", "remove-totp", `{"person":"root1"}`},
 		{"mailing a role holder a password link", "send-password-reset", `{"person":"root1"}`},
+		{"showing a role holder an invitation link", "show-invitation-link", `{"person":"root1"}`},
 		{"issuing an activation link for a role holder's account", activate,
 			`{"recoveryEmail":"eve@example.com"}`},
 	} {
@@ -244,7 +245,7 @@ func TestATenantThatSharesARealmManagesItsOwnPeopleAlone(t *testing.T) {
 	if status, body := h.do(t, http.MethodGet, "/v1/tenants/solo/people/root1", tina, ""); status != http.StatusNotFound {
 		t.Errorf("another tenant's person in the same realm: %d %v, want 404", status, body)
 	}
-	for _, act := range []string{"update-person", "remove-person", "remove-totp", "send-password-reset"} {
+	for _, act := range []string{"update-person", "remove-person", "remove-totp", "send-password-reset", "show-invitation-link"} {
 		status, body := h.do(t, http.MethodPost, "/v1/tenants/solo/actions/"+act, tina, `{"person":"root1","enabled":false}`)
 		if status != http.StatusBadRequest && status != http.StatusNotFound {
 			t.Errorf("%s on another tenant's person: %d %v, want it refused as not this tenant's", act, status, body)

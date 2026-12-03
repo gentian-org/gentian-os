@@ -224,24 +224,7 @@ make install-tools
 8. Choose **Generate token** and copy the token into your password manager.
    GitHub shows it once.
 
-## 11. Create a mail account for the platform
-
-The platform sends its mail (invitations, password resets) through this
-account. Use a new Gmail account that is used for nothing else.
-
-1. Create a Google account at
-   [accounts.google.com/signup](https://accounts.google.com/signup). Note
-   its address, for example `my-gentian@gmail.com`.
-2. Signed in to that account, open
-   [myaccount.google.com/security](https://myaccount.google.com/security)
-   and turn on **2-Step Verification**.
-3. Open
-   [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
-4. Enter the name `gentian` and choose **Create**.
-5. Copy the 16 letters Google shows into your password manager, without the
-   spaces. Google shows them once. This is the app password.
-
-## 12. Write `install.env`
+## 11. Write `install.env`
 
 ```bash
 cd ~/gentian-os
@@ -257,7 +240,7 @@ GENTIAN_DEPLOYMENTS_REPO=https://github.com/<your GitHub user name>/gentian-depl
 GENTIAN_DEPLOYMENTS_CLUSTER_ID=mac-mini
 ```
 
-## 13. Install
+## 12. Install
 
 Think of a master password of at least 16 characters and store it in your
 password manager. Then:
@@ -271,7 +254,6 @@ Answer the questions like this:
 | Question | Answer |
 |---|---|
 | Kernel domain | your domain, for example `example.com` |
-| `mail.host` | `smtp.gmail.com` |
 | `controlPlane.secretsAtRest` | `cluster` |
 | `deployments-repository` | your GitHub user name, and the GitHub token as the password |
 | `master-password` | your master password |
@@ -281,21 +263,19 @@ Answer the questions like this:
 The install takes a while. It is ready for you when it prints
 `Almost There: 1 step left`.
 
-## 14. Finish the install
+## 13. Finish the install
 
 1. The installer printed the path of the recovery kit. Copy that file to a
    safe place that is not this Mac.
 2. The installer printed an activation link. Open it, set a password, and add
    the account to your authenticator app.
 3. Sign in at `https://platform.<your domain>/` as `admin@<your domain>`.
-4. Open the **Credentials** tab.
-5. At **SMTP Relay Credentials**, enter the Gmail address as the user name
-   and the app password as the password, and save.
-6. Go back to the Terminal and wait. The installer prints `Install Complete`,
+4. Open the **Credentials** tab. Fill in nothing.
+5. Go back to the Terminal and wait. The installer prints `Install Complete`,
    sets up the tenant for your team, and prints a second activation link, for
    `user-admin@<your domain>`.
-7. Open the second link and set a password.
-8. Sign in at `https://desktop.<your domain>/` as `user-admin@<your domain>`.
+6. Open the second link and set a password.
+7. Sign in at `https://desktop.<your domain>/` as `user-admin@<your domain>`.
 
 You now have two accounts:
 
@@ -304,7 +284,7 @@ You now have two accounts:
 | `admin@<your domain>` | `https://platform.<your domain>/` | the platform |
 | `user-admin@<your domain>` | `https://desktop.<your domain>/` | your team and its apps |
 
-## 15. Install an app
+## 14. Install an app
 
 1. Install the command-line tool and sign in:
 

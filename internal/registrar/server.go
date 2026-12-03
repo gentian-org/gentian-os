@@ -81,6 +81,7 @@ type Identity interface {
 	RemoveTOTP(ctx context.Context, r identity.Realm, id string) error
 	FindUser(ctx context.Context, r identity.Realm, username string) (identity.Person, error)
 	ActivateAccount(ctx context.Context, r identity.Realm, id, email string, requireMFA bool, clientID, redirectURI string) (identity.Activation, error)
+	ShowInvitationLink(ctx context.Context, r identity.Realm, id string, requireMFA bool, clientID, redirectURI string) (identity.Activation, error)
 	UserCount(ctx context.Context, r identity.Realm) (int, error)
 	VouchingLinked(ctx context.Context, r identity.Realm, id, profile string) (bool, error)
 	VouchingPeople(ctx context.Context, r identity.Realm, profile string) ([]string, error)
@@ -388,6 +389,7 @@ func (s *Server) routes() {
 
 	s.action("POST /v1/tenants/{t}/actions/invite-person", "can_manage_users", tenantObject, s.invitePerson)
 	s.action("POST /v1/tenants/{t}/actions/send-password-reset", "can_manage_users", tenantObject, s.sendPasswordReset)
+	s.action("POST /v1/tenants/{t}/actions/show-invitation-link", "can_manage_users", tenantObject, s.showInvitationLink)
 
 	// What a person holds in the tenant: their positions, and the roles
 	// beside (assignments.go). Read and changed by whoever manages the

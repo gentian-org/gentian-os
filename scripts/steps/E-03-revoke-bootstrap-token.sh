@@ -475,11 +475,12 @@ _wait_for_sign_in() {
         -o jsonpath='{.items[0].spec.mail.serviceMode}' 2>/dev/null || true)"
     case "${mail_mode}" in
         relay|external)
-            warn "     Then fill in the SMTP relay there, before anything else. This"
-            warn "     cluster's mail.serviceMode is '${mail_mode}', so nothing sends"
-            warn "     until the relay is set — and any"
-            warn "     tenant app that asks for SMTP will not install at all: its"
-            warn "     credentials never reach OpenBao, so its secret never syncs."
+            # Optional. Apps that ask for SMTP install without it and send
+            # nothing; invitations are shown as links to whoever invites.
+            info "     Mail is optional. Without the SMTP relay nothing is mailed:"
+            info "     invitations are shown as links to whoever invites, and apps"
+            info "     that ask for SMTP install and send nothing. To send mail, set"
+            info "     mail.host on the claim and fill in the SMTP relay there."
             ;;
         internal)
             info "     Nothing has to be filled in there for the install to finish:"
@@ -488,8 +489,8 @@ _wait_for_sign_in() {
             ;;
         *)
             warn "     The claim's mail.serviceMode could not be read. If this cluster"
-            warn "     sends through a relay or an external mail server, fill in the SMTP relay there: until it is set"
-            warn "     no realm can send and tenant apps that ask for SMTP will not install."
+            warn "     sends through a relay or an external mail server, fill in the SMTP"
+            warn "     relay there: until it is set, nothing is mailed."
             ;;
     esac
     echo ""
