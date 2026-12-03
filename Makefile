@@ -196,6 +196,7 @@ lint-shell: validate-steps lint-result-with-error lint-step-contracts lint-resol
 ## openssl fallback reads its passphrase from a terminal.
 verify-recovery-kit:
 	@bash scripts/tools/verify-recovery-kit.sh
+	@bash scripts/tests/test-backup-key-change.sh
 
 ## E-03 must tell the bootstrap credential apart from the cluster-admin session
 ## every run carries after handover. Stubs the bao CLI; needs no cluster.

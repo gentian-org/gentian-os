@@ -157,7 +157,9 @@ case "$1" in
 esac
 EOF
 chmod +x "${W}/bin/rclone"
-age-keygen -o "${W}/identity.txt" 2>/dev/null
+# A hybrid key, as a cluster's backup key is, where this machine's age makes
+# one (1.3 and newer); an X25519 key otherwise.
+age-keygen -pq -o "${W}/identity.txt" 2>/dev/null || age-keygen -o "${W}/identity.txt" 2>/dev/null
 RECIPIENT="$(age-keygen -y "${W}/identity.txt")"
 
 run_job() {

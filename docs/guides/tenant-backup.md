@@ -49,7 +49,7 @@ not you — forward it.)*
 > [age](https://age-encryption.org):
 >
 > ```bash
-> age-keygen -o backup-identity.txt
+> age-keygen -pq -o backup-identity.txt
 > chmod 600 backup-identity.txt
 > age-keygen -y backup-identity.txt        # the public key, safe to share
 > ```
@@ -265,9 +265,15 @@ you restore one. Lose the private key and those bundles are gone.
 Make the key pair yourself, on your own machine:
 
 ```bash
-age-keygen -o backup-identity.txt
+age-keygen -pq -o backup-identity.txt
 age-keygen -y backup-identity.txt        # the public key — paste this one
 ```
+
+`-pq` makes a hybrid key, ML-KEM-768 with X25519, which age 1.3 and newer
+make and open. Its public key is one line of 1,959 characters and starts
+`age1pq1`; an X25519 key, made without `-pq`, is 62 characters and is accepted
+as well. The keys of one list are all of one form: age does not encrypt to
+both at once.
 
 Made this way, the private key never reaches the platform at all. No server
 makes a key for you: a key made on a server is only as private as the server

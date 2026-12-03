@@ -127,7 +127,8 @@ _kit_from_json() {
 # this without the kit already in hand.
 #
 # Paper is a real answer for a key of this shape, not a curiosity. An age
-# identity is 74 characters of bech32: small enough for a QR at the highest
+# identity is 77 characters of bech32 (74 for an X25519 key of an older
+# cluster): small enough for a QR at the highest
 # error correction, and bech32 carries a checksum, so a character misread off
 # paper is detected rather than silently wrong. That is the property that makes
 # transcription survivable.
@@ -150,7 +151,9 @@ _kit_print_backup_key() {
     echo "    Cluster : ${cluster}"
     echo "    Created : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo
-    echo "    Public key (safe to share):"
+    # A hybrid public key is 1,959 characters: one unbroken line, so that it
+    # is copied whole.
+    echo "    Public key (safe to share; one line, ${#recipient} characters):"
     echo "      ${recipient}"
     echo
     echo "    IDENTITY — opens every backup. Treat it as the backup itself:"
@@ -279,6 +282,11 @@ _kit_backup_identity() {
     local existing
     existing="$(_kit_recipient)"
 
+    if [[ -n "${existing}" && "${GENTIAN_NEW_BACKUP_KEY:-0}" == "1" ]]; then
+        _kit_change_backup_key "${existing}"
+        return
+    fi
+
     if [[ -n "${existing}" ]]; then
         if [[ -n "${BACKUP_AGE_IDENTITY:-}" ]]; then
             return 0
@@ -324,20 +332,41 @@ _kit_backup_identity() {
         error "  encrypts to it. Writing a kit now would record a successful export"
         error "  and leave the nightly backup failing with \"no age recipients"
         error "  configured\"."
-        error "    Debian/Ubuntu   sudo apt install age"
+        error "  Version 1.3 or newer:"
         error "    macOS           brew install age"
-        error "    Alpine          apk add age"
+        error "    elsewhere       https://github.com/FiloSottile/age/releases"
         error "  Then run this again."
         return 1
     fi
 
+    _kit_make_backup_key
+}
+
+# _kit_make_backup_key [identities to keep] — make the cluster's backup key
+# and put it in force: the public half in OpenBao, the private half in
+# BACKUP_AGE_IDENTITY for the kit being written, ahead of the identities given,
+# and in escrow with them where the cluster escrows.
+_kit_make_backup_key() {
+    local keep="${1:-}"
     # A directory, not mktemp's file: age-keygen -o refuses to write over a
     # path that already exists, and mktemp creates the file it names.
     local dir tmp recipient
     dir="$(mktemp -d)"
     chmod 700 "${dir}"
     tmp="${dir}/identity.txt"
-    if ! age-keygen -o "${tmp}" >/dev/null 2>&1; then
+    # A hybrid key, ML-KEM-768 with X25519: a bundle outlives the cluster that
+    # wrote it, and the key it is encrypted to has to hold for as long. Refused
+    # where age cannot make one, for the reason above: an X25519 key made in
+    # its place would be the cluster's key from then on.
+    if ! gentian_age_makes_hybrid_keys; then
+        error "  This machine's age cannot make a hybrid key (age 1.3 or newer does),"
+        error "  and this cluster has no backup key."
+        error "    https://github.com/FiloSottile/age/releases"
+        error "  Then run this again."
+        rm -rf "${dir}"
+        return 1
+    fi
+    if ! age-keygen -pq -o "${tmp}" >/dev/null 2>&1; then
         warn "  Could not generate a backup key pair."
         rm -rf "${dir}"
         return 0
@@ -358,7 +387,13 @@ _kit_backup_identity() {
         return 0
     fi
 
+    # The new key first: it is the one the sheet below prints, and the one a
+    # reader of the kit meets. The keys it replaces follow, each still the only
+    # thing that opens the bundles written to it.
     BACKUP_AGE_IDENTITY="$(cat "${tmp}")"
+    if [[ -n "${keep}" ]]; then
+        BACKUP_AGE_IDENTITY+=$'\n'"${keep}"
+    fi
 
     # The private half, only when the cluster definition asks for it. Written
     # after the recipient rather than before: a cluster whose escrow write fails
@@ -397,6 +432,50 @@ _kit_backup_identity() {
     warn "  Add this to clusters/<cluster>/kernel/values.yaml in gentian-deployments:"
     warn "    backupRecipients:"
     warn "      - ${recipient}"
+}
+
+# _kit_change_backup_key <recipient in force> — replace the cluster's backup key
+# by a new one (./install.sh --new-backup-key).
+#
+# The one case in which a second pair is made, and only with the first in
+# hand: the kit written by this run carries both identities, so every bundle
+# written to the old key opens with it for as long as retention keeps one. A
+# run that cannot supply the old identity changes nothing.
+_kit_change_backup_key() {
+    local existing="$1" old="${BACKUP_AGE_IDENTITY:-}"
+    if [[ -z "${old}" ]] && _kit_escrow_enabled; then
+        old="$(_kit_escrowed_identity)"
+    fi
+    if [[ -z "${old}" ]]; then
+        error "  No new backup key: the identity of the key in force is not available here."
+        error "  The new kit has to carry it, or the bundles written to it are lost."
+        error "    export BACKUP_AGE_IDENTITY=\"\$(...from the existing kit...)\""
+        return 1
+    fi
+    # The identity in hand is the one of the key in force, said by age itself.
+    local dir held
+    dir="$(mktemp -d)"
+    chmod 700 "${dir}"
+    printf '%s\n' "${old}" > "${dir}/old.txt"
+    held="$(age-keygen -y "${dir}/old.txt" 2>/dev/null || true)"
+    rm -rf "${dir}"
+    local r missing=""
+    for r in ${existing//,/ }; do
+        grep -qxF "${r}" <<<"${held}" || missing="${r}"
+    done
+    if [[ -n "${missing}" ]]; then
+        error "  No new backup key: the identity supplied does not belong to the key in force"
+        error "  (${missing:0:16}...). The new kit would not open this cluster's bundles."
+        return 1
+    fi
+    info "  Replacing the backup key ${existing:0:16}... The new kit carries its identity too."
+    _kit_make_backup_key "${old}" || return 1
+    if [[ "$(_kit_recipient)" == "${existing}" ]]; then
+        error "  The backup key was not replaced; see the lines above."
+        return 1
+    fi
+    warn "  Bundles written until now open with the old identity, the ones from now on"
+    warn "  with the new one. Keep this kit; an earlier kit opens only the old ones."
 }
 
 # _kit_gather — fill the exportable variables from whatever source has them.
