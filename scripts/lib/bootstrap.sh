@@ -2500,11 +2500,10 @@ _claim_record_enterprise_services() {
     return 0
 }
 
-# _claim_record_extra_services <claim file> -- writes whether the cluster
-# has the extra services into a claim that has a catalog section: what the
-# run said (--extra-services, --no-extra-services), or, for a run that said
-# nothing and a claim that records nothing, that a cluster which has them
-# from an earlier installer keeps them. Otherwise the claim stays as it is.
+# _claim_record_extra_services <claim file> -- writes what the run said
+# about the extra services (--extra-services, --no-extra-services) into a
+# claim that has a catalog section. A run that said nothing leaves the claim
+# as it is: a claim that records nothing has them.
 _claim_record_extra_services() {
     local claim="$1" tmp lines want="" said="${GENTIAN_NO_EXTRA_SERVICES:-}"
     # --no-usage-statistics says no extra services as well.
@@ -2512,11 +2511,7 @@ _claim_record_extra_services() {
     case "${said}" in
         1) want=false ;;
         0) want=true ;;
-        *)
-            grep -qE '^    extraServices: *(true|false) *(#.*)?$' "${claim}" && return 0
-            [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]] || return 0
-            want=true
-            ;;
+        *) return 0 ;;
     esac
     grep -qE "^    extraServices: *${want} *(#.*)?\$" "${claim}" && return 0
     grep -qE '^  catalogue: *$' "${claim}" || return 0

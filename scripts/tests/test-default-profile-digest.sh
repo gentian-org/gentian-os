@@ -606,17 +606,17 @@ else
     bad "and a later run with it takes a placed enterprise service away again" "${out}"
 fi
 
-# A cluster an earlier installer gave them, when they came unasked: a run
-# that says nothing keeps them, and the claim is given the record.
+# A cluster that has them: a run that says nothing keeps them, and a claim
+# that records nothing is left as it is.
 new_world; publish operations-console-ee 1.0.0
 scaffold >/dev/null
 printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
 out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
 run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
-if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]] && [[ "$(grep -c '^    extraServices: true$' "$(CLAIM_OF)")" == "1" ]]; then
-    ok "a cluster that has them from an earlier installer keeps them, and its claim records extraServices: true"
+if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]] && [[ "$(cat "$(CLAIM_OF)")" == $'spec:\n  catalogue:\n    sources: []' ]]; then
+    ok "a run that says nothing keeps them, and a claim that records nothing is not written"
 else
-    bad "a cluster that has them from an earlier installer keeps them, and its claim records extraServices: true" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
+    bad "a run that says nothing keeps them, and a claim that records nothing is not written" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
 fi
 
 new_world; publish operations-console-ee 1.0.0

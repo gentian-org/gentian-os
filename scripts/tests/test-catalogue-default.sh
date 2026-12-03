@@ -106,8 +106,9 @@ if command -v yq >/dev/null 2>&1; then
 fi
 
 # An existing claim is somebody's: installing from another ref changes nothing.
+# Its monitoring section is its own, so the store's chart is not added to it.
 CLAIM="${SANDBOX}/cluster.yaml"
-printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  catalogue:\n    sources:\n      - name: gentian\n        url: %s\n' "${RELEASED}" > "${CLAIM}"
+printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  monitoring:\n    enabled: false\n  catalogue:\n    sources:\n      - name: gentian\n        url: %s\n' "${RELEASED}" > "${CLAIM}"
 before="$(cat "${CLAIM}")"
 run GENTIAN_OS_BRANCH=develop -- "ensure_claim_catalogue_section '${CLAIM}'" >/dev/null
 is "a claim that names a catalogue is not rewritten" "$(cat "${CLAIM}")" "${before}"
