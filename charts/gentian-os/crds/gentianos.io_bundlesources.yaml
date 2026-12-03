@@ -117,8 +117,8 @@ spec:
                   the tenant's own key: the key is the tenant's declaration, never the
                   starter's. A tenant's own store only.
                 items:
-                  maxLength: 128
-                  pattern: ^age1[02-9ac-hj-np-z]{58}$
+                  maxLength: 1959
+                  pattern: ^age1(pq1[02-9ac-hj-np-z]{976}[02-9ac-hj-np-z]{976}|[02-9ac-hj-np-z]{58})$
                   type: string
                 maxItems: 8
                 type: array

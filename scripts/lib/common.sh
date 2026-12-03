@@ -2201,6 +2201,14 @@ check_secrets_at_rest() {
     return ${rc}
 }
 
+# gentian_age_makes_hybrid_keys — this machine's age-keygen makes a hybrid key
+# (ML-KEM-768 with X25519), which is what age 1.3 added and what the same
+# version's age opens. Read from the tool's own usage, not from a version
+# string, which a distribution's build may not carry; no key is made to ask.
+gentian_age_makes_hybrid_keys() {
+    age-keygen --help 2>&1 | grep -q -- '-pq'
+}
+
 check_prereqs() {
     banner "Pre-flight checks"
 
@@ -2230,6 +2238,16 @@ check_prereqs() {
             success "$cmd found"
         fi
     done
+    # age that makes and opens hybrid keys: the cluster's backup key is one,
+    # and so is everything encrypted to it.
+    if [[ ${missing_age} -eq 0 ]] && ! gentian_age_makes_hybrid_keys; then
+        error "age $(age --version 2>/dev/null || echo '?') is too old: 1.3 or newer is required."
+        error "  The cluster's backup key is a hybrid key (ML-KEM-768 with X25519),"
+        error "  which older versions neither make nor open. Distribution packages"
+        error "  are often older; the releases are at"
+        error "    https://github.com/FiloSottile/age/releases"
+        missing=$((missing + 1))
+    fi
     # Named once for the pair: "age not found" reads like a missing convenience.
     if [[ ${missing_age} -eq 1 ]]; then
         error ""
@@ -2237,10 +2255,9 @@ check_prereqs() {
         error "  They generate this cluster's backup key, which every scheduled"
         error "  export encrypts to. Without one, the install would finish and"
         error "  every nightly backup would fail with \"no age recipients configured\"."
-        error "    Debian/Ubuntu   sudo apt install age"
+        error "  Version 1.3 or newer:"
         error "    macOS           brew install age"
-        error "    Alpine          apk add age"
-        error "    or              https://age-encryption.org"
+        error "    elsewhere       https://github.com/FiloSottile/age/releases"
         error ""
     fi
 

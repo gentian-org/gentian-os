@@ -105,6 +105,9 @@ func (e Encryption) ageRecipients(passphrase string) ([]age.Recipient, error) {
 		if len(e.Recipients) == 0 {
 			return nil, errors.New("no age recipients configured")
 		}
+		if MixedRecipients(e.Recipients) {
+			return nil, ErrMixedRecipients
+		}
 		recipients, err := age.ParseRecipients(strings.NewReader(strings.Join(e.Recipients, "\n")))
 		if err != nil {
 			return nil, fmt.Errorf("the recipients do not parse: %w", err)
@@ -115,6 +118,25 @@ func (e Encryption) ageRecipients(passphrase string) ([]age.Recipient, error) {
 		return recipients, nil
 	}
 	return nil, fmt.Errorf("unknown encryption mode %q", e.Mode)
+}
+
+// HybridRecipientPrefix is what an age public key of ML-KEM-768 and X25519
+// starts with; an X25519 key starts with "age1" and goes on otherwise.
+const HybridRecipientPrefix = "age1pq1"
+
+// ErrMixedRecipients is a list that holds keys of both forms. age refuses it:
+// a file every X25519 key opens is no better protected than X25519.
+var ErrMixedRecipients = errors.New("the recipients mix hybrid keys (age1pq1…) and X25519 keys; age encrypts to one form at a time")
+
+// MixedRecipients says whether a list holds keys of both forms.
+func MixedRecipients(recipients []string) bool {
+	hybrid := 0
+	for _, r := range recipients {
+		if strings.HasPrefix(r, HybridRecipientPrefix) {
+			hybrid++
+		}
+	}
+	return hybrid > 0 && hybrid < len(recipients)
 }
 
 // AuthorizationArtefact is where an app's authorization store is in a

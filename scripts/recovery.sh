@@ -165,7 +165,7 @@ PY
     # until here for the same reason: flattening them first turns a three-line
     # file into one unsplittable blob.
     local key
-    key="$(printf '%s\n' "${out}" | grep -m1 -o 'AGE-SECRET-KEY-[0-9A-Za-z]*' || true)"
+    key="$(printf '%s\n' "${out}" | grep -m1 -o -E 'AGE-SECRET-KEY-(PQ-)?[0-9A-Za-z]+' || true)"
     if [[ -z "${key}" ]]; then
         error "No age identity in that QR code."
         error "  It decoded to: $(printf '%s' "${out}" | head -c 40 | tr '\n' ' ')..."

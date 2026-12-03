@@ -170,7 +170,8 @@ object storage.
 
 - A fresh Kubernetes cluster you are admin on.
 - `kubectl helm jq yq openssl curl crossplane python3 git age age-keygen` on
-  your `PATH`, and the kit's passphrase.
+  your `PATH`, and the kit's passphrase. age is 1.3 or newer: the cluster's
+  backup key is a hybrid key, which older versions do not open.
 - The same `gentian-deployments` repository and cluster id as the original —
   the rebuild reproduces *that* cluster, not a new one.
 - A cluster that kept the repository inside itself (`in-cluster`) lost it

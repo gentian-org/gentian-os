@@ -206,9 +206,12 @@ On Ubuntu:
 
 ```bash
 sudo apt update
-sudo apt install -y git gpg jq curl openssl python3 make age qrencode
+sudo apt install -y git gpg jq curl openssl python3 make qrencode
 sudo snap install helm --classic
 ARCH="$(dpkg --print-architecture)"    # amd64 or arm64
+# age 1.3 or newer; the distribution's package is older.
+curl -fsSL "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-${ARCH}.tar.gz" \
+    | sudo tar -xz -C /usr/local/bin --strip-components=1 age/age age/age-keygen
 sudo curl -fsSL -o /usr/local/bin/yq \
     "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH}"
 sudo chmod +x /usr/local/bin/yq

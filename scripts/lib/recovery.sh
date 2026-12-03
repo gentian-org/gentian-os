@@ -127,7 +127,8 @@ _kit_from_json() {
 # this without the kit already in hand.
 #
 # Paper is a real answer for a key of this shape, not a curiosity. An age
-# identity is 74 characters of bech32: small enough for a QR at the highest
+# identity is 77 characters of bech32 (74 for an X25519 key of an older
+# cluster): small enough for a QR at the highest
 # error correction, and bech32 carries a checksum, so a character misread off
 # paper is detected rather than silently wrong. That is the property that makes
 # transcription survivable.
@@ -150,7 +151,9 @@ _kit_print_backup_key() {
     echo "    Cluster : ${cluster}"
     echo "    Created : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo
-    echo "    Public key (safe to share):"
+    # A hybrid public key is 1,959 characters: one unbroken line, so that it
+    # is copied whole.
+    echo "    Public key (safe to share; one line, ${#recipient} characters):"
     echo "      ${recipient}"
     echo
     echo "    IDENTITY — opens every backup. Treat it as the backup itself:"
@@ -324,9 +327,9 @@ _kit_backup_identity() {
         error "  encrypts to it. Writing a kit now would record a successful export"
         error "  and leave the nightly backup failing with \"no age recipients"
         error "  configured\"."
-        error "    Debian/Ubuntu   sudo apt install age"
+        error "  Version 1.3 or newer:"
         error "    macOS           brew install age"
-        error "    Alpine          apk add age"
+        error "    elsewhere       https://github.com/FiloSottile/age/releases"
         error "  Then run this again."
         return 1
     fi
@@ -337,7 +340,19 @@ _kit_backup_identity() {
     dir="$(mktemp -d)"
     chmod 700 "${dir}"
     tmp="${dir}/identity.txt"
-    if ! age-keygen -o "${tmp}" >/dev/null 2>&1; then
+    # A hybrid key, ML-KEM-768 with X25519: a bundle outlives the cluster that
+    # wrote it, and the key it is encrypted to has to hold for as long. Refused
+    # where age cannot make one, for the reason above: an X25519 key made in
+    # its place would be the cluster's key from then on.
+    if ! gentian_age_makes_hybrid_keys; then
+        error "  This machine's age cannot make a hybrid key (age 1.3 or newer does),"
+        error "  and this cluster has no backup key."
+        error "    https://github.com/FiloSottile/age/releases"
+        error "  Then run this again."
+        rm -rf "${dir}"
+        return 1
+    fi
+    if ! age-keygen -pq -o "${tmp}" >/dev/null 2>&1; then
         warn "  Could not generate a backup key pair."
         rm -rf "${dir}"
         return 0

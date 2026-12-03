@@ -1301,12 +1301,16 @@ the release's own checksum list. On any other machine install `bao` first.
   this cluster's definition to `gentian-deployments`, and every commit to
   that repository is signed — Argo CD refuses unsigned ones. The keys are
   generated for you, in `~/.gentian/gnupg`, never in your own keyring.
-- [`age`](https://age-encryption.org) ships both binaries — `sudo apt install
-  age`, `brew install age`, `apk add age`. It encrypts the recovery kit, and it
-  **generates this cluster's backup key** — the age key pair every scheduled
-  export encrypts to. Nothing else can make one; without it the install would
-  finish and every nightly backup would fail with `no age recipients
-  configured`, for as long as nobody looked.
+- [`age`](https://age-encryption.org) ships both binaries, and has to be
+  **1.3 or newer** — `brew install age`, or the
+  [release](https://github.com/FiloSottile/age/releases) for your machine
+  where the distribution's package is older, as Ubuntu's and Debian's are. It
+  encrypts the recovery kit, and it **generates this cluster's backup key** —
+  the age key pair every scheduled export encrypts to, a hybrid key of
+  ML-KEM-768 and X25519 that older versions neither make nor open. Nothing
+  else can make one; without it the install would finish and every nightly
+  backup would fail with `no age recipients configured`, for as long as nobody
+  looked.
 **Optional:** [`qrencode`](https://fukuchi.org/works/qrencode/) — `sudo apt
 install qrencode`, `brew install qrencode`, `apk add qrencode`. The recovery
 kit prints the backup key as text either way; with `qrencode` it also prints
