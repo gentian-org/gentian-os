@@ -35,12 +35,13 @@ them, paste them into the Terminal and press Enter.
 
 ```bash
 brew install --cask multipass
-brew install ubuntu/microk8s/microk8s
 CPU=$(( $(sysctl -n hw.ncpu) - 2 ))
 MEM=$(( $(sysctl -n hw.memsize) / 1073741824 - 4 ))
-microk8s install --channel=1.35/stable --cpu=$CPU --mem=$MEM --disk=120
-microk8s status --wait-ready
-microk8s enable dns rbac hostpath-storage
+multipass launch 24.04 --name microk8s-vm --cpus $CPU --memory ${MEM}G --disk 120G
+multipass exec microk8s-vm -- sudo snap install microk8s --classic --channel=1.35/stable
+multipass exec microk8s-vm -- sudo usermod -a -G microk8s ubuntu
+multipass exec microk8s-vm -- sudo microk8s status --wait-ready
+multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
 ```
 
 ## 4. Set up the virtual machine
@@ -87,7 +88,7 @@ microk8s enable dns rbac hostpath-storage
 ```bash
 brew install kubectl helm jq yq git gnupg python age qrencode
 mkdir -p ~/.kube && chmod 0700 ~/.kube
-microk8s config > ~/.kube/config
+multipass exec microk8s-vm -- sudo microk8s config > ~/.kube/config
 chmod 600 ~/.kube/config
 kubectl get nodes
 ```
@@ -115,20 +116,29 @@ make install-tools
 
 ## 8. Create the tunnel
 
-1. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels**.
+1. In the Cloudflare dashboard, open **Networks → Tunnels**.
 2. Choose **Create a tunnel**, then **Cloudflared**.
 3. Name it `mac-mini` and save.
-4. The next page shows install commands. Run none of them. Copy the long
-   string that starts with `eyJ`: it is the tunnel token.
-5. Leave the page that asks for hostnames or routes empty and finish.
-6. On the Mac, run this with your tunnel token between the quotes:
+4. On the next page, choose **macOS** as the operating system. The page
+   shows install commands. Run none of them.
+5. In the Terminal, run this. It waits for you to paste:
+
+   ```bash
+   read "COPIED?Paste the command here, then press Enter: "
+   ```
+
+6. In the browser, under **Or, run tunnel (manual)**, choose the copy button
+   next to the command. The command ends with the tunnel token.
+7. In the Terminal, paste the command and press Enter. It does not run.
+8. Run this. It stores the token from the pasted command:
 
    ```bash
    kubectl create secret generic cf-tunnel -n default \
-       --from-literal=token='<the tunnel token>'
+       --from-literal=token="${COPIED##* }"
+   unset COPIED
    ```
 
-7. Paste this block and press Enter:
+9. Paste this block and press Enter:
 
    ```bash
    kubectl apply -f - <<'EOF'
@@ -169,33 +179,33 @@ make install-tools
    EOF
    ```
 
-8. Wait a minute, then check:
+10. Wait a minute, then check:
 
-   ```bash
-   kubectl get pods -n default -l app=cloudflared
-   ```
+    ```bash
+    kubectl get pods -n default -l app=cloudflared
+    ```
 
-   Both pods show `Running`, and the tunnel in the dashboard shows
-   **Healthy**.
+    Both pods show `Running`.
+11. Back in the browser, the page shows the connection. Choose **Continue**.
+    If a page asks for hostnames or routes, leave it empty and finish. The
+    tunnel shows **Healthy**.
 
 ## 9. Create the Cloudflare API token
 
-1. In the Cloudflare dashboard, open your profile (top right) → **My Profile
-   → API Tokens**.
-2. Choose **Create Token**, then **Create Custom Token**.
-3. Name it `gentian-mac-mini`.
-4. Under **Permissions**, add these three rows:
-
-   | | | |
-   |---|---|---|
-   | Account | Cloudflare One Connector: cloudflared | Edit |
-   | Zone | Zone | Read |
-   | Zone | DNS | Edit |
-
-5. Under **Account Resources**, include your account.
-6. Under **Zone Resources**, include **Specific zone** and your domain.
-7. Choose **Continue to summary**, then **Create Token**.
-8. Copy the token into your password manager. Cloudflare shows it once.
+1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
+   Account API tokens**.
+2. Choose **Create Token**, then **Start From Scratch**.
+3. Enter the token name `gentian-mac-mini`.
+4. Under **Permission policies**, in the first dropdown choose **Specified
+   Domains**, and in the second your domain.
+5. Open **DNS & Zones**. At **DNS** tick **Edit**. At **Zone** tick **Read**.
+6. Below the list, choose **Add policy**.
+7. In the new policy, leave the dropdown at **Entire Account**.
+8. In its search field, type `cloudflared`. At **Cloudflare One Connector:
+   cloudflared** tick **Edit**.
+9. Leave **Token expiration** at **No expiration**.
+10. Choose **Review token** and create the token.
+11. Copy the token into your password manager. Cloudflare shows it once.
 
 ## 10. Create the deployments repository
 

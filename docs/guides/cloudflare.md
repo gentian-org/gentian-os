@@ -61,8 +61,7 @@ name the platform publishes, a few minutes after the name appears.
 
 ## 2. Create the tunnel
 
-1. In the Cloudflare dashboard, open **Zero Trust**, then **Networks →
-   Tunnels**, and choose **Create a tunnel**.
+1. In the Cloudflare dashboard, open **Networks → Tunnels**, and choose **Create a tunnel**.
 2. Choose **Cloudflared** as the connector type and give the tunnel a name,
    for example the cluster's name.
 3. The next page shows commands to install the connector. You do not run any
@@ -138,23 +137,22 @@ it yet: the platform adds the routes during the install.
 
 ## 4. Create the API token
 
-1. In the Cloudflare dashboard, open your profile (top right) → **My Profile →
-   API Tokens**, choose **Create Token**, then **Create Custom Token**.
+1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
+   Account API tokens**, choose **Create Token**, then **Start From Scratch**.
 2. Name it, for example `gentian-<cluster name>`.
-3. Under **Permissions**, add these three rows:
+3. Under **Permission policies**, give the token two policies. **Add policy**
+   below the list adds the second one.
 
-   | | | |
-   |---|---|---|
-   | Account | Cloudflare One Connector: cloudflared | Edit |
-   | Zone | Zone | Read |
-   | Zone | DNS | Edit |
+   | Policy for | Group | Permission | |
+   |---|---|---|---|
+   | **Specified Domains**, your domain | DNS & Zones | DNS | Edit |
+   | **Specified Domains**, your domain | DNS & Zones | Zone | Read |
+   | **Entire Account** | Cloudflare One / Zero Trust | Cloudflare One Connector: cloudflared | Edit |
 
-   Older accounts show **Argo Tunnel** instead of **Cloudflare One Connector:
-   cloudflared**; it is the same permission.
-4. Under **Account Resources**, include your account. Under **Zone
-   Resources**, include **Specific zone** and your domain.
-5. Choose **Continue to summary**, then **Create Token**, and copy the token.
-   Cloudflare shows it once; keep it in a password manager.
+   A policy for a domain does not offer the third permission; it belongs to
+   the account.
+4. Choose **Review token**, create the token and copy it. Cloudflare shows it
+   once; keep it in a password manager.
 
 The installer checks every permission when you enter the token. It asks for
 it twice, once as the DNS provider credential and once as the Cloudflare

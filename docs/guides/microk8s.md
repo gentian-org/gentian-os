@@ -151,13 +151,14 @@ Install [Homebrew](https://brew.sh) if the Mac does not have it yet. Then:
 
 ```bash
 brew install --cask multipass
-brew install ubuntu/microk8s/microk8s
-microk8s install --channel=1.35/stable --cpu=8 --mem=24 --disk=150
-microk8s status --wait-ready
-microk8s enable dns rbac hostpath-storage
+multipass launch 24.04 --name microk8s-vm --cpus 8 --memory 24G --disk 150G
+multipass exec microk8s-vm -- sudo snap install microk8s --classic --channel=1.35/stable
+multipass exec microk8s-vm -- sudo usermod -a -G microk8s ubuntu
+multipass exec microk8s-vm -- sudo microk8s status --wait-ready
+multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
 ```
 
-`microk8s install` creates the virtual machine with 8 CPU cores, 24 GB of
+`multipass launch` creates the virtual machine with 8 CPU cores, 24 GB of
 memory and 150 GB of disk, which leaves the rest of the Mac for macOS.
 
 So the Mac stays on, open **System Settings → Energy** and turn on **Prevent
@@ -185,7 +186,7 @@ Run the commands of [§2.2](#22-let-the-node-run-enough-pods) and
 ```bash
 brew install kubectl
 mkdir -p ~/.kube && chmod 0700 ~/.kube
-microk8s config > ~/.kube/config
+multipass exec microk8s-vm -- sudo microk8s config > ~/.kube/config
 chmod 600 ~/.kube/config
 kubectl get nodes
 ```
