@@ -95,6 +95,9 @@ func (s *Server) stateRoutes() {
 	// a failed backup is the administrator's to act on and no other
 	// person's news. The cluster's auditors read every tenant's below.
 	s.guarded("GET /v1/tenants/{t}/alerts", "can_administer", tenantObject, s.relay("/alerts"))
+	// The silences that keep this tenant's alerts from being sent, read
+	// under the same relation.
+	s.guarded("GET /v1/tenants/{t}/silences", "can_administer", tenantObject, s.relay("/silences"))
 
 	if s.cfg.Cluster != "" {
 		// The cluster's own state, read under can_audit: every tenant's
@@ -109,6 +112,8 @@ func (s *Server) stateRoutes() {
 		// as Alertmanager holds them; {"monitoring":false} on a cluster
 		// that runs none.
 		s.guarded("GET /v1/clusters/{c}/alerts", "can_audit", clusterObject, s.relayCluster("/v1/alerts"))
+		// The silences in force, every tenant's among them.
+		s.guarded("GET /v1/clusters/{c}/silences", "can_audit", clusterObject, s.relayCluster("/v1/silences"))
 		// The cluster's objects of one add-on's type: the platform tenant's,
 		// where the director writes them under can_configure.
 		s.guarded("GET /v1/clusters/{c}/extensions/{group}/{resource}", "can_audit", clusterObject, s.clusterExtensionObjects)

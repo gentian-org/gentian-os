@@ -112,4 +112,8 @@ The alerts that fire are read from Alertmanager for the consoles: a tenant's
 by whoever administers the tenant (`GET /v1/tenants/{t}/alerts` at the
 usher), all of them by whoever may audit the cluster
 (`GET /v1/clusters/{c}/alerts`). An alert somebody silenced is not shown as
-firing, and a resolved one is gone.
+firing, and a resolved one is gone. The silences in force, active or
+pending, are read the same way and under the same relations
+(`GET /v1/tenants/{t}/silences`, the silences whose matcher is
+`tenant="<t>"`; `GET /v1/clusters/{c}/silences`, every one). They are set in
+Alertmanager; the platform reads them and keeps no copy.
