@@ -206,7 +206,7 @@ apply() {
 
     # The realm has to exist before anything configures its SMTP.
     install_portal_login
-    configure_keycloak_realm_smtp || warn "Keycloak realm SMTP configuration skipped."
+    configure_keycloak_realm_smtp || info "Keycloak realm SMTP not configured now; see the lines above."
     # A cluster with its own mail sends from inside or not at all: asked now,
     # where a refusal stops the install and not the first invitation.
     verify_own_mail_submission || return 1

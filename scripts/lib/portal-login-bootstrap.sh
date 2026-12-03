@@ -847,7 +847,7 @@ configure_keycloak_realm_smtp() {
     if ! wait_for_keycloak_http_service "${ns}" "${GENTIAN_KEYCLOAK_WAIT_SECS:-900}" >/dev/null; then
         warn "Keycloak is not serving in ${ns} yet — realm SMTP not configured."
         warn "  Nothing is wrong with the SMTP settings; there is no realm to put"
-        warn "  them in. Re-run once Keycloak is up: ./install.sh --only D-06"
+        warn "  them in. Re-run once Keycloak is up: ./install.sh --only D-03"
         return 1
     fi
 
@@ -857,8 +857,13 @@ configure_keycloak_realm_smtp() {
     fi
 
     if ! _apply_keycloak_smtp_secret "${ns}"; then
-        warn "SMTP credentials incomplete — set EXTERNAL_SMTP_* + SMTP_RELAY_*" \
-             "(relay, external) or MAIL_SERVICE_MODE=internal with derived smtp password."
+        # No relay yet is a supported start, not a fault: nothing is mailed,
+        # and invitations are shown as links.
+        if [[ "$(gentian_mail_service_mode)" != "internal" ]]; then
+            info "No SMTP relay yet: the realm sends no mail until one is supplied."
+            return 1
+        fi
+        warn "SMTP credentials incomplete — MAIL_SERVICE_MODE=internal needs its derived smtp password."
         return 1
     fi
 

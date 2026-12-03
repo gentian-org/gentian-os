@@ -252,10 +252,12 @@ one. Every question shows its default; Enter takes it.
 | `llm.providers`, `llm.instances` | none | Not asked; set them in the claim. The models the gateway offers: external OpenAI-compatible providers' models, and the models a cluster with GPUs serves itself. A commit to the claim changes the gateway's model list, with no run of the install. A provider's token is a credential, entered in the administration console; it appears there with the run after the claim first names the provider. An instance is offered by the gateway and not started by the platform ([reference/install.md](docs/reference/install.md), [llms.md](docs/concepts/llms.md)) |
 
 `./install.sh --lite` answers these itself for one machine behind a tunnel,
-for one organization: `networkMode: tunnel`, `acme-dns01` at Cloudflare, mail
-through a relay, `tenancyMode: single`, no models, and the default for every
-other setting. It asks for the domain, the relay's host and
-`controlPlane.secretsAtRest`, then for the credentials. `--llm` answers
+for one organization: `networkMode: tunnel`, `acme-dns01` at Cloudflare, no
+mail to start with (`relay` with `mail.host` unset), `tenancyMode: single`, no
+models, and the default for every other setting. It asks for the domain and
+`controlPlane.secretsAtRest`, then for the credentials. Without mail, an
+invitation is shown as a link to whoever invites, to hand over; setting
+`mail.host` on the claim and supplying the relay later turns mail on. `--llm` answers
 `llm.enabled: true`, with or without `--lite`. Both answer a first run only: a
 cluster that has its claim is not changed by them.
 
@@ -396,12 +398,9 @@ Signing in and opening that tab is what the installer is waiting for: it proves
 someone other than the installer can write credentials. The moment it sees that, it revokes its own
 credential, deletes the temporary secret files, and prints **`Install Complete`**.
 
-**With a relay or an external mail server, do the SMTP relay first.** It is not only about sending mail. Any app whose
-profile asks for SMTP reads those credentials from OpenBao, and they are written
-there only once the relay exists — so until you supply it, those apps do not
-install at all: the tenant stays in `Provisioning` and the app's secret never
-syncs. On a cluster with `mail.serviceMode: relay` or `external` this is the most common
-reason a tenant appears to hang.
+**Mail is optional.** Until the SMTP relay is supplied nothing is mailed: an
+invitation is shown as a link to whoever invites, and an app whose profile asks
+for SMTP installs and sends nothing.
 
 The wait is bounded — 30 minutes, `GENTIAN_HANDOVER_WAIT_SECS` to change it —
 and interrupting it costs nothing. Sign in whenever you like, then:
