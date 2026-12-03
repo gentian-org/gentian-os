@@ -89,3 +89,16 @@ releases:
       adminConsole: 0.5.4
       concierge: 0.5.4
     catalogue: https://gentian-org.github.io/gentian-apps
+  - version: v0.5.5
+    line: "0.5"
+    date: 2026-12-04
+    notes: https://github.com/gentian-org/gentian-os/releases/tag/v0.5.5
+    # Applied in place from any release of the line. A cluster with
+    # monitoring.enabled names a chart or turns monitoring off before it
+    # takes the release (docs/releases/v0.5.md, v0.5.5, Deployment notes).
+    upgradesFrom: ["0.5"]
+    ui:
+      desktop: 0.5.5
+      adminConsole: 0.5.5
+      concierge: 0.5.5
+    catalogue: https://gentian-org.github.io/gentian-apps
