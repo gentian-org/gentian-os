@@ -123,65 +123,72 @@ make install-tools
    shows install commands. Run none of them.
 5. Under **Or, run tunnel (manual)**, choose the copy button next to the
    command. The command ends with the tunnel token.
-6. In the Terminal, run this right away. It takes the token from the command
-   you copied:
+6. In the Terminal, run this:
+
+   ```bash
+   read "COPIED?Paste the command here, then press Enter: "
+   ```
+
+7. Paste the command you copied and press Enter. It does not run.
+8. Run this. It stores the token from the pasted command:
 
    ```bash
    kubectl create secret generic cf-tunnel -n default \
-       --from-literal=token="$(pbpaste | awk '{print $NF}')"
+       --from-literal=token="${COPIED##* }"
+   unset COPIED
    ```
 
-7. Back in the browser, leave the page that asks for hostnames or routes
+9. Back in the browser, leave the page that asks for hostnames or routes
    empty and finish.
-8. Paste this block and press Enter:
+10. Paste this block and press Enter:
 
-   ```bash
-   kubectl apply -f - <<'EOF'
-   apiVersion: apps/v1
-   kind: Deployment
-   metadata:
-     name: cloudflared
-     namespace: default
-   spec:
-     replicas: 2
-     selector:
-       matchLabels:
-         app: cloudflared
-     template:
-       metadata:
-         labels:
-           app: cloudflared
-       spec:
-         securityContext:
-           runAsNonRoot: true
-         containers:
-           - name: cloudflared
-             image: cloudflare/cloudflared:2026.10.7
-             args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
-             env:
-               - name: TUNNEL_TOKEN
-                 valueFrom:
-                   secretKeyRef:
-                     name: cf-tunnel
-                     key: token
-             livenessProbe:
-               httpGet:
-                 path: /ready
-                 port: 2000
-               initialDelaySeconds: 10
-               periodSeconds: 10
-               failureThreshold: 1
-   EOF
-   ```
+    ```bash
+    kubectl apply -f - <<'EOF'
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: cloudflared
+      namespace: default
+    spec:
+      replicas: 2
+      selector:
+        matchLabels:
+          app: cloudflared
+      template:
+        metadata:
+          labels:
+            app: cloudflared
+        spec:
+          securityContext:
+            runAsNonRoot: true
+          containers:
+            - name: cloudflared
+              image: cloudflare/cloudflared:2026.10.7
+              args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+              env:
+                - name: TUNNEL_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: cf-tunnel
+                      key: token
+              livenessProbe:
+                httpGet:
+                  path: /ready
+                  port: 2000
+                initialDelaySeconds: 10
+                periodSeconds: 10
+                failureThreshold: 1
+    EOF
+    ```
 
-9. Wait a minute, then check:
+11. Wait a minute, then check:
 
-   ```bash
-   kubectl get pods -n default -l app=cloudflared
-   ```
+    ```bash
+    kubectl get pods -n default -l app=cloudflared
+    ```
 
-   Both pods show `Running`, and the tunnel in the dashboard shows
-   **Healthy**.
+    Both pods show `Running`, and the tunnel in the dashboard shows
+    **Healthy**.
 
 ## 9. Create the Cloudflare API token
 
