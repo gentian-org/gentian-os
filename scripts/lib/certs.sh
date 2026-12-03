@@ -446,6 +446,17 @@ edge_filter_order_ok() {
     [[ " ${order}" == *" envoy.filters.http.oauth2>envoy.filters.http.ext_authz "* ]]
 }
 
+# edge_access_log_current — check() half: the EnvoyProxies that terminate TLS
+# write the fields of the chart's access log. The TLS version is the one asked
+# for: it is the last field of the format, so a proxy that has it has the rest.
+edge_access_log_current() {
+    local proxy
+    for proxy in gentian-edge gentian-inside; do
+        [[ "$(kubectl get envoyproxy "${proxy}" -n "$(ns_kernel edge)" \
+            -o jsonpath='{.spec.telemetry.accessLog.settings[0].format.json.tls_version}' 2>/dev/null)" == "%DOWNSTREAM_TLS_VERSION%" ]] || return 1
+    done
+}
+
 # apply_edge_envoyproxy — the EnvoyProxy the kernel's GatewayClass points at,
 # and the GatewayClass itself.
 #
@@ -616,6 +627,56 @@ wait_for_gateway_platform() {
     warn "Expected kernel HTTPRoutes not ready after 300s."
     warn "  kubectl get gateway,httproute -n ${ns}"
     return 1
+}
+
+# The key exchange group the edge prefers (internal/controller/edge_tls.go).
+GENTIAN_EDGE_HYBRID_GROUP="X25519MLKEM768"
+
+# verify_edge_key_exchange — one handshake per edge Gateway that offers the
+# hybrid group and nothing else, so it succeeds only where the edge agrees to
+# it. The handshake goes to the data plane's Service, the way the installer
+# reaches every Service: what answers a public name may be a tunnel or a load
+# balancer with a handshake of its own.
+#
+# A machine whose OpenSSL does not know the group cannot ask, and says so.
+verify_edge_key_exchange() {
+    [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
+    local group="${GENTIAN_EDGE_HYBRID_GROUP}"
+    if ! openssl list -tls-groups 2>/dev/null | tr ':' '\n' | grep -qix "${group}"; then
+        info "Edge key exchange not checked: this machine's OpenSSL does not offer ${group} (OpenSSL 3.5 and later do)."
+        return 0
+    fi
+
+    local ns="${ENVOY_GATEWAY_NAMESPACE:-$(ns_kernel edge)}"
+    local class="${GENTIAN_GATEWAY_CLASS_NAME:-gentian-envoy}"
+    local svc addr
+    svc="$(kubectl get svc -n "${ns}" -l "gateway.envoyproxy.io/owning-gatewayclass=${class}" \
+        -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+    if [[ -z "${svc}" ]]; then
+        warn "Edge key exchange not checked: no data plane Service of class ${class} in ${ns}."
+        return 1
+    fi
+    addr="$(gentian_service_addr "${svc}" "${ns}" 443 https || true)"
+    if [[ -z "${addr}" ]]; then
+        warn "Edge key exchange not checked: ${ns}/${svc} is not reachable from this machine."
+        return 1
+    fi
+    addr="${addr#https://}"
+
+    # One name per Gateway: sign-in is on the perimeter, the platform tenant's
+    # desktop on the authenticated Gateway.
+    local host rc=0
+    for host in "id.${KERNEL_DOMAIN}" "platform.${KERNEL_DOMAIN}"; do
+        if openssl s_client -connect "${addr}" -servername "${host}" -groups "${group}" </dev/null 2>&1 |
+            grep -q "Negotiated TLS1.3 group: ${group}"; then
+            success "Edge key exchange: ${host} agrees to ${group}."
+        else
+            warn "Edge key exchange: ${host} did not agree to ${group}."
+            warn "  kubectl get clienttrafficpolicy -n ${ns} -o yaml | grep -A4 ecdhCurves"
+            rc=1
+        fi
+    done
+    return "${rc}"
 }
 
 print_gateway_tunnel_hints() {

@@ -44,7 +44,10 @@ for the host, and the app checks every caller's credential.
 The three Gateways agree on a TLS session's keys with `X25519MLKEM768`, the
 hybrid of X25519 and ML-KEM-768, with every client that offers it, and with
 X25519 or P-256 with the others. They accept TLS 1.3 and TLS 1.2; the
-access log's `tls_version` says which one a connection used.
+access log's `tls_version` says which one a connection used. The installer
+offers the hybrid group alone to the perimeter and the authenticated Gateway
+once they are programmed (step `D-05-gateway-wait`) and reports whether each
+agrees.
 
 Mail and real-time media do not pass the HTTP fleets. Each has a load
 balancer of its own and relays only to its own servers

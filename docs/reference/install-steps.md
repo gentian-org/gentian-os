@@ -96,7 +96,7 @@ The step files under `scripts/steps/`, in the order the installer runs them, as 
 | `D-02-dns-wait` | id.\<kernel> resolving publicly, for the OIDC discovery D-03 is the first to need | `D-01-operator` | nothing — waits on a condition |  |
 | `D-03-portal-login` | the kernel realm with its clients and the administrator user, Argo CD and Headlamp signing in against it, the platform tenant Ready and its desktop serving platform.\<kernel> | `D-02-dns-wait` | Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; a mail-submission-probe Job in the authentication namespace; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application |  |
 | `D-04-vault-oidc-config` | OpenBao's oidc mount configured against the kernel realm, so `bao login -method=oidc` works | `D-03-portal-login` | auth/oidc/config in OpenBao |  |
-| `D-05-gateway-wait` | kernel Gateway reporting Programmed, and platform.\<kernel> resolving publicly | `D-04-vault-oidc-config` | nothing in the cluster — waits on a condition; on this host, the kept copy of the wildcard under ~/.gentian/certs |  |
+| `D-05-gateway-wait` | kernel Gateway reporting Programmed and agreeing to the hybrid key exchange group, and platform.\<kernel> resolving publicly | `D-04-vault-oidc-config` | nothing in the cluster — waits on a condition; on this host, the kept copy of the wildcard under ~/.gentian/certs |  |
 
 ### 2.5 Phase E: handover
 
