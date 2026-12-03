@@ -50,7 +50,7 @@ source "${__GENTIAN_LIB_DIR}/helm-pinned.sh"
 # shellcheck source=scripts/lib/derive.sh
 source "${__GENTIAN_LIB_DIR}/derive.sh"
 
-for _gentian_lib in portforward common signing certs openbao-curl openbao argocd catalogue validators credentials cluster-identity recovery bootstrap teardown; do
+for _gentian_lib in portforward common signing certs openbao-curl openbao argocd catalogue validators credentials cluster-identity in-cluster-git recovery bootstrap teardown; do
     # shellcheck source=/dev/null
     source "${__GENTIAN_LIB_DIR}/${_gentian_lib}.sh"
 done

@@ -207,24 +207,7 @@ make install-tools
 10. Choose **Review token** and create the token.
 11. Copy the token into your password manager. Cloudflare shows it once.
 
-## 10. Create the deployments repository
-
-1. Create an account at [github.com/signup](https://github.com/signup) if
-   you have none.
-2. Choose **+** (top right) → **New repository**.
-3. Name it `gentian-deployments`, choose **Private**, add nothing else, and
-   choose **Create repository**.
-4. Choose your picture (top right) → **Settings → Developer settings →
-   Personal access tokens → Fine-grained tokens → Generate new token**.
-5. Name it `gentian-mac-mini`.
-6. Under **Repository access**, choose **Only select repositories** and
-   select `gentian-deployments`.
-7. Under **Permissions → Repository permissions**, set **Contents** to
-   **Read and write**.
-8. Choose **Generate token** and copy the token into your password manager.
-   GitHub shows it once.
-
-## 11. Write `install.env`
+## 10. Write `install.env`
 
 ```bash
 cd ~/gentian-os
@@ -232,15 +215,14 @@ cp install.env.template install.env
 open -e install.env
 ```
 
-Change these two lines, with your GitHub user name in the first, then save
-and close:
+Change these two lines, then save and close:
 
 ```bash
-GENTIAN_DEPLOYMENTS_REPO=https://github.com/<your GitHub user name>/gentian-deployments
+GENTIAN_DEPLOYMENTS_REPO=in-cluster
 GENTIAN_DEPLOYMENTS_CLUSTER_ID=mac-mini
 ```
 
-## 12. Install
+## 11. Install
 
 Think of a master password of at least 16 characters and store it in your
 password manager. Then:
@@ -255,7 +237,6 @@ Answer the questions like this:
 |---|---|
 | Kernel domain | your domain, for example `example.com` |
 | `controlPlane.secretsAtRest` | `cluster` |
-| `deployments-repository` | your GitHub user name, and the GitHub token as the password |
 | `master-password` | your master password |
 | DNS provider credential | the Cloudflare API token |
 | Cloudflare Tunnel API token | the same Cloudflare API token again |
@@ -263,7 +244,7 @@ Answer the questions like this:
 The install takes a while. It is ready for you when it prints
 `Almost There: 1 step left`.
 
-## 13. Finish the install
+## 12. Finish the install
 
 1. The installer printed the path of the recovery kit. Copy that file to a
    safe place that is not this Mac.
@@ -284,7 +265,7 @@ You now have two accounts:
 | `admin@<your domain>` | `https://platform.<your domain>/` | the platform |
 | `user-admin@<your domain>` | `https://desktop.<your domain>/` | your team and its apps |
 
-## 14. Install an app
+## 13. Install an app
 
 1. Install the command-line tool and sign in:
 
@@ -319,6 +300,6 @@ The app appears on the desktop at `https://desktop.<your domain>/`.
 - [cloudflare.md](cloudflare.md): the domain, the tunnel and the token in
   detail.
 - [github-deployments.md](github-deployments.md): the deployments repository
-  in detail.
+  on GitHub, for a cluster that should not keep it inside itself.
 - [GETTING-STARTED.md](../../GETTING-STARTED.md): every question the
   installer asks, mail, tenants and apps.

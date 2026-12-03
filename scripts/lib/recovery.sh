@@ -46,6 +46,7 @@ _KIT_KEYS=(
     BACKUP_AGE_IDENTITY
     BUNDLE_SIGNING_SEED
     GENTIAN_BREAK_GLASS_KEY
+    GENTIAN_DEPLOYMENTS_BUNDLE
 )
 
 # =============================================================================
@@ -529,6 +530,19 @@ export_recovery_kit() {
         error ""
         error "  Or run this while the values are still in a live install shell."
         return 1
+    fi
+
+    # A repository kept inside the cluster goes down with it: the kit carries
+    # a copy, which an empty server is given back (scripts/lib/in-cluster-git.sh).
+    if deployments_repo_in_cluster; then
+        GENTIAN_DEPLOYMENTS_BUNDLE="$(in_cluster_git_bundle)"
+        export GENTIAN_DEPLOYMENTS_BUNDLE
+        if [[ -n "${GENTIAN_DEPLOYMENTS_BUNDLE}" ]]; then
+            info "The deployments repository is in the cluster: this kit carries a copy of it."
+        else
+            warn "The deployments repository is in the cluster, and this kit carries no copy of it:"
+            warn "  there is no checkout at ${GENTIAN_DEPLOYMENTS_PATH:-~/.gentian/gentian-deployments} to bundle."
+        fi
     fi
 
     local body key value present=() missing=()

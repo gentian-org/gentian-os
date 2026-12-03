@@ -48,7 +48,7 @@ const reasonSignInClientRefused = "SignInClientRefused"
 var reservedAudiences = []string{
 	"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console",
 	"director", "keycloak", "openbao", "vault",
-	"dovecot", "infra-cache", "infra-mariadb", "infra-seaweedfs", "keycloak-config", "keycloak-idp",
+	"dovecot", "gitserver", "infra-cache", "infra-mariadb", "infra-seaweedfs", "keycloak-config", "keycloak-idp",
 	"llm", "mail-edge", "openbao-config", "openfga", "postfix",
 }
 

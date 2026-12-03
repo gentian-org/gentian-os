@@ -17,6 +17,12 @@ This guide creates the repository on GitHub and the token. It is written for
 someone who knows basic IT and has not used Git hosting for deployments
 before.
 
+A cluster on one machine can keep the repository inside itself instead:
+`GENTIAN_DEPLOYMENTS_REPO=in-cluster`, which `--lite` takes when nothing names
+a repository. No account and no token are needed then, but the repository is
+served over plain HTTP and goes down with the cluster, so that is not for
+production ([reference/install.md §4](../reference/install.md)).
+
 ## 1. A GitHub account
 
 Create one at [github.com/signup](https://github.com/signup) if you have

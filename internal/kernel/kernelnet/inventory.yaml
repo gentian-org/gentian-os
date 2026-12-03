@@ -125,6 +125,14 @@ peers:
     podLabels: {app.kubernetes.io/name: gentian-os, app.kubernetes.io/component: vault-migrator}
     evidence:
       - charts/gentian-os/templates/vault-migrator.yaml:1
+  argocd-repo-server:
+    what: Argo CD's repo server, which clones the repositories Applications name
+    namespace: kernel-gitops
+    podLabels: {app.kubernetes.io/name: argocd-repo-server}
+  argocd-applicationset-controller:
+    what: Argo CD's ApplicationSet controller, whose git generators read the deployments repository
+    namespace: kernel-gitops
+    podLabels: {app.kubernetes.io/name: argocd-applicationset-controller}
   director:
     what: the director
     namespace: kernel-control
@@ -234,6 +242,26 @@ namespaces:
           - port: 5558
             what: metrics
             elsewhere: argocd-dex-server-network-policy admits any namespace (upstream)
+      - name: gentian-git
+        installedBy: the installer, before step 0, when the deployments repository is in the cluster (scripts/lib/in-cluster-git.sh)
+        readAt: kernel/services/gitserver/gitserver.yaml
+        podLabels: {app.kubernetes.io/name: gentian-git}
+        ports:
+          - port: 8080
+            what: the deployments repository, git over HTTP
+            from:
+              - peer: argocd-repo-server
+                why: clones the repository every Application of the cluster's definition reads
+                evidence: [kernel/bootstrap/chart/templates/gentian-appproject.yaml:13, scripts/lib/in-cluster-git.sh:1]
+              - peer: argocd-applicationset-controller
+                why: its git generators list the tenants and claims in the repository
+                evidence: [kernel/appsets/raw/12-tenants.yaml:1]
+              - peer: director
+                why: clones the repository and pushes every change the console makes
+                evidence: [charts/gentian-os/templates/director.yaml:153, internal/director/gitops/gitops.go:340]
+              - peer: custodian
+                why: checks the deployments credential against the repository when it is entered
+                evidence: [internal/custodian/validator.go:86]
       - name: argocd-image-updater
         installedBy: step:A-06-argocd
         readAt: argocd-image-updater chart 1.3.1 (the step pins no version)
