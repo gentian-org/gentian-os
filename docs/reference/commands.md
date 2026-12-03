@@ -1460,7 +1460,9 @@ The key is a hybrid key, ML-KEM-768 with X25519 (`age-keygen -pq`), which age
 1.3 and newer make and open. `./install.sh --new-backup-key` replaces the key
 in force by a new one: it takes the identity of the old key from escrow or from
 `BACKUP_AGE_IDENTITY`, puts the new public half in force, and writes a kit
-that carries both identities, the new one first. Bundles written before the
+that carries both identities, the new one first. The new public half goes in
+force only once that kit is written: a run that fails before then leaves the
+cluster on the key it had. Bundles written before the
 change open with the old identity and those after it with the new; `age -d -i`
 and `scripts/recovery.sh --key-file` take a file that holds both. A run that
 cannot supply the old identity, or is given another key's, changes nothing. A
