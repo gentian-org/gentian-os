@@ -35,30 +35,8 @@ source "${SCRIPT_DIR}/scripts/steps/B-01-bootstrap-apps.sh"
 # NewestBuild). No answer is an error: a component that cannot be installed
 # is not something to guess at.
 _d03_newest_chart_build() {
-    local repo="$1"
-    local token url headers body tags="" pages=0 newest
-    token="$(curl -sf --max-time 20 "https://ghcr.io/token?scope=repository:${repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
-    [[ -n "${token}" ]] || { error "could not get a pull token for ${repo} from ghcr.io"; return 1; }
-    headers="$(mktemp)"
-    url="https://ghcr.io/v2/${repo}/tags/list?n=1000"
-    while [[ -n "${url}" ]]; do
-        pages=$((pages + 1))
-        if (( pages > 200 )); then
-            rm -f "${headers}"
-            error "chart ${repo} lists more than 200 pages of versions"
-            return 1
-        fi
-        if ! body="$(curl -sf --max-time 20 -D "${headers}" -H @<(printf 'Authorization: Bearer %s\n' "${token}") "${url}")"; then
-            rm -f "${headers}"
-            error "the versions of chart ${repo} could not be read from ghcr.io"
-            return 1
-        fi
-        tags+="$(jq -r '.tags[]? // empty' <<<"${body}")"$'\n'
-        # The next page, when the registry names one: Link: </v2/...>; rel="next".
-        url="$(tr -d '\r' < "${headers}" | sed -nE 's/^[Ll]ink: *<([^>]+)> *; *rel="?next"?.*$/\1/p' | head -n 1)"
-        [[ "${url}" != /* ]] || url="https://ghcr.io${url}"
-    done
-    rm -f "${headers}"
+    local repo="$1" tags="" newest
+    ghcr_tags "${repo}" tags || { error "${GHCR_TAGS_ERROR}"; return 1; }
     newest="$(_d03_newest_build <<<"${tags}")"
     [[ -n "${newest}" ]] || { error "chart ${repo} has no build of a branch (X.Y.Z-dev.<n>.g<commit>)"; return 1; }
     printf '%s\n' "${newest}"
