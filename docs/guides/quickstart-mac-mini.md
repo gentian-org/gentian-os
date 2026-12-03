@@ -121,15 +121,15 @@ make install-tools
 3. Name it `mac-mini` and save.
 4. On the next page, choose **macOS** as the operating system. The page
    shows install commands. Run none of them.
-5. Under **Or, run tunnel (manual)**, choose the copy button next to the
-   command. The command ends with the tunnel token.
-6. In the Terminal, run this:
+5. In the Terminal, run this. It waits for you to paste:
 
    ```bash
    read "COPIED?Paste the command here, then press Enter: "
    ```
 
-7. Paste the command you copied and press Enter. It does not run.
+6. In the browser, under **Or, run tunnel (manual)**, choose the copy button
+   next to the command. The command ends with the tunnel token.
+7. In the Terminal, paste the command and press Enter. It does not run.
 8. Run this. It stores the token from the pasted command:
 
    ```bash
