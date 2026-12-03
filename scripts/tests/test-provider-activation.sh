@@ -127,7 +127,7 @@ case "${verb}" in
                 # What Crossplane's two Deployments request, at size small.
                 if [[ "${jsonpath}" == *requests* ]]; then
                     case "${name}" in
-                        crossplane) printf '640Mi 1Gi' ;;
+                        crossplane) printf '800Mi 1Gi' ;;
                         crossplane-rbac-manager) printf '64Mi' ;;
                     esac
                     exit 0

@@ -62,9 +62,14 @@ pods.
 {{- end -}}
 {{- range $p := $llm.providers -}}
 {{- if eq (toString $p.apiKeyProperty) (printf "%s_api_key" ($p.name | replace "-" "_")) -}}
+{{- /* How the gateway addresses the endpoint: by the API it speaks. */ -}}
+{{- $api := $p.api | default "openai" -}}
+{{- if not (has $api (list "openai" "mistral")) -}}
+{{- fail (printf "spec.llm.providers: %s names the api %s; it is openai or mistral" $p.name $api) -}}
+{{- end -}}
 {{- range $m := $p.models -}}
 {{- $params := dict
-      "model" (printf "openai/%s" $m.model)
+      "model" (printf "%s/%s" $api $m.model)
       "api_base" ($p.apiBase | trimSuffix "/")
       "api_key" (printf "os.environ/LLM_PROVIDER_KEY_%s" $p.apiKeyProperty) -}}
 {{- $info := dict "mode" ($m.mode | default "chat") "access_groups" (list (printf "gentian:provider:%s" $p.name)) -}}

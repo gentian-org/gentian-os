@@ -63,6 +63,10 @@ type fakeIdentity struct {
 	// (accounts_test.go).
 	lastCommission identity.Commission
 	commissioned   map[string]bool
+	// mailFails makes every invitation mail fail, as in a realm with no
+	// relay; withPassword is who has set a password (mailless_test.go).
+	mailFails    bool
+	withPassword map[string]bool
 }
 
 func newFakeIdentity(realms ...string) *fakeIdentity {
@@ -130,7 +134,23 @@ func (f *fakeIdentity) Invite(ctx context.Context, r identity.Realm, inv identit
 	if inv.Email == "taken@example.com" {
 		return identity.Person{}, identity.ErrConflict
 	}
-	return identity.Person{ID: "new", Username: inv.Email, Email: inv.Email, Pending: true}, nil
+	person := identity.Person{ID: "new", Username: inv.Email, Email: inv.Email, Pending: true}
+	if f.mailFails {
+		return person, fmt.Errorf("invited %s but the mail was not sent: no relay", inv.Email)
+	}
+	return person, nil
+}
+
+func (f *fakeIdentity) ShowInvitationLink(ctx context.Context, r identity.Realm, id string, requireMFA bool, _, _ string) (identity.Activation, error) {
+	f.note(ctx, r)
+	if f.withPassword[id] {
+		return identity.Activation{}, identity.ErrHasPassword
+	}
+	actions := []string{"UPDATE_PASSWORD"}
+	if requireMFA {
+		actions = append(actions, "CONFIGURE_TOTP")
+	}
+	return identity.Activation{Link: "https://id.example/link?key=" + id, ExpiresAt: 7, Actions: actions}, nil
 }
 
 func (f *fakeIdentity) SendPasswordReset(ctx context.Context, r identity.Realm, userID, _, _ string) error {

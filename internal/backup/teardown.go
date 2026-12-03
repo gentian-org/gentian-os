@@ -812,7 +812,8 @@ const postgresOwnedSQL = `SELECT d.datname FROM pg_database d JOIN pg_roles r ON
  ORDER BY d.datname;`
 
 // postgresDestroyScript drops an app's database, every database its role
-// still owns (postgresOwnedSQL), and the role.
+// still owns (postgresOwnedSQL), its schema roles (schemaRolesDropSQL), and
+// the role.
 //
 // It connects through the admin Secret's host, which is the cluster's
 // read-write Service: the primary, whichever instance that is. The owned
@@ -839,6 +840,7 @@ PSQL
   echo "database ${db} dropped"
 done < /tmp/owned
 psql -v ON_ERROR_STOP=1 -v app_role="${ROLE}" -d postgres >/dev/null <<'PSQL'
+%[4]s
 SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role') AS role_exists
 \gset
 \if :role_exists
@@ -853,7 +855,7 @@ if [ "$(cat /tmp/left)" != "0" ]; then
   echo "ERROR: database ${DB} is still there" >&2; exit 1
 fi
 echo "role ${ROLE} dropped"
-`, postgresOwnedSQL, shellSingleQuote(role), shellSingleQuote(database))
+`, postgresOwnedSQL, shellSingleQuote(role), shellSingleQuote(database), schemaRolesDropSQL)
 }
 
 // objectStorageDestroyScript removes the bucket, with every object in it,

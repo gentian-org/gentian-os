@@ -251,6 +251,21 @@ one. Every question shows its default; Enter takes it.
 | `llm.console.enabled` | `false` | Not asked; set it in the claim. Platform administrators should have the model gateway's own console at `llm.<kernel-domain>`. Off, there is no such address and the gateway is reached from inside the cluster only. A cluster installed before this setting existed has it off after its next run, and the install says so |
 | `llm.providers`, `llm.instances` | none | Not asked; set them in the claim. The models the gateway offers: external OpenAI-compatible providers' models, and the models a cluster with GPUs serves itself. A commit to the claim changes the gateway's model list, with no run of the install. A provider's token is a credential, entered in the administration console; it appears there with the run after the claim first names the provider. An instance is offered by the gateway and not started by the platform ([reference/install.md](docs/reference/install.md), [llms.md](docs/concepts/llms.md)) |
 
+`./install.sh --lite` answers these itself for one machine behind a tunnel,
+for one organization: `networkMode: tunnel`, `acme-dns01` at Cloudflare, no
+mail to start with (`relay` with `mail.host` unset), `tenancyMode: single`, no
+models, `controlPlane.secretsAtRest: cluster` (the API server encrypts
+Secrets, as the Mac mini quickstart sets up), no enterprise services
+(`--no-enterprise-services`), and the default for every other setting. It asks
+for the domain, then for the credentials, and one Cloudflare token serves both
+DNS and the tunnel. It needs no `install.env`: the deployments repository is
+kept inside the cluster, and its branch, the cluster ID and the stage take
+their defaults. Without mail, an
+invitation is shown as a link to whoever invites, to hand over; setting
+`mail.host` on the claim and supplying the relay later turns mail on. `--llm` answers
+`llm.enabled: true`, with or without `--lite`. Both answer a first run only: a
+cluster that has its claim is not changed by them.
+
 Two common installs answer like this; everything not listed takes its
 default:
 
@@ -388,12 +403,9 @@ Signing in and opening that tab is what the installer is waiting for: it proves
 someone other than the installer can write credentials. The moment it sees that, it revokes its own
 credential, deletes the temporary secret files, and prints **`Install Complete`**.
 
-**With a relay or an external mail server, do the SMTP relay first.** It is not only about sending mail. Any app whose
-profile asks for SMTP reads those credentials from OpenBao, and they are written
-there only once the relay exists — so until you supply it, those apps do not
-install at all: the tenant stays in `Provisioning` and the app's secret never
-syncs. On a cluster with `mail.serviceMode: relay` or `external` this is the most common
-reason a tenant appears to hang.
+**Mail is optional.** Until the SMTP relay is supplied nothing is mailed: an
+invitation is shown as a link to whoever invites, and an app whose profile asks
+for SMTP installs and sends nothing.
 
 The wait is bounded — 30 minutes, `GENTIAN_HANDOVER_WAIT_SECS` to change it —
 and interrupting it costs nothing. Sign in whenever you like, then:
@@ -609,11 +621,14 @@ until a position they hold is given the app in the administration console
 
 The App Store app comes from the store's catalog,
 with the Aluvian Center beside it and the Operations Console in the
-platform tenant: step 0 places the profiles, the *extra services*, when
-asked with `./install.sh --extra-services` (recorded on the claim as
-`spec.catalogue.extraServices: true`). A cluster installed without the flag
-has none of them. A tenant has the App
-Store while four things hold, which an installation with the flag arranges: the
+platform tenant: step 0 places the profiles, the *extra services*, unless
+told not to. `./install.sh --no-extra-services` leaves all of them out
+(recorded on the claim as `spec.catalogue.extraServices: false`).
+`./install.sh --no-enterprise-services`, which `--lite` implies, leaves out
+only the enterprise ones -- the Operations Console with what comes with it,
+and the monitoring chart -- and keeps the App Store app and the Aluvian
+Center (`spec.catalogue.enterpriseServices: false`). A tenant has the App
+Store while four things hold, which an installation arranges by default: the
 profile is placed, the cluster reports its usage statistics, the claim names a
 store, and that store is not an address a cluster's own App Store app could
 have (`store.<a domain a cluster is installed under>`). Tenants created later
@@ -636,7 +651,7 @@ order:
 
 1. *Is the app placed?* `kubectl get component -A | grep app-store` shows
    one for the tenant. If it does not, first `kubectl get componentprofile
-   app-store-pe`: none means step 0 did not place it (installed without `--extra-services`, or
+   app-store-pe`: none means step 0 did not place it (installed with `--no-extra-services`, or
    the catalog's index did not list it yet; step 0 says which). Otherwise:
 
    ```bash
@@ -1286,12 +1301,16 @@ the release's own checksum list. On any other machine install `bao` first.
   this cluster's definition to `gentian-deployments`, and every commit to
   that repository is signed — Argo CD refuses unsigned ones. The keys are
   generated for you, in `~/.gentian/gnupg`, never in your own keyring.
-- [`age`](https://age-encryption.org) ships both binaries — `sudo apt install
-  age`, `brew install age`, `apk add age`. It encrypts the recovery kit, and it
-  **generates this cluster's backup key** — the age key pair every scheduled
-  export encrypts to. Nothing else can make one; without it the install would
-  finish and every nightly backup would fail with `no age recipients
-  configured`, for as long as nobody looked.
+- [`age`](https://age-encryption.org) ships both binaries, and has to be
+  **1.3 or newer** — `brew install age`, or the
+  [release](https://github.com/FiloSottile/age/releases) for your machine
+  where the distribution's package is older, as Ubuntu's and Debian's are. It
+  encrypts the recovery kit, and it **generates this cluster's backup key** —
+  the age key pair every scheduled export encrypts to, a hybrid key of
+  ML-KEM-768 and X25519 that older versions neither make nor open. Nothing
+  else can make one; without it the install would finish and every nightly
+  backup would fail with `no age recipients configured`, for as long as nobody
+  looked.
 **Optional:** [`qrencode`](https://fukuchi.org/works/qrencode/) — `sudo apt
 install qrencode`, `brew install qrencode`, `apk add qrencode`. The recovery
 kit prints the backup key as text either way; with `qrencode` it also prints

@@ -210,7 +210,10 @@ and `-dmz` a suffix, so a tenant's namespaces list and sort together. A
 tenant name is at most 38 characters: its desktop's Helm release,
 `tenant-<t>-desktop`, must fit Helm's 53, and its purge Job,
 `s3-delete-<t>-gentian-backup`, the 63 of a pod label
-(`MaxTenantNameLength` in `api/v1alpha1/tenancy.go`). A cluster has
+(`MaxTenantNameLength` in `api/v1alpha1/tenancy.go`). A new tenant cannot
+have a name the platform keeps directly under the cluster's domain
+([routing.md](routing.md)), because the tenant answers at
+`<t>.<kernelDomain>`. A cluster has
 one stage, so no name carries a stage suffix.
 
 **Labels.** Every namespace carries `gentianos.io/tier: kernel | system |

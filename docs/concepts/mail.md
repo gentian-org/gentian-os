@@ -18,7 +18,7 @@ Three layers are easy to conflate:
 | **Cluster** | `mail.serviceMode` on the Cluster claim (`relay` \| `external` \| `internal`) | Where the cluster's mail is: sent through a provider with no mailboxes (`relay`), on a mail server outside the cluster (`external`, §8a), or on the cluster's own Postfix and Dovecot (`internal`). A claim that says `system` or `kernel`, the former names of `internal`, is refused, and so is one that says `external` and names no `mail.imap.host`, which is what `relay` used to be called |
 | **Per tenant** | `Tenant.spec.mail.mode` | What the operator provisions: the tenant's mail domain, its entries in the Postfix maps, and its Dovecot realm auth |
 | **Per app** | `ComponentProfile` `spec.requires.services.mail.smtp` / `.imap` | Whether the operator hands an app kernel or external mail endpoints |
-| **Cluster** | `spec.mail.adminContact` and `spec.mail.aliases` on the Cluster claim, set through the director's cluster settings (`PATCH /v1/clusters/{c}/settings`, `mail.adminContact`, `mail.aliases` as `address=target` items) | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded: an address off the cluster, written into Postfix's `virtual_alias` map by the operator. The chart's `mailAdminContact` and `mailAliases` are read beside them while a cluster still carries them; the claim's contact and the claim's target for an address win |
+| **Cluster** | `spec.mail.adminContact` and `spec.mail.aliases` on the Cluster claim, set through the director's cluster settings (`PATCH /v1/clusters/{c}/settings`, `mail.adminContact`, `mail.aliases` as `address=target` items) | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded, written into Postfix's `virtual_alias` map by the operator. The contact is an address off the cluster. A listed address goes to every target given for it (the address listed once per target), each off the cluster or the address of a person who has a mailbox on it; a target on the cluster that is no person's is not written, and the operator's log says so. `abuse@` or `postmaster@` of a domain, listed, follows its own targets and not the contact. The chart's `mailAdminContact` and `mailAliases` are read beside them while a cluster still carries them; the claim's contact and the claim's target for an address win |
 
 On a cluster with its own mail (`internal`), Postfix and Dovecot run in
 `system-mail`, and the operator writes what they
@@ -221,7 +221,10 @@ When a Tenant with `mail.mode: selfhosted` is reconciled, the
    - DMARC record (`_dmarc.<domain>`)
 
 Postfix reads its maps again without a restart, except the list of signing
-domains (§10). Dovecot is restarted when its passwd-files or the set of
+domains (§10): a Postfix process reads a map once, when it opens it, so a
+watcher in the mail container (`gentian-maps-reload`) runs `postfix reload`
+within 15 seconds of kubelet swapping the mounted files, and the processes
+that follow read the new maps. Dovecot is restarted when its passwd-files or the set of
 realms change.
 
 `mail.serviceMode` — the cluster-level knob — is read from the Cluster claim via
@@ -382,8 +385,9 @@ directory is made.
   refusal is permanent for the sender, so none is made on a guess.
 - How: the operator writes one line per address into the file Postfix asks
   about a recipient first (`virtual_mailbox_domains` in
-  `postfix-kernel-virtual-mailbox-maps`), which is read at every lookup. No
-  Postfix setting changed, and no restart is needed
+  `postfix-kernel-virtual-mailbox-maps`), which Postfix reads again after the
+  reload that follows the change (§5). No Postfix setting changed, and no
+  restart is needed
   (`internal/controller/mail_removed_recipients.go`).
 - Nothing else changes: mail to an address nobody was removed from is
   accepted or refused by the recipient policy as before.
@@ -397,7 +401,9 @@ test-mail-edge-lab`, part a2).
 - An IMAP session that was open when the person was removed is not ended.
 - The platform has no shared mailboxes. The only aliases are `abuse@` and
   `postmaster@`, forwarded to the claim's `mail.adminContact`, and the
-  addresses its `mail.aliases` forward; all have no mailbox.
+  addresses its `mail.aliases` forward, each to one or more readers: people
+  with a mailbox here, or addresses off the cluster. An alias has no mailbox
+  of its own.
 - The record of a mailbox that is gone is removed after 30 days, and its
   address is refused for those 30 days. The record of an archived mailbox
   stays as long as the archive.
@@ -418,7 +424,7 @@ realm names (`smtpServer`), logged in:
 
 | Realm | Mail mode | Login | Written by |
 |---|---|---|---|
-| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`; the installer's seeding writes the same login to the vault (`gentian-os/kernel/mail/system-submission`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)) |
+| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`, the operator registering it with the mail server from there; the Cluster Composition seeds the same login into the vault (`gentian-os/kernel/mail/system-submission`, from step `B-07`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)). The identity service is told the cluster's mode, so no ExternalSecret writes the Secret here; one a relay's ExternalSecret left is replaced by `D-03` |
 | kernel | `relay`, `external` | the relay's or the external mail server's | step `D-03`, from `keycloak-smtp-credentials`, which an ExternalSecret builds from the relay credential |
 | tenant | `internal` | `noreply@<tenant domain>`, from `mail-submission-<tenant>` | the tenant's Composition, which declares every field, and the Job `keycloak-tenant-smtp-<tenant>`, which writes the same fields with the password |
 | tenant | `relay`, `external` | the relay's or the external mail server's, from `keycloak-smtp-credentials` | the same two, the Composition naming the password in `keycloak-smtp-credentials` |
@@ -867,6 +873,12 @@ it by name.
 STARTTLS on 25 and 587 is negotiated by the client with Postfix, and 993 is TLS
 from the first byte with Dovecot. The certificate and its key are in
 `system-mail` and nowhere else.
+
+**The session's keys are agreed with the hybrid group where the peer offers
+it.** Postfix prefers `X25519MLKEM768`, the hybrid of X25519 and ML-KEM-768,
+on 25 and 587 and towards other mail servers, and agrees to a classical curve
+with a peer that does not offer it. Step D-03 offers the hybrid group alone to
+the submission port and reports whether Postfix agrees.
 
 **The client's address survives.** In front of each connection the proxy sends
 a PROXY-protocol header (version 2) naming the client. Postfix reads it on

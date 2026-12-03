@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 )
 
@@ -100,5 +102,54 @@ func TestTheRoleIsHeldToItsConnectionLimit(t *testing.T) {
 	}}
 	if got := connectionLimitFor(profile); got != 60 {
 		t.Errorf("the profile's limit: %d, want 60", got)
+	}
+}
+
+// A schema role is made with its mark, the right to connect, its schema and
+// a search_path of that schema alone, and reads its password from the Job's
+// Secret under a key of its own.
+func TestRoleJobMakesTheSchemaRoles(t *testing.T) {
+	tenant := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "demo"}}
+	job := makeRoleJob(tenant, "tenant-demo", "demo_wiki", "wiki", true, gentianov1alpha1.SchemaPreferenceAppSchema, false, 25,
+		[]gentianov1alpha1.DatabaseSchemaRole{{Name: "worker"}})
+	container := job.Spec.Template.Spec.Containers[0]
+	script := container.Command[2]
+	for _, want := range []string{
+		"SR_ROLE='demo_wiki_worker'",
+		"-v mark='gentian:schema-role:demo_wiki:worker'",
+		"GRANT CONNECT ON DATABASE %I TO %I",
+		"CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I",
+		"ALTER ROLE %I SET search_path TO %I",
+		"CONNECTION LIMIT 25 ",
+		"-v declared='demo_wiki_worker'",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the role script lacks %q", want)
+		}
+	}
+	var from string
+	for _, env := range container.Env {
+		if env.Name == "SCHEMA_ROLE_PW_0" && env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil {
+			from = env.ValueFrom.SecretKeyRef.Name + "/" + env.ValueFrom.SecretKeyRef.Key
+		}
+	}
+	if from != job.Name+"/schema-role-worker" {
+		t.Errorf("the schema role's password is read from %q", from)
+	}
+}
+
+// The Job of an app that declares no schema role still takes the login from
+// those its profile declared before: nothing else reconciles them.
+func TestRoleJobTakesTheLoginOfUndeclaredSchemaRoles(t *testing.T) {
+	tenant := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "demo"}}
+	script := makeRoleJob(tenant, "tenant-demo", "demo_wiki", "wiki", true, gentianov1alpha1.SchemaPreferenceAppSchema, false, 25, nil).
+		Spec.Template.Spec.Containers[0].Command[2]
+	for _, want := range []string{"ALTER ROLE %I NOLOGIN", "-v declared=''", "-v app_role='demo_wiki'"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the role script lacks %q", want)
+		}
+	}
+	if strings.Contains(script, "SR_ROLE=") {
+		t.Error("a schema role is made for an app that declares none")
 	}
 }

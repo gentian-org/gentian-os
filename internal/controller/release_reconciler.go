@@ -177,7 +177,8 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 		now = r.Now
 	}
 	idx, idxErr := r.index(ctx)
-	return forEachClusterClaim(ctx, r.Reader, func(claim, xr *unstructured.Unstructured) error {
+	metrics := releaseMetrics{indexRead: idxErr == nil}
+	err := forEachClusterClaim(ctx, r.Reader, func(claim, xr *unstructured.Unstructured) error {
 		spec := readReleaseSpec(claim)
 		status := map[string]any{}
 		current := platformversion.ChartVersion
@@ -208,6 +209,7 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 			status["message"] = message
 			if spec.Version != "" {
 				current = spec.Version
+				metrics.versions = append(metrics.versions, spec.Version)
 			}
 		}
 		if idxErr == nil && spec.Track == "" {
@@ -221,6 +223,7 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 			}
 			if pending != nil {
 				status["pending"] = pending.Version
+				metrics.pending = append(metrics.pending, [2]string{pending.Version, current})
 				if pending.Notes != "" {
 					status["pendingNotes"] = pending.Notes
 				}
@@ -228,6 +231,10 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 		}
 		return r.writeStatus(ctx, xr, status)
 	})
+	if err == nil {
+		metrics.publish()
+	}
+	return err
 }
 
 func readReleaseSpec(claim *unstructured.Unstructured) releaseSpec {

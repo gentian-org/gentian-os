@@ -61,7 +61,8 @@ func readClaimMail(ctx context.Context, c client.Reader) (string, []string, erro
 }
 
 // mailRouting is the contact and the aliases (as parseMailAliases reads
-// them) the mail maps are written from: the claim's, then the chart's.
+// them) the mail maps are written from: the claim's, then the chart's for
+// the addresses the claim does not name.
 func (r *TenantReconciler) mailRouting(ctx context.Context) (contact, aliases string, err error) {
 	claimContact, claimAliases, err := readClaimMail(ctx, r.Client)
 	if err != nil {
@@ -71,9 +72,21 @@ func (r *TenantReconciler) mailRouting(ctx context.Context) (contact, aliases st
 	if claimContact != "" {
 		contact = claimContact
 	}
+	// An address the claim forwards is the claim's: the chart's entries for
+	// it are left out, since an address given twice is delivered to both
+	// targets and the chart's would otherwise be added to the claim's.
 	all := append([]string{}, claimAliases...)
-	if strings.TrimSpace(r.MailAliases) != "" {
-		all = append(all, r.MailAliases)
+	claimed := map[string]bool{}
+	for _, entry := range strings.Split(strings.Join(claimAliases, ","), ",") {
+		if address, _, ok := strings.Cut(entry, "="); ok {
+			claimed[strings.ToLower(strings.TrimSpace(address))] = true
+		}
+	}
+	for _, entry := range strings.Split(r.MailAliases, ",") {
+		address, _, _ := strings.Cut(entry, "=")
+		if strings.TrimSpace(entry) != "" && !claimed[strings.ToLower(strings.TrimSpace(address))] {
+			all = append(all, entry)
+		}
 	}
 	return contact, strings.Join(all, ","), nil
 }

@@ -13,6 +13,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -71,7 +72,20 @@ func (r *TenantReconciler) reportQuotaFit(ctx context.Context, tenant *gentianov
 		return
 	}
 
-	refused := resourceplan.Refused(quota, deployments.Items, statefulSets.Items)
+	pods := &corev1.PodList{}
+	if err := reader.List(ctx, pods, client.InNamespace(namespace)); err != nil {
+		logger.Error(err, "listing the tenant's pods")
+		return
+	}
+	claims := &corev1.PersistentVolumeClaimList{}
+	if err := reader.List(ctx, claims, client.InNamespace(namespace)); err != nil {
+		logger.Error(err, "listing the tenant's volume claims")
+		return
+	}
+
+	refused := union(
+		resourceplan.Refused(quota, deployments.Items, statefulSets.Items),
+		resourceplan.Waiting(quota, pods.Items, claims.Items))
 	if len(refused) == 0 {
 		r.setCondition(tenant, conditionQuotaFits, metav1.ConditionTrue, "WithinQuota", "The tenant's quota admits every pod its components ask for.")
 		return
@@ -91,12 +105,26 @@ func quotaRefusal(tenant *gentianov1alpha1.Tenant, quota *corev1.ResourceQuota, 
 		plan = "none"
 	}
 	var allowed []string
-	for _, name := range []corev1.ResourceName{corev1.ResourceRequestsCPU, corev1.ResourceRequestsMemory} {
+	for _, name := range []corev1.ResourceName{corev1.ResourceRequestsCPU, corev1.ResourceRequestsMemory, corev1.ResourceRequestsStorage} {
 		if hard, ok := quota.Status.Hard[name]; ok {
 			used := quota.Status.Used[name]
 			allowed = append(allowed, fmt.Sprintf("%s %s of %s", name, used.String(), hard.String()))
 		}
 	}
-	return fmt.Sprintf("The tenant's quota refuses pods of %s. Size: %s. Plan: %s. In use: %s. A smaller size or a larger plan lets them start.",
+	return fmt.Sprintf("The tenant's quota refuses pods of %s, or the volumes they wait for. Size: %s. Plan: %s. In use: %s. A smaller size or a larger plan lets them start.",
 		strings.Join(refused, ", "), size, plan, strings.Join(allowed, ", "))
+}
+
+// union is the names of both lists, each once, sorted.
+func union(a, b []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(a)+len(b))
+	for _, name := range append(append([]string{}, a...), b...) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

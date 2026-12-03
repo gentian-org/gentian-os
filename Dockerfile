@@ -75,6 +75,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o liaison ./cmd/liai
 # What a deployments repository asks of this image before it is installed
 # with it: the files and fields its schema no longer takes.
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o schema-check ./cmd/schema-check
+# gitserver: the deployments repository of a cluster that keeps it inside
+# itself (--lite). git's own http-backend behind one login; the runtime
+# stage below already has git.
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o gitserver ./cmd/gitserver
 
 # ── Runtime stage ──────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
@@ -100,6 +104,7 @@ COPY --from=builder /workspace/homesync /homesync
 COPY --from=builder /workspace/porter /porter
 COPY --from=builder /workspace/liaison /liaison
 COPY --from=builder /workspace/schema-check /schema-check
+COPY --from=builder /workspace/gitserver /gitserver
 COPY --from=builder /workspace/arbiter /arbiter
 COPY --from=builder /workspace/vault-migrator /vault-migrator
 

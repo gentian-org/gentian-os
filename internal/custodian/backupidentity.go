@@ -46,8 +46,8 @@ const (
 	// whose symptom would otherwise be a failed restore years later.
 	identityPrefix = "AGE-SECRET-KEY-"
 
-	// maxIdentityLen bounds the body. An age identity is 74 characters; this
-	// leaves room for a trailing newline and for a longer encoding, and refuses
+	// maxIdentityLen bounds the body. An age identity is 74 characters, a
+	// hybrid one 77; this leaves room for a trailing newline and refuses
 	// a file pasted into the field.
 	maxIdentityLen = 256
 )

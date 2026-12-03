@@ -1617,7 +1617,7 @@ _claim_cluster_fields() {
     printf '\n'
     printf '  # How traffic reaches this cluster.\n'
     printf '  #   tunnel     behind a reverse proxy or tunnel; nodeIp is not used\n'
-    printf '  #   static-ip  DNS points straight at nodeIp, which is then required\n'
+    printf '  #   static-ip  DNS points straight at nodeIp, the edge'"'"'s public address, which is then required\n'
     printf '  networkMode: %s\n' "${nm}"
     if [[ "${nm}" == "static-ip" ]]; then
         printf '  nodeIp: %s\n' "${NODE_IP:-}"
@@ -1646,10 +1646,17 @@ _claim_cluster_fields() {
 
     printf '\n'
     # The platform exposes metrics and brings no monitoring stack: a cluster
-    # names the chart that does. With the store's extra services it is the
-    # store's; without them, whatever MONITORING_CHART_* name, or none.
-    if [[ "$(gentian_extra_services_enabled)" == "true" && "${MONITORING_ENABLED:-}" != "false" && -z "${MONITORING_CHART_REPOSITORY:-}" ]]; then
-        _claim_monitoring_lines
+    # names the chart that does. With the store's enterprise services it is
+    # the store's; without them, whatever MONITORING_CHART_* name, or none.
+    if [[ "$(gentian_enterprise_services_enabled)" == "true" && "${MONITORING_ENABLED:-}" != "false" && -z "${MONITORING_CHART_REPOSITORY:-}" ]]; then
+        # Without an answer from the registry the section is left out here,
+        # and the claim is given it by a later run (_claim_record_monitoring_chart).
+        local monitoring_version=""
+        if gentian_monitoring_chart_version monitoring_version; then
+            _claim_monitoring_lines "${monitoring_version}"
+        else
+            warn "claims/cluster.yaml: no monitoring chart named yet: ${GENTIAN_MONITORING_CHART_ERROR}." >&2
+        fi
     elif [[ "${MONITORING_ENABLED:-}" == "true" ]]; then
         printf '  # The monitoring stack beside the platform: the chart named here is\n'
         printf '  # installed into the observability namespace. webhook is one address\n'
@@ -2073,10 +2080,10 @@ _INITIAL_INSTALL_APPROVED_PROFILES="backup-scheduler-ee"
 _INITIAL_INSTALL_PERMITTED_ROLES="backup-scheduler-ee:tenant-exports"
 
 # _initial_install_approves -- whether this initial install places them:
-# with API extensions and the store's extra services.
+# with API extensions and the store's enterprise services.
 _initial_install_approves() {
     [[ "${GENTIAN_DISABLE_API_EXTENSIONS:-0}" != "1" ]] || return 1
-    [[ "$(gentian_extra_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml")" == "true" ]]
+    [[ "$(gentian_enterprise_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml")" == "true" ]]
 }
 
 # _initial_install_allowlist -- the cluster's values block that permits the
@@ -2241,12 +2248,10 @@ _claim_catalogue_section() {
         printf '    # turned off on this cluster (--no-usage-statistics).\n'
         printf '    # storeUrl: %s\n' "${GENTIAN_STORE_URL:-https://store-service.aluvian.io}"
     fi
-    # Said either way, it is recorded; a new cluster that says nothing has
-    # none and needs no line for that.
+    # Recorded either way, so a later run keeps what this one said.
+    _claim_extra_services_lines "$(gentian_extra_services_enabled)"
     if [[ "$(gentian_extra_services_enabled)" == "true" ]]; then
-        _claim_extra_services_lines true
-    elif [[ "${GENTIAN_NO_EXTRA_SERVICES:-}" == "1" || "${GENTIAN_NO_USAGE_STATISTICS:-}" == "1" ]]; then
-        _claim_extra_services_lines false
+        _claim_enterprise_services_lines "$(gentian_enterprise_services_enabled)"
     fi
     printf '    sources:\n'
     printf '      - name: gentian\n'
@@ -2445,11 +2450,60 @@ _claim_extra_services_lines() {
     fi
 }
 
-# _claim_record_extra_services <claim file> -- writes whether the cluster
-# has the extra services into a claim that has a catalog section: what the
-# run said (--extra-services, --no-extra-services), or, for a run that said
-# nothing and a claim that records nothing, that a cluster which has them
-# from an earlier installer keeps them. Otherwise the claim stays as it is.
+# _claim_enterprise_services_lines <true|false> -- the claim's record of the
+# enterprise services among the extra services, two lines under
+# spec.catalogue.
+_claim_enterprise_services_lines() {
+    if [[ "${1:-false}" == "true" ]]; then
+        printf '    # The enterprise services: the Operations Console with what comes with it,
+'
+        printf '    # and the monitoring chart.
+'
+        printf '    enterpriseServices: true
+'
+    else
+        printf '    # No Operations Console or monitoring chart from the store (--no-enterprise-services);
+'
+        printf '    # the App Store app and the Aluvian Center stay. Remove to have them again.
+'
+        printf '    enterpriseServices: false
+'
+    fi
+}
+
+# _claim_record_enterprise_services <claim file> -- writes what the run said
+# about the enterprise services (--enterprise-services,
+# --no-enterprise-services) into a claim that has a catalog section. A run
+# that said nothing leaves the claim as it is.
+_claim_record_enterprise_services() {
+    local claim="$1" tmp lines want=""
+    case "${GENTIAN_NO_ENTERPRISE_SERVICES:-}" in
+        1) want=false ;;
+        0) want=true ;;
+        *) return 0 ;;
+    esac
+    grep -qE "^    enterpriseServices: *${want} *(#.*)?\$" "${claim}" && return 0
+    grep -qE '^  catalogue: *$' "${claim}" || return 0
+    lines="$(_claim_enterprise_services_lines "${want}")"
+    tmp="$(mktemp)"
+    awk -v lines="${lines}" '
+        /^    # The enterprise services: the Operations Console with what comes with it,$/ { next }
+        /^    # and the monitoring chart\.$/ { next }
+        /^    # No Operations Console or monitoring chart from the store \(--no-enterprise-services\);$/ { next }
+        /^    # the App Store app and the Aluvian Center stay\. Remove to have them again\.$/ { next }
+        /^    enterpriseServices: *(true|false) *(#.*)?$/ { next }
+        { print }
+        !done && /^  catalogue: *$/ { print lines; done = 1 }
+    ' "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
+    rm -f "${tmp}"
+    info "claims/cluster.yaml: recorded enterpriseServices: ${want}."
+    return 0
+}
+
+# _claim_record_extra_services <claim file> -- writes what the run said
+# about the extra services (--extra-services, --no-extra-services) into a
+# claim that has a catalog section. A run that said nothing leaves the claim
+# as it is: a claim that records nothing has them.
 _claim_record_extra_services() {
     local claim="$1" tmp lines want="" said="${GENTIAN_NO_EXTRA_SERVICES:-}"
     # --no-usage-statistics says no extra services as well.
@@ -2457,11 +2511,7 @@ _claim_record_extra_services() {
     case "${said}" in
         1) want=false ;;
         0) want=true ;;
-        *)
-            grep -qE '^    extraServices: *(true|false) *(#.*)?$' "${claim}" && return 0
-            [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]] || return 0
-            want=true
-            ;;
+        *) return 0 ;;
     esac
     grep -qE "^    extraServices: *${want} *(#.*)?\$" "${claim}" && return 0
     grep -qE '^  catalogue: *$' "${claim}" || return 0
@@ -2481,8 +2531,62 @@ _claim_record_extra_services() {
     return 0
 }
 
-# _claim_monitoring_lines -- spec.monitoring naming the store's monitoring
-# chart, as a claim is given it with the extra services.
+# gentian_monitoring_chart_version <variable> -- into the variable, the
+# version of the store's monitoring chart a claim names: GENTIAN_MONITORING_CHART_VERSION where it is set, and
+# otherwise the current one on the store's released branch, read off the
+# registry's list of the chart's versions.
+#
+# The store publishes the chart of its released branch as X.Y.Z-main and
+# raises X.Y.Z with every change of the chart (its CI refuses a change that
+# does not), so the highest X.Y.Z-main is the current one, and a version
+# never names other content than it did -- which matters, because Argo CD
+# fetches a chart version once and keeps it. X.Y.Z-main.<commit> are the
+# same builds by commit, for pinning one.
+#
+# Returns 1 when the registry does not answer, or lists no such version,
+# with the reason in GENTIAN_MONITORING_CHART_ERROR.
+GENTIAN_MONITORING_CHART_ERROR=""
+gentian_monitoring_chart_version() {
+    # Locals named so no caller's variable is hidden from printf -v below.
+    local _gmcv_out="$1" _gmcv_repo _gmcv_tags="" _gmcv_current
+    GENTIAN_MONITORING_CHART_ERROR=""
+    if [[ -n "${GENTIAN_MONITORING_CHART_VERSION:-}" ]]; then
+        printf -v "${_gmcv_out}" '%s' "${GENTIAN_MONITORING_CHART_VERSION}"
+        return 0
+    fi
+    _gmcv_repo="${GENTIAN_MONITORING_CHART_REPOSITORY}/${GENTIAN_MONITORING_CHART_NAME}"
+    if [[ "${_gmcv_repo}" != ghcr.io/* ]]; then
+        GENTIAN_MONITORING_CHART_ERROR="only a chart on ghcr.io is asked for its current version; set GENTIAN_MONITORING_CHART_VERSION for ${_gmcv_repo}"
+        return 1
+    fi
+    if ! ghcr_tags "${_gmcv_repo#ghcr.io/}" _gmcv_tags; then
+        GENTIAN_MONITORING_CHART_ERROR="${GHCR_TAGS_ERROR}"
+        return 1
+    fi
+    _gmcv_current="$(_monitoring_chart_current <<<"${_gmcv_tags}")"
+    if [[ -z "${_gmcv_current}" ]]; then
+        GENTIAN_MONITORING_CHART_ERROR="${_gmcv_repo} lists no version of the form X.Y.Z-main"
+        return 1
+    fi
+    printf -v "${_gmcv_out}" '%s' "${_gmcv_current}"
+}
+
+# _monitoring_chart_current -- of the versions on stdin, one a line, the
+# highest X.Y.Z-main, each part compared as a number.
+_monitoring_chart_current() {
+    awk '
+        /^[0-9]+\.[0-9]+\.[0-9]+-main$/ {
+            split($0, p, /[.-]/); x = p[1]+0; y = p[2]+0; z = p[3]+0
+            if (!seen || x > a || (x == a && (y > b || (y == b && z > c)))) {
+                a = x; b = y; c = z; seen = 1
+            }
+        }
+        END { if (seen) printf "%d.%d.%d-main\n", a, b, c }'
+}
+
+# _claim_monitoring_lines <version> -- spec.monitoring naming the store's
+# monitoring chart at the version, as a claim is given it with the extra
+# services.
 _claim_monitoring_lines() {
     printf '  # The monitoring stack, with the store'"'"'s extra services: Prometheus,\n'
     printf '  # Alertmanager and Grafana with the alert rules, from the store'"'"'s chart.\n'
@@ -2491,47 +2595,81 @@ _claim_monitoring_lines() {
     printf '    chart:\n'
     printf '      repository: %s\n' "${GENTIAN_MONITORING_CHART_REPOSITORY}"
     printf '      name: %s\n' "${GENTIAN_MONITORING_CHART_NAME}"
-    printf '      version: "%s"\n' "${GENTIAN_MONITORING_CHART_VERSION}"
+    printf '      version: "%s"\n' "$1"
 }
 
-# _claim_record_monitoring_chart <claim file> -- with the extra services, a
-# claim that says nothing about monitoring is given the store's chart; a
-# claim that has a monitoring section, whatever it says, is somebody's and
-# stays as it is. Without the extra services a section this wrote, and
-# nobody changed, is taken out again.
+# _claim_monitoring_section <claim> find|set|remove [version] -- the
+# monitoring section as _claim_monitoring_lines wrote it, at a version of the
+# released branch (X.Y.Z-main), and nothing else changed. find prints that
+# version; set names the given one instead; remove takes the section out.
+# Returns 1, changing nothing, when the claim has no such section.
+_claim_monitoring_section() {
+    local claim="$1" mode="$2" version="${3:-}" lines
+    lines="$(_claim_monitoring_lines VERSION)"
+    python3 - "${claim}" "${mode}" "${version}" "${lines}" <<'PY'
+import re, sys
+claim, mode, version, lines = sys.argv[1:5]
+text = open(claim).read()
+head, tail = lines.split('VERSION')
+pattern = re.compile(re.escape('\n' + head) + r'([0-9]+\.[0-9]+\.[0-9]+-main)' + re.escape(tail + '\n'))
+m = pattern.search(text)
+if not m:
+    sys.exit(1)
+if mode == 'find':
+    print(m.group(1))
+    sys.exit(0)
+new = '' if mode == 'remove' else '\n' + head + version + tail + '\n'
+open(claim, 'w').write(text[:m.start()] + new + text[m.end():])
+PY
+}
+
+# _claim_record_monitoring_chart <claim file> -- with the enterprise services,
+# a claim that says nothing about monitoring is given the store's chart at its
+# current version, and a section this wrote, which nobody changed but its
+# version, is moved to the current one; never back. A section somebody
+# changed otherwise, or pinned to a build (X.Y.Z-main.<commit>) or to
+# another version, stays as it is. Without the enterprise services a section
+# this wrote is taken out again. When the registry does not answer, the claim
+# stays as it is, with a warning.
 _claim_record_monitoring_chart() {
-    local claim="$1" tmp lines
-    lines="$(_claim_monitoring_lines)"
-    if [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]]; then
-        grep -qE '^  monitoring: *$' "${claim}" && return 0
-        # Appended to spec, which has to be the claim's last section for that.
-        if [[ "$(grep -E '^[A-Za-z]' "${claim}" | tail -1)" != "spec:" ]]; then
-            warn "claims/cluster.yaml: spec is not its last section; spec.monitoring.chart was not added."
-            warn "  Name the monitoring chart there by hand, or with the director's settings."
-            return 0
+    local claim="$1" written version=""
+    if [[ "$(gentian_enterprise_services_enabled "${claim}")" != "true" ]]; then
+        if _claim_monitoring_section "${claim}" remove; then
+            info "claims/cluster.yaml: took the store's monitoring chart out again (no enterprise services)."
         fi
-        [[ -z "$(tail -c 1 "${claim}")" ]] || printf '\n' >> "${claim}"
-        printf '\n%s\n' "${lines}" >> "${claim}"
-        info "claims/cluster.yaml: named the store's monitoring chart (spec.monitoring.chart)."
         return 0
     fi
-    grep -qF -- "$(printf '%s' "${lines}" | head -1)" "${claim}" || return 0
-    tmp="$(mktemp)"
-    # Only the section exactly as it was written; one somebody edited stays.
-    if python3 - "${claim}" "${tmp}" "${lines}" <<'PY'
-import sys
-claim, out, lines = sys.argv[1:4]
-text = open(claim).read()
-block = "\n" + lines + "\n"
-if block not in text:
-    sys.exit(1)
-open(out, "w").write(text.replace(block, "", 1))
-PY
-    then
-        cat "${tmp}" > "${claim}"
-        info "claims/cluster.yaml: took the store's monitoring chart out again (no extra services)."
+    if grep -qE '^  monitoring: *$' "${claim}"; then
+        written="$(_claim_monitoring_section "${claim}" find)" || return 0
+        if ! gentian_monitoring_chart_version version; then
+            warn "claims/cluster.yaml: the monitoring chart stays at ${written}: ${GENTIAN_MONITORING_CHART_ERROR}."
+            return 0
+        fi
+        [[ "${version}" != "${written}" ]] || return 0
+        # A version the registry calls current that is older than the claim's
+        # is the registry's mistake, not a reason to go back.
+        if [[ -z "${GENTIAN_MONITORING_CHART_VERSION:-}" ]] \
+            && [[ "$(printf '%s\n%s\n' "${written}" "${version}" | _monitoring_chart_current)" != "${version}" ]]; then
+            return 0
+        fi
+        _claim_monitoring_section "${claim}" set "${version}" || return 0
+        info "claims/cluster.yaml: the store's monitoring chart moves from ${written} to ${version}."
+        return 0
     fi
-    rm -f "${tmp}"
+    # Appended to spec, which has to be the claim's last section for that.
+    if [[ "$(grep -E '^[A-Za-z]' "${claim}" | tail -1)" != "spec:" ]]; then
+        warn "claims/cluster.yaml: spec is not its last section; spec.monitoring.chart was not added."
+        warn "  Name the monitoring chart there by hand, or with the director's settings."
+        return 0
+    fi
+    if ! gentian_monitoring_chart_version version; then
+        warn "claims/cluster.yaml: spec.monitoring.chart was not added: ${GENTIAN_MONITORING_CHART_ERROR}."
+        warn "  The next run tries again; GENTIAN_MONITORING_CHART_VERSION names a version."
+        return 0
+    fi
+    [[ -z "$(tail -c 1 "${claim}")" ]] || printf '\n' >> "${claim}"
+    printf '\n%s\n' "$(_claim_monitoring_lines "${version}")" >> "${claim}"
+    info "claims/cluster.yaml: named the store's monitoring chart at ${version} (spec.monitoring.chart)."
     return 0
 }
 
@@ -2614,6 +2752,7 @@ ensure_claim_catalogue_section() {
     [[ -f "${claim}" ]] || return 0
     if yq_get '.spec.catalogue' "${claim}" >/dev/null 2>&1; then
         _claim_record_extra_services "${claim}"
+        _claim_record_enterprise_services "${claim}"
         _claim_record_partners "${claim}"
         _claim_record_monitoring_chart "${claim}"
         # A store somebody named stays named: the claim is theirs. The desktop
@@ -2983,7 +3122,7 @@ spec:
     vaultPath: gentian-os/kernel/repositories/deployments
     displayName: "Deployments repository write access"
     phase: bootstrap
-    authType: ${GENTIAN_DEPLOYMENTS_AUTH_TYPE:-basic}
+    authType: ${GENTIAN_DEPLOYMENTS_AUTH:-basic}
     validate:
       type: git-https
 EOF
@@ -3624,6 +3763,8 @@ _scaffold_default_profiles() {
     fi
     if [[ "$(gentian_extra_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml")" != "true" ]]; then
         _default_extra_services_remove "${dir}"
+    elif [[ "$(gentian_enterprise_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml")" != "true" ]]; then
+        _default_extra_services_remove "${dir}" "${_ENTERPRISE_SERVICE_PROFILES}" --no-enterprise-services
     fi
     list="$(_default_profiles_configured "${cluster}")"
     [[ -n "${list}" ]] || return 0

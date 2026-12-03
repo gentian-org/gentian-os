@@ -41,6 +41,8 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian tenants domain <name> --remove [--yes]     back to its default address
   kubectl gentian tenants mail-mode <name> [<mode>]          what the operator provisions for its mail:
                                                             selfhosted, external, transport-only, disabled
+  kubectl gentian tenants size <name> [<size>]               how much its components request: small, medium, large,
+                                                            or default for the cluster's default
   kubectl gentian tenants hibernate <name>                   hibernate it: it runs nothing and keeps its data
   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it is hibernated again by itself
   kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
@@ -72,6 +74,13 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
                                                             every other tenant's administrators
   kubectl gentian platform-roles members                     the platform tenant's role holders, as the kernel realm knows them
   kubectl gentian platform-roles review [--next <RFC 3339>]  review both lists and record it on the claim
+
+  kubectl gentian alerts [--tenant <tenant>]                 the alerts that fire: the cluster's, or one tenant's
+  kubectl gentian alerts subscriptions [--tenant <tenant>]   who is mailed them
+  kubectl gentian alerts subscribe <login> [--tenant <tenant>] [--severity critical|warning|info]
+                                                            mail a person the alerts of that severity and of
+                                                            every more urgent one (warning unless said)
+  kubectl gentian alerts unsubscribe <login> [--tenant <tenant>]   no longer
 
   kubectl gentian credentials list [--tenant <tenant>]       what is asked for, and whether it is set
   kubectl gentian credentials set <name> --field <key>=@<file> [--field <key>=-]

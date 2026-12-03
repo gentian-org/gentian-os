@@ -676,6 +676,16 @@ _prompt_field() {
         return 0
     fi
 
+    # --lite: one Cloudflare token does both, so it is asked for once. The
+    # quickstart's token has the tunnel's permission beside the DNS ones;
+    # validation below checks it for both.
+    if [[ "${var}" == "CF_TUNNEL_TOKEN" && "${GENTIAN_LITE:-}" == "1" && -n "${CF_API_TOKEN:-}" ]]; then
+        CF_TUNNEL_TOKEN="${CF_API_TOKEN}"
+        export CF_TUNNEL_TOKEN
+        info "${req}: the Cloudflare API token entered above (--lite)."
+        return 0
+    fi
+
     secret="$(catalogue_field_attr "${req}" "${key}" secret 2>/dev/null || echo false)"
     minlen="$(catalogue_field_attr "${req}" "${key}" minLength 2>/dev/null || echo 0)"
     example="$(catalogue_field_attr "${req}" "${key}" example 2>/dev/null || true)"

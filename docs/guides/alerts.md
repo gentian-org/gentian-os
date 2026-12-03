@@ -28,14 +28,15 @@ spec:
       version: "1.2.3"
     alerts:
       webhook: ""          # one address every alert is posted to
+      heartbeat: ""        # where a service outside the cluster takes its heartbeat
 ```
 
 While `enabled` is true and a chart is named, the Cluster Composition
 composes one Argo CD Application of that chart into `kernel-observability`,
 and removes it when not. The chart is given the cluster as values:
 `kernelDomain`, `oidc.realm`, `namespaces` (`gitops`, `control`,
-`provisioning`), `mail` (`mode`, `host`, `port`, `starttls`) and
-`alerts.webhook`. For the rest of the platform to find what it installs, it
+`provisioning`), `mail` (`mode`, `host`, `port`, `starttls`),
+`alerts.webhook` and `alerts.heartbeat`. For the rest of the platform to find what it installs, it
 has to bring:
 
 - an Alertmanager whose Service is `monitoring-alertmanager`, which selects
@@ -52,6 +53,17 @@ The chart's repository is admitted by the cluster's Argo CD project when the
 cluster is installed (step B-01 reads it from the claim); its version is a
 setting (`kubectl gentian settings set monitoring.chart.version=…`).
 
+### The heartbeat
+
+A cluster cannot report that it is down. `alerts.heartbeat` names a service
+outside the cluster that watches for it: the chart sends the stack's
+always-firing `Watchdog` there every minute, with the token the vault holds
+at `gentian-os/kernel/monitoring/heartbeat` (key `token`), and the service
+raises the alarm when it stops arriving. The address is a setting
+(`kubectl gentian settings set monitoring.alerts.heartbeat=https://…`); the
+token is put into the vault by whoever runs that service, which holds only
+its hash.
+
 ## Who is told
 
 Whom Alertmanager tells is declared in `AlertmanagerConfig` objects in the
@@ -61,7 +73,9 @@ alert's own labels such as `tenant` and `severity`, and receivers. With no
 such object nobody is told.
 
 The registrar writes these objects, one per tenant (`alerts-tenant-<name>`)
-and one for the cluster (`alerts-cluster`), from its actions:
+and one for the cluster (`alerts-cluster`), from its actions, which
+`kubectl gentian alerts subscribe` and `unsubscribe` call
+([commands.md](../reference/commands.md#alerts-and-who-is-mailed-them)):
 
 | Request | Who may ask | Who may be put on the list |
 |---|---|---|
@@ -98,4 +112,8 @@ The alerts that fire are read from Alertmanager for the consoles: a tenant's
 by whoever administers the tenant (`GET /v1/tenants/{t}/alerts` at the
 usher), all of them by whoever may audit the cluster
 (`GET /v1/clusters/{c}/alerts`). An alert somebody silenced is not shown as
-firing, and a resolved one is gone.
+firing, and a resolved one is gone. The silences in force, active or
+pending, are read the same way and under the same relations
+(`GET /v1/tenants/{t}/silences`, the silences whose matcher is
+`tenant="<t>"`; `GET /v1/clusters/{c}/silences`, every one). They are set in
+Alertmanager; the platform reads them and keeps no copy.

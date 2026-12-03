@@ -310,6 +310,17 @@ func TestATenantsAdministratorDeclaresTheTenantsOwnStores(t *testing.T) {
 		`{"endpoint":"https://sos.example","bucket":"demo-offsite","recipients":["ssh-ed25519 AAAA"]}`); code != http.StatusBadRequest {
 		t.Errorf("a key that is not age's = %d", code)
 	}
+	// A hybrid key (ML-KEM-768 with X25519) is one too, alone or with others
+	// of its form, and never beside an X25519 key.
+	hybrid := "age1pq1" + strings.Repeat("q", 1952)
+	if code, body := h.do(t, "PUT", "/v1/tenants/demo/bundle-sources/offsite", tom,
+		`{"endpoint":"https://sos.example","bucket":"demo-offsite","recipients":["`+hybrid+`"]}`); code != http.StatusAccepted {
+		t.Fatalf("a hybrid key = %d %v", code, body)
+	}
+	if code, _ := h.do(t, "PUT", "/v1/tenants/demo/bundle-sources/offsite", tom,
+		`{"endpoint":"https://sos.example","bucket":"demo-offsite","recipients":["`+hybrid+`","`+key+`"]}`); code != http.StatusBadRequest {
+		t.Errorf("a hybrid key beside an X25519 key = %d", code)
+	}
 	if code, _ := h.do(t, "PUT", "/v1/clusters/"+dt.Cluster+"/bundle-sources/old", alice,
 		`{"endpoint":"https://s3.example","bucket":"old","recipients":["`+key+`"]}`); code != http.StatusBadRequest {
 		t.Errorf("keys on the cluster's source = %d", code)

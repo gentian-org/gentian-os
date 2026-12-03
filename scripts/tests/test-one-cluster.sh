@@ -120,10 +120,18 @@ cat > "${BIN}/gpg" <<'STUB'
 echo "gpg $*" >> "${CALLS}"
 exit 2
 STUB
-for tool in age age-keygen sudo microk8s ssh-keygen; do
+for tool in age sudo microk8s ssh-keygen; do
     # shellcheck disable=SC2016 # written for the stand-in to expand
     printf '#!/usr/bin/env bash\necho "%s $*" >> "${VIOLATIONS}"\nexit 1\n' "${tool}" > "${BIN}/${tool}"
 done
+# age-keygen may be asked for its usage, which is how the preflight learns
+# that it makes hybrid keys; anything else is a violation like the others.
+cat > "${BIN}/age-keygen" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$*" == "--help" ]]; then echo "    age-keygen [-pq] [-o OUTPUT]"; exit 0; fi
+echo "age-keygen $*" >> "${VIOLATIONS}"
+exit 1
+STUB
 printf '#!/usr/bin/env bash\nexit 0\n' > "${BIN}/crossplane"
 chmod +x "${BIN}"/*
 

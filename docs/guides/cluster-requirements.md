@@ -96,12 +96,23 @@ What runs once per tenant follows the tenant's size, not the cluster's:
 names none `tenantDefaults.size` in the Cluster claim (`small` when unset). A
 profile states its requests per size under `spec.package.sizes`; the operator
 renders each of the tenant's components with the block of the tenant's size,
-so a small and a large tenant on one cluster get different pods. A change
-restarts the tenant's components that state requests for the new size. The
+so a small and a large tenant on one cluster get different pods. The cluster
+administrator sets a tenant's size through the director
+(`PUT /v1/clusters/<c>/tenants/<t>/size`, `can_configure`), and `DELETE` on the
+same route puts the tenant back on the cluster's default:
+
+```bash
+kubectl gentian tenants size demo            # what git declares, or the cluster's default
+kubectl gentian tenants size demo medium     # one commit: small, medium or large
+kubectl gentian tenants size demo default    # back to the cluster's default
+```
+
+A change restarts the tenant's components that state requests for the new size. The
 desktop states its own under `desktop.sizes` in the operator chart's values.
 
 A tenant's plan limits what its namespace may request in all, whatever its
-size. When the quota refuses a pod, the Tenant's `QuotaFits` condition is
+size. When the quota refuses a pod, or the volume a pod waits for, the Tenant's
+`QuotaFits` condition is
 `False` and names the workloads, the size and the plan: a smaller size or a
 larger plan lets them start.
 

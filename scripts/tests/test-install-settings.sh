@@ -297,4 +297,29 @@ probe "transfer allowed, update refused: the update is named" "dynamic update re
 stub "${SANDBOX}/axfr-refused" "" 0
 probe "GENTIAN_TSIG_PROBE=0: the server is not asked" "rc=0" GENTIAN_TSIG_PROBE=0
 
+echo ""
+echo "--lite and --llm answer a first run's questions, and only those"
+interview='apply_first_run_presets; prompt_network_mode; prompt_issuer_mode; prompt_mail_mode; prompt_cluster_settings; echo; echo "RESULT nm=${NETWORK_MODE:-} iss=${CERT_ISSUER_MODE:-} dns=${DNS_PROVIDER:-} mail=${MAIL_SERVICE_MODE:-} host=${EXTERNAL_SMTP_HOST:-} ten=${TENANCY_MODE:-} llm=${LLM_SUPPORT:-} sar=${SECRETS_AT_REST:-} sm=${SECRET_MODE:-}"'
+# Nothing on standard input: a question would read nothing and leave its
+# setting unset. The relay's host is not asked, so --lite starts without mail.
+out="$(run GENTIAN_LITE=1 KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
+has "--lite asks nothing more once it has the domain, and answers the rest" "${out}" \
+    "RESULT nm=tunnel iss=acme-dns01 dns=cloudflare mail=relay host= ten=single llm=false sar=cluster sm=derived"
+out="$(run GENTIAN_LITE=1 KERNEL_DOMAIN=example.com -- 'apply_first_run_presets >/dev/null; echo "ent=${GENTIAN_NO_ENTERPRISE_SERVICES:-}"' </dev/null)"
+has "--lite leaves out the enterprise services" "${out}" "ent=1"
+out="$(run GENTIAN_LITE=1 GENTIAN_NO_ENTERPRISE_SERVICES=0 KERNEL_DOMAIN=example.com -- 'apply_first_run_presets >/dev/null; echo "ent=${GENTIAN_NO_ENTERPRISE_SERVICES:-}"' </dev/null)"
+has "unless --enterprise-services says otherwise" "${out}" "ent=0"
+out="$(run GENTIAN_LITE=1 GENTIAN_LLM=1 KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
+has "--lite --llm: the same, with the model gateway" "${out}" "ten=single llm=true sar=cluster"
+out="$(run GENTIAN_LITE=1 EXTERNAL_SMTP_HOST=smtp.example.net KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
+has "a relay host exported for the run is kept under --lite" "${out}" "host=smtp.example.net"
+out="$(run GENTIAN_LITE=1 TENANCY_MODE=multi KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
+has "a value exported for the run is kept under --lite" "${out}" "ten=multi llm=false"
+out="$(run GENTIAN_LITE=1 CF_API_TOKEN=one-token -- '_prompt_field edge-ingress-cf-tunnel api-token >/dev/null; echo "tunnel=${CF_TUNNEL_TOKEN:-}"' </dev/null)"
+has "--lite asks for the Cloudflare token once: the tunnel takes the DNS token" "${out}" "tunnel=one-token"
+out="$(run CF_API_TOKEN=one-token -- '_prompt_field edge-ingress-cf-tunnel api-token >/dev/null 2>&1; echo "tunnel=[${CF_TUNNEL_TOKEN:-}]"' </dev/null)"
+has "without --lite the tunnel's token is its own" "${out}" "tunnel=[]"
+out="$(run GENTIAN_LLM=1 -- 'apply_first_run_presets; echo "nm=[${NETWORK_MODE:-}] ten=[${TENANCY_MODE:-}] llm=[${LLM_SUPPORT:-}]"')"
+is "--llm alone answers the one question" "${out}" "nm=[] ten=[] llm=[true]"
+
 finish

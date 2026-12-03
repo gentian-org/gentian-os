@@ -63,6 +63,9 @@ func (e Encryption) Validate() error {
 				return fmt.Errorf("recipient %q is not an age public key", r)
 			}
 		}
+		if MixedRecipients(e.Recipients) {
+			return ErrMixedRecipients
+		}
 	case gentianov1alpha1.ExportEncryptionPassphrase:
 		if e.PassphraseSecret == "" {
 			return fmt.Errorf("mode: passphrase requires spec.encryption.passphraseSecretRef")

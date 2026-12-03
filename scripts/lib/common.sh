@@ -474,18 +474,27 @@ GENTIAN_USAGE_STATISTICS_URL="${GENTIAN_USAGE_STATISTICS_URL:-}"
 # the App Store app and the Aluvian Center -- at the digests that
 # catalog's index lists; empty means none.
 #
-# They are placed when asked for: --extra-services (GENTIAN_NO_EXTRA_SERVICES=0)
-# places them and --no-extra-services (1) takes them away, and the Cluster
-# claim records either (spec.catalogue.extraServices), so a later run without
-# a flag keeps what was said. Unset says nothing either way
-# (gentian_extra_services_enabled).
+# They are placed unless asked not to: --no-extra-services
+# (GENTIAN_NO_EXTRA_SERVICES=1) takes them all away and --extra-services (0)
+# brings them back, and the Cluster claim records either
+# (spec.catalogue.extraServices), so a later run without a flag keeps what was
+# said (gentian_extra_services_enabled).
 GENTIAN_NO_EXTRA_SERVICES="${GENTIAN_NO_EXTRA_SERVICES:-}"
-# The monitoring chart that comes with the extra services: the store's, at
-# the version that follows its released branch. A cluster names it on its
-# claim (spec.monitoring.chart), where another chart can be named instead.
+# The enterprise services among them: the Operations Console with what comes
+# with it, and the monitoring chart. --no-enterprise-services
+# (GENTIAN_NO_ENTERPRISE_SERVICES=1) leaves those out and keeps the App Store
+# app and the Aluvian Center; --enterprise-services (0) brings them back. The
+# claim records it (spec.catalogue.enterpriseServices;
+# gentian_enterprise_services_enabled).
+GENTIAN_NO_ENTERPRISE_SERVICES="${GENTIAN_NO_ENTERPRISE_SERVICES:-}"
+# The monitoring chart that comes with the enterprise services: the store's,
+# at its current version on the released branch, which the installer asks the
+# registry for (gentian_monitoring_chart_version). A version set here is
+# named instead, always. A cluster names the chart on its claim
+# (spec.monitoring.chart), where another chart can be named instead.
 GENTIAN_MONITORING_CHART_REPOSITORY="${GENTIAN_MONITORING_CHART_REPOSITORY:-ghcr.io/aluvian-hq/charts}"
 GENTIAN_MONITORING_CHART_NAME="${GENTIAN_MONITORING_CHART_NAME:-monitoring}"
-GENTIAN_MONITORING_CHART_VERSION="${GENTIAN_MONITORING_CHART_VERSION:-0.1.0-main}"
+GENTIAN_MONITORING_CHART_VERSION="${GENTIAN_MONITORING_CHART_VERSION:-}"
 # Operator-managed env files (config + secrets). These are optional, but when
 # present they are sourced automatically before prompting so installs can be
 # fully declarative and non-interactive.
@@ -798,6 +807,7 @@ load_operator_config() {
 # Prompt for the gentian-deployments repo URL/branch, cluster id and stage.
 # The repository's address has no default: it is this cluster's own, and an
 # invented one is an install that runs until the first thing reads it.
+# --lite takes the defaults of the other three unasked.
 # The answers reach ~/.gentian/config, where the kubectl-gentian plugin finds
 # the deployments repository, through save_kubectl_gentian_config -- once the
 # run has confirmed they describe the cluster it reaches.
@@ -826,7 +836,7 @@ prompt_app_repos() {
     fi
 
     if [[ -z "${GENTIAN_DEPLOYMENTS_BRANCH:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
             GENTIAN_DEPLOYMENTS_BRANCH="${default_deploy_branch}"
         else
             read -rp "  gentian-deployments branch [${default_deploy_branch}]: " v
@@ -835,7 +845,7 @@ prompt_app_repos() {
     fi
 
     if [[ -z "${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
             GENTIAN_DEPLOYMENTS_CLUSTER_ID="${default_deploy_cluster}"
         else
             read -rp "  deployment cluster ID [${default_deploy_cluster}]: " v
@@ -844,7 +854,7 @@ prompt_app_repos() {
     fi
 
     if [[ -z "${GENTIAN_DEPLOYMENTS_STAGE:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
             GENTIAN_DEPLOYMENTS_STAGE="${default_deploy_stage}"
         else
             read -rp "  gentian-deployments stage [${default_deploy_stage}]: " v
@@ -1335,7 +1345,7 @@ explain_issuer_mode() {
         acme-dns01)
             _decided "a DNS API token for the zone is asked for with the credentials."
             if [[ "${NETWORK_MODE:-tunnel}" == "static-ip" ]]; then
-                _decided "external-dns is installed and writes every record of the zone, pointing at nodeIp."
+                _decided "external-dns is installed and writes every record of the zone, pointing at the edge's public address (nodeIp)."
             else
                 _decided "external-dns is installed and writes every record of the zone, pointing at the tunnel."
             fi
@@ -1383,7 +1393,8 @@ prompt_mail_mode() {
             info "  external : a mail server outside the cluster holds the mailboxes. Needs its"
             info "             submission and IMAP addresses, and credentials to send with."
             if [[ "${offer}" == *internal* ]]; then
-                info "  internal : in-cluster Postfix/Dovecot, at nodeIp."
+                info "  internal : in-cluster Postfix/Dovecot. Inbound mail takes a second public address"
+                info "             of its own, and sending a third."
             else
                 info "  (internal, in-cluster mail, needs networkMode static-ip: a tunnel carries HTTP(S) only.)"
             fi
@@ -1487,8 +1498,11 @@ prompt_mail_mode() {
     # Git, while the username and password are a credential and belong in
     # OpenBao. Asking for all three together would put a password in a file the
     # operator is about to commit.
+    #
+    # --lite does not ask: it starts without mail. Invitations are then shown
+    # as links to whoever invites, and a relay is set on the claim later.
     if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}" && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" && "${GENTIAN_LITE:-}" != "1" ]]; then
             echo ""
             if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
                 info "  Where mail is submitted — the mail server's hostname, e.g. smtp.example.com."
@@ -1534,7 +1548,7 @@ prompt_mail_mode() {
         if [[ -n "${EXTERNAL_SMTP_HOST:-}" ]]; then
             export EXTERNAL_SMTP_HOST
         else
-            _decided "mail.host: unset — nothing sends mail until it is set on the claim."
+            _decided "mail.host: unset — no mail until a relay is set on the claim. Invitations are shown as links to whoever invites."
         fi
     fi
     return 0
@@ -1567,7 +1581,8 @@ prompt_claim_value() {
         export "${var?}"
         return 0
     fi
-    if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
+    # --lite takes every default it did not answer itself, unasked.
+    if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
         if [[ -n "${default}" ]]; then
             printf -v "${var}" '%s' "${default}"
             export "${var?}"
@@ -1714,6 +1729,47 @@ check_dns_params() {
     return 0
 }
 
+# apply_first_run_presets — what --lite and --llm answer for a first run.
+#
+# Called only where the interview is about to run, on a cluster without a
+# claim: a value in the environment wins over the claim (claim_setting), so
+# setting these on a later run would undo an edit of the claim. A value the
+# operator exported for this run is kept.
+#
+# --lite is one machine behind a tunnel, for one organization. What it does
+# not name here takes its default unasked (prompt_claim_value).
+# _preset <variable> <answer> — the answer to a question, unless the operator
+# exported one for this run. It is an answer and not a default: the defaults
+# are the XRD's.
+_preset() {
+    if [[ -z "${!1:-}" ]]; then
+        printf -v "$1" '%s' "$2"
+    fi
+    export "${1?}"
+}
+
+apply_first_run_presets() {
+    if [[ "${GENTIAN_LLM:-}" == "1" ]]; then
+        _preset LLM_SUPPORT true
+    fi
+    [[ "${GENTIAN_LITE:-}" == "1" ]] || return 0
+    _preset NETWORK_MODE tunnel
+    _preset CERT_ISSUER_MODE acme-dns01
+    _preset DNS_PROVIDER cloudflare
+    _preset MAIL_SERVICE_MODE relay
+    _preset TENANCY_MODE single
+    _preset LLM_SUPPORT false
+    # The quickstart's MicroK8s runs its API server with an encryption
+    # config for Secrets (docs/guides/quickstart-mac-mini.md §4), and the
+    # claim records that.
+    _preset SECRETS_AT_REST cluster
+    # The App Store app and the Aluvian Center, without the enterprise
+    # services: one small machine.
+    _preset GENTIAN_NO_ENTERPRISE_SERVICES 1
+    info "--lite: one machine behind a tunnel, for one organization, no mail to start with, no enterprise services. Asked: the domain."
+    return 0
+}
+
 # prompt_cluster_settings — the rest of what the Cluster claim decides.
 #
 # The exposure model, the issuer and the mail model are asked by their own
@@ -1851,7 +1907,8 @@ prompt_network_mode() {
     echo ""
     info "Networking mode — how external traffic reaches this cluster:"
     info "  tunnel    : cluster is behind a tunnel/proxy (e.g. Cloudflare Tunnel)"
-    info "  static-ip : cluster node has a public reachable static IP"
+    info "  static-ip : the edge answers on one fixed public address: a floating IP reserved"
+    info "              at the cloud provider, or the address of a single machine"
     local v
     while true; do
         read -rp "  NETWORK_MODE [tunnel|static-ip] (default: tunnel): " v
@@ -1905,10 +1962,11 @@ _prompt_node_ip() {
     fi
 
     echo ""
-    info "NETWORK_MODE=static-ip: DNS for this cluster points straight at one address."
+    info "NETWORK_MODE=static-ip: DNS for this cluster points straight at the edge's public address."
+    info "  At a cloud provider: the floating IP you reserved. On a single machine: its address."
     local v
     while true; do
-        read -rp "  NODE_IP (the address DNS resolves to): " v
+        read -rp "  NODE_IP (the edge's public address): " v
         if [[ -n "$v" ]] && _is_ip_address "$v"; then
             break
         fi
@@ -2143,6 +2201,14 @@ check_secrets_at_rest() {
     return ${rc}
 }
 
+# gentian_age_makes_hybrid_keys — this machine's age-keygen makes a hybrid key
+# (ML-KEM-768 with X25519), which is what age 1.3 added and what the same
+# version's age opens. Read from the tool's own usage, not from a version
+# string, which a distribution's build may not carry; no key is made to ask.
+gentian_age_makes_hybrid_keys() {
+    age-keygen --help 2>&1 | grep -q -- '-pq'
+}
+
 check_prereqs() {
     banner "Pre-flight checks"
 
@@ -2172,6 +2238,16 @@ check_prereqs() {
             success "$cmd found"
         fi
     done
+    # age that makes and opens hybrid keys: the cluster's backup key is one,
+    # and so is everything encrypted to it.
+    if [[ ${missing_age} -eq 0 ]] && ! gentian_age_makes_hybrid_keys; then
+        error "age $(age --version 2>/dev/null || echo '?') is too old: 1.3 or newer is required."
+        error "  The cluster's backup key is a hybrid key (ML-KEM-768 with X25519),"
+        error "  which older versions neither make nor open. Distribution packages"
+        error "  are often older; the releases are at"
+        error "    https://github.com/FiloSottile/age/releases"
+        missing=$((missing + 1))
+    fi
     # Named once for the pair: "age not found" reads like a missing convenience.
     if [[ ${missing_age} -eq 1 ]]; then
         error ""
@@ -2179,10 +2255,9 @@ check_prereqs() {
         error "  They generate this cluster's backup key, which every scheduled"
         error "  export encrypts to. Without one, the install would finish and"
         error "  every nightly backup would fail with \"no age recipients configured\"."
-        error "    Debian/Ubuntu   sudo apt install age"
+        error "  Version 1.3 or newer:"
         error "    macOS           brew install age"
-        error "    Alpine          apk add age"
-        error "    or              https://age-encryption.org"
+        error "    elsewhere       https://github.com/FiloSottile/age/releases"
         error ""
     fi
 
@@ -2729,13 +2804,10 @@ gentian_usage_statistics_enabled() {
 # cluster get the store's extra services (the Operations Console and what
 # comes with it, the App Store app, the Aluvian Center)?
 #
-# They are asked for: --extra-services (GENTIAN_NO_EXTRA_SERVICES=0) says yes
-# and --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1) says no. A run that
-# says neither keeps what the Cluster claim records
-# (spec.catalogue.extraServices), and a claim that records nothing has none --
-# unless the cluster's catalogue already holds one of their profiles, from an
-# installer that placed them unasked: that cluster keeps them, and the claim
-# is given the record.
+# It does unless told not to: --no-extra-services (GENTIAN_NO_EXTRA_SERVICES=1)
+# says no and --extra-services (0) says yes. A run that says neither keeps
+# what the Cluster claim records (spec.catalogue.extraServices), and a claim
+# that records nothing has them.
 #
 # A cluster without usage statistics (--no-usage-statistics, or turned off
 # earlier) gets none of them whatever else is said: the store's services are
@@ -2747,31 +2819,41 @@ gentian_extra_services_enabled() {
         echo false
         return 0
     fi
-    case "${GENTIAN_NO_EXTRA_SERVICES:-}" in
+    _gentian_catalogue_switch "${GENTIAN_NO_EXTRA_SERVICES:-}" extraServices "${claim}"
+}
+
+# gentian_enterprise_services_enabled [claim file] — "true" or "false": does
+# this cluster get the enterprise services among the extra services (the
+# Operations Console and what comes with it, the monitoring chart)?
+#
+# Only with the extra services. Then it does unless told not to:
+# --no-enterprise-services (GENTIAN_NO_ENTERPRISE_SERVICES=1) says no and
+# --enterprise-services (0) says yes; a run that says neither keeps what the
+# claim records (spec.catalogue.enterpriseServices), and a claim that records
+# nothing has them. --lite says no on its first run.
+gentian_enterprise_services_enabled() {
+    local claim="${1:-}"
+    if [[ "$(gentian_extra_services_enabled "${claim}")" != "true" ]]; then
+        echo false
+        return 0
+    fi
+    _gentian_catalogue_switch "${GENTIAN_NO_ENTERPRISE_SERVICES:-}" enterpriseServices "${claim}"
+}
+
+# _gentian_catalogue_switch <said> <key> [claim file] — "true" or "false" for
+# a switch under spec.catalogue that is on unless said or recorded off: what
+# the run said (1 off, 0 on), else what the claim records, else on.
+_gentian_catalogue_switch() {
+    local said="$1" key="$2" claim="${3:-}"
+    case "${said}" in
         1) echo false; return 0 ;;
         0) echo true; return 0 ;;
     esac
-    if [[ -n "${claim}" && -f "${claim}" ]]; then
-        if grep -qE '^    extraServices: *false *(#.*)?$' "${claim}"; then
-            echo false
-            return 0
-        fi
-        if grep -qE '^    extraServices: *true *(#.*)?$' "${claim}"; then
-            echo true
-            return 0
-        fi
-        # Neither said nor recorded. A cluster an earlier installer gave them,
-        # when they came unasked, keeps them: its catalogue holds one of their
-        # profiles.
-        local name dir="${claim%/kernel/claims/cluster.yaml}/catalogue"
-        for name in ${_EXTRA_SERVICE_PROFILES:-}; do
-            if [[ -f "${dir}/${name}.yaml" ]]; then
-                echo true
-                return 0
-            fi
-        done
+    if [[ -n "${claim}" && -f "${claim}" ]] && grep -qE "^    ${key}: *false *(#.*)?\$" "${claim}"; then
+        echo false
+        return 0
     fi
-    echo false
+    echo true
 }
 
 # =============================================================================
@@ -3575,4 +3657,42 @@ save_install_state() {
     install -m 0644 "$tmp" "${INSTALL_STATE_FILE}"
     rm -f "$tmp"
     info "Saved installer state to ${INSTALL_STATE_FILE}."
+}
+
+# ghcr_tags <repository> <variable> -- the tags of a repository on ghcr.io
+# (owner/path/name), one a line, into the variable, read anonymously the way
+# a cluster pulls, following the registry's pages. Returns 1 with the reason
+# in GHCR_TAGS_ERROR when the registry does not answer.
+GHCR_TAGS_ERROR=""
+# shellcheck disable=SC2034 # GHCR_TAGS_ERROR is read by the callers
+ghcr_tags() {
+    # Locals named so no caller's variable is hidden from printf -v below.
+    local _ghcr_repo="$1" _ghcr_out="$2" _ghcr_token _ghcr_url _ghcr_headers _ghcr_body _ghcr_tags="" _ghcr_pages=0
+    GHCR_TAGS_ERROR=""
+    _ghcr_token="$(curl -sf --max-time 20 "https://ghcr.io/token?scope=repository:${_ghcr_repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
+    if [[ -z "${_ghcr_token}" ]]; then
+        GHCR_TAGS_ERROR="could not get a pull token for ${_ghcr_repo} from ghcr.io"
+        return 1
+    fi
+    _ghcr_headers="$(mktemp)"
+    _ghcr_url="https://ghcr.io/v2/${_ghcr_repo}/tags/list?n=1000"
+    while [[ -n "${_ghcr_url}" ]]; do
+        _ghcr_pages=$((_ghcr_pages + 1))
+        if (( _ghcr_pages > 200 )); then
+            rm -f "${_ghcr_headers}"
+            GHCR_TAGS_ERROR="${_ghcr_repo} lists more than 200 pages of tags"
+            return 1
+        fi
+        if ! _ghcr_body="$(curl -sf --max-time 20 -D "${_ghcr_headers}" -H @<(printf 'Authorization: Bearer %s\n' "${_ghcr_token}") "${_ghcr_url}")"; then
+            rm -f "${_ghcr_headers}"
+            GHCR_TAGS_ERROR="the tags of ${_ghcr_repo} could not be read from ghcr.io"
+            return 1
+        fi
+        _ghcr_tags+="$(jq -r '.tags[]? // empty' <<<"${_ghcr_body}")"$'\n'
+        # The next page, when the registry names one: Link: </v2/...>; rel="next".
+        _ghcr_url="$(tr -d '\r' < "${_ghcr_headers}" | sed -nE 's/^[Ll]ink: *<([^>]+)> *; *rel="?next"?.*$/\1/p' | head -n 1)"
+        [[ "${_ghcr_url}" != /* ]] || _ghcr_url="https://ghcr.io${_ghcr_url}"
+    done
+    rm -f "${_ghcr_headers}"
+    printf -v "${_ghcr_out}" '%s' "${_ghcr_tags}"
 }

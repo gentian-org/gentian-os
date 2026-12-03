@@ -254,3 +254,36 @@ func TestAppVolumesLeavesASiblingsVolume(t *testing.T) {
 		t.Errorf("vetoed = %v, want only the sibling's claim", vetoed)
 	}
 }
+
+// A generic ephemeral volume is a claim named after its pod, so it matches
+// the app by name. It is the pod's, made and deleted with it: an export does
+// not copy it and a purge does not list it.
+func TestAppVolumesLeavesAPodsOwnVolume(t *testing.T) {
+	tenant := &gentianov1alpha1.Tenant{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo"},
+		Spec:       gentianov1alpha1.TenantSpec{Apps: []gentianov1alpha1.TenantApp{{Profile: "wiki"}}},
+	}
+	yes, no := true, false
+	owned := func(name string, owner metav1.OwnerReference) corev1.PersistentVolumeClaim {
+		return corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+			Name: name, OwnerReferences: []metav1.OwnerReference{owner},
+		}}
+	}
+	claims := []corev1.PersistentVolumeClaim{
+		{ObjectMeta: metav1.ObjectMeta{Name: "wiki-data"}},
+		owned("wiki-worker-75fff8cb66-c86q8-tmp", metav1.OwnerReference{APIVersion: "v1", Kind: "Pod", Name: "wiki-worker-75fff8cb66-c86q8", Controller: &yes}),
+		// A StatefulSet's claim is the app's data, whoever is set to delete it.
+		owned("data-wiki-0", metav1.OwnerReference{APIVersion: "apps/v1", Kind: "StatefulSet", Name: "wiki", Controller: &yes}),
+		// Named as an owner, not as the one that made it.
+		owned("wiki-shared", metav1.OwnerReference{APIVersion: "v1", Kind: "Pod", Name: "wiki-0", Controller: &no}),
+	}
+	profile := &gentianov1alpha1.ComponentProfile{ObjectMeta: metav1.ObjectMeta{Name: "wiki"}}
+	own, vetoed := AppVolumes(claims, tenant, "wiki", profile)
+	slices.Sort(own)
+	if want := []string{"data-wiki-0", "wiki-data", "wiki-shared"}; !slices.Equal(own, want) {
+		t.Errorf("own = %v, want %v", own, want)
+	}
+	if len(vetoed) != 0 {
+		t.Errorf("vetoed = %v, want none: a pod's own claim is nobody's, not another release's", vetoed)
+	}
+}

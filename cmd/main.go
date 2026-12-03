@@ -887,6 +887,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The kernel namespaces' network policies against the set this build
+	// renders: what differs is exported for the monitoring stack's rules.
+	// Only where the installer applies them (KERNEL_NETWORK_POLICIES).
+	if os.Getenv("KERNEL_NETWORK_POLICIES") == "true" {
+		if err := mgr.Add(&controller.KernelNetworkPolicyDrift{Reader: mgr.GetAPIReader()}); err != nil {
+			setupLog.Error(err, "unable to add the kernel network policy comparison to manager")
+			os.Exit(1)
+		}
+	}
+
 	// The vault's daily snapshot: its bucket and key, and how old the newest
 	// one is on the Cluster claim (status.openbaoSnapshots). The snapshot is
 	// taken by the CronJob the chart puts in the vault's namespace.

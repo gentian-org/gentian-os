@@ -242,18 +242,28 @@ spec:
                         supported: its own catalogues are then all there is.
                     extraServices:
                       type: boolean
-                      default: false
+                      default: true
                       description: >
                         Whether the installer places the store's extra
                         services from its catalogue: the Operations Console
                         and what comes with it (platform tenant), the App
                         Store app and the Aluvian Center (every other tenant,
-                        while the cluster offers a store). true is what
-                        --extra-services records and false what
-                        --no-extra-services does, so that a later run
-                        without a flag keeps what was said. Read by the
-                        installer; the operator places whatever profiles the
-                        cluster's catalogue holds.
+                        while the cluster offers a store). false is what
+                        --no-extra-services records and true what
+                        --extra-services does, so that a later run without a
+                        flag keeps what was said. Read by the installer; the
+                        operator places whatever profiles the cluster's
+                        catalogue holds.
+                    enterpriseServices:
+                      type: boolean
+                      default: true
+                      description: >
+                        Whether the extra services include the enterprise
+                        ones: the Operations Console and what comes with it,
+                        and the monitoring chart. false is what
+                        --no-enterprise-services (and --lite) records: the
+                        App Store app and the Aluvian Center stay. Read by
+                        the installer; without extraServices there are none.
                     updates:
                       type: object
                       description: >
@@ -614,7 +624,8 @@ spec:
                         monitoring-alertmanager and a Grafana called
                         monitoring-grafana into the release's namespace. It
                         is given the cluster's kernelDomain, oidc.realm,
-                        namespaces, mail settings and alerts.webhook as
+                        namespaces, mail settings, alerts.webhook and
+                        alerts.heartbeat as
                         values. Its repository must be one the cluster's
                         Argo CD project admits.
                       properties:
@@ -637,6 +648,17 @@ spec:
                             One address every alert is posted to, as an HTTPS
                             URL taking Alertmanager's webhook body. Handed to
                             the chart as alerts.webhook.
+                        heartbeat:
+                          type: string
+                          description: >
+                            Where a service outside the cluster takes its
+                            heartbeat: an HTTPS URL to which the monitoring
+                            stack sends its always-firing Watchdog every
+                            minute, with the token the vault holds at
+                            gentian-os/kernel/monitoring/heartbeat (key
+                            token). The service raises the alarm when it
+                            stops arriving, which the cluster cannot do
+                            itself. Handed to the chart as alerts.heartbeat.
                 metricsServer:
                   type: object
                   description: >
@@ -1153,6 +1175,19 @@ spec:
                           displayName:
                             type: string
                             description: Human name for the provider, for operator-facing output.
+                          api:
+                            type: string
+                            description: >
+                              Which API the endpoint speaks, which is how the
+                              gateway writes its requests and reads its
+                              answers. openai: the OpenAI chat format, which
+                              most providers serve. mistral: Mistral's own
+                              API, whose reasoning models answer with a list
+                              of thinking and text parts where the OpenAI
+                              format has one text; read as openai, such an
+                              answer is an error at the gateway.
+                            enum: [openai, mistral]
+                            default: openai
                           apiBase:
                             type: string
                             description: >
@@ -1518,11 +1553,16 @@ spec:
                       type: array
                       maxItems: 64
                       description: >
-                        Other addresses of a hosted domain delivered to an
-                        address off this cluster, each "address=target", such as
-                        hello@example.org=someone@example.net. An address whose
-                        domain the cluster does not host is logged and skipped;
-                        the target is held to the rule adminContact is.
+                        Other addresses of a hosted domain and who reads them,
+                        each "address=target", such as
+                        hello@example.org=someone@example.net. A target is an
+                        address off this cluster, or the address of a person
+                        who has a mailbox on it; an address listed more than
+                        once goes to every target. An address whose domain the
+                        cluster does not host, and a target on the cluster that
+                        is no person's, are logged and skipped. abuse@ or
+                        postmaster@ listed here follows its own targets and
+                        not adminContact.
                       items:
                         type: string
                         maxLength: 510

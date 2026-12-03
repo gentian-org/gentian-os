@@ -1,0 +1,271 @@
+---
+audience: operator
+type: tutorial
+---
+
+# Quickstart: Mac mini
+
+Your own cloud workspace for one team, in ten steps, from a new Mac mini. Do
+every step in order. Run every command in the Terminal app on the Mac.
+
+## What you need
+
+- A Mac mini with Apple silicon, 16 GB of memory or more and 150 GB of free
+  disk, connected to the network by cable.
+- A credit card or a domain you already own: the platform needs a domain of
+  its own.
+- A password manager, and an authenticator app on your phone.
+
+## 1. Keep the Mac awake
+
+1. Open **System Settings → Energy**.
+2. Turn on **Prevent automatic sleeping when the display is off**.
+3. Turn on **Start up automatically after a power failure**.
+
+## 2. Install Homebrew
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+When it finishes, it prints two or three lines under **Next steps**. Copy
+them, paste them into the Terminal and press Enter.
+
+## 3. Install MicroK8s
+
+```bash
+brew install --cask multipass
+CPU=$(( $(sysctl -n hw.ncpu) - 2 ))
+MEM=$(( $(sysctl -n hw.memsize) / 1073741824 - 4 ))
+multipass launch 24.04 --name microk8s-vm --cpus $CPU --memory ${MEM}G --disk 120G
+multipass exec microk8s-vm -- sudo snap install microk8s --classic --channel=1.35/stable
+multipass exec microk8s-vm -- sudo usermod -a -G microk8s ubuntu
+multipass exec microk8s-vm -- sudo microk8s status --wait-ready
+multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
+```
+
+## 4. Set up the virtual machine
+
+1. Open a shell in the virtual machine:
+
+   ```bash
+   multipass shell microk8s-vm
+   ```
+
+2. Paste this block and press Enter:
+
+   ```bash
+   echo '--max-pods=220' | sudo tee -a /var/snap/microk8s/current/args/kubelet
+   KEY="$(head -c 32 /dev/urandom | base64)"
+   sudo tee /var/snap/microk8s/current/args/encryption-config.yaml >/dev/null <<EOF
+   apiVersion: apiserver.config.k8s.io/v1
+   kind: EncryptionConfiguration
+   resources:
+     - resources: ["secrets"]
+       providers:
+         - secretbox:
+             keys:
+               - name: key1
+                 secret: ${KEY}
+         - identity: {}
+   EOF
+   unset KEY
+   sudo chmod 600 /var/snap/microk8s/current/args/encryption-config.yaml
+   echo '--encryption-provider-config=/var/snap/microk8s/current/args/encryption-config.yaml' \
+       | sudo tee -a /var/snap/microk8s/current/args/kube-apiserver
+   sudo snap restart microk8s
+   microk8s status --wait-ready
+   ```
+
+3. Leave the virtual machine:
+
+   ```bash
+   exit
+   ```
+
+## 5. Install the tools
+
+```bash
+brew install kubectl helm jq yq git gnupg python age qrencode
+mkdir -p ~/.kube && chmod 0700 ~/.kube
+multipass exec microk8s-vm -- sudo microk8s config > ~/.kube/config
+chmod 600 ~/.kube/config
+kubectl get nodes
+```
+
+The last command shows one node with the status `Ready`.
+
+## 6. Get Gentian OS
+
+```bash
+cd ~
+git clone https://github.com/gentian-org/gentian-os.git
+cd gentian-os
+make install-tools
+```
+
+## 7. Get a domain at Cloudflare
+
+1. Create an account at [dash.cloudflare.com](https://dash.cloudflare.com).
+2. Open **Domain Registration → Register Domains** and buy a domain, for
+   example `example.com`. Use it for nothing else.
+
+   To use a domain you already own instead: choose **Add a domain**, enter
+   it, and set the two nameservers Cloudflare shows at the place you bought
+   the domain. Wait until Cloudflare shows the domain as **Active**.
+
+## 8. Create the tunnel
+
+1. In the Cloudflare dashboard, open **Networks → Tunnels**.
+2. Choose **Create a tunnel**, then **Cloudflared**.
+3. Name it `mac-mini` and save.
+4. On the next page, choose **macOS** as the operating system. The page
+   shows install commands. Run none of them.
+5. In the Terminal, run this. It waits for you to paste:
+
+   ```bash
+   read "COPIED?Paste the command here, then press Enter: "
+   ```
+
+6. In the browser, under **Or, run tunnel (manual)**, choose the copy button
+   next to the command. The command ends with the tunnel token.
+7. In the Terminal, paste the command and press Enter. It does not run.
+8. Run this. It stores the token from the pasted command:
+
+   ```bash
+   kubectl create secret generic cf-tunnel -n default \
+       --from-literal=token="${COPIED##* }"
+   unset COPIED
+   ```
+
+9. Paste this block and press Enter:
+
+   ```bash
+   kubectl apply -f - <<'EOF'
+   apiVersion: apps/v1
+   kind: Deployment
+   metadata:
+     name: cloudflared
+     namespace: default
+   spec:
+     replicas: 2
+     selector:
+       matchLabels:
+         app: cloudflared
+     template:
+       metadata:
+         labels:
+           app: cloudflared
+       spec:
+         securityContext:
+           runAsNonRoot: true
+         containers:
+           - name: cloudflared
+             image: cloudflare/cloudflared:2026.10.7
+             args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+             env:
+               - name: TUNNEL_TOKEN
+                 valueFrom:
+                   secretKeyRef:
+                     name: cf-tunnel
+                     key: token
+             livenessProbe:
+               httpGet:
+                 path: /ready
+                 port: 2000
+               initialDelaySeconds: 10
+               periodSeconds: 10
+               failureThreshold: 1
+   EOF
+   ```
+
+10. Wait a minute, then check:
+
+    ```bash
+    kubectl get pods -n default -l app=cloudflared
+    ```
+
+    Both pods show `Running`.
+11. Back in the browser, the page shows the connection. Choose **Continue**.
+    If a page asks for hostnames or routes, leave it empty and finish. The
+    tunnel shows **Healthy**.
+
+## 9. Create the Cloudflare API token
+
+1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
+   Account API tokens**.
+2. Choose **Create Token**, then **Start From Scratch**.
+3. Enter the token name `gentian-mac-mini`.
+4. Under **Permission policies**, in the first dropdown choose **Specified
+   Domains**, and in the second your domain.
+5. Open **DNS & Zones**. At **DNS** tick **Edit**. At **Zone** tick **Read**.
+6. Below the list, choose **Add policy**.
+7. In the new policy, leave the dropdown at **Entire Account**.
+8. In its search field, type `cloudflared`. At **Cloudflare One Connector:
+   cloudflared** tick **Edit**.
+9. Leave **Token expiration** at **No expiration**.
+10. Choose **Review token** and create the token.
+11. Copy the token into your password manager. Cloudflare shows it once.
+
+## 10. Install
+
+1. Think of a master password of at least 16 characters and store it in your
+   password manager.
+2. Run the installer:
+
+   ```bash
+   cd ~/gentian-os
+   ./install.sh --lite
+   ```
+
+3. Answer its questions:
+
+   | Question | Answer |
+   |---|---|
+   | Kernel domain | your domain, for example `example.com` |
+   | `master-password` | your master password |
+   | DNS provider credential | the Cloudflare API token |
+
+   The install takes a while. It is ready for you when it prints
+   `Almost There: 1 step left`.
+4. The installer printed the path of the recovery kit. Copy that file to a
+   safe place that is not this Mac.
+5. The installer printed an activation link. Open it, set a password, and add
+   the account to your authenticator app.
+6. Sign in at `https://platform.<your domain>/` as `admin@<your domain>`.
+7. Open the **Credentials** tab. Fill in nothing.
+8. Go back to the Terminal and wait. The installer prints `Install Complete`,
+   sets up the workspace for your team, and prints a second activation link,
+   for `user-admin@<your domain>`.
+9. Open the second link and set a password.
+10. Sign in at `https://desktop.<your domain>/` as `user-admin@<your domain>`.
+
+Your workspace is running. You have two accounts:
+
+| Account | Signs in at | Is in charge of |
+|---|---|---|
+| `admin@<your domain>` | `https://platform.<your domain>/` | the platform |
+| `user-admin@<your domain>` | `https://desktop.<your domain>/` | your team and its apps |
+
+## If something goes wrong
+
+- Run `./install.sh --lite` again. It continues where it stopped.
+- After the Mac restarts, run `multipass list`. If `microk8s-vm` is not
+  `Running`, run `multipass start microk8s-vm`.
+
+## What next
+
+- [install-apps.md](install-apps.md): install apps from the App Store.
+- [invite-people.md](invite-people.md): invite your team.
+- [mail-relay.md](mail-relay.md): set up a mail relay, so the workspace sends
+  invitations and password resets by mail.
+
+## More
+
+- [microk8s.md](microk8s.md): the cluster in detail.
+- [cloudflare.md](cloudflare.md): the domain, the tunnel and the token in
+  detail.
+- [github-deployments.md](github-deployments.md): the deployments repository
+  on GitHub, for a cluster that should not keep it inside itself.
+- [GETTING-STARTED.md](../../GETTING-STARTED.md): every question the
+  installer asks, mail, workspaces and apps.

@@ -275,6 +275,49 @@ gentian tenants mail-mode globex disabled
 has "a tenant that has the mode already commits nothing" "${OUT}" "nothing was committed"
 
 echo ""
+echo "kubectl gentian tenants size"
+echo ""
+
+SIZE_TENANTS='{"cluster":"c1","tenants":[{"name":"globex","apps":[],"protected":false},{"name":"acme","apps":[],"protected":false,"size":"large"}]}'
+SIZE_ROUTE="/v1/clusters/c1/tenants/globex/size"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size
+refused "no tenant named is a usage error"
+is "... and asks the director nothing" "$(cat "${CALLS}")" ""
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size acme
+has "a name alone shows the size git declares" "${OUT}" "size large"
+is "... and only reads" "$(cat "${CALLS}")" "GET /v1/clusters/c1/tenants "
+gentian tenants size globex
+has "a tenant that names none is said to take the cluster's default" "${OUT}" "names no size"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size globex huge
+refused "a word that is not a size is refused"
+is "... before the director is asked to write" "$(writes)" ""
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply PUT "${SIZE_ROUTE}" 202 '{"status":"updated","commit":"0123456789abcdef"}'
+gentian tenants size globex medium
+is "setting a size is one PUT to the director's route" "$(writes)" "PUT ${SIZE_ROUTE} {
+  \"size\": \"medium\"
+}"
+has "... and names the commit" "${OUT}" "committed (01234567)"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply PUT "${SIZE_ROUTE}" 200 '{"status":"unchanged"}'
+gentian tenants size globex medium
+has "a tenant that has the size already commits nothing" "${OUT}" "nothing was committed"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply DELETE "${SIZE_ROUTE}" 202 '{"status":"updated","commit":"0123456789abcdef"}'
+gentian tenants size globex default
+has "default is one DELETE on the same route" "$(writes)" "DELETE ${SIZE_ROUTE}"
+has "... and says the cluster's default applies again" "${OUT}" "cluster's default size applies again"
+
+echo ""
 echo "kubectl gentian tenants hibernate and wake"
 echo ""
 
@@ -1532,5 +1575,49 @@ is "... and asks the director nothing" "$(cat "${CALLS}")" ""
 
 has "the token reaches curl as a header it reads from a file" "$(cat "${CALLS}.headers")" "Authorization: Bearer stub-access-token"
 lacks "... and is none of curl's arguments" "$(cat "${CALLS}.argv")" "stub-access-token"
+
+echo ""
+echo "kubectl gentian alerts"
+# The alerts that fire are the usher's answer, and who is mailed them the
+# registrar's: a person is named by login and sent by account id.
+fresh; reply GET /v1/clusters/c1/alerts 200 '{"monitoring":true,"alerts":[{"name":"TenantBackupMissed","severity":"critical","tenant":"acme","summary":"The scheduled backup of tenant acme is overdue.","startsAt":"2026-12-02T02:00:00Z","labels":{}}]}'
+gentian alerts
+is "alerts asks the usher for the cluster's" "$(cat "${CALLS}")" "GET /v1/clusters/c1/alerts "
+has "... and lists what fires" "${OUT}" "TenantBackupMissed"
+fresh; reply GET /v1/tenants/acme/alerts 200 '{"monitoring":true,"tenant":"acme","alerts":[]}'
+gentian alerts --tenant acme
+is "alerts --tenant asks for that tenant's" "$(cat "${CALLS}")" "GET /v1/tenants/acme/alerts "
+has "... and says when none fires" "${OUT}" "No alert fires"
+fresh; reply GET /v1/clusters/c1/alerts 200 '{"monitoring":false,"alerts":[]}'
+gentian alerts
+has "a cluster without monitoring is said to be unwatched, not quiet" "${OUT}" "runs no monitoring"
+
+fresh; reply GET /v1/clusters/c1/alert-subscriptions 200 '{"subscriptions":[{"person":"u1","address":"ops@k.example","minSeverity":"warning","by":"ops@k.example","at":"2026-12-02T10:00:00Z"}],"severities":["critical","warning","info"]}'
+gentian alerts subscriptions
+is "subscriptions asks the registrar for the cluster's list" "$(cat "${CALLS}")" "GET /v1/clusters/c1/alert-subscriptions "
+has "... and lists who is mailed, from which severity" "${OUT}" "ops@k.example  warning"
+
+fresh; reply GET '/v1/tenants/platform/people?search=ops%40k.example' 200 '{"tenant":"platform","people":[{"id":"u1","username":"ops@k.example","email":"ops@k.example","enabled":true}]}'
+reply POST /v1/clusters/c1/actions/subscribe-alerts 200 '{"person":"u1","address":"ops@k.example","minSeverity":"critical"}'
+gentian alerts subscribe ops@k.example --severity critical
+is "subscribe sends the account's id and the severity to the cluster's list" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/subscribe-alerts{"person":"u1","minSeverity":"critical"}'
+has "... and says who is mailed from which severity" "${OUT}" "ops@k.example is mailed the cluster's alerts from critical upward"
+
+fresh; reply GET '/v1/tenants/acme/people?search=it%40acme.example' 200 '{"tenant":"acme","people":[{"id":"t7","username":"it@acme.example","email":"it@acme.example","enabled":true}]}'
+reply POST /v1/tenants/acme/actions/subscribe-alerts 200 '{"person":"t7","address":"it@acme.example","minSeverity":"warning"}'
+gentian alerts subscribe it@acme.example --tenant acme
+is "subscribe --tenant names a person of that tenant on its own list, with no severity of its own" "$(writes | tr -d ' \n')" 'POST/v1/tenants/acme/actions/subscribe-alerts{"person":"t7"}'
+
+fresh; reply GET '/v1/tenants/platform/people?search=nobody%40k.example' 200 '{"tenant":"platform","people":[]}'
+gentian alerts subscribe nobody@k.example
+refused "a login nobody of the platform tenant has is refused"
+is "... and nothing is sent" "$(writes)" ""
+
+fresh; reply GET '/v1/tenants/platform/people?search=ops%40k.example' 200 '{"tenant":"platform","people":[{"id":"u1","username":"ops@k.example","email":"ops@k.example","enabled":true}]}'
+reply POST /v1/clusters/c1/actions/unsubscribe-alerts 200 '{"person":"u1","subscribed":false}'
+gentian alerts unsubscribe ops@k.example
+is "unsubscribe sends the account's id" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/unsubscribe-alerts{"person":"u1"}'
+gentian alerts subscribe ops@k.example --severity loud
+refused "a severity that is none of the three is refused"
 
 finish

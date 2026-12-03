@@ -42,6 +42,10 @@ and no other source.
 | `gentianos_tenant_export_next_due_timestamp_seconds` | gauge | `tenant` | When the tenant's next scheduled export is due, as its newest scheduled export says (`gentianos.io/next-export-due`); absent without one |
 | `gentianos_openbao_snapshot_state` | gauge | `instance`, `state` | 1 on the state that holds for the snapshots of `instance` (`openbao`, `openbao-transit`): `Current`, `Stale`, `Missing`, `NotRaft`, `Unknown`, `Disabled` |
 | `gentianos_openbao_snapshot_age_seconds` | gauge | `instance` | Age of the newest snapshot of `instance`; -1 while there is none |
+| `gentianos_kernel_network_policies_out_of_step` | gauge | | Kernel network policies that are not as this build renders them; absent while `KERNEL_NETWORK_POLICIES` is off |
+| `gentianos_kernel_network_policy_out_of_step_info` | gauge | `namespace`, `policy`, `reason` | Always 1: a kernel network policy that is `missing`, `changed`, or `extra` (labeled as the kernel's and no longer rendered) |
+| `gentianos_release_info` | gauge | `version` | Always 1: the release the Cluster claim pins (`spec.release.version`); absent on a track or without `spec.release` |
+| `gentianos_release_pending_info` | gauge | `release`, `running` | Always 1: a newer release the cluster's autoUpgrade mode does not take by itself, and the release the cluster runs; absent while none waits. Kept as it was while the release index cannot be read |
 
 ## 2. The log forwarder
 

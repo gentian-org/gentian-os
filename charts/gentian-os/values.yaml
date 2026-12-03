@@ -1063,13 +1063,14 @@ mailAdminContact: ""
 # spec.mail.aliases), set through the director; these two are read beside them
 # while a cluster still carries them here, and the claim's win.
 #
-# Other addresses of a hosted domain delivered to an address off this cluster:
-# a role address such as hello@ while nobody on the cluster holds it. Each
-# entry names the address, in a domain this cluster accepts mail for, and
-# where it goes. The target is held to the same rule as mailAdminContact (off
-# this cluster, or the mail would land in a mailbox nobody can open); an
-# address whose domain the cluster does not host is logged and skipped. The
-# forwarded message is not rewritten (no SRS), so a strict sender's SPF check
+# Other addresses of a hosted domain delivered to somebody who reads them: a
+# role address such as hello@. Each entry names the address, in a domain this
+# cluster accepts mail for, and where it goes; an address named in several
+# entries goes to every target. A target is an address off this cluster, or
+# the address of a person who has a mailbox on it: any other address on the
+# cluster would be a mailbox nobody can open, and is logged and skipped, as
+# is an address whose domain the cluster does not host. A message forwarded
+# off the cluster is not rewritten (no SRS), so a strict sender's SPF check
 # fails at the target.
 mailAliases: []
 #  - address: hello@example.org

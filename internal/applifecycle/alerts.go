@@ -173,6 +173,8 @@ func severityRank(severity string) int {
 func (h *HTTPServer) registerAlertRoutes(mux router) {
 	mux.Read("GET /v1/alerts", h.handleAlerts)
 	mux.Read("GET /v1/tenants/{tenant}/alerts", h.handleAlerts)
+	mux.Read("GET /v1/silences", h.handleSilences)
+	mux.Read("GET /v1/tenants/{tenant}/silences", h.handleSilences)
 }
 
 func (h *HTTPServer) handleAlerts(w http.ResponseWriter, r *http.Request) {

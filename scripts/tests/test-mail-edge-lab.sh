@@ -137,6 +137,8 @@ lab_up() {
         -v "${work}/tls:/var/run/certs:ro" \
         -v "${work}/postfix/init/_enable_tls.sh:/docker-init.d/_enable_tls.sh:ro" \
         -v "${work}/postfix/init/gentian-edge-listeners.sh:/docker-init.d/gentian-edge-listeners.sh:ro" \
+        -v "${work}/postfix/init/gentian-maps-reload.sh:/docker-init.d/gentian-maps-reload.sh:ro" \
+        -v "${work}/postfix/maps-reload.sh:/usr/local/sbin/gentian-maps-reload:ro" \
         -v "${work}/postfix/gentian:/etc/postfix/gentian:ro" -v "${work}/postfix/kernel-maps:/etc/postfix/kernel-maps:ro" \
         -v "${work}/postfix/tenant-keys:/etc/opendkim/tenant-keys:ro" --tmpfs /etc/opendkim/keys \
         "$(cat "${work}/postfix.image")" >/dev/null
@@ -282,6 +284,23 @@ sleep 3
 log="$(postfix_log)"
 check "it is delivered to the mailbox the person has" "${log}" 'postfix/lmtp.*to=<bob@tenant\.lab\.test>, orig_to=<bob@lab\.test>.*status=sent'
 check "the kernel realm's address keeps its own mailbox" "${log}" 'postfix/lmtp.*to=<admin@lab\.test>.*status=sent'
+
+echo "(b4) a changed map is used without a restart"
+# As kubelet swaps a ConfigMap mount: the new files in a new directory, then
+# the ..data link moved to it in one rename. The change gives the tenant
+# realm's login the kernel domain's admin@ as well.
+maps="${W}/work/postfix/kernel-maps"
+mkdir "${maps}/..v2"
+cp "${maps}"/..v1/* "${maps}/..v2/"
+{ printf '/^admin@lab\\.test$/ admin@lab.test,noreply@tenant.lab.test\n'; cat "${maps}/..v1/sender_login"; } > "${maps}/..v2/sender_login"
+chmod -R a+rX "${maps}/..v2"
+ln -s ..v2 "${maps}/..data.new" && mv -T "${maps}/..data.new" "${maps}/..data"
+sleep 20   # the watcher looks every 15 seconds
+check "Postfix is reloaded once the link has moved" "$(postfix_log)" 'kernel maps changed \(\.\.v2\): postfix reloaded'
+got="$(sub admin@lab.test bob@tenant.lab.test noreply@tenant.lab.test realm-secret)"
+check "and the next submission is judged by the new map: refused in (b2), accepted now" "${got}" '^accepted: admin@lab.test -> '
+got="$(sub carol@lab.test bob@tenant.lab.test noreply@tenant.lab.test realm-secret)"
+check "an address the change did not give it is still refused" "${got}" "^refused: .*\\(553, '5\\.7\\.1 <carol@lab\\.test>: Sender address rejected"
 
 echo "(c) IMAPS on the proxy's port 993"
 got="$(out imaps "${EDGE_OUT}" 2993 ada@tenant.lab.test imap-secret)"

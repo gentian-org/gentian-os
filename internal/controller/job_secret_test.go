@@ -218,7 +218,7 @@ func TestTheStoreJobsReadTheAppsPasswordFromASecretTheyOwn(t *testing.T) {
 func TestTheStoreJobsReadNoPasswordWithoutAVault(t *testing.T) {
 	tenant := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "demo"}}
 	for env, job := range map[string]*batchv1.Job{
-		"ROLE_PW":             makeRoleJob(tenant, "tenant-demo", "demo_wiki", "wiki", false, "", false, 25),
+		"ROLE_PW":             makeRoleJob(tenant, "tenant-demo", "demo_wiki", "wiki", false, "", false, 25, nil),
 		"DB_PASS":             makeMariaDBSetupJob(tenant, "shop", false, false, 25),
 		"CACHE_USER_PASSWORD": makeCacheACLJob(tenant, "chat", false),
 	} {

@@ -357,18 +357,8 @@ func (s *Server) invitePerson(w http.ResponseWriter, r *http.Request, c call) {
 		ClientID:    client,
 		RedirectURI: redirect,
 	})
-	if err != nil {
-		// A person who exists with a mail that did not go is reported as
-		// exactly that, because the repair is to re-send rather than to
-		// invite again.
-		if person.ID != "" {
-			s.json(w, http.StatusAccepted, map[string]any{
-				"person":  person,
-				"mailed":  false,
-				"warning": err.Error(),
-			})
-			return
-		}
+	out := map[string]any{"person": person, "mailed": true}
+	if err != nil && person.ID == "" {
 		if isAddressError(err) {
 			s.fail(w, r, http.StatusBadRequest, "that is not an address")
 			return
@@ -376,8 +366,25 @@ func (s *Server) invitePerson(w http.ResponseWriter, r *http.Request, c call) {
 		s.identityError(w, r, err)
 		return
 	}
+	if err != nil {
+		// The person exists and the mail did not go: a realm with no relay
+		// yet, or a relay that refused. The invitation is then the link
+		// itself, shown to whoever invited them to hand over. The rest of
+		// the invitation -- positions, settings -- goes on as usual, so a
+		// cluster without mail invites people as completely as one with.
+		out["mailed"] = false
+		out["warning"] = err.Error()
+		shown, linkErr := s.cfg.Identity.ShowInvitationLink(ctx, realm, person.ID, body.RequireTOTP, client, redirect)
+		if linkErr == nil {
+			out["link"] = shown.Link
+			out["expiresAt"] = shown.ExpiresAt
+		} else {
+			s.cfg.Log.ErrorContext(r.Context(), "no invitation link could be made for a person whose invitation was not mailed",
+				"request_id", guard.ID(r.Context()), "tenant", r.PathValue("t"), "error", linkErr.Error())
+			out["warning"] = err.Error() + "; no link could be made either: " + linkErr.Error()
+		}
+	}
 	s.recordIdentityAction(r, c, "invite", realm, person.Username)
-	out := map[string]any{"person": person, "mailed": true}
 	// What they hold. Not fatal, for the reason a template is not: the
 	// person exists and the invitation went, and a position that was not
 	// given is given on the person's own screen.
@@ -392,7 +399,11 @@ func (s *Server) invitePerson(w http.ResponseWriter, r *http.Request, c call) {
 	out["positions"] = positions
 	if len(notGiven) > 0 {
 		out["positionsNotGiven"] = notGiven
-		out["warning"] = "the person was invited, but could not be given: " + strings.Join(notGiven, ", ")
+		warning := "the person was invited, but could not be given: " + strings.Join(notGiven, ", ")
+		if earlier, _ := out["warning"].(string); earlier != "" {
+			warning = earlier + "; " + warning
+		}
+		out["warning"] = warning
 	}
 	// The desktop's settings, copied from a template before they first sign
 	// in. Not fatal: the person exists and the invitation went, and saying
@@ -921,6 +932,48 @@ func (s *Server) sendPasswordReset(w http.ResponseWriter, r *http.Request, c cal
 	}
 	s.recordIdentityAction(r, c, "send-password-reset", realm, body.Person)
 	s.json(w, http.StatusAccepted, map[string]any{"person": body.Person, "mailed": true})
+}
+
+// showInvitationLink shows a fresh invitation link for somebody who has not
+// set a password yet: the way to hand an invitation over again on a cluster
+// that cannot mail it, or when the first link expired or was lost.
+//
+// Refused once the person has a password: from then on a shown link would
+// let an administrator choose the password of an account in use.
+func (s *Server) showInvitationLink(w http.ResponseWriter, r *http.Request, c call) {
+	realm, ok := s.realmFor(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Person string `json:"person"`
+	}
+	if !s.decode(w, r, &body) {
+		return
+	}
+	ctx := identityContext(r)
+	person, err := s.cfg.Identity.Person(ctx, realm, body.Person)
+	if err != nil {
+		s.identityError(w, r, err)
+		return
+	}
+	client := s.inviteClientID(realm)
+	redirect := s.cfg.InviteRedirectURI
+	if redirect == "" {
+		redirect = s.cfg.Identity.ZoneLanding(ctx, realm, client)
+	}
+	shown, err := s.cfg.Identity.ShowInvitationLink(ctx, realm, person.ID, person.TOTPRequired, client, redirect)
+	if errors.Is(err, identity.ErrHasPassword) {
+		s.fail(w, r, http.StatusConflict,
+			"this person has already set a password. A link is shown only for somebody who has not; send a password reset instead.")
+		return
+	}
+	if err != nil {
+		s.identityError(w, r, err)
+		return
+	}
+	s.recordIdentityAction(r, c, "show-invitation-link", realm, person.Username)
+	s.json(w, http.StatusOK, map[string]any{"person": person.ID, "link": shown.Link, "expiresAt": shown.ExpiresAt})
 }
 
 // recordIdentityAction writes the registrar's half of the record: the caller,

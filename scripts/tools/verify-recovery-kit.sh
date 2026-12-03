@@ -53,7 +53,7 @@ check() {
 }
 
 # An ephemeral recipient, so the test never touches a real kit key.
-age-keygen -o "${WORK}/identity.txt" 2>/dev/null
+age-keygen -pq -o "${WORK}/identity.txt" 2>/dev/null
 GENTIAN_KIT_RECIPIENT="$(age-keygen -y "${WORK}/identity.txt")"
 GENTIAN_KIT_IDENTITY="${WORK}/identity.txt"
 export GENTIAN_KIT_RECIPIENT GENTIAN_KIT_IDENTITY

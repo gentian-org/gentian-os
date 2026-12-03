@@ -219,3 +219,43 @@ func TestATenantGivingAdministrationUnaskedIsRefused(t *testing.T) {
 		t.Fatalf("a component given a position that administers: %v", err)
 	}
 }
+
+// A tenant answers at <name>.<cluster's domain>, where the kernel's own
+// names are: a new tenant may not have one of them. The platform tenant has
+// the one that is kept for it, and an existing tenant keeps its name.
+func TestANewTenantMayNotHaveAKeptName(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := gentianov1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("add scheme: %v", err)
+	}
+	validator := &TenantValidator{Client: fake.NewClientBuilder().WithScheme(scheme).Build()}
+	request := func(name string, op admissionv1.Operation) admission.Response {
+		raw, err := json.Marshal(gentianov1alpha1.Tenant{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "gentianos.io/v1alpha1", Kind: "Tenant"},
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Spec:       gentianov1alpha1.TenantSpec{DisplayName: "Kept"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return validator.Handle(context.Background(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
+			Operation: op, Object: runtime.RawExtension{Raw: raw}, OldObject: runtime.RawExtension{Raw: raw},
+		}})
+	}
+	kept := func(resp admission.Response) bool {
+		return !resp.Allowed && resp.Result != nil && strings.Contains(resp.Result.Message, "kept for the platform")
+	}
+	for _, name := range []string{"id", "mail", "imap", "llm", "argocd", "www", "desktop", "login", "cluster-admin"} {
+		if resp := request(name, admissionv1.Create); !kept(resp) {
+			t.Errorf("a new tenant named %q was not refused for its name: %#v", name, resp.Result)
+		}
+	}
+	for _, name := range []string{gentianov1alpha1.PlatformTenantName, gentianov1alpha1.SingleUserTenantName, "acme", "cluster"} {
+		if resp := request(name, admissionv1.Create); kept(resp) {
+			t.Errorf("a new tenant named %q was refused for its name: %q", name, resp.Result.Message)
+		}
+	}
+	if resp := request("mail", admissionv1.Update); kept(resp) {
+		t.Errorf("an existing tenant named mail was refused on update: %q", resp.Result.Message)
+	}
+}

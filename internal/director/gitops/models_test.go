@@ -270,6 +270,7 @@ func TestModelSettingsTheSchemaWouldRefuseAreRefused(t *testing.T) {
 		"a model name with a space":          {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Name = "gemma 4" }, "spec.llm.providers[0].models[0].name"},
 		"a model id over two lines":          {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Model = "a\n    apiBase: https://elsewhere" }, "spec.llm.providers[0].models[0].model must be one line"},
 		"another provider's token":           {func(m *gitops.ModelSettings) { m.Providers[1].APIKeyProperty = "infomaniak_api_key" }, "spec.llm.providers[1].apiKeyProperty must be staged_api_key"},
+		"an api the gateway does not speak":  {func(m *gitops.ModelSettings) { m.Providers[0].API = "anthropic" }, "spec.llm.providers[0].api must be one of openai, mistral"},
 		"a property of its own choosing":     {func(m *gitops.ModelSettings) { m.Providers[0].APIKeyProperty = "token" }, "spec.llm.providers[0].apiKeyProperty must be infomaniak_api_key"},
 		"a Service of the cluster": {func(m *gitops.ModelSettings) {
 			m.Providers[0].APIBase = "https://litellm.system-llm.svc.cluster.local/v1"

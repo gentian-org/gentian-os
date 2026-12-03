@@ -151,6 +151,11 @@ Recovery:
   --export-recovery-kit [PATH]  write the bootstrap material (master password,
                                 derivation salt, unseal keys, cluster identity)
                                 to an encrypted kit; default gentian-recovery-kit.age
+  --new-backup-key [PATH]       the same export, with a new backup key (a hybrid
+                                key, ML-KEM-768 with X25519) put in force on the
+                                way. The kit carries the new identity and the
+                                old, which still opens the bundles written to
+                                it; without the old identity nothing changes
   --recover PATH                load a kit before installing, so derived
                                 credentials reproduce their original values
   --rotate-break-glass-key      replace a break-glass signing key that is lost.
@@ -200,22 +205,50 @@ Other options:
   --activate-admin      issue a new activation link for the cluster administrator
                         (admin@<kernel-domain>), mailed or shown once — for a lost
                         password when nobody can sign in to ask the director
+  --lite                answer the first run's questions about the cluster for
+                        one machine behind a tunnel, for one organization:
+                        networkMode tunnel, certificates through acme-dns01
+                        at Cloudflare, no mail to start with, tenancyMode
+                        single, no models, Secrets encrypted at rest by the
+                        cluster (secretsAtRest cluster, as the Mac mini
+                        quickstart sets up), no enterprise services
+                        (--no-enterprise-services), and the default for every
+                        other setting. Still asked: the domain and the
+                        credentials; one Cloudflare token serves DNS and the
+                        tunnel. A cluster that has its claim is not changed
+                        by it. Without GENTIAN_DEPLOYMENTS_REPO, the
+                        deployments repository is kept inside the cluster
+                        (in-cluster); the deployments branch, cluster ID and
+                        stage take their defaults, so no install.env is needed
+  --llm                 answer llm.enabled true on that first run, with or
+                        without --lite: the cluster runs the model gateway
   --disable-api-extensions
                         leave the store's extensions -- the Operations
                         Console's service and the API-extension grant it needs
                         -- out of the scaffold. Everything of Gentian OS stays:
                         export, import, purge and the bundle need no extension
-  --extra-services      place the store's extra services from the store's
-                        catalog: the Operations Console, its backup scheduler
-                        and the operations sync (platform tenant), the App
-                        Store app and the Aluvian Center (every other tenant,
-                        new ones included, while the cluster offers a store),
-                        and the store's vendor as every tenant's partner. A
-                        cluster has none of them unless asked. Recorded on the
-                        Cluster claim (spec.catalogue.extraServices: true), so
-                        a later run keeps them
-  --no-extra-services   take them away again, and record that on the claim
-                        (extraServices: false)
+  --no-extra-services   leave out the store's extra services, which are
+                        placed from the store's catalog by default: the
+                        Operations Console, its backup scheduler and the
+                        operations sync (platform tenant), the App Store app
+                        and the Aluvian Center (every other tenant, new ones
+                        included, while the cluster offers a store), and the
+                        store's vendor as every tenant's partner. Recorded on
+                        the Cluster claim (spec.catalogue.extraServices:
+                        false), so a later run keeps it
+  --extra-services      have the extra services again after
+                        --no-extra-services, and record that on the claim
+  --no-enterprise-services
+                        of the extra services, leave out the enterprise ones:
+                        the Operations Console with what comes with it, and
+                        the monitoring chart. The App Store app and the
+                        Aluvian Center stay. Recorded on the claim
+                        (spec.catalogue.enterpriseServices: false). --lite
+                        implies it
+  --enterprise-services
+                        have the enterprise services again after
+                        --no-enterprise-services or --lite, and record that
+                        on the claim
   --no-cluster-infra    do not issue the kernel wildcard certificate (C-03).
                         That is all it leaves out: cert-manager, CNPG and
                         Reloader are installed as always. The same as
@@ -291,15 +324,26 @@ parse_driver_args() {
                 GENTIAN_DIRECTION="export-kit"
                 if [[ -z "${2:-}" || "${2:-}" == -* ]]; then GENTIAN_KIT_PATH=""
                 else shift; GENTIAN_KIT_PATH="$1"; fi ;;
+            --new-backup-key)
+                # The kit export, with a new backup key made on the way: the
+                # kit it writes carries the new identity and the old.
+                GENTIAN_DIRECTION="export-kit"
+                GENTIAN_NEW_BACKUP_KEY=1
+                if [[ -z "${2:-}" || "${2:-}" == -* ]]; then GENTIAN_KIT_PATH=""
+                else shift; GENTIAN_KIT_PATH="$1"; fi ;;
             --recover)
                 shift; [[ $# -gt 0 ]] || { error "$0: --recover requires a kit path"; exit 1; }
                 GENTIAN_RECOVER_FROM="$1" ;;
             --rotate-break-glass-key) GENTIAN_ROTATE_BREAK_GLASS="rotate" ;;
+            --lite) export GENTIAN_LITE="1" ;;
+            --llm)  export GENTIAN_LLM="1" ;;
             --disable-api-extensions) export GENTIAN_DISABLE_API_EXTENSIONS="1" ;;
             # Unlisted: accepted, and kept out of the help and the reference.
             --no-usage-statistics) export GENTIAN_NO_USAGE_STATISTICS="1" ;;
             --extra-services)    export GENTIAN_NO_EXTRA_SERVICES="0" ;;
             --no-extra-services) export GENTIAN_NO_EXTRA_SERVICES="1" ;;
+            --enterprise-services)    export GENTIAN_NO_ENTERPRISE_SERVICES="0" ;;
+            --no-enterprise-services) export GENTIAN_NO_ENTERPRISE_SERVICES="1" ;;
             --no-cluster-infra)  INSTALL_CLUSTER_INFRA="0" ;;
             --cluster-infra)     INSTALL_CLUSTER_INFRA="1"; GENTIAN_PURGE_CLUSTER_INFRA=1 ;;
             --config-file)
@@ -387,6 +431,21 @@ prepare_run() {
     fi
 
     load_operator_config
+    # A repository kept inside the cluster (GENTIAN_DEPLOYMENTS_REPO=in-cluster,
+    # what --lite takes when nothing names one): its server runs before the
+    # checkout is synced, since everything below reads or writes it. The one
+    # thing before step 0 that touches the cluster, and only for this choice.
+    if [[ "${GENTIAN_LITE:-}" == "1" && -z "${GENTIAN_DEPLOYMENTS_REPO:-}" ]]; then
+        GENTIAN_DEPLOYMENTS_REPO="in-cluster"
+    fi
+    if deployments_repo_in_cluster; then
+        if [[ "${INSTALL_VALIDATE_ONLY:-0}" == "1" || "${GENTIAN_DRY_RUN:-0}" == "1" \
+              || "${GENTIAN_DIRECTION}" != "forward" ]]; then
+            ensure_in_cluster_deployments_repo check || exit 1
+        else
+            ensure_in_cluster_deployments_repo || exit 1
+        fi
+    fi
     # One run, one cluster (scripts/lib/cluster-identity.sh). First: the
     # checkout is the repository and branch the settings name -- before it is
     # synced, so the wrong repository is not even fetched into.
@@ -532,7 +591,11 @@ ensure_cluster_deployment() {
     # terminal, an install that stopped.
     if [[ -f "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml" ]]; then
         info "clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml exists; its settings are read from it."
+        if [[ "${GENTIAN_LITE:-}" == "1" || "${GENTIAN_LLM:-}" == "1" ]]; then
+            info "--lite and --llm answer a first run's questions; this cluster has its claim, so they change nothing."
+        fi
     else
+        apply_first_run_presets
         prompt_network_mode
         explain_network_mode
         prompt_issuer_mode
@@ -670,8 +733,10 @@ main() {
             exit $?
             ;;
         export-kit)
-            # Reads the cluster and OpenBao; changes neither. The kit names
-            # the cluster it is for, so the cluster it reads has to be that one.
+            # Reads the cluster and OpenBao and changes neither, but for the
+            # backup key: one is made where the cluster has none, and replaced
+            # under --new-backup-key. The kit names the cluster it is for, so
+            # the cluster it reads has to be that one.
             load_operator_config
             gentian_check_deployments_checkout || exit 1
             gentian_check_one_cluster || exit 1
@@ -699,6 +764,7 @@ main() {
             # message about a Service.
             resolve_openbao_access || true
             try_load_creds_from_openbao
+            export GENTIAN_NEW_BACKUP_KEY="${GENTIAN_NEW_BACKUP_KEY:-0}"
             export_recovery_kit "${GENTIAN_KIT_PATH:-}"
             ;;
         status)

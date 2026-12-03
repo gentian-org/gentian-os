@@ -832,3 +832,32 @@ func TestDevicePasswordsAreMadeListedAndRevoked(t *testing.T) {
 		t.Fatalf("removed %+v", f.recorded())
 	}
 }
+
+// An invitation that could not be mailed is shown as its link, never mailed
+// again by the same call; and no link is shown once a password is set.
+func TestAnInvitationLinkIsShownOnlyBeforeAPasswordIsSet(t *testing.T) {
+	f, srv := newFake(t)
+	f.users["demo"] = []userRep{{ID: "abc123", Username: "eve@example.com", Email: "eve@example.com", Enabled: true}}
+	c := clientFor(t, srv, StaticSource{"demo": {Realm: "demo", ClientID: "a", ClientSecret: "s"}})
+	r, _ := c.Realm("demo")
+
+	a, err := c.ShowInvitationLink(context.Background(), r, "abc123", false, "gentian-edge-demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Mailed || a.Link == "" {
+		t.Fatalf("invitation link: %+v", a)
+	}
+	if len(f.callsTo(http.MethodPut, "/execute-actions-email")) != 0 {
+		t.Fatal("a shown invitation was mailed")
+	}
+
+	f.creds["abc123"] = []map[string]string{{"id": "pw1", "type": "password"}}
+	before := len(f.callsTo(http.MethodPost, "/gentian-activation/users/abc123/link"))
+	if _, err := c.ShowInvitationLink(context.Background(), r, "abc123", false, "gentian-edge-demo", ""); !errors.Is(err, ErrHasPassword) {
+		t.Fatalf("err = %v, want ErrHasPassword", err)
+	}
+	if len(f.callsTo(http.MethodPost, "/gentian-activation/users/abc123/link")) != before {
+		t.Fatal("a link was made for an account with a password")
+	}
+}

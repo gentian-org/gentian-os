@@ -34,7 +34,7 @@ func TestTheClaimsMailRoutingWinsOverTheChartsValues(t *testing.T) {
 
 	aliases := w.postfixMaps()[postfixVirtualAliasKey]
 	for _, want := range []string{
-		"hello@demo.k.example desk@example.net\n",       // the claim's target wins
+		"hello@demo.k.example desk@example.net\n",      // the claim's target wins
 		"privacy@demo.k.example privacy@example.net\n", // the claim's alone
 		"info@demo.k.example info@example.net\n",       // the chart's alone, still delivered
 		"abuse@demo.k.example team@example.net\n",      // the claim's contact
@@ -54,5 +54,39 @@ func TestTheClaimsMailRoutingWinsOverTheChartsValues(t *testing.T) {
 	aliases = w2.postfixMaps()[postfixVirtualAliasKey]
 	if !strings.Contains(aliases, "abuse@demo.k.example old@example.net\n") || !strings.Contains(aliases, "info@demo.k.example info@example.net\n") {
 		t.Errorf("without a claim:\n%s", aliases)
+	}
+}
+
+// A forward is delivered to every target given for its address, and a target
+// may be a person who has a mailbox on the cluster. A role address named in
+// a forward follows the forward and not the admin contact, and a target on
+// the cluster that is no person's is not written.
+func TestAForwardReachesAPersonOnTheClusterAndSeveralTargets(t *testing.T) {
+	claim := clusterClaim("")
+	_ = unstructured.SetNestedField(claim.Object, "contact@example.net", "spec", "mail", "adminContact")
+	_ = unstructured.SetNestedStringSlice(claim.Object, []string{
+		"security@demo.k.example=ada@demo.k.example",
+		"security@demo.k.example=archive@example.net",
+		"postmaster@demo.k.example=ada@demo.k.example",
+		"info@demo.k.example=nobody@demo.k.example",
+	}, "spec", "mail", "aliases")
+	w := newMailboxWorld(t, selfhosted("demo"), mailRegistry(map[string]string{"demo": "demo.k.example"}), claim)
+	w.people.realms["demo"] = []realmPerson{{ID: "u1", Username: "ada@demo.k.example", Email: "ada@demo.k.example", Enabled: true}}
+
+	aliases := w.postfixMaps()[postfixVirtualAliasKey]
+	for _, want := range []string{
+		"security@demo.k.example ada@demo.k.example, archive@example.net\n", // a person here, and somebody outside
+		"postmaster@demo.k.example ada@demo.k.example\n",                    // the forward, not the contact
+		"abuse@demo.k.example contact@example.net\n",                        // no forward: the contact
+	} {
+		if !strings.Contains(aliases, want) {
+			t.Errorf("the alias map lacks %q:\n%s", want, aliases)
+		}
+	}
+	if strings.Contains(aliases, "postmaster@demo.k.example contact@example.net") {
+		t.Errorf("a role address with a forward kept the admin contact:\n%s", aliases)
+	}
+	if strings.Contains(aliases, "nobody@demo.k.example") {
+		t.Errorf("a target on the cluster that is no person's was written:\n%s", aliases)
 	}
 }
