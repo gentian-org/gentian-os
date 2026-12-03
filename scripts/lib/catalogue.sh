@@ -404,14 +404,36 @@ _store_catalogue_base() {
     printf '%s' "${GENTIAN_STORE_CATALOGUE_URL:-https://catalogue.aluvian.io}" | sed 's:/*$::'
 }
 
+# _store_profile_origin -- the origin recorded for an extra service placed
+# from the store's catalog: the name made of the catalog's address. Not the
+# name the Cluster claim gives it: a claim's source can be renamed or pointed
+# elsewhere later, and the record would then no longer say it is the store's.
+_store_profile_origin() {
+    printf 'cluster/%s' "$(_address_origin_name "$(_store_catalogue_base)")"
+}
+
 # _is_store_catalogue_origin <cluster> <origin> -- whether a recorded origin
-# is the store's catalogue: under the name the Cluster claim gives it, or
-# under the one made of its address, which a run before the claim named it
-# recorded.
+# is the store's catalog:
+#
+#   - the name made of its address, which this installer records;
+#   - the name the Cluster claim gives its address, which earlier runs
+#     recorded;
+#   - the name of a claim source at the store's develop channel
+#     (<store>/develop), which carries the same extra services, and under
+#     which earlier runs recorded them on a cluster that reads that channel.
 _is_store_catalogue_origin() {
-    local base
+    local cluster="$1" origin="$2" base claim named url
     base="$(_store_catalogue_base)"
-    [[ "$2" == "$(_default_profile_origin "${base}" "$1")" || "$2" == "cluster/$(_address_origin_name "${base}")" ]]
+    [[ "${origin}" == "$(_store_profile_origin)" || "${origin}" == "$(_default_profile_origin "${base}" "${cluster}")" ]] && return 0
+    [[ "${origin}" == cluster/* ]] || return 1
+    named="${origin#cluster/}"
+    claim="${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml"
+    [[ -f "${claim}" ]] || return 1
+    url="$(_yaml_docs_json "${claim}" 2>/dev/null | jq -r --arg n "${named}" \
+        'select(. != null) | (.spec.catalogue.sources // [])[]? | select(.name == $n) | .url // empty' \
+        2>/dev/null | head -1 || true)"
+    url="$(printf '%s' "${url}" | sed 's:/*$::')"
+    [[ -n "${url}" && ( "${url}" == "${base}" || "${url}" == "${base}/develop" ) ]]
 }
 
 # _default_extra_services_remove <catalogue dir> -- without the
@@ -673,7 +695,11 @@ _default_profile_place() {
         return 1
     fi
 
-    origin="$(_default_profile_origin "${base}" "${cluster}")"
+    if _default_profile_is_extra_service "${entry}" && [[ "${base%/}" == "$(_store_catalogue_base)" ]]; then
+        origin="$(_store_profile_origin)"
+    else
+        origin="$(_default_profile_origin "${base}" "${cluster}")"
+    fi
     if ! gentian_materialise_profile "${dir}" "${name}" "${body}" "${origin}"; then
         rm -f "${body}"
         error "Default profile ${name} could not be written to ${dir}."
