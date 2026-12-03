@@ -241,6 +241,7 @@ spec:
           helm:
             valuesObject:
               alerts:
+                heartbeat: https://heartbeat.example.org/v1/clusters/acme/heartbeat
                 webhook: https://hooks.example.org/alerts
               kernelDomain: platform.example.test
               mail:
