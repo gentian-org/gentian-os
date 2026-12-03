@@ -416,8 +416,8 @@ store, and on one installed without the store's extra services.
 
 **Where it is, and when.** The operator chart does not ship it: it is a
 profile in the store's own catalog (`app-store-pe`), one of the store's *extra services* that the
-installer's step 0 places in the cluster's catalog unless
-`--no-extra-services` leaves them out. The profile says
+installer's step 0 places in the cluster's catalog when asked
+(`--extra-services`). The profile says
 `placement: {tenants: users, while: storeOffered}`, and the platform places it
 in every tenant except the platform tenant, where nobody installs apps, for as
 long as two things hold: usage statistics are on, and the Cluster claim
@@ -942,7 +942,11 @@ approved once and waits again. `declinedBy`, `declinedAt` and
 the reason at least ten characters, authorized exactly as the approval of
 that kind is): the privilege is still pending and the app still waits, but
 whoever asked is told why. A new request clears the decline, and so does an
-approval made after it. An add-on that runs as a Component of its own is
+approval made after it. An app that is bound to another app's contract and
+may not consume it yet, or not all of it, lists it in `awaitingIntegrations`
+as `{contract, provider, ungranted}`: what the binding asks for and the
+app's grant does not permit. Such an app is `ready` and runs without that
+integration; the entry is gone once the grant covers the binding. An add-on that runs as a Component of its own is
 listed under its app in `addons: [{profile, name, ready, phase, message,
 pendingPrivileges, pendingPrivilegeApprovals}]`; its requests are asked,
 approved and declined under its own `name`, not the app's. The same entries, across every tenant and of every

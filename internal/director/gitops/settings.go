@@ -42,6 +42,14 @@ import (
 // reference. What may be set is the allowlist below, which is the part of the
 // claim that is policy rather than plumbing.
 
+// mailAddress and mailAlias are the mail settings' shapes, as the Cluster
+// XRD declares them.
+var (
+	// Empty clears it.
+	mailAddress = regexp.MustCompile(`^([^@\s=,]+@[^@\s=,]+)?$`)
+	mailAlias   = regexp.MustCompile(`^[^@\s=,]+@[^@\s=,]+=[^@\s=,]+@[^@\s=,]+$`)
+)
+
 // ErrUnknownSetting is a path no cluster setting is written at.
 var ErrUnknownSetting = errors.New("unknown cluster setting")
 
@@ -59,6 +67,10 @@ var dnsRecord = regexp.MustCompile(`^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z]{2,}
 // httpsURL is a log destination as the Cluster XRD takes it: an HTTPS URL, or
 // nothing, which removes the forwarder.
 var httpsURL = regexp.MustCompile(`^(https://\S+)?$`)
+
+// chartVersion is a chart's version as a registry tags it: semantic, with an
+// optional prerelease part.
+var chartVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 
 // logStream is one stream the log forwarder sends.
 var logStream = regexp.MustCompile(`^(audit|operations)$`)
@@ -112,8 +124,10 @@ var clusterSettings = []ClusterSetting{
 	{Path: "llm.gpuAcceleration", Doc: "Whether model serving uses a GPU.", OneOf: []string{"true", "false"}},
 	{Path: "logForwarding.destination.endpoint", Doc: "Where the log forwarder sends the platform's logs: an HTTPS URL taking newline-delimited JSON, with the log-destination credential as its bearer. Empty: no forwarder.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
 	{Path: "logForwarding.destination.streams", Doc: "Which streams the forwarder sends: audit, the audit records; operations, every other line. Comma-separated; both when empty.", List: true, Each: logStream, Shape: "audit or operations"},
-	{Path: "monitoring.enabled", Doc: "Whether the platform's metrics and alerts run: Prometheus, Alertmanager, Grafana and the platform's rules. About 0.4 CPU, 1.5 GiB and a 20 GiB volume.", OneOf: []string{"true", "false"}},
-	{Path: "monitoring.alerts.webhook", Doc: "Where Alertmanager sends alerts: an HTTPS URL taking Alertmanager's webhook body. Empty holds them in Alertmanager.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
+	{Path: "monitoring.enabled", Doc: "Whether this cluster runs a monitoring stack: its Grafana is routed at monitoring.<kernelDomain>, and the chart the claim names (monitoring.chart) is installed.", OneOf: []string{"true", "false"}},
+	{Path: "monitoring.chart.version", Doc: "The version of the monitoring chart the claim names. The chart's repository and name are the claim's own, set where the cluster is installed: the repository has to be one the cluster's Argo CD project admits.", Match: chartVersion, Shape: "a chart version, such as 1.2.3 or 0.1.0-main"},
+	{Path: "monitoring.alerts.webhook", Doc: "One address every alert is posted to: an HTTPS URL taking Alertmanager's webhook body, handed to the monitoring chart. Empty: none.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
+	{Path: "monitoring.alerts.heartbeat", Doc: "Where a service outside the cluster takes its heartbeat: the monitoring stack sends its Watchdog there every minute, with the token the vault holds at gentian-os/kernel/monitoring/heartbeat (key token), handed to the monitoring chart. Empty: none.", Match: httpsURL, Shape: "an https:// URL, or nothing"},
 	{Path: "mail.serviceMode", Doc: "Where the cluster's mail is: relay sends through a provider and has no mailboxes, external is a mail server outside the cluster that holds them, internal is the platform's own mail stack in system-mail.", OneOf: []string{"relay", "external", "internal"}},
 	{Path: "mail.host", Doc: "Where mail is submitted: the relay's hostname when mail is relay, the external mail server's when it is external."},
 	{Path: "mail.port", Doc: "The submission port of the relay or the external mail server."},
@@ -122,9 +136,13 @@ var clusterSettings = []ClusterSetting{
 	{Path: "mail.imap.host", Doc: "Where mail is read when mail is external: the mail server's IMAP hostname, handed to every app that reads mail."},
 	{Path: "mail.imap.port", Doc: "The external mail server's IMAP port, TLS from the first byte."},
 	{Path: "mail.egressHost", Doc: "The name that resolves to the address mail leaves from, for SPF."},
+	{Path: "mail.adminContact", Doc: "Where abuse@ and postmaster@ of every domain this cluster hosts are delivered: an address off this cluster.", Match: mailAddress, Shape: "an e-mail address off this cluster"},
+	{Path: "mail.aliases", Doc: "Other addresses of a hosted domain and who reads them, each address=target: an address off this cluster, or a person's who has a mailbox on it. An address listed more than once goes to every target.", List: true, Each: mailAlias, Shape: "address=target, two e-mail addresses"},
+	{Path: "size", Doc: "How much the components every tenant shares ask the scheduler to set aside: the row of kernel/sizes.yaml they read their requests from. Follows the cluster's whole load. Read when the installer installs them (steps A-04, A-05, A-06, B-01 and B-05); each component it resizes restarts once.", OneOf: []string{"small", "medium", "large"}, InstallStep: "A-04,A-05,A-06,B-01,B-05"},
 	{Path: "tenancyMode", Doc: "Whether this cluster serves one tenant or many.", OneOf: []string{"single", "multi"}},
 	{Path: "mainAddress.mailTenant", Doc: "The tenant whose people also have the cluster's domain as their mail domain: they receive at <name>@<cluster domain> in the mailbox they have and may send from it. Empty: the cluster's domain receives only for the kernel realm's people and the role addresses."},
 	{Path: "mainAddress.tenant", Doc: "The tenant that may put a website on the cluster's main address, the bare domain, under either tenancy mode. Empty: the user tenant on a single-tenancy cluster, and nobody on a multi-tenancy one, whose main address is then the sign-in form."},
+	{Path: "tenantDefaults.size", Doc: "The size of a tenant that names none: how much its apps and the platform's components in its namespace request, for the profiles that state requests per size.", OneOf: []string{"small", "medium", "large"}},
 	{Path: "tenantDefaults.limitRange.defaultCpu", Doc: "Default CPU limit for a tenant's containers."},
 	{Path: "tenantDefaults.limitRange.defaultMemory", Doc: "Default memory limit for a tenant's containers."},
 	{Path: "tenantDefaults.limitRange.defaultRequestCpu", Doc: "Default CPU request for a tenant's containers."},

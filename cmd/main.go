@@ -710,6 +710,9 @@ func main() {
 	// service that only has to READ the graph to make a decision is the part
 	// that was wrong. Off entirely when no OpenFGA address is configured,
 	// which is what a cluster with no authorization service runs.
+	// Set where the rights store is configured; the lifecycle API relays
+	// the director's sign-up decisions to it.
+	var signUpAdmission *controller.SignUpAdmission
 	if graph := authorizationGraph(setupLog); graph != nil {
 		// The same client, for the entries of the store a tenant's backup
 		// carries and a restore puts back: read and written by the operator,
@@ -739,7 +742,45 @@ func main() {
 				Vault:  secrets.NewKVClient(addr, envvar.Or("BAO_ROLE", "gentian-os-operator"), ""),
 			}
 		}
-		listener, err := controller.NewMembershipListener(arrivals, slog.New(slog.NewJSONHandler(os.Stderr, nil)), arrivals, departures)
+		// The accounts people made on a registration page, removed every
+		// night where the tenant says so; the departures are told as the
+		// listener would tell them.
+		// What the desktop keeps for a person ends too: it is told, and
+		// told again until it answered.
+		desktopDepartures := &controller.DesktopDepartures{Client: mgr.GetClient()}
+		if err := mgr.Add(desktopDepartures); err != nil {
+			setupLog.Error(err, "unable to add the desktop departures")
+			os.Exit(1)
+		}
+		expiryDepartures := []membership.Departures{arrivals, desktopDepartures}
+		if departures != nil {
+			expiryDepartures = append(expiryDepartures, departures)
+		}
+		// How a confirmed account comes in where a tenant queues or
+		// approves: shared by the listener, the nightly runner and the
+		// director's decisions (through the lifecycle API below).
+		signUpAdmission = &controller.SignUpAdmission{
+			Client:       mgr.GetClient(),
+			Rights:       graph,
+			Recorder:     mgr.GetEventRecorderFor("sign-up-admission"), //nolint:staticcheck
+			KernelDomain: os.Getenv("KERNEL_DOMAIN"),
+			TenancyMode:  tenancyMode,
+		}
+		for _, d := range expiryDepartures {
+			signUpAdmission.Departures = append(signUpAdmission.Departures, d)
+		}
+		arrivals.Admission = signUpAdmission
+		if err := mgr.Add(&controller.SignUpExpiry{
+			Client:     mgr.GetClient(),
+			Rights:     graph,
+			Recorder:   mgr.GetEventRecorderFor("sign-up-expiry"), //nolint:staticcheck
+			Departures: expiryDepartures,
+			Admission:  signUpAdmission,
+		}); err != nil {
+			setupLog.Error(err, "unable to add the sign-up expiry")
+			os.Exit(1)
+		}
+		listener, err := controller.NewMembershipListener(arrivals, slog.New(slog.NewJSONHandler(os.Stderr, nil)), arrivals, departures, desktopDepartures)
 		if err != nil {
 			setupLog.Error(err, "unable to create the membership listener")
 			os.Exit(1)
@@ -815,6 +856,11 @@ func main() {
 		// Which placeable components go to which tenants, for the
 		// director's placement worker to write into their manifests.
 		lifecycle.Server.Placements = tenantReconciler.Placements
+		// The waiting accounts of sign-up tenants, listed and decided for
+		// the director.
+		if signUpAdmission != nil {
+			lifecycle.Server.SignUps = signUpAdmission
+		}
 		setupLog.Info("app lifecycle API enabled", "addr", lifecycle.Server.Addr)
 	}
 
@@ -839,6 +885,16 @@ func main() {
 	}); err != nil {
 		setupLog.Error(err, "unable to add the usage statistics reporter to manager")
 		os.Exit(1)
+	}
+
+	// The kernel namespaces' network policies against the set this build
+	// renders: what differs is exported for the monitoring stack's rules.
+	// Only where the installer applies them (KERNEL_NETWORK_POLICIES).
+	if os.Getenv("KERNEL_NETWORK_POLICIES") == "true" {
+		if err := mgr.Add(&controller.KernelNetworkPolicyDrift{Reader: mgr.GetAPIReader()}); err != nil {
+			setupLog.Error(err, "unable to add the kernel network policy comparison to manager")
+			os.Exit(1)
+		}
 	}
 
 	// The vault's daily snapshot: its bucket and key, and how old the newest

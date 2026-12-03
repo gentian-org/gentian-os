@@ -63,6 +63,38 @@ spec:
             type: object
           spec:
             properties:
+              accountCommissioners:
+                description: |-
+                  AccountCommissioners are the components, of this tenant or another,
+                  that may make an account in this tenant's realm for an address they
+                  vouch for, and are handed a single-use link that sets its password.
+                  The account holds spec.signUp.positions and nothing else. A component
+                  is admitted only when its profile declares
+                  requires.services.accounts.commission as well, and only while the
+                  tenant takes sign-ups and has a realm to itself. Declared by hand in
+                  git; nothing writes it.
+                items:
+                  description: TenantComponentRef names a component of a tenant by
+                    the profile it runs.
+                  properties:
+                    profile:
+                      description: Profile is the profile it runs.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    tenant:
+                      description: Tenant is the tenant the component runs in.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - profile
+                  - tenant
+                  type: object
+                maxItems: 8
+                type: array
               admin:
                 description: |-
                   Admin is how the tenant's administrator account is handed over. The
@@ -1191,8 +1223,25 @@ spec:
                       realm, and are given its position tenant-administrator, which is taken
                       again when this goes off: the tenant's realm composes the identity
                       provider "kernel" while this is on. Off unless the tenant's own
-                      administrators turn it on.
+                      administrators turn it on, or the cluster's administrator did when
+                      creating the tenant.
                     type: boolean
+                  setAt:
+                    format: date-time
+                    type: string
+                  setAtCreation:
+                    description: |-
+                      SetAtCreation says the cluster's administrator turned adminsEnter on
+                      when creating the tenant, the one time it is theirs to turn on. The
+                      tenant's own administrators turn it off, and on again, as ever.
+                    type: boolean
+                  setBy:
+                    description: |-
+                      SetBy names who turned adminsEnter on, and SetAt says when. They are
+                      what a console tells the tenant's administrators, who may not have
+                      turned it on themselves (setAtCreation).
+                    maxLength: 320
+                    type: string
                 type: object
               positionGivers:
                 description: |-
@@ -1689,6 +1738,78 @@ spec:
                   SignUp is whether people make their own accounts in the realm. Unset
                   or off, they are invited; see TenantSignUp.
                 properties:
+                  admission:
+                    description: |-
+                      Admission is how a confirmed account comes in: open (the default)
+                      gives it Positions at once; capped gives them while fewer than Seats
+                      accounts hold them and puts the rest in a queue that gets its seats
+                      at the nightly removal (Expiry); approval leaves it pending until an
+                      administrator of the tenant approves or refuses it. A queued or
+                      pending account holds no position, signs in to a page that says why
+                      (Texts), and is not removed at night. Only with Enabled.
+                    enum:
+                    - open
+                    - capped
+                    - approval
+                    type: string
+                  approval:
+                    description: Approval is who is asked in approval admission.
+                    properties:
+                      notify:
+                        description: |-
+                          Notify are the addresses mailed for every new pending account. Unset,
+                          the tenant administrator's address (status.adminEmail).
+                        items:
+                          maxLength: 254
+                          pattern: ^[^@\s]+@[^@\s]+$
+                          type: string
+                        maxItems: 8
+                        type: array
+                    type: object
+                  consents:
+                    description: |-
+                      Consents are what a person must agree to before the account is made:
+                      one checkbox each on the registration page, with the tenant's own
+                      text, and the form is refused unless every one is ticked. The account
+                      records each as the attribute gentianConsent.<id>, holding the version
+                      and the time it was given (<version>@<RFC 3339 time>). A changed
+                      wording is a new version; accounts keep the version they agreed to.
+                      The platform carries no text of its own. Only with Enabled.
+                    items:
+                      description: TenantSignUpConsent is one consent a person gives
+                        to register.
+                      properties:
+                        id:
+                          description: |-
+                            ID names the consent; it is the form field and the account
+                            attribute (gentianConsent.<id>).
+                          pattern: ^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$
+                          type: string
+                        text:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            Text is the wording per language (en, de, ...): the page shows the
+                            one of its language, else English, else any.
+                          maxProperties: 16
+                          minProperties: 1
+                          type: object
+                        version:
+                          description: |-
+                            Version is the version of the wording, e.g. 2026-12. Change it with
+                            the text.
+                          pattern: ^[A-Za-z0-9._-]{1,32}$
+                          type: string
+                      required:
+                      - id
+                      - text
+                      - version
+                      type: object
+                    maxItems: 8
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - id
+                    x-kubernetes-list-type: map
                   enabled:
                     description: |-
                       Enabled opens the realm's registration page: anybody on the internet
@@ -1701,6 +1822,22 @@ spec:
                       workspace, whose people are invited. Off by default; off, every account is made by an
                       invitation.
                     type: boolean
+                  expiry:
+                    description: |-
+                      Expiry removes, every night, the accounts people made on the
+                      registration page: the tenant is a demo whose visitors come for a
+                      day. Only with Enabled. A tenant with an expiry takes no scheduled
+                      backup: its people are gone every morning, and nothing of theirs is
+                      worth keeping. Unset, accounts stay until somebody removes them.
+                    properties:
+                      at:
+                        description: |-
+                          At is the time of day, HH:MM on a 24-hour clock, in the tenant's
+                          time zone (spec.organization.timeZone; UTC when it names none).
+                          03:00 when unset.
+                        pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+                        type: string
+                    type: object
                   home:
                     description: |-
                       Home is where the people of such a tenant are sent instead of its
@@ -1712,6 +1849,32 @@ spec:
                     maxLength: 2048
                     pattern: ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^?#\s]*)?$
                     type: string
+                  notify:
+                    description: |-
+                      Notify names a component of this tenant that is told of every
+                      account whose address was confirmed: the address, the account and
+                      the consents it recorded, once, retried until the component answers.
+                      The component's profile declares it takes these calls
+                      (requires.services.signUps); one that does not is told nothing. Only
+                      with Enabled.
+                    properties:
+                      component:
+                        description: Component is the component's name in the tenant.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - component
+                    type: object
+                  passwordByLink:
+                    description: |-
+                      PasswordByLink asks for the address alone on the registration page:
+                      no password field. The realm's one mail confirms the address, asks
+                      for a password and leaves the person signed in at the application
+                      they registered from, in whichever browser the link is opened. Only
+                      with Enabled; off, the form asks for the password as before.
+                    type: boolean
                   positions:
                     description: |-
                       Positions are the positions of this tenant an account is given when
@@ -1729,7 +1892,92 @@ spec:
                     x-kubernetes-validations:
                     - message: an administrator's position is not given at sign-up
                       rule: self.all(p, !(p in ['app-administrator', 'tenant-administrator']))
+                  seats:
+                    description: |-
+                      Seats is how many accounts made on the registration page hold
+                      Positions at once in capped admission.
+                    format: int32
+                    maximum: 100000
+                    minimum: 1
+                    type: integer
+                  texts:
+                    description: |-
+                      Texts are the tenant's wording of the waiting pages and the mails,
+                      per language; the platform's own wording stands in for what is not
+                      set. See TenantSignUpTexts.
+                    properties:
+                      approved:
+                        description: Approved is the mail an approved account gets.
+                        properties:
+                          body:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                          subject:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                        type: object
+                      pending:
+                        additionalProperties:
+                          type: string
+                        description: Pending is the page an account waiting for approval
+                          signs in to.
+                        maxProperties: 16
+                        type: object
+                      queued:
+                        additionalProperties:
+                          type: string
+                        description: Queued is the page a queued account signs in
+                          to.
+                        maxProperties: 16
+                        type: object
+                      seatReady:
+                        description: SeatReady is the mail a queued account gets with
+                          its seat.
+                        properties:
+                          body:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                          subject:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                        type: object
+                      toApprover:
+                        description: ToApprover is the mail to Approval.Notify for
+                          a new pending account.
+                        properties:
+                          body:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                          subject:
+                            additionalProperties:
+                              type: string
+                            maxProperties: 16
+                            type: object
+                        type: object
+                    type: object
                 type: object
+              size:
+                description: |-
+                  Size is how much what runs once for this tenant asks the scheduler to
+                  set aside: its apps and the platform's own components in its
+                  namespace. A profile that states requests per size
+                  (spec.package.sizes) is rendered with the block this names. Unset, the
+                  cluster's default applies (the Cluster claim's tenantDefaults.size).
+                enum:
+                - small
+                - medium
+                - large
+                type: string
               storeTerms:
                 description: |-
                   StoreTerms records that the tenant accepted the App Store's terms:
@@ -1981,6 +2229,21 @@ spec:
                   is what tells the reconciler a change has landed that the billing
                   record does not know about yet.
                 type: string
+              signUp:
+                description: |-
+                  SignUp is what the operator last did about the accounts people made
+                  on the registration page; absent for a tenant without an expiry.
+                properties:
+                  lastExpiry:
+                    description: |-
+                      LastExpiry is when the nightly removal last ran, or when the operator
+                      first saw the expiry: the next run is the first time of day after it.
+                    format: date-time
+                    type: string
+                  removed:
+                    description: Removed is how many accounts that run removed.
+                    type: integer
+                type: object
             type: object
         type: object
     served: true

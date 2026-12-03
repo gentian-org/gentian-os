@@ -164,6 +164,14 @@ func (r *TenantRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 				restore.Spec.ConfirmTenant, tenantName))
 	}
 
+	// A tenant that sleeps admits no pod, and a restore starts the apps it
+	// restores. Refused before anything is touched; one that has begun is
+	// not, and the tenant does not fall asleep while it runs (hibernation.go).
+	if restore.Status.StartedAt == nil && (tenant.Asleep(time.Now()) || sleeps(tenant)) {
+		return r.fail(ctx, restore, reasonTenantAsleep,
+			fmt.Sprintf("tenant %q is asleep and nothing is restored into it; wake it first", tenantName))
+	}
+
 	if busy, holder, err := r.tenantBusy(ctx, restore); err != nil {
 		return ctrl.Result{}, err
 	} else if busy {
@@ -250,7 +258,8 @@ func (r *TenantRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	// Ended: the edge lets the apps through again (HoldsBack is false for a
 	// restore that has ended, whatever this still said).
 	restore.Status.HeldBack = nil
-	restore.Status.PasswordResetRequired = true
+	// Accounts lose their credentials only where the realm was put back.
+	restore.Status.PasswordResetRequired = !restore.Spec.DataOnly
 	// Complete only when nothing the bundle holds was left out. What was
 	// left out was decided, and written down, before the first thing was
 	// changed; the result repeats it so that nobody reads "Ready" as "all of
@@ -259,6 +268,9 @@ func (r *TenantRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	restore.Status.Complete = &complete
 	reason := "Restored"
 	message := fmt.Sprintf("%d app(s) restored; members have no credentials until they are sent a password reset", len(apps))
+	if restore.Spec.DataOnly {
+		message = fmt.Sprintf("%d app(s) restored, data only; the realm and its accounts were left as they are", len(apps))
+	}
 	if !complete {
 		reason = "PartiallyRestored"
 		message = fmt.Sprintf("%d app(s) restored and %d not: %s. Members have no credentials until they are sent a password reset",
@@ -892,6 +904,12 @@ func (r *TenantRestoreReconciler) restoreTenantWide(
 		entry.Attempts++
 		return false, nil
 	}
+	// Who was mailed the tenant's alerts, put back for the registrar.
+	if err := r.restoreAlertSubscriptions(ctx, tenant, restore); err != nil {
+		entry.LastFailure = err.Error()
+		entry.Attempts++
+		return false, nil
+	}
 	// The rights last: after the realm, whose groups they name, and after
 	// the operator's projection has attached the tenant -- which writes the
 	// defaults a bundle may say were withdrawn.
@@ -1216,7 +1234,28 @@ func (r *TenantRestoreReconciler) plan(
 		return nil, err
 	}
 	target.provenance = r.provenance(ctx, manifest, signed)
-	return planRestore(manifest, tenant, restore.Spec.Apps, restore.Spec.SkipVersionCheck, target, live)
+	plan, err := planRestore(manifest, tenant, restore.Spec.Apps, restore.Spec.SkipVersionCheck, target, live)
+	if err != nil || !restore.Spec.DataOnly {
+		return plan, err
+	}
+	return dataOnly(plan), nil
+}
+
+// dataOnly narrows a plan to the apps' data and the desktop's database: the
+// realm, the rights store's entries and the mailboxes stay as they are.
+func dataOnly(plan *restorePlan) *restorePlan {
+	var kept []gentianov1alpha1.BundleArtefact
+	for _, a := range plan.tenantWide {
+		if a.Kind == bundle.ArtefactPostgres {
+			kept = append(kept, a)
+		}
+	}
+	plan.tenantWide = kept
+	plan.rights = nil
+	plan.archivedMailboxes = nil
+	plan.alerts = alertLists{}
+	plan.notes = append(plan.notes, "Data only: the realm, the rights and the mailboxes were left as they are.")
+	return plan
 }
 
 // planTarget is where what is the tenant's own goes in the tenant restored
@@ -1324,6 +1363,8 @@ func recordPlan(restore *gentianov1alpha1.TenantRestore, plan *restorePlan) {
 	// The rights: what is granted, what is withdrawn, and each entry the
 	// bundle holds that is not brought, with the reason.
 	restore.Status.ArchivedMailboxes = plan.archivedMailboxes
+	restore.Status.AlertSubscriptions = plan.alerts.tenant
+	restore.Status.ClusterAlertSubscriptions = plan.alerts.cluster
 	restore.Status.Rights = plan.rights
 	if plan.rights != nil {
 		// Where the bundle comes from decides whether what was granted

@@ -22,6 +22,15 @@ them on a schedule and expiring old ones is an add-on's, which creates the
 `TenantExport`s. What a bundle carries per kind is in
 [data-lifecycle.md](data-lifecycle.md); the reference is §9.
 
+A hibernated tenant
+([multi-tenancy.md §1.1](multi-tenancy.md#11-a-hibernated-tenant)) is not
+exported: an export pauses and restarts apps, and the tenant runs none. A
+backup asked for through the director is refused, and a `TenantExport`
+created for a hibernated tenant ends in the phase `Skipped` with the reason
+`TenantAsleep`. `Skipped` is terminal and is not a failure. A `TenantRestore` into a
+hibernated tenant is refused before it starts (`Failed`, reason
+`TenantAsleep`). The other way round, a tenant is not hibernated while one of its exports or restores runs.
+
 The vault, and the transit seal that unseals it, are the kernel stores the
 platform snapshots: on Raft storage, every day, encrypted to the backup
 recipient, into the bucket `gentian-openbao-snapshots` of the platform's
@@ -120,24 +129,15 @@ catalog directories, not each tenant app install.
 ## 6. Metrics
 
 The operator exposes Prometheus metrics (`internal/controller/metrics.go`) on
-port 8080, plain HTTP. With the Cluster claim's `monitoring.enabled`, the
-platform's Prometheus in `kernel-observability` scrapes them; the operator's
-NetworkPolicy admits those Prometheus pods to the port and no other source,
-so with monitoring off nothing reaches it. The chart also ships a
+port 8080, plain HTTP. A Prometheus in `kernel-observability` scrapes them,
+where the Cluster claim names a monitoring chart
+([alerts.md](../guides/alerts.md)); the operator's NetworkPolicy admits
+those Prometheus pods to the port and no other source, so without one
+nothing reaches it. The chart also ships a
 `ServiceMonitor`, off unless `metrics.serviceMonitor` is enabled.
 
-| Metric | Description |
-|---|---|
-| `gentianos_tenants_total` | Tenants managed |
-| `gentianos_tenant_apps_total` | Requested apps per tenant |
-| `gentianos_provisioning_duration_seconds` | Duration of a tenant provisioning pass |
-| `gentianos_reconcile_errors_total` | Reconcile errors by controller |
-| `gentianos_credentials_age_seconds` | Age of last-provisioned credentials per tenant |
-| `gentianos_integration_bindings_status` | Binding state by contract |
-| `gentianos_externalsecrets_sync_status` | ExternalSecret sync state per tenant |
-| `gentianos_tenant_export_total`, `gentianos_tenant_export_quiesce_duration_seconds` | Exports that ended, and how long an app was paused for one |
-| `gentianos_openbao_snapshot_state` | The state of the snapshots of `instance` (`openbao`, `openbao-transit`), 1 on the one that holds: `Current`, `Stale`, `Missing`, `NotRaft`, `Unknown`, `Disabled` |
-| `gentianos_openbao_snapshot_age_seconds` | Age of the newest snapshot of `instance`; -1 while there is none |
+[metrics.md](../reference/metrics.md) lists every metric with its type and
+labels; that page is the contract a rule or a dashboard is written against.
 
 Crossplane, External Secrets and Argo CD expose their own upstream metrics.
 
@@ -321,6 +321,11 @@ Tenants are not parameterized by kernel version — when the kernel
 is updated, all tenants use the new kernel. This is the
 intended behavior: cluster admins manage kernel versions, tenant
 admins do not.
+
+A tenant's *apps* are not moved while the tenant is hibernated. The mover
+leaves them, a move asked for by hand is refused, and the update report
+lists each with `asleep` and the reason it is held. The tenant wakes on the
+builds it was hibernated with and is moved after that like any other.
 
 ### 7.4 Upgrades and definitions
 
@@ -545,6 +550,18 @@ share. The provisioned database is. On PostgreSQL so is every other database
 the app's role owns — a role creates databases only when its profile asks
 (`allowDynamicDatabaseCreation`), owns what it creates, and the server records
 the owner.
+
+An app's database can hold further accounts, its schema roles
+(`requires.services.database.schemaRoles`): each owns one schema of the
+database and has no right on anything else in it, for a workload of the app
+that keeps state of its own. A schema role is named `<role>_<schema>`, and its
+comment on the server says whose it is and which schema it owns, so that purge
+and restore go by what there is and not by what the profile says today. The
+schema is in the database's dump and is exported with it. A restore loads every
+object as the app's own and then gives each schema role its schema back; a
+purge drops the schema roles with the app's role. A schema role the profile no
+longer declares loses its login and keeps its schema until the app is purged.
+The rule is stated once, in `internal/backup/schema_roles.go`.
 
 On MariaDB a database has no owner and one server holds every tenant's, so the
 rule is by name, and the same names are all the app's user may touch. An app's

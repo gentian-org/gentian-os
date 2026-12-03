@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/director/authz"
 	"github.com/gentian-org/gentian-os/internal/layout"
 )
 
@@ -82,6 +84,10 @@ type Tenant struct {
 	// SignUp says people make their own accounts in its realm, where the
 	// address of an account is its login.
 	SignUp bool
+	// SignUpPositions are the positions an account made by a component the
+	// tenant names in spec.accountCommissioners is given: spec.signUp.
+	// positions, without any that administers the tenant or an app.
+	SignUpPositions []string
 	// MailboxDomain is the domain its people have mailboxes under on the
 	// cluster's own mail server, as the operator reports it on the tenant.
 	// Empty when they have none: removing a person then asks nothing about
@@ -189,8 +195,24 @@ func (c *ClusterTenants) facts(t *gentianov1alpha1.Tenant) Tenant {
 		AdminLogin:       adminLogin(t, realm, domain),
 		AdminRequiresMFA: t.AdminRequiresMFA(),
 		SignUp:           t.SignUpEnabled(),
+		SignUpPositions:  signUpPositions(t),
 		MailboxDomain:    strings.ToLower(strings.TrimSpace(t.Status.MailboxDomain)),
 	}
+}
+
+// signUpPositions are the tenant's sign-up positions that administer
+// nothing: never given to an account a component asked for, whatever a
+// tenant written past the schema says.
+func signUpPositions(t *gentianov1alpha1.Tenant) []string {
+	var out []string
+	for _, p := range t.SignUpPositions() {
+		if p == authz.PositionTenantAdministrator || p == authz.PositionAppAdministrator ||
+			t.PositionAdministers(p) || slices.Contains(out, p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // loginDomain is the domain a tenant's people sign in under.

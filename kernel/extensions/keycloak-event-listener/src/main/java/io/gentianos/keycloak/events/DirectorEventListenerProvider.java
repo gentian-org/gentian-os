@@ -61,6 +61,10 @@ public class DirectorEventListenerProvider implements EventListenerProvider {
             onRegister(event);
             return;
         }
+        if (type == EventType.VERIFY_EMAIL) {
+            onConfirmed(event);
+            return;
+        }
         if (type != EventType.LOGIN && type != EventType.IDENTITY_PROVIDER_FIRST_LOGIN) {
             return;
         }
@@ -86,6 +90,18 @@ public class DirectorEventListenerProvider implements EventListenerProvider {
             return;
         }
         factory.afterCommit(session, Payload.userRegistered(realm.getName(), event.getUserId()));
+    }
+
+    /** A person answered the realm's mail: the account's address is theirs. */
+    private void onConfirmed(Event event) {
+        if (event.getUserId() == null) {
+            return;
+        }
+        RealmModel realm = session.realms().getRealm(event.getRealmId());
+        if (realm == null) {
+            return;
+        }
+        factory.afterCommit(session, Payload.userConfirmed(realm.getName(), event.getUserId()));
     }
 
     /**

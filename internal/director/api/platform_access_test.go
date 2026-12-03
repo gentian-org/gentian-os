@@ -157,8 +157,14 @@ func TestATenantOpensItselfToThePlatformsAdministrators(t *testing.T) {
 	if manifest := dt.RemoteFile(t, h.remote, dt.TenantPath("demo")); !strings.Contains(manifest, "  platformAccess:\n    adminsEnter: true") {
 		t.Fatalf("the switch is not in the manifest:\n%s", manifest)
 	}
-	if _, body = h.do(t, "GET", "/v1/tenants/demo/platform-access", tom, ""); body["adminsEnter"] != true {
+	// It says who turned it on and when, and that it was not the cluster's
+	// administrator creating the tenant.
+	_, body = h.do(t, "GET", "/v1/tenants/demo/platform-access", tom, "")
+	if body["adminsEnter"] != true || body["setBy"] == nil || body["setBy"] == "" || body["setAtCreation"] != false {
 		t.Fatalf("read back: %v", body)
+	}
+	if at, err := time.Parse(time.RFC3339, fmt.Sprint(body["setAt"])); err != nil || time.Since(at) > time.Minute {
+		t.Fatalf("setAt %v: %v", body["setAt"], err)
 	}
 	// The cluster's tenant list carries it, for the console's Enter action.
 	_, body = h.do(t, "GET", "/v1/clusters/"+dt.Cluster+"/tenants", h.token(t, "gentian", "alice"), "")
@@ -176,6 +182,53 @@ func TestATenantOpensItselfToThePlatformsAdministrators(t *testing.T) {
 	}
 	if manifest := dt.RemoteFile(t, h.remote, dt.TenantPath("demo")); strings.Contains(manifest, "platformAccess") {
 		t.Fatalf("a closed switch is still in the manifest:\n%s", manifest)
+	}
+	if _, body = h.do(t, "GET", "/v1/tenants/demo/platform-access", tom, ""); body["adminsEnter"] != false || body["setBy"] != nil {
+		t.Fatalf("a closed switch still names who set it: %v", body)
+	}
+}
+
+// Creating a tenant is the one time the cluster's administrator turns the
+// switch on: the manifest says that they did, the tenant's administrators
+// read it and turn it off, and afterwards it is theirs alone again.
+func TestTheClustersAdministratorOpensATenantAtCreation(t *testing.T) {
+	h, _ := startWithOperator(t)
+	alice := h.token(t, "gentian", "alice")
+
+	code, body := h.do(t, "POST", "/v1/clusters/"+dt.Cluster+"/tenants", alice,
+		`{"name": "pilot", "platformAccess": {"adminsEnter": true}}`)
+	if code != http.StatusAccepted || body["adminsEnter"] != true {
+		t.Fatalf("create: %d %v", code, body)
+	}
+	manifest := dt.RemoteFile(t, h.remote, dt.TenantPath("pilot"))
+	if !strings.Contains(manifest, "  platformAccess:\n    adminsEnter: true\n    setBy: ") || !strings.Contains(manifest, "\n    setAtCreation: true") {
+		t.Fatalf("the switch is not in the new manifest:\n%s", manifest)
+	}
+	// The cluster's tenant list carries it at once, for the console's Enter
+	// action.
+	_, body = h.do(t, "GET", "/v1/clusters/"+dt.Cluster+"/tenants", alice, "")
+	open := false
+	for _, raw := range body["tenants"].([]any) {
+		if entry := raw.(map[string]any); entry["name"] == "pilot" {
+			open = entry["adminsEnter"] == true
+		}
+	}
+	if !open {
+		t.Fatalf("the tenant list does not say the new tenant is open: %v", body["tenants"])
+	}
+
+	// A tenant created without it is closed, and the cluster's
+	// administrator cannot open it afterwards.
+	code, body = h.do(t, "POST", "/v1/clusters/"+dt.Cluster+"/tenants", alice, `{"name": "closed"}`)
+	if code != http.StatusAccepted || body["adminsEnter"] != false {
+		t.Fatalf("create without: %d %v", code, body)
+	}
+	if manifest := dt.RemoteFile(t, h.remote, dt.TenantPath("closed")); strings.Contains(manifest, "platformAccess") {
+		t.Fatalf("a tenant created without the switch has it:\n%s", manifest)
+	}
+	before := h.tip(t)
+	if code, _ := h.do(t, "PUT", "/v1/tenants/closed/platform-access", alice, `{"adminsEnter":true}`); code != http.StatusForbidden || h.tip(t) != before {
+		t.Fatalf("the cluster's administrator opened a tenant after its creation: %d", code)
 	}
 }
 

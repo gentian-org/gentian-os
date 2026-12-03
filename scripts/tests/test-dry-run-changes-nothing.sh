@@ -184,10 +184,18 @@ STUB
 
 # Present, because the preflight looks for them; a violation when run,
 # because nothing a read-only run does should need them.
-for tool in age age-keygen sudo microk8s ssh-keygen; do
+for tool in age sudo microk8s ssh-keygen; do
     # shellcheck disable=SC2016 # written for the stand-in to expand
     printf '#!/usr/bin/env bash\necho "%s $*" >> "${CALLS}"\necho "%s $*" >> "${VIOLATIONS}"\nexit 1\n' "${tool}" "${tool}" > "${BIN}/${tool}"
 done
+# age-keygen may be asked for its usage, which is how the preflight learns
+# that it makes hybrid keys; anything else is a violation like the others.
+cat > "${BIN}/age-keygen" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$*" == "--help" ]]; then echo "    age-keygen [-pq] [-o OUTPUT]"; exit 0; fi
+echo "age-keygen $*" >> "${VIOLATIONS}"
+exit 1
+STUB
 # shellcheck disable=SC2016 # written for the stand-in to expand
 printf '#!/usr/bin/env bash\necho "crossplane $*" >> "${CALLS}"\nexit 0\n' > "${BIN}/crossplane"
 chmod +x "${BIN}"/*
@@ -386,7 +394,7 @@ if [[ "$(manifest "${HOME_DIR}")" != "${before}" ]]; then ok "one byte appended 
 unset CALLS VIOLATIONS CLUSTER
 
 # --- the runs ---------------------------------------------------------------
-scenario "--dry-run on a host with only the checkout, against an empty cluster" bare empty 0 --dry-run
+scenario "--dry-run on a host with only the checkout, against an empty cluster" bare empty 0 --dry-run --extra-services
 says "  it reached the end of the plan" "Dry run complete"
 says "  it says what an install would commit and push" "Would commit these changes in clusters/sandbox"
 says "  it names the uncommitted edit" "kernel/claims/cluster.yaml"

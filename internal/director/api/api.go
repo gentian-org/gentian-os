@@ -42,6 +42,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/director/gitops"
 	"github.com/gentian-org/gentian-os/internal/director/lifecycle"
 	"github.com/gentian-org/gentian-os/internal/guard"
+	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/platformversion"
 	"github.com/gentian-org/gentian-os/internal/profilebundle"
 	"github.com/gentian-org/gentian-os/internal/schemacheck"
@@ -81,6 +82,9 @@ type Repository interface {
 	PendingPurges(ctx context.Context) ([]string, error)
 	SetTenantDomain(ctx context.Context, tenant, domain string, meta gitops.Meta) (gitops.Result, error)
 	SetTenantMailMode(ctx context.Context, tenant, mode string, meta gitops.Meta) (gitops.Result, error)
+	// SetTenantSize writes the tenant's spec.size, or takes it out for an
+	// empty size.
+	SetTenantSize(ctx context.Context, tenant, size string, meta gitops.Meta) (gitops.Result, error)
 	SetTenantHibernation(ctx context.Context, tenant string, want gitops.Hibernation, meta gitops.Meta) (gitops.Result, error)
 	TenantStoreTerms(ctx context.Context, tenant string) (*gitops.StoreTerms, error)
 	SetTenantStoreTerms(ctx context.Context, tenant, version string, now time.Time, meta gitops.Meta) (gitops.Result, error)
@@ -149,7 +153,7 @@ type Repository interface {
 	LastAccessReview(ctx context.Context) (*gitops.AccessReview, error)
 	RecordAccessReview(ctx context.Context, next time.Time, reviewed []string, meta gitops.Meta) (gitops.Result, error)
 	RemoveRoleHolder(ctx context.Context, role, tenant, subject string, meta gitops.Meta) (gitops.Result, error)
-	TenantPlatformAccess(ctx context.Context, tenant string) (bool, error)
+	TenantPlatformAccess(ctx context.Context, tenant string) (gitops.PlatformAccess, error)
 	SetTenantPlatformAccess(ctx context.Context, tenant string, on bool, meta gitops.Meta) (gitops.Result, error)
 	TenantExposures(ctx context.Context, tenant string) ([]gitops.Exposure, error)
 	PublishExposure(ctx context.Context, tenant string, e gitops.Exposure, meta gitops.Meta) (gitops.Result, error)
@@ -162,6 +166,9 @@ type Repository interface {
 	SetTenantModelAccess(ctx context.Context, tenant string, access *gentianov1alpha1.TenantLLM, by gitops.ModelAccessActor, meta gitops.Meta) (gitops.Result, error)
 	TenantOrganization(ctx context.Context, tenant string) (gitops.Organization, error)
 	SetTenantOrganization(ctx context.Context, tenant, displayName string, org gentianov1alpha1.TenantOrganization, meta gitops.Meta) (gitops.Result, error)
+	TenantSignUp(ctx context.Context, tenant string) (gitops.SignUp, error)
+	SetTenantSignUpGrants(ctx context.Context, tenant string, want gitops.SignUpGrants, meta gitops.Meta) (gitops.Result, error)
+	SetTenantSignUpOptions(ctx context.Context, tenant string, want gitops.SignUpOptions, meta gitops.Meta) (gitops.Result, error)
 	TenantPrivileges(ctx context.Context, tenant string) ([]gitops.PrivilegeGrant, error)
 	GrantPrivilege(ctx context.Context, tenant string, grant gitops.PrivilegeGrant, meta gitops.Meta) (gitops.Result, error)
 	RecordPrivilegeAnswers(ctx context.Context, tenant string, records []gitops.PrivilegeGrant, meta gitops.Meta) (gitops.Result, error)
@@ -543,6 +550,13 @@ func (s *Server) routes() {
 	s.guarded("GET /v1/tenants/{t}/positions", "can_manage_users", tenantObject, s.tenantPositions)
 	s.guarded("PUT /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.setTenantPosition)
 	s.guarded("DELETE /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.removeTenantPosition)
+	// How a sign-up tenant receives the people who sign up: admission,
+	// seats, approvers, texts, consents, the nightly removal's time, the
+	// form's password and where its people are sent (tenant_sign_up.go).
+	// The tenant's administrators' own (can_administer); what sign-up grants
+	// is the cluster's, under /v1/clusters/{c}/tenants/{t}/sign-up.
+	s.guarded("GET /v1/tenants/{t}/sign-up", "can_administer", tenantObject, s.tenantSignUp)
+	s.guarded("PUT /v1/tenants/{t}/sign-up", "can_administer", tenantObject, s.setTenantSignUpOptions)
 	// The same report for one tenant: what of its apps is behind, and why.
 	s.guarded("GET /v1/tenants/{t}/updates", "can_view", tenantObject, s.updatesForTenant)
 	s.guarded("GET /v1/tenants/{t}/apps/{p}/addons", "can_view", tenantObject, s.getAddons)
@@ -650,6 +664,11 @@ func (s *Server) routes() {
 		// tenant: it moves the tenant's hosts, mail and logins.
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/domain", "can_configure", s.clusterObject, s.setTenantDomain)
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/mail-mode", "can_configure", s.clusterObject, s.setTenantMailMode)
+		// A tenant's size: which block of each profile's requests its
+		// components are rendered with. can_configure, because a larger
+		// size takes more of the cluster's capacity.
+		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/size", "can_configure", s.clusterObject, s.setTenantSize)
+		s.guarded("DELETE /v1/clusters/{c}/tenants/{t}/size", "can_configure", s.clusterObject, s.clearTenantSize)
 		s.guarded("DELETE /v1/clusters/{c}/tenants/{t}/domain", "can_configure", s.clusterObject, s.clearTenantDomain)
 		// Putting a tenant to sleep and waking it (hibernation.go):
 		// can_configure, because it decides what the cluster runs.
@@ -660,6 +679,12 @@ func (s *Server) routes() {
 		s.guarded("GET /v1/clusters/{c}/tenants/{t}/sign-in", "can_audit", s.clusterObject, s.tenantSignIn)
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/sign-in/{source}", "can_configure", s.clusterObject, s.setTenantSignIn)
 		s.guarded("DELETE /v1/clusters/{c}/tenants/{t}/sign-in/{source}", "can_configure", s.clusterObject, s.removeTenantSignIn)
+		// Who may sign up to a tenant and what they hold (tenant_sign_up.go):
+		// can_configure, like a sign-in -- it opens the tenant's realm to the
+		// internet and gives strangers positions in it. The tenant's own
+		// half is written under /v1/tenants by its administrators.
+		s.guarded("GET /v1/clusters/{c}/tenants/{t}/sign-up", "can_audit", s.clusterObject, s.tenantSignUp)
+		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/sign-up", "can_configure", s.clusterObject, s.setTenantSignUpGrants)
 		// Who on the cluster holds which cluster role: accounts of the
 		// tenants' realms the claim names (platform_access.go). Reading is
 		// can_audit, like the settings the holders stand beside; naming one
@@ -762,6 +787,11 @@ func (s *Server) routes() {
 	s.guarded("POST /v1/tenants/{t}/apps/{p}", "can_install_app", tenantObject, s.install)
 	s.guarded("DELETE /v1/tenants/{t}/apps/{p}", "can_install_app", tenantObject, s.uninstall)
 	s.guarded("PUT /v1/tenants/{t}/apps/{p}/addons", "can_install_app", tenantObject, s.setAddons)
+	// One app's update, asked for by the tenant's administrator
+	// (updates.go, updateApp): a move that failed is asked for once more by
+	// whoever may install here, whatever the app's mode; a move to a newer
+	// build is the mode's to allow, as an install of that build is.
+	s.action("POST /v1/tenants/{t}/apps/{p}/actions/update", "can_install_app", tenantObject, s.updateApp)
 
 	// WHO may answer follows from the KIND, so the two writes here are the
 	// one place in this API where the relation on the route is not the
@@ -994,6 +1024,14 @@ func (s *Server) routes() {
 		// writes a bundle somebody can restore from.
 		s.action("POST /v1/tenants/{t}/actions/backup", "can_administer", tenantObject, s.startBackup)
 		s.action("POST /v1/tenants/{t}/actions/delete-backup", "can_administer", tenantObject, s.deleteBackup)
+
+		// The accounts of a sign-up tenant that wait to come in: queued for
+		// a seat, or pending an administrator's approval (sign_ups.go).
+		// can_administer: approving lets a person into the tenant, refusing
+		// removes their account.
+		s.guarded("GET /v1/tenants/{t}/sign-ups", "can_administer", tenantObject, s.listSignUps)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/approve", "can_administer", tenantObject, s.approveSignUp)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/refuse", "can_administer", tenantObject, s.refuseSignUp)
 
 		// Putting one of the tenant's bundles back into it: one of its own
 		// backups, or a bundle of it uploaded here (restore.go). The data a
@@ -1254,9 +1292,11 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 	// tenant mode whoever may install here, otherwise the cluster's
 	// administrator. Asked before anything is fetched or written.
 	//
-	// So is an app installed at this very build whose move to it the
-	// platform rolled back or could not start: installing it again is how
-	// that move is asked for once more.
+	// An app installed at this very build whose move to it the platform
+	// rolled back or could not start is asked for once more by installing
+	// it again. That is whoever may install here's, whatever the mode: the
+	// build was chosen by whoever the mode allows, and asking again chooses
+	// nothing. In a sleeping tenant it waits as every move does.
 	var retry *rolloutView
 	if body.Digest != "" {
 		apps, err := s.cfg.Repo.Apps(ctx, tenant)
@@ -1272,6 +1312,17 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 				if retry = s.endedBadly(ctx, tenant, profile, body.Digest); retry == nil {
 					continue
 				}
+				asleep, err := s.sleepingTenants(ctx)
+				if err != nil {
+					s.repoError(w, r, err)
+					return
+				}
+				if asleep[tenant] {
+					s.fail(w, r, http.StatusConflict, fmt.Sprintf(
+						"tenant %s is asleep: %s stays on the build it has until the tenant wakes. Nothing was changed", tenant, profile))
+					return
+				}
+				continue
 			}
 			if !s.moveAllowed(w, r, c, tenant, app) {
 				return
@@ -2133,13 +2184,34 @@ func buildCommit() string {
 	return os.Getenv("GENTIAN_BUILD")
 }
 
-func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, _ call) {
+// listedTenant is a tenant of the listing, and what the listing says about
+// the caller and it.
+type listedTenant struct {
+	gitops.Tenant
+	// CanSetPolicy is whether the caller holds can_set_policy on the tenant:
+	// the cluster's administrators do while the tenant is operated by its
+	// cluster, and not in one that administers itself. It lets a console
+	// offer a tenant's settings only where they can be set; every route that
+	// sets one asks for itself.
+	CanSetPolicy bool `json:"canSetPolicy"`
+}
+
+func (s *Server) listTenants(w http.ResponseWriter, r *http.Request, c call) {
 	tenants, err := s.cfg.Repo.TenantDetails(r.Context())
 	if err != nil {
 		s.repoError(w, r, err)
 		return
 	}
-	s.json(w, http.StatusOK, map[string]any{"cluster": s.cfg.Cluster, "tenants": tenants})
+	listed := make([]listedTenant, 0, len(tenants))
+	for _, tenant := range tenants {
+		may, err := s.can(r.Context(), c, "can_set_policy", authz.Tenant(tenant.Name))
+		if err != nil {
+			s.fail(w, r, http.StatusServiceUnavailable, "authorization unavailable")
+			return
+		}
+		listed = append(listed, listedTenant{Tenant: tenant, CanSetPolicy: may})
+	}
+	s.json(w, http.StatusOK, map[string]any{"cluster": s.cfg.Cluster, "tenants": listed})
 }
 
 // createTenant writes one manifest and commits it.
@@ -2152,13 +2224,18 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 	var body gitops.NewTenant
 	if err := decode(r, &body); err != nil {
 		s.fail(w, r, http.StatusBadRequest, `body must be {"name": "<name>", "displayName": "<name>"}, optionally with `+
-			`"requireMFA": false, "catalogue": {"delegated": true}, "signUp": true, "country": "CH", "reuseName": true`)
+			`"requireMFA": false, "catalogue": {"delegated": true}, "platformAccess": {"adminsEnter": true}, "signUp": true, `+
+			`"country": "CH", "reuseName": true`)
 		return
 	}
 	if !gentianov1alpha1.ValidTenantName(body.Name) {
 		s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
 			"a tenant name is a DNS label of at most %d characters: lower-case letters, digits and hyphens, starting and ending with a letter or digit",
 			gentianov1alpha1.MaxTenantNameLength))
+		return
+	}
+	if reserved := hostnames.TenantName(body.Name); reserved != nil {
+		s.fail(w, r, http.StatusBadRequest, hostnames.TenantNameRefusal(body.Name, reserved))
 		return
 	}
 	country, err := gitops.NormaliseCountry(body.Country)
@@ -2187,7 +2264,8 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 		s.repoError(w, r, err)
 		return
 	}
-	answer := map[string]any{"status": res.Status, "signUp": body.SignUp, "country": body.Country}
+	answer := map[string]any{"status": res.Status, "signUp": body.SignUp, "country": body.Country,
+		"adminsEnter": body.PlatformAccess != nil && body.PlatformAccess.AdminsEnter}
 	if res.Warning != "" {
 		answer["warning"] = res.Warning
 	}
@@ -2264,6 +2342,34 @@ func (s *Server) setTenantMailMode(w http.ResponseWriter, r *http.Request, c cal
 		s.fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	s.written(w, r, res, err)
+}
+
+// setTenantSize writes the tenant's spec.size: the block of each profile's
+// spec.package.sizes its components are rendered with. The cluster's
+// administrator's decision, because a larger size takes more of the
+// cluster's capacity. A size the tenant's quota does not admit is written
+// all the same; the Tenant's QuotaFits condition reports what is refused.
+func (s *Server) setTenantSize(w http.ResponseWriter, r *http.Request, c call) {
+	var body struct {
+		Size string `json:"size"`
+	}
+	if err := decode(r, &body); err != nil || strings.TrimSpace(body.Size) == "" {
+		s.fail(w, r, http.StatusBadRequest, `body must be {"size": "small|medium|large"}; DELETE puts the tenant back on the cluster's default`)
+		return
+	}
+	res, err := s.cfg.Repo.SetTenantSize(r.Context(), r.PathValue("t"), body.Size, c.meta)
+	if errors.Is(err, gitops.ErrInvalidTenantSize) {
+		s.fail(w, r, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	s.written(w, r, res, err)
+}
+
+// clearTenantSize takes the tenant's own size away: it follows the cluster's
+// default again.
+func (s *Server) clearTenantSize(w http.ResponseWriter, r *http.Request, c call) {
+	res, err := s.cfg.Repo.SetTenantSize(r.Context(), r.PathValue("t"), "", c.meta)
 	s.written(w, r, res, err)
 }
 

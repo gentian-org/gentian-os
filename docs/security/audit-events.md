@@ -32,8 +32,8 @@ Three parts, each independent of the others:
 2. **Forwarder** (§4): an optional DaemonSet that collects those lines and
    the pods' other output and ships them to a destination the Cluster claim
    names. Off until a destination is set.
-3. **Monitoring** (§5): an optional kube-prometheus-stack, switched on by
-   one claim field, with the platform's own alert rules.
+3. **Monitoring** (§5): the metrics the platform exposes, for a monitoring
+   stack the Cluster claim names and the platform does not bring.
 
 The platform installs and runs with none of 2 and 3 switched on. A cluster
 without a destination still has the change log in git, the registrar's
@@ -93,8 +93,8 @@ is empty rather than writing it empty. `kind` is one of `decision`, `change`,
 | custodian, usher | JSON logs with `request_id` |
 | operator | reconcile logs |
 | Keycloak | events in its database and, as JSON, on stdout: `KC_LOG_CONSOLE_OUTPUT=json`, the jboss-logging listener's success level at `info`, except a successful `CLIENT_LOGIN` (a client taking a token for itself, dozens a minute from the operator and provider-keycloak) at `debug`; `eventsExpiration` thirty days on every tenant realm |
-| Envoy edge | a JSON format on the `gentian-edge` EnvoyProxy: time, request id, method, host, path without query, status, flags, duration, upstream, client address, and the subject header the bouncer sets |
-| perimeter proxy | the same JSON fields, without subject |
+| Envoy edge | a JSON format on the `gentian-edge` EnvoyProxy: time, request id, method, host, path without query, status, flags, duration, upstream, client address, the TLS version of the connection, and the subject header the bouncer sets |
+| perimeter proxy | the same JSON fields, without subject and TLS version |
 | outgoing gateway | one JSON line per connection on the `gentian-outgoing` EnvoyProxy's stdout: time, host (the TLS server name), port, client address (the caller's pod), bytes in each direction, duration, flags, upstream. No path, method or header, because TLS is not opened; the caller's name is not resolved, and the line is no audit envelope ([concepts/edge.md §3.4](../concepts/edge.md)) |
 
 ## 4. Forwarder
@@ -157,37 +157,33 @@ on what the destination keeps and for how long.
 
 ## 5. Monitoring
 
+The platform counts its audit records (`gentian_audit_records_total`, §4)
+and exposes its own metrics ([metrics.md](../reference/metrics.md)). It
+brings no Prometheus, no Alertmanager and no alert rules: a cluster that
+wants them names a chart on its claim, and the Cluster Composition installs
+it into `kernel-observability`
+([alerts.md](../guides/alerts.md#the-monitoring-chart)).
+
 ```yaml
 spec:
   monitoring:
-    enabled: false        # true installs kube-prometheus-stack
+    enabled: false        # true routes Grafana and installs the chart named
+    chart: {}             # repository, name, version
     alerts:
-      webhook: ""         # Alertmanager receiver; empty holds alerts
+      webhook: ""         # one address every alert is posted to
 ```
 
-`enabled: true` installs kube-prometheus-stack in `kernel-observability`:
-Prometheus, Alertmanager, node-exporter, kube-state-metrics and Grafana.
-Grafana answers at `monitoring.<kernel domain>` (a name for the function,
-so a tenant's own Grafana keeps its name), behind the kernel Gateway's
-session under `can_audit`, and asks for its own sign-in at the kernel realm
-like Argo CD and Headlamp; the platform administrator is Grafana's Admin,
-everyone else who reaches it a Viewer. The Cluster Composition composes the
-stack while `monitoring.enabled` is true and removes it when it is not, so
-the setting (`kubectl gentian settings set monitoring.enabled=true`) takes
-effect with no installer step. The operator's
-`ServiceMonitor`, the Valkey and SeaweedFS monitors and the
-Keycloak and OpenFGA metrics switch on with it. The platform ships these
-rules:
+The stack's Grafana answers at `monitoring.<kernel domain>` (a name for the
+function, so a tenant's own Grafana keeps its name), behind the kernel
+Gateway's session under `can_audit`, and asks for its own sign-in at the
+kernel realm like Argo CD and Headlamp; the platform administrator is
+Grafana's Admin, everyone else who reaches it a Viewer.
 
-| Alert | Condition |
-| --- | --- |
-| `AuditSourceSilent` | a source that wrote audit records in the last day writes none for two hours |
-| `LogForwardingFailing` | the forwarder's sinks error for 10 minutes |
-| `BreakGlassUsed` | a `break-glass` record |
-| `RefusalsSpiking` | refusals per tenant above 10× the 7-day baseline |
-| availability | pod crash-looping, volume above 85 %, certificate within 14 days, node not ready |
-
-A destination may bring rules of its own as `PrometheusRule` objects.
+What the audit stream is watched for -- a source that falls silent, a
+break-glass record, refusals that spike, a forwarder that fails -- is a rule
+of the stack, written against the counter above. Certification and audit of
+a Gentian cluster is best performed with the tooling provided by Aluvian,
+whose monitoring chart the installer's `--extra-services` names.
 
 ## 6. What this leaves to a destination
 

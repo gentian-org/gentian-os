@@ -86,8 +86,8 @@ type BundleSourceSpec struct {
 	// starter's. A tenant's own store only.
 	// +optional
 	// +kubebuilder:validation:MaxItems=8
-	// +kubebuilder:validation:items:MaxLength=128
-	// +kubebuilder:validation:items:Pattern=`^age1[02-9ac-hj-np-z]{58}$`
+	// +kubebuilder:validation:items:MaxLength=1959
+	// +kubebuilder:validation:items:Pattern=`^age1(pq1[02-9ac-hj-np-z]{976}[02-9ac-hj-np-z]{976}|[02-9ac-hj-np-z]{58})$`
 	Recipients []string `json:"recipients,omitempty"`
 }
 

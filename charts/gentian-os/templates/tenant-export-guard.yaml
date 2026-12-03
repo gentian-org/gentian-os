@@ -13,7 +13,12 @@
 #   - it names no recipients of its own and no passphrase, so the component
 #     cannot make a bundle that only it can read: it is encrypted to the
 #     cluster's recovery keys, to the keys the tenant's store declares, or
-#     (encryption mode policy) to the keys the tenant's backup policy names.
+#     (encryption mode policy) to the keys the tenant's backup policy names;
+#   - once started it is changed in one way only: the time the next export
+#     of its schedule is due (gentianos.io/next-export-due) may be taken
+#     off, which is how a schedule that was switched off says that no export
+#     is missing. Nothing else of it -- what it exports, where to, its
+#     labels, any other annotation -- is a component's to change.
 #
 # A person is not looked at: what a person may export is the director's and
 # the console's to decide, and a person with kubectl here is break-glass.
@@ -37,7 +42,21 @@ spec:
     expression: >-
       request.userInfo.username.startsWith('system:serviceaccount:')
       && request.userInfo.username != {{ $operator | quote }}
+  variables:
+  - name: annotations
+    expression: "object.metadata.?annotations.orValue({})"
+  - name: formerAnnotations
+    expression: "request.operation == 'UPDATE' ? oldObject.metadata.?annotations.orValue({}) : {}"
   validations:
+  - expression: >-
+      request.operation != 'UPDATE'
+      || (object.spec == oldObject.spec
+          && object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
+          && variables.annotations.all(k, k in variables.formerAnnotations && variables.formerAnnotations[k] == variables.annotations[k])
+          && variables.formerAnnotations.all(k, k == 'gentianos.io/next-export-due' || k in variables.annotations))
+    reason: Forbidden
+    messageExpression: >-
+      request.userInfo.username + " may change nothing of an export but take off the time its next one is due"
   - expression: >-
       !has(object.spec.destination) || !has(object.spec.destination.mode)
       || object.spec.destination.mode in ['policy', 'platform', 'source']

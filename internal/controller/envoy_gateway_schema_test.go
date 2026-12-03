@@ -261,9 +261,15 @@ func TestWhatIsWrittenForEnvoyGatewayIsValidForThePinnedRelease(t *testing.T) {
 			"rateLimit": edgeSignInRateLimit("", header),
 		})
 	}
-	slashes := escapedSlashesKeepUnchangedClientTrafficPolicySpec()
-	attachKernelClientTrafficPolicyTarget(slashes, wildcardListenerName)
-	create("the escaped-slashes client policy", clientTrafficPolicyGVK, slashes)
+	for _, keepEscapedSlashes := range []bool{false, true} {
+		listener := wildcardListenerClientTrafficPolicySpec(keepEscapedSlashes)
+		attachKernelClientTrafficPolicyTarget(listener, wildcardListenerName)
+		create(fmt.Sprintf("a wildcard listener's client policy (escaped slashes kept: %v)", keepEscapedSlashes), clientTrafficPolicyGVK, listener)
+	}
+
+	for _, gateway := range edgeTLSGateways {
+		create("the client policy of Gateway "+gateway, clientTrafficPolicyGVK, gatewayClientTrafficPolicySpec(gateway))
+	}
 
 	// The EnvoyProxy, as the installer renders it for each network mode.
 	for _, proxy := range []*unstructured.Unstructured{
@@ -277,6 +283,7 @@ func TestWhatIsWrittenForEnvoyGatewayIsValidForThePinnedRelease(t *testing.T) {
 	// The restore hold's answer, and a route held for a restore: its rules
 	// point at that answer and send nowhere.
 	create("the restore hold's answer", httpRouteFilterGVK, restoreHoldFilterSpec())
+	create("the answer to a misdirected request", httpRouteFilterGVK, misdirectedFilterSpec())
 	create("the answer for a tenant that is asleep", httpRouteFilterGVK, holdFilterSpec(hibernationHoldFilterName))
 	held := buildExposureRoute(
 		&gentianov1alpha1.Component{ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: servicesNamespace}}, "acme",

@@ -556,6 +556,49 @@ func TestATenantsMailModeIsOneLineOfItsManifest(t *testing.T) {
 	}
 }
 
+// A tenant's size is one line of its manifest: written, replaced in place and
+// taken out again, each as one commit and none where nothing changes; a word
+// the Tenant kind does not know is refused before git.
+func TestATenantsSizeIsOneLineOfItsManifest(t *testing.T) {
+	remote := dt.Remote(t, "acme")
+	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
+	ctx := context.Background()
+	path := "clusters/" + dt.Cluster + "/tenants/acme/tenant.yaml"
+	untouched := dt.RemoteFile(t, remote, path)
+
+	if res, err := g.SetTenantSize(ctx, "acme", "", tenantMeta()); err != nil || res.Changed {
+		t.Fatalf("taking out a size that is not there must not commit: %+v, %v", res, err)
+	}
+	if res, err := g.SetTenantSize(ctx, "acme", " Medium ", tenantMeta()); err != nil || !res.Changed {
+		t.Fatalf("set: %+v, %v", res, err)
+	}
+	if doc := dt.RemoteFile(t, remote, path); !strings.Contains(doc+"\n", "\n  size: medium\n") {
+		t.Fatalf("tenant.yaml:\n%s", doc)
+	}
+	if res, err := g.SetTenantSize(ctx, "acme", "medium", tenantMeta()); err != nil || res.Changed {
+		t.Fatalf("the same size again must not commit: %+v, %v", res, err)
+	}
+	if res, err := g.SetTenantSize(ctx, "acme", "large", tenantMeta()); err != nil || !res.Changed {
+		t.Fatalf("change: %+v, %v", res, err)
+	}
+	if doc := dt.RemoteFile(t, remote, path); !strings.Contains(doc+"\n", "\n  size: large\n") || strings.Contains(doc, "medium") {
+		t.Fatalf("the size was not replaced in place:\n%s", doc)
+	}
+	before := dt.Git(t, "", "--git-dir", remote, "rev-parse", "main")
+	if _, err := g.SetTenantSize(ctx, "acme", "huge", tenantMeta()); !errors.Is(err, gitops.ErrInvalidTenantSize) {
+		t.Fatalf("an unknown size was not refused: %v", err)
+	}
+	if after := dt.Git(t, "", "--git-dir", remote, "rev-parse", "main"); after != before {
+		t.Fatal("a refused size was committed")
+	}
+	if res, err := g.SetTenantSize(ctx, "acme", "", tenantMeta()); err != nil || !res.Changed {
+		t.Fatalf("clear: %+v, %v", res, err)
+	}
+	if doc := dt.RemoteFile(t, remote, path); doc != untouched {
+		t.Fatalf("the manifest is not what it was before a size was set:\n%s", doc)
+	}
+}
+
 // A tenant directory without a kustomization still has its file removed, and
 // the answer says so.
 func TestRemovingATenantFileWithoutAKustomizationRemovesIt(t *testing.T) {

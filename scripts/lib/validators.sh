@@ -109,6 +109,13 @@ validate_git_https() {
     local mode="${4:-basic}"
     repo="${repo%.git}"; repo="${repo%/}"
     url="${repo}.git/info/refs?service=git-upload-pack"
+    # The repository inside the cluster is reached from here through the
+    # forward that scripts/lib/in-cluster-git.sh set up for this run.
+    if declare -F in_cluster_git_host_url >/dev/null; then
+        local host
+        host="$(in_cluster_git_host_url "${repo}.git")"
+        url="${host%.git}.git/info/refs?service=git-upload-pack"
+    fi
 
     # Only send credentials when there are some. Passing -u with an empty
     # password makes a public repository answer 401, which would report a
@@ -209,7 +216,7 @@ validate_cloudflare_dns() {
     if [[ -z "${matched}" ]]; then
         _v_fail "https://api.cloudflare.com/client/v4/zones?name=${name}" \
             "no Cloudflare zone found for ${name}" \
-            "the token authenticated, but none of ${name} up to the registrable domain is a zone it can see — check the token's Zone Resources, or set CF_ZONE_NAME to the zone by hand"
+            "the token authenticated, but none of ${name} up to the registrable domain is a zone it can see — check which domains the token's policy names, or set CF_ZONE_NAME to the zone by hand"
         return 1
     fi
 

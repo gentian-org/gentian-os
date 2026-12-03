@@ -78,7 +78,10 @@ var ErrBundleSourceNotFound = errors.New("no such bundle source")
 var (
 	bundleSourceName   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?$`)
 	bundleSourceBucket = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
-	ageRecipient       = regexp.MustCompile(`^age1[02-9ac-hj-np-z]{58}$`)
+	// An age public key in either of its forms: X25519, 62 characters, or
+	// the hybrid of ML-KEM-768 and X25519, 1,959. The pattern of the
+	// BundleSource schema (api/v1alpha1/bundlesource_types.go).
+	ageRecipient       = regexp.MustCompile(`^age1(pq1[02-9ac-hj-np-z]{976}[02-9ac-hj-np-z]{976}|[02-9ac-hj-np-z]{58})$`)
 	bundleSourcePrefix = regexp.MustCompile(`^$|^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?$`)
 )
 
@@ -112,10 +115,17 @@ func CheckBundleSource(name string, d *BundleSourceDeclaration) error {
 	if len(d.Recipients) > 8 {
 		return fmt.Errorf("%w: a store holds at most eight keys", ErrInvalidBundleSource)
 	}
+	hybrid := 0
 	for _, key := range d.Recipients {
 		if !ageRecipient.MatchString(key) {
-			return fmt.Errorf("%w: %q is not an age public key (age1…)", ErrInvalidBundleSource, key)
+			return fmt.Errorf("%w: %.24q is not an age public key (age1…)", ErrInvalidBundleSource, key)
 		}
+		if strings.HasPrefix(key, "age1pq1") {
+			hybrid++
+		}
+	}
+	if hybrid > 0 && hybrid < len(d.Recipients) {
+		return fmt.Errorf("%w: a store's keys are all hybrid (age1pq1…) or all X25519; age encrypts to one form at a time", ErrInvalidBundleSource)
 	}
 	return nil
 }

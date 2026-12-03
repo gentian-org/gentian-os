@@ -246,13 +246,24 @@ spec:
                       description: >
                         Whether the installer places the store's extra
                         services from its catalogue: the Operations Console
-                        (platform tenant), the App Store app and the
-                        Subscription Center (every other tenant, while the
-                        cluster offers a store). false is what
-                        --no-extra-services records, so that a later run
-                        without the flag keeps them out. Read by the
-                        installer; the operator places whatever profiles the
-                        cluster's catalogue holds.
+                        and what comes with it (platform tenant), the App
+                        Store app and the Aluvian Center (every other tenant,
+                        while the cluster offers a store). false is what
+                        --no-extra-services records and true what
+                        --extra-services does, so that a later run without a
+                        flag keeps what was said. Read by the installer; the
+                        operator places whatever profiles the cluster's
+                        catalogue holds.
+                    enterpriseServices:
+                      type: boolean
+                      default: true
+                      description: >
+                        Whether the extra services include the enterprise
+                        ones: the Operations Console and what comes with it,
+                        and the monitoring chart. false is what
+                        --no-enterprise-services (and --lite) records: the
+                        App Store app and the Aluvian Center stay. Read by
+                        the installer; without extraServices there are none.
                     updates:
                       type: object
                       description: >
@@ -591,28 +602,63 @@ spec:
                 monitoring:
                   type: object
                   description: >
-                    The platform's own metrics and alerts
-                    (docs/security/audit-events.md §5). The Cluster Composition
-                    composes kube-prometheus-stack into the observability
-                    namespace while enabled, and removes it when not.
+                    The monitoring stack beside the platform. The platform
+                    exposes metrics (docs/reference/metrics.md) and brings no
+                    Prometheus of its own: while enabled is true and a chart
+                    is named, the Cluster Composition composes one Argo CD
+                    Application of that chart into the observability
+                    namespace, and removes it when not.
                   properties:
                     enabled:
                       type: boolean
                       default: false
                       description: >
-                        true installs Prometheus, Alertmanager, node-exporter
-                        and kube-state-metrics with the platform's alert rules.
-                        Every ServiceMonitor and PrometheusRule in the cluster
-                        is picked up. About 0.4 CPU, 1.5 GiB and a 20 GiB volume.
+                        Whether this cluster runs a monitoring stack. true
+                        routes its Grafana at monitoring.<kernelDomain> and,
+                        with a chart named, installs the chart.
+                    chart:
+                      type: object
+                      description: >
+                        The chart that brings the stack: any chart that
+                        installs an Alertmanager called
+                        monitoring-alertmanager and a Grafana called
+                        monitoring-grafana into the release's namespace. It
+                        is given the cluster's kernelDomain, oidc.realm,
+                        namespaces, mail settings, alerts.webhook and
+                        alerts.heartbeat as
+                        values. Its repository must be one the cluster's
+                        Argo CD project admits.
+                      properties:
+                        repository:
+                          type: string
+                          description: >
+                            The chart repository: an https address, or an OCI
+                            registry path without a scheme
+                            (ghcr.io/example/charts).
+                        name:
+                          type: string
+                        version:
+                          type: string
                     alerts:
                       type: object
                       properties:
                         webhook:
                           type: string
                           description: >
-                            Where Alertmanager sends alerts, as an HTTPS URL
-                            taking Alertmanager's webhook body. Empty holds
-                            them in Alertmanager.
+                            One address every alert is posted to, as an HTTPS
+                            URL taking Alertmanager's webhook body. Handed to
+                            the chart as alerts.webhook.
+                        heartbeat:
+                          type: string
+                          description: >
+                            Where a service outside the cluster takes its
+                            heartbeat: an HTTPS URL to which the monitoring
+                            stack sends its always-firing Watchdog every
+                            minute, with the token the vault holds at
+                            gentian-os/kernel/monitoring/heartbeat (key
+                            token). The service raises the alarm when it
+                            stops arriving, which the cluster cannot do
+                            itself. Handed to the chart as alerts.heartbeat.
                 metricsServer:
                   type: object
                   description: >
@@ -646,6 +692,38 @@ spec:
                 # the claim rather than in the Helm values chain. Everything
                 # here came from cluster-settings.env, a shell file the
                 # installer read and no reconciler could see.
+                size:
+                  type: string
+                  description: >
+                    How much the components every tenant shares ask the
+                    scheduler to set aside: the row of kernel/sizes.yaml they
+                    read their requests from. Follows the cluster's whole
+                    load, users and tenants together. Read by the installer
+                    (steps A-04, A-05, A-06, B-01 and B-05); a change restarts each
+                    component it resizes once.
+                  enum:
+                    - small
+                    - medium
+                    - large
+                  default: small
+                requests:
+                  type: object
+                  description: >
+                    Requests for single components that the cluster's size
+                    does not fit: a component of kernel/sizes.yaml, and the
+                    cpu or the memory it requests instead of its row's, or
+                    its memory limit where the row gives it one.
+                    What is not named here follows the size. Read by the
+                    installer like the size.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      cpu:
+                        type: string
+                      memory:
+                        type: string
+                      memoryLimit:
+                        type: string
                 tenancyMode:
                   type: string
                   description: Whether the cluster hosts one tenant or many.
@@ -1097,6 +1175,19 @@ spec:
                           displayName:
                             type: string
                             description: Human name for the provider, for operator-facing output.
+                          api:
+                            type: string
+                            description: >
+                              Which API the endpoint speaks, which is how the
+                              gateway writes its requests and reads its
+                              answers. openai: the OpenAI chat format, which
+                              most providers serve. mistral: Mistral's own
+                              API, whose reasoning models answer with a list
+                              of thinking and text parts where the OpenAI
+                              format has one text; read as openai, such an
+                              answer is an error at the gateway.
+                            enum: [openai, mistral]
+                            default: openai
                           apiBase:
                             type: string
                             description: >
@@ -1180,6 +1271,17 @@ spec:
                     they are on the claim so a cluster that genuinely differs
                     can say so.
                   properties:
+                    size:
+                      type: string
+                      description: >
+                        The size of a tenant that names none (the Tenant's
+                        spec.size): which block of a profile's
+                        spec.package.sizes its components are rendered with.
+                      enum:
+                        - small
+                        - medium
+                        - large
+                      default: small
                     limitRange:
                       type: object
                       properties:
@@ -1438,6 +1540,33 @@ spec:
                         beside mail.host, where mail is submitted. A cluster that
                         only sends through a provider is 'relay'.
                   properties:
+                    adminContact:
+                      type: string
+                      maxLength: 254
+                      pattern: '^[^@\s=,]+@[^@\s=,]+$'
+                      description: >
+                        Where abuse@ and postmaster@ of every domain this cluster
+                        accepts mail for are delivered: an address off this
+                        cluster (RFC 5321 and RFC 2142 require both to be read).
+                        Set through the director's cluster settings.
+                    aliases:
+                      type: array
+                      maxItems: 64
+                      description: >
+                        Other addresses of a hosted domain and who reads them,
+                        each "address=target", such as
+                        hello@example.org=someone@example.net. A target is an
+                        address off this cluster, or the address of a person
+                        who has a mailbox on it; an address listed more than
+                        once goes to every target. An address whose domain the
+                        cluster does not host, and a target on the cluster that
+                        is no person's, are logged and skipped. abuse@ or
+                        postmaster@ listed here follows its own targets and
+                        not adminContact.
+                      items:
+                        type: string
+                        maxLength: 510
+                        pattern: '^[^@\s=,]+@[^@\s=,]+=[^@\s=,]+@[^@\s=,]+$'
                     serviceMode:
                       type: string
                       description: >
@@ -1531,6 +1660,39 @@ spec:
                         imaps:
                           type: boolean
                           description: Port 993, where mail clients read.
+                    sendingLimit:
+                      type: object
+                      description: >
+                        How much a login may send when serviceMode is
+                        internal. Every login may send to 500 recipients in
+                        an hour and 2000 in a day; a message past either is
+                        deferred until the window has room. A login is what a
+                        client signs in with at submission: a person's
+                        address, a realm's sender, or smtp-<tenant>, which a
+                        tenant's apps share.
+                      properties:
+                        logins:
+                          type: array
+                          description: >-
+                            The logins with limits of their own, for one that
+                            sends a newsletter.
+                          items:
+                            type: object
+                            required: [login, hour, day]
+                            properties:
+                              login:
+                                type: string
+                                maxLength: 320
+                                pattern: '^[^\s#]\S*$'
+                                description: The login, as the client gives it.
+                              hour:
+                                type: integer
+                                minimum: 0
+                                description: Recipients in an hour; 0 is no limit.
+                              day:
+                                type: integer
+                                minimum: 0
+                                description: Recipients in a day; 0 is no limit.
 
             status:
               type: object

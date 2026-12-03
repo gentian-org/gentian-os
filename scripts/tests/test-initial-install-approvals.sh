@@ -47,6 +47,8 @@ new_checkout() {
 }
 
 # run <checkout> <env assignments...> -- <shell>
+# The extra services are asked for (GENTIAN_NO_EXTRA_SERVICES=0, what
+# --extra-services sets) unless a case says otherwise.
 run() {
     local checkout="$1"; shift
     local -a envs=()
@@ -54,7 +56,7 @@ run() {
     shift
     env -i HOME="${SANDBOX}/home" PATH="${PATH}" SCRIPT_DIR="${REPO}" \
         GENTIAN_DEPLOYMENTS_PATH="${checkout}" GENTIAN_DEPLOYMENTS_CLUSTER_ID="${CLUSTER}" \
-        KERNEL_DOMAIN=k.example ${envs[@]+"${envs[@]}"} \
+        KERNEL_DOMAIN=k.example GENTIAN_NO_EXTRA_SERVICES=0 ${envs[@]+"${envs[@]}"} \
         bash -c 'set -u; source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; set +e; '"$1" 2>&1
 }
 
@@ -108,7 +110,7 @@ for case in "not placed" "--disable-api-extensions" "--no-extra-services"; do
         "--no-extra-services")
             printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nmetadata:\n  name: c1-dev\nspec:\n  catalogue:\n    extraServices: false\n' \
                 > "${CO}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"
-            run "${CO}" -- "${APPROVE}" >/dev/null ;;
+            run "${CO}" GENTIAN_NO_EXTRA_SERVICES= -- "${APPROVE}" >/dev/null ;;
     esac
     if [[ ! -e "${DIR}/privileges.yaml" ]] && ! grep -q privileges "${DIR}/kustomization.yaml"; then
         ok "${case}: nothing is approved"

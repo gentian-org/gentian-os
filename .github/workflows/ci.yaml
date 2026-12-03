@@ -387,7 +387,7 @@ jobs:
       # it block.
       - name: Install cosign
         if: needs.plan.outputs.publish == 'true'
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532  # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
       # --new-bundle-format=false: cosign 3 stores a signature as a Sigstore bundle
       # behind the OCI referrers API by default; the cluster's Kyverno 1.13 verifies
       # the legacy form, a sha256-<digest>.sig tag, with its default verifier. The
@@ -603,6 +603,15 @@ jobs:
             context: kernel/images/storage-tools
             release-tag: ""
             content-tag: ""
+          # What Postfix asks about a login's sending limit: one static
+          # binary, whose tests run in its build. Named by the hash of its
+          # sources like the listener, so a build that leaves it alone
+          # leaves Postfix's pod alone.
+          - title: Mail policy image
+            image: mail-policy
+            context: kernel/images/mail-policy
+            release-tag: ""
+            content-tag: scripts/tools/mail-policy-tag.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -705,7 +714,7 @@ jobs:
       # it block.
       - name: Install cosign
         if: needs.plan.outputs.publish == 'true' && steps.content.outputs.exists != 'true'
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532  # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
       - name: Sign the image
         if: needs.plan.outputs.publish == 'true' && steps.content.outputs.exists != 'true'
         env:

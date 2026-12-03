@@ -181,6 +181,7 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if !export.DeletionTimestamp.IsZero() {
 		return r.finalize(ctx, export, tenantName)
 	}
+	recordExportDue(export)
 	if !controllerutil.ContainsFinalizer(export, exportFinalizer) {
 		controllerutil.AddFinalizer(export, exportFinalizer)
 		if err := r.Update(ctx, export); err != nil {
@@ -194,6 +195,9 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// system knows it should not be — so this runs on the very next reconcile,
 	// whatever else is true.
 	if export.IsTerminal() {
+		// Again on every reconcile of an ended export, which is how an
+		// operator that started anew learns how each tenant's exports ended.
+		recordExportOutcome(export)
 		if err := r.resumeAll(ctx, export, tenantName); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -237,6 +241,29 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if export.Status.Bundle == nil && (tenant.Asleep(time.Now()) || sleeps(tenant)) {
 		return r.end(ctx, export, gentianov1alpha1.TenantExportPhaseSkipped, reasonTenantAsleep,
 			fmt.Sprintf("tenant %q is asleep and is not exported; wake it to take a backup", tenantName))
+	}
+
+	// A saved state is encrypted to the tenant's own saved-state key, so
+	// the nightly reset opens it with that key and never with the
+	// platform's (sign_up_reset.go). Set before anything is captured.
+	if export.Status.Bundle == nil && export.Labels[gentianov1alpha1.TenantExportSavedStateLabel] == "true" && export.Spec.Encryption == nil {
+		recipient, err := ensureSavedStateKey(ctx, r.Client, export.Namespace, tenantName)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		export.Spec.Encryption = &gentianov1alpha1.ExportEncryption{
+			Mode: gentianov1alpha1.ExportEncryptionRecipient, Recipients: []string{recipient},
+		}
+		// The update is an event of its own, which brings the export back.
+		return ctrl.Result{}, r.Update(ctx, export)
+	}
+
+	// A tenant whose visitors are removed every night takes no scheduled
+	// backup: the removal runs in its place. An export a person asks for
+	// is taken as for any tenant.
+	if export.Status.Bundle == nil && tenant.SignUpExpires() && export.Labels[gentianov1alpha1.TenantExportScheduleLabel] != "" {
+		return r.end(ctx, export, gentianov1alpha1.TenantExportPhaseSkipped, reasonSignUpExpiry,
+			fmt.Sprintf("tenant %q removes its signed-up accounts every night and takes no scheduled backup", tenantName))
 	}
 
 	// One export or restore at a time per tenant, or per app for exports
@@ -791,6 +818,20 @@ func (r *TenantExportReconciler) ensureCaptureJob(
 		}
 	}
 
+	// A pod pinned to a node that has no room for it fails the app at once:
+	// retrying would only wait on the same full node again, with the app
+	// paused.
+	if full := r.pinnedNodeFull(ctx, existing); full != "" {
+		entry.LastFailure = full
+		entry.Attempts = exportMaxAttempts + 1
+		if err := r.Delete(ctx, existing,
+			client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil &&
+			!apierrors.IsNotFound(err) {
+			return false, err
+		}
+		return false, nil
+	}
+
 	// A pod that cannot start never fails, so nothing else here would ever
 	// count it — and the app stays paused meanwhile.
 	if stall := r.stuckCapture(ctx, existing); stall != "" {
@@ -1121,8 +1162,12 @@ func (r *TenantExportReconciler) complete(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	alerts, err := r.alertSubscriptions(ctx, export, tenant)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	key, unsigned := r.bundleSigningKey()
-	unit, err := r.manifestUnitWith(export, tenant, encryption, rights, archived, signing{key: key, clusterUID: r.clusterUID(ctx)})
+	unit, err := r.manifestUnitWith(export, tenant, encryption, rights, archived, signing{key: key, clusterUID: r.clusterUID(ctx), alerts: alerts})
 	if err != nil {
 		return r.fail(ctx, export, "ManifestFailed", err.Error())
 	}
@@ -1293,6 +1338,9 @@ func (r *TenantExportReconciler) manifestUnit(
 type signing struct {
 	key        *backup.SigningKey
 	clusterUID string
+	// alerts is who is mailed the tenant's alerts, which the manifest
+	// records beside (alert_subscriptions.go).
+	alerts alertLists
 }
 
 // manifestUnitWith is manifestUnit with the archived mailboxes the bundle
@@ -1313,6 +1361,8 @@ func (r *TenantExportReconciler) manifestUnitWith(
 	manifest.Rights = rights
 	manifest.ArchivedMailboxes = archived
 	manifest.ClusterUID = sign.clusterUID
+	manifest.AlertSubscriptions = sign.alerts.tenant
+	manifest.ClusterAlertSubscriptions = sign.alerts.cluster
 	job, err := backup.ManifestJob(params, manifest, info, sign.key)
 	if err != nil {
 		return captureUnit{}, err
@@ -1820,7 +1870,11 @@ func (r *TenantExportReconciler) blockedByAnotherExport(
 
 func (r *TenantExportReconciler) persist(ctx context.Context, export *gentianov1alpha1.TenantExport) error {
 	export.Status.ObservedGeneration = export.Generation
-	return r.Status().Update(ctx, export)
+	if err := r.Status().Update(ctx, export); err != nil {
+		return err
+	}
+	recordExportOutcome(export)
+	return nil
 }
 
 // exportAppSet resolves which apps to capture.

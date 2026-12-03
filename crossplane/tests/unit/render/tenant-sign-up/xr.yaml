@@ -2,9 +2,10 @@
 #
 # What this asserts: the realm takes registrations with the address as the
 # login, confirmed by mail, and refuses two accounts on one address; the
-# registration flow, its form, the three executions ending in the platform's
-# proof-of-work check, and the binding of the realm to that flow. The sibling
-# fixture, tenant-default, must render exactly what it rendered before the
+# registration flow, its form, the executions ending in the platform's
+# proof-of-work check with the tenant's consents before it and their config,
+# the user-profile attribute of each consent, and the binding of the realm to
+# that flow. The sibling fixture, tenant-default, must render exactly what it rendered before the
 # setting existed: that is what "off by default" means.
 apiVersion: gentianos.io/v1alpha1
 kind: XTenant
@@ -15,6 +16,16 @@ metadata:
 spec:
   signUp:
     enabled: true
+    # The consents as the operator projects them: the JSON the
+    # gentian-consents execution reads, and the ids the user profile
+    # declares an attribute for.
+    consents: '[{"id":"contact","version":"2026-12","text":{"en":"I agree.","de":"Ich bin einverstanden."}}]'
+    consentIds: [contact]
+    # The address alone on the form: the mail's link sets the password
+    # and ends signed in.
+    passwordByLink: true
+    # The tenant queues or approves: the waiting page and its attribute.
+    waiting: true
   # The realm confirms addresses by mail, so the operator mints its login
   # and states the mail server (a sign-up tenant's mail is outbound only).
   realmMail:

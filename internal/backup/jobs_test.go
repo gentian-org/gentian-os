@@ -17,6 +17,7 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/kernel"
@@ -908,5 +909,48 @@ func TestEveryContainerOfTheManifestJobIsHardened(t *testing.T) {
 		if sc == nil || sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation || sc.SeccompProfile == nil {
 			t.Errorf("container %s is not hardened: %+v", c.Name, sc)
 		}
+	}
+}
+
+// Every container of a volume capture asks for less than the tenant
+// LimitRange's defaultRequest. The capture is pinned to the node that holds
+// the volume; with the default 100m per container a node with 79m free
+// refused the pod, and the export failed three nights running (#1463).
+func TestVolumeCaptureContainersRequestLessThanTheTenantDefault(t *testing.T) {
+	p := params()
+	p.Node = "node-a"
+	job := VolumeArchiveJob(p, "data", nil)
+	spec := job.Spec.Template.Spec
+	all := append(append([]corev1.Container{}, spec.InitContainers...), spec.Containers...)
+	if len(all) == 0 {
+		t.Fatal("no containers")
+	}
+	defaultCPU, defaultMemory := resource.MustParse("100m"), resource.MustParse("128Mi")
+	for _, c := range all {
+		cpu, ok := c.Resources.Requests[corev1.ResourceCPU]
+		if !ok || cpu.Cmp(defaultCPU) >= 0 || !cpu.Equal(resource.MustParse("10m")) {
+			t.Errorf("container %s: cpu request %v, want 10m", c.Name, c.Resources.Requests)
+		}
+		memory, ok := c.Resources.Requests[corev1.ResourceMemory]
+		if !ok || memory.Cmp(defaultMemory) >= 0 || !memory.Equal(resource.MustParse("64Mi")) {
+			t.Errorf("container %s: memory request %v, want 64Mi", c.Name, c.Resources.Requests)
+		}
+		if c.Resources.Limits != nil {
+			t.Errorf("container %s: limits %v, want none (the LimitRange's default)", c.Name, c.Resources.Limits)
+		}
+	}
+}
+
+// A request a producer set itself is kept.
+func TestHardenedKeepsAnExplicitRequest(t *testing.T) {
+	got := hardened([]corev1.Container{{Name: "a", Resources: corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+	}}})
+	r := got[0].Resources.Requests
+	if cpu := r[corev1.ResourceCPU]; !cpu.Equal(resource.MustParse("1")) {
+		t.Errorf("cpu request %v, want 1", r)
+	}
+	if memory := r[corev1.ResourceMemory]; !memory.Equal(resource.MustParse("64Mi")) {
+		t.Errorf("memory request %v, want 64Mi", r)
 	}
 }

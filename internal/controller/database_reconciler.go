@@ -13,6 +13,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -257,12 +258,21 @@ func buildDatabaseCR(tenant *gentianov1alpha1.Tenant, dbName, appName string) *u
 // the Secret of the Job's name, which the Job owns (jobSecret); it is in no
 // Job spec, no ConfigMap and no composed Object. Without it the Job
 // generates a random password locally (legacy behavior).
-func makeRoleJob(tenant *gentianov1alpha1.Tenant, nsName, dbName, appName string, withPassword bool, schemaPref gentianov1alpha1.SchemaPreference, allowCreateDB bool, connLimit int32) *batchv1.Job {
+//
+// schemaRoles are the further accounts the profile declares, each made with
+// the schema it owns (schemaRolesScript); their passwords are in the same
+// Secret, one key each (schemaRoleSecretKey).
+func makeRoleJob(tenant *gentianov1alpha1.Tenant, nsName, dbName, appName string, withPassword bool, schemaPref gentianov1alpha1.SchemaPreference, allowCreateDB bool, connLimit int32, schemaRoles []gentianov1alpha1.DatabaseSchemaRole) *batchv1.Job {
 	roleName := roleUserName(tenant.Name, appName)
 	jobName := roleJobName(tenant.Name, appName)
-	container := psqlContainer("provision-role", buildRoleScript(dbName, roleName, schemaPref, allowCreateDB, connLimit))
+	script := buildRoleScript(dbName, roleName, schemaPref, allowCreateDB, connLimit) + "\n" +
+		schemaRolesScript(tenant.Name, appName, dbName, schemaRoles)
+	container := psqlContainer("provision-role", script)
 	if withPassword {
 		container.Env = append(container.Env, meta.SecretEnv("ROLE_PW", jobName, jobSecretPasswordKey))
+		for i, sr := range schemaRoles {
+			container.Env = append(container.Env, meta.SecretEnv(schemaRolePasswordEnv(i), jobName, schemaRoleSecretKey(sr.Name)))
+		}
 	}
 	return newKernelProvisioningJob(jobName, postgresNamespace, tenant, appName, container)
 }
@@ -338,6 +348,95 @@ echo "privileges granted"`, roleName, roleName, pgLimit, roleName, roleName, pgL
 		script += fmt.Sprintf("\npsql -c \"ALTER ROLE \\\"%s\\\" WITH NOCREATEDB;\" postgres\necho \"createdb revoked\"", roleName)
 	}
 	return script
+}
+
+// schemaRolesFor are the further accounts an app's profile declares on its
+// database.
+func schemaRolesFor(profile *gentianov1alpha1.ComponentProfile) []gentianov1alpha1.DatabaseSchemaRole {
+	if profile == nil || profile.Services() == nil || profile.Services().Database == nil {
+		return nil
+	}
+	return profile.Services().Database.SchemaRoles
+}
+
+// schemaRoleSecretKey is the key of a role Job's Secret that holds the
+// password of the schema role name.
+func schemaRoleSecretKey(name string) string { return "schema-role-" + name }
+
+// schemaRolePasswordEnv is the variable the role Job reads the i-th schema
+// role's password from.
+func schemaRolePasswordEnv(i int) string { return fmt.Sprintf("SCHEMA_ROLE_PW_%d", i) }
+
+// schemaRolesScript makes an app's schema roles: for each, the login role
+// with its password and its mark (backup.SchemaRoleMark), the right to
+// connect to the app's database, the schema, owned by the role, and a
+// search_path of that schema alone. A schema role is given nothing else: what
+// the app's own role makes is the app's, and a role reads no other's table
+// unasked.
+//
+// It runs for every app, also one that declares none: a schema role the
+// profile no longer declares must lose its login, and this Job is the only
+// thing that reconciles the roles. Its schema and what is in it are kept; a
+// purge of the app drops them.
+//
+// Every name reaches psql as a variable, and the server quotes it (format's
+// %I and %L): the statements are generated and run by \gexec.
+func schemaRolesScript(tenantName, appName, dbName string, schemaRoles []gentianov1alpha1.DatabaseSchemaRole) string {
+	appRole := roleUserName(tenantName, appName)
+	var b strings.Builder
+	declared := make([]string, 0, len(schemaRoles))
+	for i, sr := range schemaRoles {
+		role := backup.PostgresSchemaRole(tenantName, appName, sr.Name)
+		declared = append(declared, role)
+		limit := gentianov1alpha1.DefaultDatabaseConnectionLimit
+		if sr.ConnectionLimit != nil {
+			limit = *sr.ConnectionLimit
+		}
+		fmt.Fprintf(&b, `SR_ROLE=%[1]s
+if [ "${#SR_ROLE}" -gt 63 ]; then
+  echo "ERROR: the role name ${SR_ROLE} is longer than PostgreSQL's 63 characters" >&2; exit 1
+fi
+SR_PW="${%[2]s:-}"
+if [ -z "${SR_PW}" ]; then
+  SR_PW=$(head -c 16 /dev/urandom | base64 | tr -d '/+=' | head -c 20)
+fi
+psql -v ON_ERROR_STOP=1 -q -v role="${SR_ROLE}" -v pw="${SR_PW}" -v mark=%[3]s -v db=%[4]s -v schema=%[5]s -d postgres >/dev/null <<'PSQL'
+SELECT format('CREATE ROLE %%I', :'role') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')
+\gexec
+SELECT format('ALTER ROLE %%I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT %[6]d PASSWORD %%L', :'role', :'pw')
+\gexec
+SELECT format('COMMENT ON ROLE %%I IS %%L', :'role', :'mark')
+\gexec
+SELECT format('GRANT CONNECT ON DATABASE %%I TO %%I', :'db', :'role')
+\gexec
+SELECT format('ALTER ROLE %%I SET search_path TO %%I', :'role', :'schema')
+\gexec
+PSQL
+psql -v ON_ERROR_STOP=1 -q -v role="${SR_ROLE}" -v schema=%[5]s -d %[4]s >/dev/null <<'PSQL'
+SELECT format('CREATE SCHEMA IF NOT EXISTS %%I AUTHORIZATION %%I', :'schema', :'role')
+\gexec
+PSQL
+echo "schema role ${SR_ROLE} ensured"
+`, shellQuote(role), schemaRolePasswordEnv(i), shellQuote(backup.SchemaRoleMark(appRole, sr.Name)),
+			shellQuote(dbName), shellQuote(sr.Name), limit)
+	}
+	fmt.Fprintf(&b, `psql -v ON_ERROR_STOP=1 -q -v app_role=%[1]s -v declared=%[2]s -d %[3]s >/dev/null <<'PSQL'
+SELECT format('ALTER ROLE %%I NOLOGIN', r.rolname)
+  FROM pg_roles r
+ WHERE starts_with(shobj_description(r.oid, 'pg_authid'), concat(%[4]s, :'app_role', ':'))
+   AND r.rolname <> ALL (string_to_array(:'declared', ','))
+\gexec
+%[5]s
+PSQL
+echo "schema roles reconciled"`, shellQuote(appRole), shellQuote(strings.Join(declared, ",")), shellQuote(dbName),
+		"'"+backup.SchemaRoleMarkPrefix+"'", backup.SchemaRoleOwnershipSQL)
+	return b.String()
+}
+
+// shellQuote quotes a value for the shell: in single quotes, a single quote
+// in it closed, escaped and reopened.
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 // --- Status helpers ----------------------------------------------------------

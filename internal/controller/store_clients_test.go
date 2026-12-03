@@ -184,7 +184,7 @@ func TestTheStoresClientsAreWhereTheirNetworkPoliciesExpectThem(t *testing.T) {
 			np := buildComponentNetworkPolicy(comp, defaultTenantName(comp), releasePods(releaseName(comp)), nil, []networkingv1.NetworkPolicyEgressRule{modelGatewayEgress()})
 			return egressClient(t, np, layout.System("llm"), provisioner.ModelGatewayPort)
 		},
-		"postgres-role-job":      job(makeRoleJob(tenant, tenant.NamespaceName(), "acme_wiki", "wiki", false, "", false, 25)),
+		"postgres-role-job":      job(makeRoleJob(tenant, tenant.NamespaceName(), "acme_wiki", "wiki", false, "", false, 25, nil)),
 		"postgres-destroy-job":   job(backup.PostgresDestroyJob(tenant, "wiki", backup.DestroyInTheBackground)),
 		"export-postgres-dump":   unit(exports, bundle.ArtefactPostgres),
 		"export-postgres-upload": unit(exports, bundle.ArtefactPostgresOwned),

@@ -1,0 +1,122 @@
+# The deployments repository of a cluster that keeps it inside itself
+# (GENTIAN_DEPLOYMENTS_REPO=in-cluster, the default of --lite). Applied by the
+# installer before step 0 (scripts/lib/in-cluster-git.sh); __NAMESPACE__,
+# __IMAGE__ and __BRANCH__ are filled in there.
+#
+# Plain HTTP inside the cluster: not for production, where the repository
+# belongs on a proper Git host. The login is the Secret gentian-git-login,
+# which the installer makes once and never rotates by itself.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gentian-git
+  namespace: __NAMESPACE__
+  labels:
+    app.kubernetes.io/name: gentian-git
+    app.kubernetes.io/part-of: gentian-os
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gentian-git
+  namespace: __NAMESPACE__
+  labels:
+    app.kubernetes.io/name: gentian-git
+    app.kubernetes.io/part-of: gentian-os
+spec:
+  replicas: 1
+  # One volume, mounted by one pod at a time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gentian-git
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gentian-git
+        app.kubernetes.io/part-of: gentian-os
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gitserver
+          image: __IMAGE__
+          command: ["/gitserver"]
+          env:
+            - name: GIT_ROOT
+              value: /data
+            - name: GIT_REPOSITORY
+              value: gentian-deployments.git
+            - name: GIT_BRANCH
+              value: __BRANCH__
+            - name: LOGIN_DIR
+              value: /etc/gitserver/login
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: login
+              mountPath: /etc/gitserver/login
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gentian-git
+        - name: login
+          secret:
+            secretName: gentian-git-login
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gentian-git
+  namespace: __NAMESPACE__
+  labels:
+    app.kubernetes.io/name: gentian-git
+    app.kubernetes.io/part-of: gentian-os
+spec:
+  selector:
+    app.kubernetes.io/name: gentian-git
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

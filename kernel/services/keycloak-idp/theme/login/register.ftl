@@ -1,11 +1,13 @@
 <#-- The registration page, when a tenant takes sign-ups (spec.signUp.enabled).
 
      keycloak.v2's register.ftl of the Keycloak the platform runs (26.8.2), with
-     one addition: the platform's proof-of-work check (gentian-pow-captcha) puts
-     its challenge on the page, and js/pow-captcha.js has the browser solve it
-     before the form can be sent. Nothing else is changed, so that a newer
+     two additions: the tenant's consents (gentian-consents), one checkbox each
+     with the tenant's text, escaped; and the platform's proof-of-work check
+     (gentian-pow-captcha), which puts its challenge on the page for
+     js/pow-captcha.js to solve before the form can be sent. Nothing else is
+     changed, so that a newer
      Keycloak's page can be taken over again by taking its file and adding the
-     one block. A realm that takes no sign-ups never renders this page. -->
+     two blocks. A realm that takes no sign-ups never renders this page. -->
 <#import "template.ftl" as layout>
 <#import "field.ftl" as field>
 <#import "user-profile-commons.ftl" as userProfileCommons>
@@ -31,6 +33,21 @@
                     </#if>
                 </#if>
             </@userProfileCommons.userProfileFormFields>
+
+            <#if gentianConsents??>
+                <#list gentianConsents as consent>
+                    <div class="${properties.kcFormGroupClass!} gentian-consent">
+                        <div class="${properties.kcInputWrapperClass!}">
+                            <input type="checkbox" id="${consent.field}" name="${consent.field}" required
+                                   aria-invalid="<#if messagesPerField.existsError(consent.field)>true</#if>"/>
+                            <label for="${consent.field}">${consent.text}</label>
+                            <#if messagesPerField.existsError(consent.field)>
+                                <span class="${properties.kcInputErrorMessageClass!}" aria-live="polite">${kcSanitize(messagesPerField.get(consent.field))?no_esc}</span>
+                            </#if>
+                        </div>
+                    </div>
+                </#list>
+            </#if>
 
             <#if gentianPow??>
                 <div class="${properties.kcFormGroupClass!}" id="gentian-pow" data-salt="${gentianPow.salt}" data-bits="${gentianPow.bits}">

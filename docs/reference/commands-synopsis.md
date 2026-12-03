@@ -19,7 +19,7 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian tenants list
   kubectl gentian tenants show <name>
   kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues]
-                                 [--self-sign-up]
+                                 [--self-sign-up] [--admins-enter]
                                  [--country <ISO 3166-1 alpha-2, e.g. CH>] [--reuse-name]
                                  (sign-up is off, and is said out loud when it is on:
                                  anybody may make an account; --reuse-name approves
@@ -41,8 +41,20 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian tenants domain <name> --remove [--yes]     back to its default address
   kubectl gentian tenants mail-mode <name> [<mode>]          what the operator provisions for its mail:
                                                             selfhosted, external, transport-only, disabled
-  kubectl gentian tenants hibernate <name>                   put it to sleep: it runs nothing and keeps its data
-  kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it sleeps again by itself
+  kubectl gentian tenants size <name> [<size>]               how much its components request: small, medium, large,
+                                                            or default for the cluster's default
+  kubectl gentian tenants hibernate <name>                   hibernate it: it runs nothing and keeps its data
+  kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it is hibernated again by itself
+  kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
+                                                            accounts waiting to come in: queued for a seat or pending
+                                                            approval; approve lets one in, refuse removes it
+  kubectl gentian tenants sign-up <name> [--set <key>=<value> ...]
+                                                            a sign-up tenant's options; the cluster's administrators
+                                                            set enabled, positions, notify; the tenant's set admission,
+                                                            seats, approvers, expiry, password-by-link, home,
+                                                            texts.<text>.<lang>, consents.<id>.version|text.<lang>
+  kubectl gentian tenants save-state <name>                  a tenant whose visitors are removed every night: take a
+                                                            backup its data is put back to after each removal
   kubectl gentian tenants sign-in <name> [--from <tenant> --positions <p>,... | --remove <tenant>]
                                                             people of another tenant of this cluster signing in here
   kubectl gentian tenants partners <name>                    realms of other clusters its realm links accounts with
@@ -62,6 +74,13 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
                                                             every other tenant's administrators
   kubectl gentian platform-roles members                     the platform tenant's role holders, as the kernel realm knows them
   kubectl gentian platform-roles review [--next <RFC 3339>]  review both lists and record it on the claim
+
+  kubectl gentian alerts [--tenant <tenant>]                 the alerts that fire: the cluster's, or one tenant's
+  kubectl gentian alerts subscriptions [--tenant <tenant>]   who is mailed them
+  kubectl gentian alerts subscribe <login> [--tenant <tenant>] [--severity critical|warning|info]
+                                                            mail a person the alerts of that severity and of
+                                                            every more urgent one (warning unless said)
+  kubectl gentian alerts unsubscribe <login> [--tenant <tenant>]   no longer
 
   kubectl gentian credentials list [--tenant <tenant>]       what is asked for, and whether it is set
   kubectl gentian credentials set <name> --field <key>=@<file> [--field <key>=-]

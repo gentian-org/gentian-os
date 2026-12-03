@@ -723,3 +723,80 @@ func (c *KeycloakAdminClient) SetUserAttribute(ctx context.Context, realm, userI
 	}
 	return nil
 }
+
+// DeleteUser removes an account from a realm: its sessions end with it, and
+// the realm's event listener states the removal (user.deleted). An account
+// the realm does not know is gone already, which is not an error.
+func (c *KeycloakAdminClient) DeleteUser(ctx context.Context, realm, userID string) error {
+	token, err := c.adminToken(ctx)
+	if err != nil {
+		return err
+	}
+	path := fmt.Sprintf("/admin/realms/%s/users/%s", url.PathEscape(realm), url.PathEscape(userID))
+	status, err := c.doAdmin(ctx, token, http.MethodDelete, path, nil)
+	if err != nil && status != http.StatusNotFound {
+		return fmt.Errorf("keycloak delete user: %w", err)
+	}
+	return nil
+}
+
+// User reads one account of a realm by id, enabled or not, with its
+// attributes; found is false when the realm has no such account.
+func (c *KeycloakAdminClient) User(ctx context.Context, realm, id string) (user KeycloakUser, found bool, err error) {
+	token, err := c.adminToken(ctx)
+	if err != nil {
+		return KeycloakUser{}, false, err
+	}
+	path := fmt.Sprintf("/admin/realms/%s/users/%s", url.PathEscape(realm), url.PathEscape(id))
+	var rec keycloakUserRecord
+	if err := c.getAdminJSON(ctx, token, path, &rec); err != nil {
+		if strings.Contains(err.Error(), "404") {
+			return KeycloakUser{}, false, nil
+		}
+		return KeycloakUser{}, false, fmt.Errorf("keycloak get user: %w", err)
+	}
+	return KeycloakUser(rec), rec.ID != "", nil
+}
+
+// SetRequiredAction gives an account a required action, or takes it off
+// when on is false. The account is read whole and written back with only
+// its required actions changed.
+func (c *KeycloakAdminClient) SetRequiredAction(ctx context.Context, realm, userID, action string, on bool) error {
+	token, err := c.adminToken(ctx)
+	if err != nil {
+		return err
+	}
+	path := fmt.Sprintf("/admin/realms/%s/users/%s", url.PathEscape(realm), url.PathEscape(userID))
+	account := map[string]any{}
+	if err := c.getAdminJSON(ctx, token, path, &account); err != nil {
+		return fmt.Errorf("keycloak get user: %w", err)
+	}
+	var actions []string
+	has := false
+	if list, ok := account["requiredActions"].([]any); ok {
+		for _, a := range list {
+			name, _ := a.(string)
+			if name == action {
+				has = true
+				if !on {
+					continue
+				}
+			}
+			actions = append(actions, name)
+		}
+	}
+	if has == on {
+		return nil
+	}
+	if on {
+		actions = append(actions, action)
+	}
+	if actions == nil {
+		actions = []string{}
+	}
+	account["requiredActions"] = actions
+	if _, err := c.doAdminExpect(ctx, token, http.MethodPut, path, account, http.StatusNoContent, http.StatusOK); err != nil {
+		return fmt.Errorf("keycloak update user: %w", err)
+	}
+	return nil
+}

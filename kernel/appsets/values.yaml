@@ -41,3 +41,15 @@ storageClass: ""
 # The same switch carries the policies of the model gateway's namespace
 # (kernel/services/llm/manifests), on a cluster that serves models.
 storeNetworkPolicies: "true"
+
+# What each component of an ApplicationSet requests: the row of
+# kernel/sizes.yaml the cluster's size names, which the bootstrap chart passes
+# in. The figures here are those of size small, for a cluster whose bootstrap
+# chart was rendered before it passed any.
+sizes:
+  keycloak: {cpu: 200m, memory: 768Mi, memoryLimit: 1536Mi}
+  openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
+  tenant-postgres: {cpu: 100m, memory: 512Mi}
+  infra-mariadb: {cpu: 100m, memory: 192Mi}
+  infra-cache: {cpu: 100m, memory: 32Mi}
+  infra-seaweedfs: {cpu: 250m, memory: 256Mi}

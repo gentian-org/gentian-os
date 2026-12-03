@@ -101,15 +101,17 @@ commits the next patch of the line inside the maintenance window
 minor too, where the index says it is applied in place; the commits name
 `policy:autoUpgrade`. A release the mode does not take stays `pending`, on
 the status, in the console and in `kubectl gentian release show`, until a
-person sets it, and the cluster's administrators are told once: a notice in
-the platform tenant's console, and a mail to the cluster's administrators the Cluster claim names
-(`spec.platformAccess.roleHolders`, role `admin`) through the platform's own mail settings
-(`keycloak-smtp-credentials`), sent by the operator on the director's behalf
-(`POST /v1/actions/notify-administrators`). A move the mover made is
-announced the same way. The director names only the event and the
-releases; the operator writes the mail from its own fixed text, with the
-numbers and notes the release index lists. A cluster without mail, or
-without the index, gets the notice alone.
+person sets it. The director publishes a notice in the platform tenant's
+console once per pending release, and once for each move the mover made.
+
+Mail is the monitoring stack's, as for every other alert. The operator
+exports the release as metrics (`gentianos_release_info`,
+`gentianos_release_pending_info`, [metrics](../reference/metrics.md) §1),
+and the stack's alert rules turn them into alerts that Alertmanager mails to
+the subscribers: `ReleasePending` (warning) while a release waits,
+`ReleaseMoved` (info) for an hour after the pinned release changed,
+whoever changed it. A cluster without the monitoring stack gets the console
+notice alone. Neither the director nor the operator sends release mail.
 
 A profile declares the minimum platform it needs:
 
@@ -288,10 +290,23 @@ at revision 1.
 
 A move that was rolled back, or did not start because its export failed,
 stays where it ended until it is asked for again. Asking again is installing
-the pinned build once more, or "move to the newest build"
-(`kubectl gentian apps move-outdated`), which takes in every such move: the
-director writes a fresh `movedAt` and `movedBy` on the entry, with the pin
-unchanged, and the operator starts the move from step 2. Who may ask is who
-may move the app (§4). The platform's `latest` mover never asks again by
-itself, so a build that keeps failing is not tried over and over; the report
-lists it as rolled back.
+the pinned build once more, the app's update in its tenant
+(`POST /v1/tenants/{t}/apps/{p}/actions/update`), or "move to the newest
+build" (`kubectl gentian apps move-outdated`), which takes in every such move:
+the director writes a fresh `movedAt` and `movedBy` on the entry, with the pin
+unchanged, and the operator starts the move from step 2. In the tenant,
+whoever may install there may ask, whatever mode the app moves under: the
+build was chosen by whoever the mode allows, and asking again chooses nothing.
+The platform's `latest` mover never asks again by itself, so a build that
+keeps failing is not tried over and over; the report lists it as rolled back.
+
+The same action moves an app that is behind its catalog's newest build, where
+the app's mode makes the move the caller's (§4).
+
+Until then the instance's `Ready` condition says so: reason `RolledBack` or
+`MoveFailed`, "the update to … failed … It runs … as before; updating is
+halted until the update is retried". The release counts as settled once it
+holds the build it ran: a build whose chart Helm never deployed leaves the
+revision before in place, and putting that revision's chart and values back
+is not waited for (`gentianos.io/helm-deploys` on the release notes what a
+revision is deployed from).

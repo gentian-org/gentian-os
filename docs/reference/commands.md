@@ -96,18 +96,46 @@ kubectl gentian tenants create demo --admins-add-catalogues
 kubectl gentian tenants set demo --admins-add-catalogues=true
 ```
 
-A second switch is chosen when the tenant is made and not changed afterwards:
-whether anybody may make an account in its realm themselves
-(`--self-sign-up`, `spec.signUp.enabled`). The command says what that opens
-before it asks the director: a registration page at the cluster's identity
-provider, an e-mail confirmation and a proof-of-work check, and accounts that
-hold only the positions `spec.signUp.positions` names, none by default, and
-so have nothing of the platform's otherwise. For
-a tenant whose apps serve the public, not for a workspace
-([iam.md §1.1b](../concepts/iam.md)):
+A second switch is the cluster's administrator's as well: whether anybody may
+make an account in the tenant's realm themselves (`--self-sign-up` when it is
+made, `tenants sign-up --set enabled=true` afterwards, `spec.signUp.enabled`).
+`tenants create` says what that opens before it asks the director: a
+registration page at the cluster's identity provider, an e-mail confirmation
+and a proof-of-work check, and accounts that hold only the positions
+`spec.signUp.positions` names, none by default, and so have nothing of the
+platform's otherwise. For a tenant whose apps serve the public, not for a
+workspace ([iam.md §1.1b](../concepts/iam.md)):
 
 ```bash
 kubectl gentian tenants create customers --display-name "Customers" --self-sign-up
+```
+
+`tenants sign-up` shows such a tenant's options and sets them, each `--set`
+one key. What grants something -- `enabled`, `positions` (never one that
+administers the tenant or an app), `notify`, the component told of every
+confirmed address, `expiry=on|off`, the nightly removal, and
+`account-commissioners=<tenant>/<profile>,...`, the components that make
+accounts in it -- is the cluster's administrator's (`PUT
+/v1/clusters/<c>/tenants/<t>/sign-up`, `can_configure`). How the tenant
+receives the people who sign up is its own administrators' (`PUT
+/v1/tenants/<t>/sign-up`, `can_administer`): `admission` (`open`, `capped`
+with `seats`, `approval` with `approvers`), `expiry=<HH:MM>` (the nightly
+removal's time, while it is on), `password-by-link`, `home`, the waiting pages' and mails'
+texts per language (`texts.queued.<lang>`, `texts.pending.<lang>`,
+`texts.seatReady|toApprover|approved.subject|body.<lang>`) and the consents
+(`consents.<id>.version`, `consents.<id>.text.<lang>`; `consents.<id>=`
+removes one). An empty value clears a key. Each half is one signed commit and
+keeps the other; what the Tenant definition or the operator would refuse is
+refused before anything is written (`422`).
+
+```bash
+kubectl gentian tenants sign-up customers                       # what it declares
+kubectl gentian tenants sign-up customers --set enabled=true --set positions=customer --set notify=leads \
+  --set expiry=on --set account-commissioners=team/commerce
+kubectl gentian tenants sign-up customers --set admission=capped --set seats=50 --set expiry=03:00 \
+  --set texts.queued.en='You are number {position}; your seat comes on {date} at {time}.'
+kubectl gentian tenants sign-up customers --set consents.terms.version=2026-12 \
+  --set consents.terms.text.en='I agree to the terms of use.'
 ```
 
 The country the tenant is in (`--country`, ISO 3166-1 alpha-2, `spec.country`)
@@ -286,6 +314,23 @@ is listed as purging until then. A purge deletes the tenant's mailboxes
 too, where the cluster runs its own mail. Not `kubectl delete tenant`: git is what the
 cluster reconciles towards, so deleting the object just brings it back. The
 platform tenant can be neither retired nor purged.
+
+## 4a. Hibernate and Wake a Tenant
+
+```bash
+kubectl gentian tenants hibernate demo        # runs nothing, keeps its data
+kubectl gentian tenants wake demo             # awake until hibernated again
+kubectl gentian tenants wake demo --for 5d    # awake for 5 days (also 36h, 90m), then hibernated again by itself
+```
+
+or **Hibernate** and **Wake** on the tenant's row in the console. They are
+the cluster administrator's (`can_configure` on the cluster). The director
+commits `spec.hibernation` to the tenant's entry as the caller; the operator
+stops or starts the tenant's pods. `tenants list` and `tenants show` say
+`hibernated` or `awake until <time>` under STATE. A hibernated tenant is neither
+updated nor backed up, and the platform tenant cannot be hibernated. What
+stays, what waits and what it still costs:
+[tenant-hibernation.md](../guides/tenant-hibernation.md).
 
 ## 5. Tenant App Store
 
@@ -510,7 +555,7 @@ update mode's to say, and the move exports first, verifies after and rolls
 back by itself ([custom-catalogs.md §6](../guides/custom-catalogs.md)). Installing
 the build the app is already pinned to changes nothing, unless the move to it
 was rolled back or did not start: then the director asks for the move once
-more, under the same rights as a move, and says why the last one ended
+more, for whoever may install in the tenant, and says why the last one ended
 (`retrying the move that was rolled back: …`). `apps outdated` prints the
 command for every such app, and `apps move-outdated` retries them all, an app
 the catalogs leave to the store too. Each retry exports afresh. The
@@ -911,9 +956,9 @@ kubectl gentian resources report --tenant corp \
 ```
 
 ```
-PLAN                  DAYS  FROM                 TO                   SKU
-base                 17.05  2026-01-01T00:00:00  2026-01-18T01:12:00  sku-1node
-nodes-2              13.95  2026-01-18T01:12:00  2026-02-01T00:00:00  sku-2node
+PLAN                  DAYS  FROM                 TO                   HIBERNATED  SKU
+base                 17.05  2026-01-01T00:00:00  2026-01-18T01:12:00  -           sku-1node
+nodes-2              13.95  2026-01-18T01:12:00  2026-02-01T00:00:00  -           sku-2node
 ```
 
 Every tenant's intervals over the same window, for invoicing a cluster's
@@ -1139,7 +1184,19 @@ director, this one the sign-in).
 ```bash
 kubectl gentian tenants platform-access acme on      # the cluster's administrators may enter acme as its administrators
 kubectl gentian tenants platform-access acme off
+kubectl gentian tenants platform-access acme         # whether they may, and who turned it on
 ```
+
+The cluster's administrator turns it on at one time only, when creating the
+tenant:
+
+```bash
+kubectl gentian tenants create acme --admins-enter
+```
+
+The tenant then says who turned it on, when, and that it was at creation
+(`setBy`, `setAt`, `setAtCreation`), which the tenant's administrators read
+and its console shows them. They turn it off as they would their own.
 
 The way in is *Enter tenant* in the platform console, which is
 `https://desktop.acme.<kernel-domain>/?kc_idp_hint=kernel`; the tenant's own
@@ -1170,7 +1227,8 @@ kubectl -n kernel-gitops port-forward svc/argocd-server 8080:443
 Given KERNEL_DOMAIN, the main URLs are:
 
 - Platform admin's desktop: https://platform.<KERNEL_DOMAIN>
-- Platform admin's console: https://admin.platform.<KERNEL_DOMAIN>
+- Platform admin's console: https://admin.platform.<KERNEL_DOMAIN>, or
+  https://cluster-admin.<KERNEL_DOMAIN> on a single-tenancy cluster
 - Identity provider: https://id.<KERNEL_DOMAIN>
 - Argo CD and Headlamp: https://argocd.<KERNEL_DOMAIN>, https://headlamp.<KERNEL_DOMAIN>
 - A tenant, multi-tenancy: https://desktop.<tenant>.<KERNEL_DOMAIN>,
@@ -1187,6 +1245,30 @@ kubectl logs -n kernel-control deploy/gentian-os -f
 kubectl get integrationbindings -A
 kubectl describe application -n kernel-gitops gentian-os
 ```
+
+
+### Alerts, and who is mailed them
+
+The alerts that fire are read at the usher, and who is mailed which is kept
+by the registrar ([alerts.md](../guides/alerts.md)). Without `--tenant` a
+command is about the cluster: every alert, its tenants' among them, and the
+cluster's list, whose people are the platform tenant's who may audit the
+cluster. With `--tenant` it is that tenant's alerts and its own list, whose
+people are the tenant's administrators. A person is named by login; the
+address mailed is the account's own.
+
+```bash
+kubectl gentian alerts                                                  # SEVERITY ALERT TENANT SINCE SUMMARY, most urgent first
+kubectl gentian alerts --tenant acme                                    # the alerts about acme
+kubectl gentian alerts subscriptions [--tenant acme]                    # ADDRESS FROM SEVERITY NAME BY SINCE
+kubectl gentian alerts subscribe ops@<kernel-domain> --severity critical   # mailed the cluster's critical alerts
+kubectl gentian alerts subscribe it@acme.example --tenant acme          # mailed acme's alerts from warning upward
+kubectl gentian alerts unsubscribe it@acme.example --tenant acme
+```
+
+A list has no default: nobody is mailed until somebody is subscribed. A
+person who loses the right over what the alerts are about is taken off
+within ten minutes.
 
 ### Reaching OpenBao with the `bao` CLI
 
@@ -1373,6 +1455,17 @@ public half goes to OpenBao at `gentian-os/kernel/backup/recipients`, the
 private half into the kit and, unless `spec.backup.escrowIdentity` is `false`,
 to `gentian-os/kernel/backup/identity` as well. It never regenerates — a second
 pair would orphan every bundle written to the first.
+
+The key is a hybrid key, ML-KEM-768 with X25519 (`age-keygen -pq`), which age
+1.3 and newer make and open. `./install.sh --new-backup-key` replaces the key
+in force by a new one: it takes the identity of the old key from escrow or from
+`BACKUP_AGE_IDENTITY`, puts the new public half in force, and writes a kit
+that carries both identities, the new one first. Bundles written before the
+change open with the old identity and those after it with the new; `age -d -i`
+and `scripts/recovery.sh --key-file` take a file that holds both. A run that
+cannot supply the old identity, or is given another key's, changes nothing. A
+cluster whose values pin `backupRecipients` encrypts to the pinned key until
+the new one is pinned in its place.
 
 Pin the public half in git so the operator prefers a value the cluster cannot
 rewrite:
@@ -1572,6 +1665,11 @@ spec:
     #   name: my-passphrase
 EOF
 ```
+
+`dataOnly: true` puts back the apps' data and the desktop's database only:
+the realm and its accounts, the rights store's entries and the mailboxes stay
+as they are, and nobody needs a password reset afterwards. The nightly reset
+of a sign-up workspace uses it (`kubectl gentian tenants save-state`).
 
 Where the identity comes from depends on `spec.backup.escrowIdentity`. With it
 `true` (the default) OpenBao holds a copy at `gentian-os/kernel/backup/identity`,

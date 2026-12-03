@@ -61,6 +61,41 @@ spec:
                   properties:
                     enabled:
                       type: boolean
+                    consents:
+                      type: string
+                      maxLength: 65536
+                      description: >
+                        The tenant's consents (spec.signUp.consents) as JSON,
+                        written whole into the registration flow's
+                        gentian-consents execution.
+                    waiting:
+                      type: boolean
+                      description: >
+                        The tenant queues or approves accounts
+                        (spec.signUp.admission): the realm holds a waiting
+                        account on a page of its own (gentian-waiting) with
+                        the text the operator writes on it (gentianWaiting).
+                    passwordByLink:
+                      type: boolean
+                      description: >
+                        The registration form asks for the address alone; the
+                        realm's mail sets the password and signs the person in
+                        (spec.signUp.passwordByLink).
+                    commissionedAccounts:
+                      type: boolean
+                      description: >
+                        Components may make accounts in the realm, each handed
+                        a single-use link that sets the password and signs the
+                        person in (spec.accountCommissioners).
+                    consentIds:
+                      type: array
+                      maxItems: 8
+                      description: >
+                        The ids of those consents: one account attribute
+                        gentianConsent.<id> each in the realm's user profile.
+                      items:
+                        type: string
+                        pattern: '^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$'
                 brokeredTo:
                   type: array
                   maxItems: 8

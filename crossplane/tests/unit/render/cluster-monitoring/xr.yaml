@@ -25,7 +25,12 @@ spec:
     letsencryptEmail: admin@platform.example.test
   monitoring:
     enabled: true
+    chart:
+      repository: ghcr.io/example/charts
+      name: monitoring
+      version: 1.2.3
     alerts:
       webhook: https://hooks.example.org/alerts
+      heartbeat: https://heartbeat.example.org/v1/clusters/acme/heartbeat
   compositeDeletePolicy: Background
   resourceRefs: []

@@ -109,6 +109,10 @@ const (
 	// buries the two addresses a person must actually read. It needs a parser,
 	// not an alias.
 	postfixVirtualAliasKey = "virtual_alias"
+	// The logins with a sending limit of their own, for the container beside
+	// Postfix that counts what a login sends (kernel/images/mail-policy). It
+	// mounts this ConfigMap and reads the file again when it changes.
+	postfixSendingLimitsKey = "sending_limits"
 )
 
 // roleAliasLocalParts are the local parts rewritten to the cluster's admin
@@ -169,18 +173,33 @@ var mailboxLocalParts = []string{"abuse", "dmarc", "postmaster"}
 // accepted, reported delivered, and be exactly as unreadable as it is today,
 // one hop further along. Writing that line would make the problem look solved
 // while changing nothing, so it is refused instead.
-// mailRealmForRegistryKey maps a domain-registry key to the Keycloak realm
-// holding that domain's mailbox owners.
+// mailOwnersForRegistryKey names the Keycloak realm holding a registry key's
+// mailbox owners and the addresses they receive at.
 //
 // The registry is keyed by tenant name, with one reserved key for the kernel
-// domain, and a tenant's realm is its name — so the mapping is the identity
-// everywhere except that one entry. Returns "" when no realm can be named,
-// which the caller treats as "do not narrow this domain".
-func (r *TenantReconciler) mailRealmForRegistryKey(key string) string {
+// domain. A tenant's realm is the one it names (spec.isolation.keycloakRealm,
+// else its name), and where that realm also holds accounts that are not the
+// tenant's people, only its people own mailboxes in its domain. A key with no
+// Tenant behind it is read as a realm of that name. Returns an empty realm
+// when none can be named, which the caller treats as "do not narrow this
+// domain".
+func (r *TenantReconciler) mailOwnersForRegistryKey(ctx context.Context, key string) (string, []string, error) {
 	if key == kernelMailRegistryKey {
-		return r.KernelRealm
+		if r.KernelRealm == "" {
+			return "", nil, nil
+		}
+		addrs, err := r.keycloakRealmAddresses(ctx, r.KernelRealm)
+		return r.KernelRealm, addrs, err
 	}
-	return key
+	tenant := &gentianov1alpha1.Tenant{}
+	if err := r.Get(ctx, types.NamespacedName{Name: key}, tenant); errors.IsNotFound(err) {
+		addrs, err := r.keycloakRealmAddresses(ctx, key)
+		return key, addrs, err
+	} else if err != nil {
+		return key, nil, err
+	}
+	addrs, err := r.tenantMailAddresses(ctx, tenant)
+	return keycloakRealmName(tenant), addrs, err
 }
 
 // domainRecipients renders the mailbox-map lines for one domain.
@@ -226,30 +245,49 @@ func resolveRoleAliasTarget(contact string, hosted map[string]bool) (target, rej
 	if contact == "" {
 		return "", ""
 	}
-	if problem := aliasTargetProblem(contact, hosted); problem != "" {
+	if problem := aliasTargetProblem(contact, hosted, nil); problem != "" {
 		return "", "MAIL_ADMIN_CONTACT " + problem + "; abuse@ and postmaster@ stay unreadable"
 	}
 	return contact, ""
 }
 
-// aliasTargetProblem says why target may not be aliased to, or "" when it may:
-// it is not an address, or it is inside a domain this cluster hosts and would
-// alias into a mailbox nobody can open.
-func aliasTargetProblem(target string, hosted map[string]bool) string {
+// hostedPerson says whether an address inside a hosted domain is a person's,
+// who has a mailbox for it here, and whether that could be found out at all:
+// checked is false when the people of its domain could not be listed.
+type hostedPerson func(address string) (person, checked bool)
+
+// aliasTargetProblem says why target may not be aliased to, or "" when it may.
+// It is not an address; or it is inside a domain this cluster hosts and is no
+// person's address there, so it would alias into a mailbox nobody can open.
+// A person who has a mailbox here reads what is forwarded to them, so their
+// address is a target like one off the cluster. person nil knows of nobody:
+// every hosted target is refused, which is the rule for the admin contact.
+//
+// A target whose domain's people could not be listed is let through: the
+// forward was accepted when they could be, and taking it away for one failed
+// lookup would deliver the mail to the unread mailbox it was set up to avoid.
+func aliasTargetProblem(target string, hosted map[string]bool, person hostedPerson) string {
 	at := strings.LastIndex(target, "@")
 	if at < 1 || at == len(target)-1 {
 		return "is not an e-mail address"
 	}
-	if hosted[strings.ToLower(target[at+1:])] {
+	if !hosted[strings.ToLower(target[at+1:])] {
+		return ""
+	}
+	if person == nil {
 		return "is inside a domain this cluster hosts, so it would alias into a mailbox nobody can open; set it to an address off this cluster"
+	}
+	if is, checked := person(strings.ToLower(target)); !is && checked {
+		return "is inside a domain this cluster hosts and is no person's address there, so it would alias into a mailbox nobody can open; set it to a person's address or to one off this cluster"
 	}
 	return ""
 }
 
 // mailAlias is one configured forward: an address of a hosted domain and the
-// off-cluster address it is delivered to.
+// addresses it is delivered to, each off this cluster or a person's here.
 type mailAlias struct {
-	address, to string
+	address string
+	to      []string
 }
 
 // parseMailAliases reads MAIL_ALIASES, "address=target" pairs separated by
@@ -258,10 +296,11 @@ type mailAlias struct {
 // it; a target is kept as written. An entry whose domain this cluster does
 // not host is refused rather than written, because Postfix never asks the
 // alias map about a domain it does not accept, so the line could never
-// match. Duplicates of one address keep the first target.
-func parseMailAliases(raw string, hosted map[string]bool) (byDomain map[string][]mailAlias, refused []string) {
+// match. An address given more than once is delivered to every target given
+// for it, in the order given; the same target twice counts once.
+func parseMailAliases(raw string, hosted map[string]bool, person hostedPerson) (byDomain map[string][]mailAlias, refused []string) {
 	byDomain = map[string][]mailAlias{}
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, entry := range strings.Split(raw, ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
@@ -269,30 +308,104 @@ func parseMailAliases(raw string, hosted map[string]bool) (byDomain map[string][
 		}
 		address, to, ok := strings.Cut(entry, "=")
 		address, to = strings.ToLower(strings.TrimSpace(address)), strings.TrimSpace(to)
-		at := strings.LastIndex(address, "@")
+		sign := strings.LastIndex(address, "@")
 		switch {
 		case !ok || address == "" || to == "":
 			refused = append(refused, fmt.Sprintf("%q is not address=target", entry))
 			continue
-		case at < 1 || at == len(address)-1:
+		case sign < 1 || sign == len(address)-1:
 			refused = append(refused, fmt.Sprintf("%q: the address is not an e-mail address", entry))
 			continue
-		case !hosted[address[at+1:]]:
-			refused = append(refused, fmt.Sprintf("%q: this cluster does not accept mail for %s", entry, address[at+1:]))
+		case !hosted[address[sign+1:]]:
+			refused = append(refused, fmt.Sprintf("%q: this cluster does not accept mail for %s", entry, address[sign+1:]))
+			continue
+		case strings.EqualFold(address, to):
+			refused = append(refused, fmt.Sprintf("%q: an address is not forwarded to itself", entry))
 			continue
 		}
-		if problem := aliasTargetProblem(to, hosted); problem != "" {
+		if problem := aliasTargetProblem(to, hosted, person); problem != "" {
 			refused = append(refused, fmt.Sprintf("%q: the target %s", entry, problem))
 			continue
 		}
-		if seen[address] {
+		domain := address[sign+1:]
+		i, known := at[address]
+		if !known {
+			at[address] = len(byDomain[domain])
+			byDomain[domain] = append(byDomain[domain], mailAlias{address: address, to: []string{to}})
 			continue
 		}
-		seen[address] = true
-		domain := address[at+1:]
-		byDomain[domain] = append(byDomain[domain], mailAlias{address: address, to: to})
+		alias := &byDomain[domain][i]
+		again := false
+		for _, have := range alias.to {
+			again = again || strings.EqualFold(have, to)
+		}
+		if !again {
+			alias.to = append(alias.to, to)
+		}
 	}
 	return byDomain, refused
+}
+
+// hostedPeople answers hostedPerson from the realms behind the registry: an
+// address is a person's when the people of a registry key that hosts its
+// domain receive at it. The cluster's own domain is the kernel realm's
+// people's and, where the cluster names a mail tenant for it, that tenant's
+// people's under the same local part (mailTarget is the tenant's domain).
+// Each key's people are listed once, and only when a target asks.
+func (r *TenantReconciler) hostedPeople(ctx context.Context, registry map[string]string, mailTarget string) hostedPerson {
+	type listed struct {
+		addresses map[string]bool
+		ok        bool
+	}
+	cache := map[string]listed{}
+	people := func(key string) listed {
+		if l, done := cache[key]; done {
+			return l
+		}
+		l := listed{addresses: map[string]bool{}}
+		realm, addrs, err := r.mailOwnersForRegistryKey(ctx, key)
+		if err != nil {
+			log.FromContext(ctx).Error(err, "could not list the people of a mail domain; a forward to an address in it is not checked", "registryKey", key)
+		} else if realm != "" {
+			l.ok = true
+			for _, a := range addrs {
+				l.addresses[strings.ToLower(a)] = true
+			}
+		}
+		cache[key] = l
+		return l
+	}
+	kernel := strings.ToLower(r.KernelDomain)
+	return func(address string) (bool, bool) {
+		address = strings.ToLower(address)
+		local, domain, _ := strings.Cut(address, "@")
+		candidates := []string{address}
+		if domain == kernel && mailTarget != "" {
+			candidates = append(candidates, local+"@"+strings.ToLower(mailTarget))
+		}
+		checked := true
+		for _, candidate := range candidates {
+			_, d, _ := strings.Cut(candidate, "@")
+			keys := []string{}
+			if d == kernel {
+				keys = append(keys, kernelMailRegistryKey)
+			}
+			for key, hosted := range registry {
+				if key != kernelMailRegistryKey && strings.ToLower(hosted) == d {
+					keys = append(keys, key)
+				}
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				l := people(key)
+				if l.addresses[candidate] {
+					return true, true
+				}
+				checked = checked && l.ok
+			}
+		}
+		return false, checked
+	}
 }
 
 const (
@@ -662,7 +775,7 @@ func (r *TenantReconciler) ensureMailSelfhosted(ctx context.Context, tenant *gen
 		if err != nil {
 			return false, fmt.Errorf("list the apps that open mailboxes with a token: %w", err)
 		}
-		if err := r.ensureDovecotRealmAuth(ctx, keycloakRealmName(tenant), clients); err != nil {
+		if err := r.ensureDovecotRealmAuth(ctx, keycloakRealmName(tenant), clients, mailDomain(tenant, r.KernelDomain, r.TenancyMode)); err != nil {
 			return false, fmt.Errorf("configure Dovecot realm auth: %w", err)
 		}
 	}
@@ -861,14 +974,23 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		hostedDomains[strings.ToLower(r.KernelDomain)] = true
 	}
 
-	aliasTarget, reject := resolveRoleAliasTarget(r.MailAdminContact, hostedDomains)
+	// The Cluster claim's, where it says, else the chart's (mail_claim.go).
+	adminContact, aliases, err := r.mailRouting(ctx)
+	if err != nil {
+		return err
+	}
+	aliasTarget, reject := resolveRoleAliasTarget(adminContact, hostedDomains)
 	switch {
 	case reject != "":
-		log.FromContext(ctx).Error(nil, reject, "contact", r.MailAdminContact)
+		log.FromContext(ctx).Error(nil, reject, "contact", adminContact)
 	case aliasTarget == "":
 		log.FromContext(ctx).Info("no MAIL_ADMIN_CONTACT set: abuse@ and postmaster@ are accepted but unreadable. RFC 5321 and RFC 2142 require them to work, and Microsoft's JMRP/SNDS enrolment mails them")
 	}
-	configuredAliases, refusedAliases := parseMailAliases(r.MailAliases, hostedDomains)
+	// The cluster's domain, delivered to and sent from by its mail tenant's
+	// people as well (mainAddress.mailTenant).
+	mailTenant := clusterConfigValueOr(ctx, r.Client, clusterConfigMailTenantKey, "")
+	mailTarget := kernelDomainMailTarget(registry.Data, mailTenant, r.KernelDomain)
+	configuredAliases, refusedAliases := parseMailAliases(aliases, hostedDomains, r.hostedPeople(ctx, registry.Data, mailTarget))
 	for _, why := range refusedAliases {
 		log.FromContext(ctx).Error(nil, "MAIL_ALIASES entry not written", "reason", why)
 	}
@@ -903,10 +1025,10 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		// which is what happens today anyway.
 		strict := false
 		if r.MailRecipientPolicy == mailRecipientObserve || r.MailRecipientPolicy == mailRecipientStrict {
-			if realm := r.mailRealmForRegistryKey(name); realm == "" {
+			if realm, users, err := r.mailOwnersForRegistryKey(ctx, name); realm == "" && err == nil {
 				log.FromContext(ctx).Info("no realm for mail domain; keeping the catch-all",
 					"domain", d, "registryKey", name)
-			} else if users, err := r.keycloakRealmAddresses(ctx, realm); err != nil {
+			} else if err != nil {
 				log.FromContext(ctx).Error(err, "could not enumerate mailbox owners; keeping the catch-all for this domain",
 					"domain", d, "realm", realm)
 			} else if lines, owners := domainRecipients(d, users); owners == 0 {
@@ -945,16 +1067,24 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		// not defaulted to a local address: aliasing abuse@ to another mailbox
 		// in a domain this cluster hosts moves the mail without giving it a
 		// reader, so it would report success while changing nothing.
+		//
+		// A role address a configured forward names follows the forward:
+		// what is stated for one address wins over the default for all.
+		forwarded := map[string]bool{}
+		for _, a := range configuredAliases[d] {
+			forwarded[a.address] = true
+		}
 		if aliasTarget != "" {
 			for _, lp := range roleAliasLocalParts {
-				fmt.Fprintf(&aliasFile, "%s@%s %s\n", lp, d, aliasTarget)
+				if !forwarded[lp+"@"+strings.ToLower(d)] {
+					fmt.Fprintf(&aliasFile, "%s@%s %s\n", lp, d, aliasTarget)
+				}
 			}
 		}
-		// The configured forwards of this domain, after the role addresses
-		// and in the order configured: a role address named here as well
-		// keeps the admin contact, since Postfix takes the first match.
+		// The configured forwards of this domain, in the order configured,
+		// each to every target given for it.
 		for _, a := range configuredAliases[d] {
-			fmt.Fprintf(&aliasFile, "%s %s\n", a.address, a.to)
+			fmt.Fprintf(&aliasFile, "%s %s\n", a.address, strings.Join(a.to, ", "))
 		}
 	}
 	desiredDomains, desiredMaps := domainsFile.String(), mapsFile.String()
@@ -987,10 +1117,6 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 	if err != nil {
 		return err
 	}
-	// The cluster's domain, delivered to and sent from by its mail tenant's
-	// people as well (mainAddress.mailTenant).
-	mailTenant := clusterConfigValueOr(ctx, r.Client, clusterConfigMailTenantKey, "")
-	mailTarget := kernelDomainMailTarget(registry.Data, mailTenant, r.KernelDomain)
 	if mailTenant != "" && mailTarget == "" {
 		log.FromContext(ctx).Error(nil, "mainAddress.mailTenant names a tenant whose mail domain cannot take the cluster's: it has none here, or it is the cluster's already. Nothing is delivered to it",
 			"tenant", mailTenant)
@@ -1018,6 +1144,9 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 		postfixSenderAccessKey:          desiredDomains,
 		postfixAllowedSenderDomainsKey:  desiredAllowed,
 		postfixVirtualAliasKey:          aliasFile.String(),
+		// As the claim has it; the key is always there, so a login taken
+		// off the claim loses its own limit.
+		postfixSendingLimitsKey: clusterConfigValueOr(ctx, r.Client, clusterConfigMailSendingLimitsKey, ""),
 	}
 
 	// Who may relay without authenticating, derived from the cluster rather than
@@ -1058,9 +1187,11 @@ func (r *TenantReconciler) syncPostfixVirtualMailboxMaps(ctx context.Context) er
 	if err != nil {
 		return err
 	}
+	// A missing key is a change even when its value is empty: read as "", it
+	// would otherwise match an empty value and never be written.
 	unchanged := true
 	for k, v := range desired {
-		if maps.Data[k] != v {
+		if cur, ok := maps.Data[k]; !ok || cur != v {
 			unchanged = false
 			break
 		}
@@ -1300,7 +1431,7 @@ func (r *TenantReconciler) ensureKernelMail(ctx context.Context) error {
 	// 3. Kernel realm in Dovecot's XOAUTH2 configuration, then reload if changed.
 	// No app of the kernel realm is given "mailbox" (tenantHasTokenMailboxes),
 	// so the realm brings its issuer and no keys.
-	if err := r.ensureDovecotRealmAuth(ctx, r.KernelRealm, nil); err != nil {
+	if err := r.ensureDovecotRealmAuth(ctx, r.KernelRealm, nil, ""); err != nil {
 		return fmt.Errorf("configure kernel realm auth: %w", err)
 	}
 	return r.ensureDovecotAuthReload(ctx)
@@ -1373,14 +1504,26 @@ func (r *TenantReconciler) ensureDovecotDomainConfig(ctx context.Context, tenant
 // "mailbox", and the expiry. The mailbox opened is the one of the token's email
 // claim, and the name the mail program gave has to be that address.
 //
+// A realm's token opens a mailbox of that realm's mail domains and of no
+// other. Dovecot's token check knows every issuer and has no such rule, so
+// two lookups after it hold it (dovecotOAuth2Conf): the first looks the pair
+// of the token's issuer and the address's domain up among the pairs written
+// here, and marks the request where it is one; the second refuses a request
+// without the mark.
+//
 // Dovecot 2.4 has one oauth2 configuration for the whole server, not one per
 // realm, so what each realm adds is kept in entries of its own and the two
 // files Dovecot reads are written from all of them:
 //
 //   - <realm>.issuer  the realm's issuer, as its discovery document names it;
 //   - <realm>.keys    the realm's signing keys, in Dovecot's dict-file format;
-//   - oauth2.inc      the oauth2 block, every registered issuer in it;
-//   - validation-keys every realm's keys, the dict Dovecot looks keys up in.
+//   - <realm>.domains the mail domains of the realm's tenants, one a line;
+//   - oauth2.inc      the oauth2 block, every registered issuer in it, and
+//     the two lookups;
+//   - validation-keys every realm's keys, the dict Dovecot looks keys up in;
+//   - issuer-domains  every realm's pairs of issuer and domain;
+//   - unbound, unboundyes  what the second lookup reads: the entry that
+//     refuses, and nothing.
 //
 // Dovecot looks a key up as shared/<azp>/<alg>/<kid>: under the app the token
 // was issued to. So each key is written once for every app of the realm that
@@ -1400,6 +1543,10 @@ const (
 	dovecotValidationKeys  = "validation-keys"
 	dovecotRealmIssuerExt  = ".issuer"
 	dovecotRealmKeysExt    = ".keys"
+	dovecotRealmDomainsExt = ".domains"
+	dovecotIssuerDomains   = "issuer-domains"
+	dovecotUnbound         = "unbound"
+	dovecotUnboundBound    = "unboundyes"
 	dovecotLegacyRealmExt  = ".oauth2.ext"
 	dovecotLegacyRealmConf = ".conf"
 )
@@ -1519,25 +1666,79 @@ auth_mechanisms {
 }
 oauth2 {
   introspection_mode = local
-  client_id = %s
-  client_secret = %s
+  client_id = %[1]s
+  client_secret = %[2]s
   username_attribute = email
-  scope = %s
-  issuers = %s
+  scope = %[3]s
+  issuers = %[4]s
+  # The token's issuer, for the lookup below.
+  fields {
+    issuer = %%{oauth2:iss}
+  }
   oauth2_local_validation {
     dict file {
-      dict_file_path = %s/%s
+      dict_file_path = %[5]s/%[6]s
     }
   }
 }
+# A realm's token opens a mailbox of that realm's mail domains only. Dovecot
+# runs the lookups below after it has checked a token. The first finds the
+# pair of the token's issuer and the address's domain among the pairs the
+# operator wrote, and marks the request "bound". The second refuses: it reads
+# the file with the one entry where the request has no mark, and the empty
+# file where it has one. A lookup that finds nobody refuses nothing, which is
+# why it takes two.
+passdb issuer-domain {
+  driver = passwd-file
+  mechanisms_filter = xoauth2 oauthbearer
+  passwd_file_path = %[5]s/%[7]s
+  auth_username_format = %%{passdb:issuer | sha256 | hexlify}/%%{user | domain | lower}
+  result_success = continue
+  result_failure = continue
+}
+passdb issuer-domain-refuse {
+  driver = passwd-file
+  deny = yes
+  mechanisms_filter = xoauth2 oauthbearer
+  passwd_file_path = %[5]s/%[8]s%%{passdb:bound}
+  auth_username_format = %[8]s
+}
 `, dovecotOIDCClientID, clientSecret, mailboxScopeName, strings.Join(issuers, " "),
-		dovecotRealmAuthMountPath, dovecotValidationKeys)
+		dovecotRealmAuthMountPath, dovecotValidationKeys, dovecotIssuerDomains, dovecotUnbound)
+}
+
+// dovecotIssuerDomainPairs is the passwd-file the first lookup reads: a line
+// for each pair of an issuer and a mail domain of its realm. The issuer is
+// written as its SHA-256, since an address of the web holds the colons that
+// separate a passwd-file's fields.
+func dovecotIssuerDomainPairs(issuer string, domains []string) string {
+	if issuer == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(issuer))
+	var b strings.Builder
+	for _, d := range domains {
+		fmt.Fprintf(&b, "%s/%s:::::::bound=yes\n", hex.EncodeToString(sum[:]), d)
+	}
+	return b.String()
+}
+
+// realmMailDomains is a realm's mail domains with one more: lower case, no
+// doubles, in order. A domain a tenant had before stays the realm's: its
+// mailboxes are still there (docs/concepts/mail.md §5b).
+func realmMailDomains(existing []byte, domain string) []string {
+	domains := strings.Fields(string(existing))
+	if d := strings.ToLower(strings.TrimSpace(domain)); d != "" {
+		domains = append(domains, d)
+	}
+	slices.Sort(domains)
+	return slices.Compact(domains)
 }
 
 // dovecotRealmAuthData is the Secret's data after one realm's entries are set:
 // the realm's own entries, the two files written from every realm's, and the
 // realm files of Dovecot 2.3 gone.
-func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clientSecret string) map[string][]byte {
+func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, domain, clientSecret string) map[string][]byte {
 	data := map[string][]byte{}
 	for k, v := range existing {
 		if strings.HasSuffix(k, dovecotLegacyRealmExt) ||
@@ -1548,6 +1749,7 @@ func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clien
 	}
 	data[realm+dovecotRealmIssuerExt] = []byte(issuer)
 	data[realm+dovecotRealmKeysExt] = []byte(keys)
+	data[realm+dovecotRealmDomainsExt] = []byte(strings.Join(realmMailDomains(existing[realm+dovecotRealmDomainsExt], domain), "\n"))
 
 	var names []string
 	for k := range data {
@@ -1557,19 +1759,26 @@ func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clien
 	}
 	slices.Sort(names)
 	var issuers []string
-	var all strings.Builder
+	var all, pairs strings.Builder
 	for _, name := range names {
-		issuers = append(issuers, string(data[name+dovecotRealmIssuerExt]))
+		issuer := string(data[name+dovecotRealmIssuerExt])
+		issuers = append(issuers, issuer)
 		all.Write(data[name+dovecotRealmKeysExt])
+		pairs.WriteString(dovecotIssuerDomainPairs(issuer, strings.Fields(string(data[name+dovecotRealmDomainsExt]))))
 	}
 	data[dovecotOAuth2Include] = []byte(dovecotOAuth2Conf(issuers, clientSecret))
 	data[dovecotValidationKeys] = []byte(all.String())
+	data[dovecotIssuerDomains] = []byte(pairs.String())
+	data[dovecotUnbound] = []byte(dovecotUnbound + ":::::::\n")
+	data[dovecotUnboundBound] = []byte{}
 	return data
 }
 
 // ensureDovecotRealmAuth sets one realm's entries in the shared Dovecot auth
 // Secret and writes the two files Dovecot reads from all of them. clients are
-// the apps of the realm that may be given "mailbox", by client id.
+// the apps of the realm that may be given "mailbox", by client id, and domain
+// is the mail domain of the tenant whose realm it is; the kernel realm has no
+// mailboxes and brings none.
 //
 // A Secret, not a ConfigMap, because oauth2.inc carries gentian-dovecot's
 // secret.
@@ -1578,7 +1787,7 @@ func dovecotRealmAuthData(existing map[string][]byte, realm, issuer, keys, clien
 // rewrote it on every tenant reconcile — so with two tenants the last one to
 // reconcile owned the only introspection target and the other tenant's users could
 // not log in. Its shape assumed one tenant.
-func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName string, clients []string) error {
+func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName string, clients []string, domain string) error {
 	if realmName == "" {
 		return fmt.Errorf("realm name is empty")
 	}
@@ -1605,13 +1814,13 @@ func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName
 				Namespace: mailNamespace,
 				Labels:    map[string]string{managedByLabel: managedByValue},
 			},
-			Data: dovecotRealmAuthData(nil, realmName, issuer, dovecotRealmKeys(clients, keys), clientSecret),
+			Data: dovecotRealmAuthData(nil, realmName, issuer, dovecotRealmKeys(clients, keys), domain, clientSecret),
 		})
 	}
 	if err != nil {
 		return err
 	}
-	want := dovecotRealmAuthData(secret.Data, realmName, issuer, dovecotRealmKeys(clients, keys), clientSecret)
+	want := dovecotRealmAuthData(secret.Data, realmName, issuer, dovecotRealmKeys(clients, keys), domain, clientSecret)
 	if maps.EqualFunc(secret.Data, want, bytes.Equal) {
 		return nil
 	}
@@ -1692,10 +1901,12 @@ func (r *TenantReconciler) ensureDovecotAuthReload(ctx context.Context) error {
 	// The validation keys are left out: Dovecot reads that dict again when
 	// the file changes, so a new app or a new key of a realm needs no restart.
 	// A key the realm stopped publishing stays in Dovecot's memory until the
-	// next restart.
+	// next restart. The pairs of issuer and domain are a passwd-file, which
+	// Dovecot reads again when it changes as well.
 	keys := make([]string, 0, len(secret.Data))
 	for k := range secret.Data {
-		if k == dovecotValidationKeys || strings.HasSuffix(k, dovecotRealmKeysExt) {
+		if k == dovecotValidationKeys || strings.HasSuffix(k, dovecotRealmKeysExt) ||
+			k == dovecotIssuerDomains || strings.HasSuffix(k, dovecotRealmDomainsExt) {
 			continue
 		}
 		keys = append(keys, k)

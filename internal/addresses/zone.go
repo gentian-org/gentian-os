@@ -52,6 +52,13 @@ type Zone struct {
 	// given its bare name (Inputs.BareName) one entry at a time, by HolderOf,
 	// and not through here.
 	Apex string
+	// Flat marks the platform tenant's zone on a single-tenancy cluster. Its
+	// components other than the desktop answer directly under the cluster's
+	// domain, as cluster-<label>.<kernel>, and not below the zone's own:
+	// every address of such a cluster is then one label under its domain,
+	// which is as deep as the cluster's own certificate, and the certificate
+	// of whatever is put in front of the cluster, names.
+	Flat bool
 }
 
 // AdoptsKernelRealm reports the platform tenant: the one whose people are in
@@ -66,6 +73,7 @@ func ZoneOf(tenant *gentianov1alpha1.Tenant, kernelDomain, tenancyMode, kernelRe
 	if AdoptsKernelRealm(tenant, kernelRealm) {
 		zone.Kernel = true
 		zone.Apex = kernelDomain
+		zone.Flat = gentianov1alpha1.NormalizeTenancyMode(tenancyMode) == gentianov1alpha1.TenancyModeSingle
 	}
 	return zone
 }
@@ -73,13 +81,20 @@ func ZoneOf(tenant *gentianov1alpha1.Tenant, kernelDomain, tenancyMode, kernelRe
 // Host is where an entry answers: a label under the zone's domain, the
 // entry's own or the component's name.
 //
-// Two entries are not a label under the domain.
+// Three kinds of entry are not a label under the domain.
 //
 // The desktop's, in the platform tenant's zone, answers on the zone's domain
 // itself: platform.<kernel> is the platform administrator's desktop, and
 // desktop.<kernel> is not the platform's at all -- it is the user tenant's
 // desktop on a single-tenancy cluster and an alias of the bare domain on a
 // multi-tenancy one.
+//
+// Every other entry of the platform tenant's zone on a single-tenancy cluster
+// (Zone.Flat) answers directly under the cluster's domain, its label behind
+// hostnames.ClusterPrefix: cluster-admin.<kernel>, where a multi-tenancy
+// cluster has admin.platform.<kernel>. The user tenant's components are at
+// that level too, and the prefix is what keeps the two apart; it is refused
+// to them (hostnames.Check).
 //
 // An apex entry answers on the cluster's bare domain, and only where the zone
 // has it (Zone.Apex). It has no host anywhere else, which is the empty string
@@ -98,6 +113,9 @@ func Host(zone Zone, component string, e *gentianov1alpha1.ExposureSpec) string 
 	}
 	if zone.Kernel && sub == DesktopLabel {
 		return zone.Domain
+	}
+	if zone.Kernel && zone.Flat && zone.Apex != "" {
+		return hostnames.ClusterPrefix + sub + "." + zone.Apex
 	}
 	return sub + "." + zone.Domain
 }
@@ -157,7 +175,8 @@ func onClusterDomain(effectiveDomain, kernelDomain string) bool {
 // ReservedZone is what the list of names an app may not take
 // (internal/hostnames) has to know of a zone: its domain, and whether that is
 // the cluster's own. The platform tenant's is not -- its hosts are below
-// platform.<kernel>.
+// platform.<kernel>, or behind hostnames.ClusterPrefix on a single-tenancy
+// cluster, which no name the kernel answers on starts with.
 func ReservedZone(zone Zone, kernelDomain string) hostnames.Zone {
 	return hostnames.Zone{
 		Domain:          zone.Domain,

@@ -24,8 +24,7 @@ server:
   # hook, new image), the pod is automatically restarted with the new spec.
   # OnDelete (the Helm chart default) caused reboots to restart pods with the
   # stale spec, leaving the postStart hook absent until a manual pod deletion.
-  statefulSet:
-    updateStrategy: RollingUpdate
+  updateStrategyType: RollingUpdate
 
   dataStorage:
     enabled: true

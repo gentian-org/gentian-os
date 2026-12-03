@@ -120,6 +120,59 @@ func TestValuesTenantOverridesReplicasAndStandardPullSecrets(t *testing.T) {
 	}
 }
 
+// A profile states its requests per tenant size. The block of the tenant's
+// size is merged over the profile's extraValues, and what the tenant set for
+// the app itself still wins over it. A size the profile leaves out, or a
+// profile with no sizes, leaves extraValues as they are.
+func TestValuesTakeTheBlockOfTheTenantsSize(t *testing.T) {
+	requests := func(values map[string]interface{}) interface{} {
+		got, _, _ := unstructured.NestedFieldNoCopy(values, "resources", "requests")
+		return got
+	}
+	profile := func() *gentianov1alpha1.ComponentProfileSpec {
+		return &gentianov1alpha1.ComponentProfileSpec{
+			Package: gentianov1alpha1.PackageSpec{
+				ExtraValues: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"memory":"2Gi"}}}`)},
+				Sizes: &gentianov1alpha1.PackageSizes{
+					Small: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"memory":"256Mi"}}}`)},
+					Large: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"cpu":"1","memory":"2Gi"}}}`)},
+				},
+			},
+		}
+	}
+	for _, c := range []struct {
+		name, size string
+		tenant     map[string]interface{}
+		want       map[string]interface{}
+	}{
+		{"its size's block, over extraValues", "small", nil, map[string]interface{}{"cpu": "100m", "memory": "256Mi"}},
+		{"another size's block", "large", nil, map[string]interface{}{"cpu": "1", "memory": "2Gi"}},
+		{"a size the profile leaves out", "medium", nil, map[string]interface{}{"cpu": "100m", "memory": "512Mi"}},
+		{"no size at all", "", nil, map[string]interface{}{"cpu": "100m", "memory": "512Mi"}},
+		{"what the tenant set for the app wins", "large",
+			map[string]interface{}{"resources": map[string]interface{}{"requests": map[string]interface{}{"memory": "3Gi"}}},
+			map[string]interface{}{"cpu": "1", "memory": "3Gi"}},
+	} {
+		in := valuesTestInput(profile())
+		in.Size, in.ExtraValues = c.size, c.tenant
+		values, _, _ := valuesTestRender(t, in)
+		if diff := cmp.Diff(c.want, requests(values)); diff != "" {
+			t.Errorf("%s: requests (-want +got):\n%s", c.name, diff)
+		}
+		if limit, _, _ := unstructured.NestedString(values, "resources", "limits", "memory"); limit != "2Gi" {
+			t.Errorf("%s: the limit beside the requests is %q, want the profile's 2Gi", c.name, limit)
+		}
+	}
+	in := valuesTestInput(&gentianov1alpha1.ComponentProfileSpec{Package: gentianov1alpha1.PackageSpec{
+		ExtraValues: &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"cpu":"100m"}}}`)},
+	}})
+	in.Size = "large"
+	values, _, _ := valuesTestRender(t, in)
+	if diff := cmp.Diff(map[string]interface{}{"cpu": "100m"}, requests(values)); diff != "" {
+		t.Errorf("a profile with no sizes: requests (-want +got):\n%s", diff)
+	}
+}
+
 func TestValuesDatabaseReadKeysAndIntegrations(t *testing.T) {
 	in := valuesTestInput(&gentianov1alpha1.ComponentProfileSpec{
 		Package: gentianov1alpha1.PackageSpec{
@@ -193,5 +246,62 @@ func TestValuesTrustAnchorJavaOpts(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, values["javaOpts"]); diff != "" {
 		t.Errorf("javaOpts (-want +got):\n%s", diff)
+	}
+}
+
+// A mapped schema role is read from its own record, beside the database's,
+// and one the profile maps without declaring it is read from nowhere: its
+// record is never written, and an entry naming it would hold the release.
+func TestValuesSchemaRolesAreReadWhereDeclared(t *testing.T) {
+	in := valuesTestInput(&gentianov1alpha1.ComponentProfileSpec{
+		Package: gentianov1alpha1.PackageSpec{
+			ValueMapping: &gentianov1alpha1.ValueMapping{
+				Database: &gentianov1alpha1.DatabaseValueMapping{
+					NameKey: "db.name",
+					SchemaRoles: []gentianov1alpha1.SchemaRoleValueMapping{
+						{Name: "runner", UserKey: "runner.db.user", PasswordKey: "runner.db.password", SchemaKey: "runner.db.schema"},
+						{Name: "undeclared", UserKey: "other.user"},
+					},
+				},
+			},
+		},
+		Requires: &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
+			Database: &gentianov1alpha1.DatabaseRequirement{
+				SchemaRoles: []gentianov1alpha1.DatabaseSchemaRole{{Name: "runner"}},
+			},
+		}},
+	})
+	_, release, es := valuesTestRender(t, in)
+	set := map[string]string{}
+	sets, _, _ := unstructured.NestedSlice(release.Object, "spec", "forProvider", "set")
+	for _, s := range sets {
+		m := s.(map[string]interface{})
+		key, _, _ := unstructured.NestedString(m, "valueFrom", "secretKeyRef", "key")
+		set[m["name"].(string)] = key
+	}
+	want := map[string]string{
+		"db.name":            "db-name",
+		"runner.db.user":     "db-role-runner-user",
+		"runner.db.password": "db-role-runner-password",
+		"runner.db.schema":   "db-role-runner-schema",
+	}
+	if diff := cmp.Diff(want, set); diff != "" {
+		t.Errorf("set entries (-want +got):\n%s", diff)
+	}
+	read := map[string]string{}
+	data, _, _ := unstructured.NestedSlice(es.Object, "spec", "data")
+	for _, d := range data {
+		m := d.(map[string]interface{})
+		path, _, _ := unstructured.NestedString(m, "remoteRef", "key")
+		read[m["secretKey"].(string)] = path
+	}
+	wantRead := map[string]string{
+		"db-name":                 "gentian-os/tenants/demo/apps/demo-app/database",
+		"db-role-runner-user":     "gentian-os/tenants/demo/apps/demo-app/database-roles/runner",
+		"db-role-runner-password": "gentian-os/tenants/demo/apps/demo-app/database-roles/runner",
+		"db-role-runner-schema":   "gentian-os/tenants/demo/apps/demo-app/database-roles/runner",
+	}
+	if diff := cmp.Diff(wantRead, read); diff != "" {
+		t.Errorf("ExternalSecret reads (-want +got):\n%s", diff)
 	}
 }

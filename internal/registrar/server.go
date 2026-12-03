@@ -32,7 +32,9 @@ SPDX-License-Identifier: MPL-2.0
 // a component that vouches for people, which may read and take away the
 // links to itself (vouching.go), and a component a tenant lets give some of
 // its positions, which may give and take exactly those (position_givers.go).
-// Each on its own routes and no other.
+// A third, a component a tenant lets make accounts in its realm, may make
+// one for an address it vouches for (accounts.go). Each on its own routes
+// and no other.
 //
 // One thing it will not do for anybody: change who holds a platform role.
 // That rule lives in internal/registrar/identity/guard.go, on the way every
@@ -79,6 +81,7 @@ type Identity interface {
 	RemoveTOTP(ctx context.Context, r identity.Realm, id string) error
 	FindUser(ctx context.Context, r identity.Realm, username string) (identity.Person, error)
 	ActivateAccount(ctx context.Context, r identity.Realm, id, email string, requireMFA bool, clientID, redirectURI string) (identity.Activation, error)
+	ShowInvitationLink(ctx context.Context, r identity.Realm, id string, requireMFA bool, clientID, redirectURI string) (identity.Activation, error)
 	UserCount(ctx context.Context, r identity.Realm) (int, error)
 	VouchingLinked(ctx context.Context, r identity.Realm, id, profile string) (bool, error)
 	VouchingPeople(ctx context.Context, r identity.Realm, profile string) ([]string, error)
@@ -89,6 +92,7 @@ type Identity interface {
 	RevokeDevicePassword(ctx context.Context, r identity.Realm, id, passwordID string) error
 	Sessions(ctx context.Context, r identity.Realm, id string) ([]identity.Session, error)
 	EndSession(ctx context.Context, r identity.Realm, id, sessionID string) error
+	CommissionAccount(ctx context.Context, r identity.Realm, req identity.Commission) (identity.Commissioned, error)
 }
 
 // ConsentVerifier verifies a person's token that is made out to a component
@@ -122,7 +126,11 @@ type Config struct {
 	// a person who has a mailbox cannot be removed through here, because
 	// the decision the removal requires could not be kept.
 	Mailboxes Mailboxes
-	Log       *slog.Logger
+	// AlertSubscriptions is where who is mailed which alerts is kept
+	// (alert_subscriptions.go). Optional: without it the routes answer that
+	// this registrar keeps none.
+	AlertSubscriptions AlertSubscriptions
+	Log                *slog.Logger
 	// Cluster is the id of the one cluster this registrar serves: the object
 	// cluster verbs are checked against, and the only {c} the routes accept.
 	Cluster string
@@ -146,6 +154,11 @@ type Config struct {
 	// give where, as the operator writes it. Optional: with none, no
 	// component gives a position here (position_givers.go).
 	PositionGivers *PositionGivers
+	// AccountCommissioners is the list of components tenants let make
+	// accounts in their realm, each with the hash of its own key and the
+	// tenants that name it, as the operator writes it. Optional: with none,
+	// no component makes an account here (accounts.go).
+	AccountCommissioners *AccountCommissioners
 	// Invitations is where a request to invite a tenant's administrator is
 	// kept until the tenant is ready (invitations.go). Optional: without it
 	// such a request is refused, and the administrator is activated by
@@ -224,6 +237,9 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.cfg.Invitations != nil {
 		go s.sendInvitations(ctx)
+	}
+	if s.cfg.AlertSubscriptions != nil {
+		go s.keepAlertSubscriptions(ctx)
 	}
 	go func() {
 		<-ctx.Done()
@@ -373,6 +389,7 @@ func (s *Server) routes() {
 
 	s.action("POST /v1/tenants/{t}/actions/invite-person", "can_manage_users", tenantObject, s.invitePerson)
 	s.action("POST /v1/tenants/{t}/actions/send-password-reset", "can_manage_users", tenantObject, s.sendPasswordReset)
+	s.action("POST /v1/tenants/{t}/actions/show-invitation-link", "can_manage_users", tenantObject, s.showInvitationLink)
 
 	// What a person holds in the tenant: their positions, and the roles
 	// beside (assignments.go). Read and changed by whoever manages the
@@ -393,6 +410,9 @@ func (s *Server) routes() {
 	// and the deletion of one that was archived. The relation that guards
 	// removing a person guards these: whoever may decide about a person's
 	// mail at their removal may see what was decided and delete the archive.
+	// Who is mailed which alerts (alert_subscriptions_http.go).
+	s.alertSubscriptionRoutes()
+
 	s.guarded("GET /v1/tenants/{t}/removed-mailboxes", "can_manage_users", tenantObject, s.listRemovedMailboxes)
 	s.action("POST /v1/tenants/{t}/actions/delete-archived-mailbox", "can_manage_users", tenantObject, s.deleteArchivedMailbox)
 
@@ -436,6 +456,11 @@ func (s *Server) routes() {
 	// else (position_givers.go).
 	s.positionGiving("POST /v1/tenants/{t}/actions/give-position", true)
 	s.positionGiving("POST /v1/tenants/{t}/actions/take-position", false)
+
+	// An account a tenant lets a component make in its realm, for an
+	// address the component vouches for (spec.accountCommissioners), by the
+	// component's own key and by nothing else (accounts.go).
+	s.accountCommissioning("POST /v1/tenants/{t}/accounts")
 
 	// A person's own device passwords (devicepasswords.go). Open to whoever
 	// may enter the tenant, about the caller and nobody else.

@@ -55,6 +55,27 @@ envoy:
   # it takes every hostname offline.
   replicas: 2
 
+  # What each proxy asks the scheduler to set aside, per fleet. Named here
+  # because Envoy Gateway otherwise gives every proxy 100m and 512Mi, and
+  # with three fleets of two that is 3Gi set aside for proxies that hold a
+  # few tens of megabytes each. The edge carries every hostname of the
+  # cluster and holds the most; the other two carry what moves inside the
+  # cluster and what leaves it. Requests only: a memory limit on a proxy
+  # turns a burst of connections into a restart of everything behind it.
+  resources:
+    edge:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+    inside:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+    outgoing:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+
   # How the data plane is reached. LoadBalancer is right where an address is
   # claimed from the platform (NETWORK_MODE=static-ip). A tunneled cluster is
   # reached from inside — the tunnel daemon dials out — so it asks for

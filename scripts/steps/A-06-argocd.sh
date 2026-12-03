@@ -19,6 +19,34 @@ _argocd_ns() { ns_kernel gitops; }
 # timeout.hard.reconciliation; see _a06_install).
 _A06_HARD_RECONCILIATION="15m"
 
+# What the application controller and the repo server ask the scheduler to
+# set aside. The upstream manifests give neither a request, so the scheduler
+# counted the controller, which holds over a gigabyte, as nothing. Requests
+# only: the controller's peak is a sync of everything at once, and a kill
+# there stops every Application where it stands.
+#
+# The controller's request is also its memory target: GOMEMLIMIT reads the
+# request. Without a target a Go process lets its heap grow to twice what is
+# live before it collects, and the controller held over a gigabyte for a live
+# heap of under half that. The target is soft: a controller that needs more
+# takes more and spends more time collecting, and nothing is killed.
+#
+# How much is the cluster's size: kernel/sizes.yaml, the row the claim's
+# spec.size names. Read when asked, so a size that is no size fails the step
+# and not the loading of it.
+_a06_controller_requests() { gentian_size_requests argocd-application-controller; }
+_a06_repo_server_requests() { gentian_size_requests argocd-repo-server; }
+
+# _a06_requests_current -- both carry the requests of the cluster's size.
+_a06_requests_current() {
+    local ns controller repo; ns="$(_argocd_ns)"
+    controller="$(gentian_size argocd-application-controller memory)" || return 1
+    repo="$(gentian_size argocd-repo-server memory)" || return 1
+    [[ "$(kubectl get statefulset argocd-application-controller -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${controller}" ]] &&
+        [[ "$(kubectl get statefulset argocd-application-controller -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="GOMEMLIMIT")].valueFrom.resourceFieldRef.resource}' 2>/dev/null)" == "requests.memory" ]] &&
+        [[ "$(kubectl get deployment argocd-repo-server -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${repo}" ]]
+}
+
 check() {
     local ns; ns="$(_argocd_ns)"
     kubectl get crd applicationsets.argoproj.io >/dev/null 2>&1 &&
@@ -49,6 +77,8 @@ check() {
         # since the manifests carry no release record; the updater's by its
         # Helm release, like every other pinned chart.
         _a06_versions_current &&
+        # And the requests: see _a06_controller_requests.
+        _a06_requests_current &&
         _a06_repo_credentials_ok
 }
 
@@ -156,6 +186,17 @@ _a06_install() {
     # controller reads the key at start, and is restarted below.
     kubectl patch configmap argocd-cm -n "${ns}" --type merge \
         -p "{\"data\":{\"timeout.hard.reconciliation\":\"${_A06_HARD_RECONCILIATION}\"}}" >/dev/null
+    # Before the restarts below, so each of the two rolls once.
+    local controller_requests repo_server_requests
+    controller_requests="$(_a06_controller_requests)" || { error "Argo CD: no requests for the application controller at this cluster's size."; return 1; }
+    repo_server_requests="$(_a06_repo_server_requests)" || { error "Argo CD: no requests for the repo server at this cluster's size."; return 1; }
+    kubectl set resources statefulset argocd-application-controller -n "${ns}" \
+        --requests="${controller_requests}" >/dev/null
+    kubectl set resources deployment argocd-repo-server -n "${ns}" \
+        --requests="${repo_server_requests}" >/dev/null
+    # The memory target: see _a06_controller_requests.
+    kubectl patch statefulset argocd-application-controller -n "${ns}" --type strategic \
+        -p '{"spec":{"template":{"spec":{"containers":[{"name":"argocd-application-controller","env":[{"name":"GOMEMLIMIT","valueFrom":{"resourceFieldRef":{"resource":"requests.memory"}}}]}]}}}}' >/dev/null
     kubectl rollout restart deployment argocd-server argocd-repo-server -n "${ns}" >/dev/null
     # The application controller is what diffs, and reads its parameters at start.
     kubectl rollout restart statefulset argocd-application-controller -n "${ns}" >/dev/null

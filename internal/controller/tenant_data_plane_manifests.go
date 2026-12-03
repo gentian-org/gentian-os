@@ -61,11 +61,23 @@ func (r *TenantReconciler) buildDataPlaneJobs(ctx context.Context, tenant *genti
 			}
 			rolePassword = creds.Password
 		}
+		schemaRoles := schemaRolesFor(profile)
 		if rolePassword != "" {
-			keys[types.NamespacedName{Namespace: postgresNamespace, Name: roleJobName(tenant.Name, appName)}] = passwordSecretData(rolePassword)
+			data := passwordSecretData(rolePassword)
+			// Each schema role's record, as the app's own: the Job sets the
+			// password the vault holds.
+			for _, sr := range schemaRoles {
+				creds, seedErr := r.Seeder.SeedDatabaseSchemaRole(ctx, tenant.Name, appName, sr.Name,
+					backup.PostgresSchemaRole(tenant.Name, appName, sr.Name))
+				if seedErr != nil {
+					return nil, nil, fmt.Errorf("seed schema role %s of %s: %w", sr.Name, appName, seedErr)
+				}
+				data[schemaRoleSecretKey(sr.Name)] = []byte(creds.Password)
+			}
+			keys[types.NamespacedName{Namespace: postgresNamespace, Name: roleJobName(tenant.Name, appName)}] = data
 		}
 		jobs = append(jobs, *makeRoleJob(tenant, nsName, dbName, appName, rolePassword != "",
-			schemaPreferenceFor(profile), allowsDynamicDatabaseCreation(profile), connectionLimitFor(profile)))
+			schemaPreferenceFor(profile), allowsDynamicDatabaseCreation(profile), connectionLimitFor(profile), schemaRoles))
 	}
 
 	mariaApps, err := r.collectMariaDBApps(ctx, tenant, CollectForProvision)

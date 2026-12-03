@@ -31,6 +31,10 @@ How to do one thing, for operators, tenant administrators and app authors.
 
 | Document | What it covers |
 |---|---|
+| [quickstart-mac-mini.md](guides/quickstart-mac-mini.md) | Your own cloud workspace for one team in ten steps, from a new Mac mini: MicroK8s, the Cloudflare tunnel, the install |
+| [install-apps.md](guides/install-apps.md) | Installing apps from the App Store, as a workspace administrator |
+| [invite-people.md](guides/invite-people.md) | Inviting people to a workspace, with mail or by handing over the link |
+| [mail-relay.md](guides/mail-relay.md) | Turning mail on for a cluster installed without it: the relay, its login, the platform's sign-in |
 | [microk8s.md](guides/microk8s.md) | Setting up a one-machine cluster with MicroK8s on Ubuntu or a Mac mini, with the tools the installer runs |
 | [cloudflare.md](guides/cloudflare.md) | A domain, a tunnel run in the cluster, and the API token from Cloudflare |
 | [static-ip.md](guides/static-ip.md) | A fixed IP address for the cluster, the alternative to the tunnel: reserving one on OpenStack |
@@ -41,6 +45,8 @@ How to do one thing, for operators, tenant administrators and app authors.
 | [edge.md](guides/edge.md) | Using the edge: each way in and out, what to declare, approve and check |
 | [identity-brokering.md](guides/identity-brokering.md) | People of another realm signing in to a tenant |
 | [tenant-backup.md](guides/tenant-backup.md) | Backing up and recovering a workspace, as a tenant administrator |
+| [tenant-hibernation.md](guides/tenant-hibernation.md) | Hibernating and waking a tenant, and what a hibernated tenant still costs |
+| [alerts.md](guides/alerts.md) | What the platform provides for alerting, and what the monitoring chart a cluster names has to bring |
 | [recovery.md](guides/recovery.md) | Recovering after a loss of a cluster, a tenant or a key |
 | [node-pool-migration.md](guides/node-pool-migration.md) | Moving a cluster to a new node flavor |
 | [cluster-requirements.md](guides/cluster-requirements.md) | What a cluster needs before the install, its size, and its platform and DNS provider entries |
@@ -60,6 +66,7 @@ Complete and exact: every flag, command and field.
 | [install-steps.md](reference/install-steps.md) | The installer's flags and steps, generated from `install.sh` and `scripts/steps/` |
 | [versions.md](reference/versions.md) | The pinned component versions, generated from `versions.yaml` |
 | [namespaces.md](reference/namespaces.md) | The namespace layout by tier, generated from `kernel/namespaces.yaml` |
+| [metrics.md](reference/metrics.md) | The metrics the platform's programs expose, with their types and labels: what a rule or a dashboard is written against |
 
 The generated pages are written by `scripts/gen/gen-docs.py` (`make gen-docs`), which also writes [llms.txt](llms.txt) for language models.
 

@@ -24,6 +24,7 @@ import (
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/backup"
+	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/tenancy"
 )
 
@@ -178,6 +179,9 @@ type Tenant struct {
 	// MailMode is spec.mail.mode as the manifest states it; empty where it
 	// names none and the cluster's default applies.
 	MailMode string `json:"mailMode,omitempty"`
+	// Size is spec.size as the manifest states it; empty where it names
+	// none and the cluster's default applies.
+	Size string `json:"size,omitempty"`
 	// Protected is true for a tenant the director refuses to retire.
 	Protected bool `json:"protected"`
 	// Purging is true once a purge was asked for: the manifest says
@@ -349,6 +353,7 @@ func (g *GitOps) TenantDetails(ctx context.Context) ([]Tenant, error) {
 						Mail struct {
 							Mode string `json:"mode"`
 						} `json:"mail"`
+						Size        string      `json:"size"`
 						Hibernation Hibernation `json:"hibernation"`
 					} `json:"spec"`
 				}
@@ -359,6 +364,7 @@ func (g *GitOps) TenantDetails(ctx context.Context) ([]Tenant, error) {
 					t.Country = doc.Spec.Country
 					t.DisplayName = doc.Spec.DisplayName
 					t.MailMode = doc.Spec.Mail.Mode
+					t.Size = doc.Spec.Size
 					if h := doc.Spec.Hibernation; h.Asleep && !t.Protected && !adoptsAnotherRealm(string(b), name) {
 						t.Asleep = h.asleepAt(now)
 						if !t.Asleep {
@@ -415,6 +421,12 @@ type NewTenant struct {
 	// (catalogue.delegated). Left out, it is off. The route that creates a
 	// tenant is the cluster administrator's, as the route that changes it is.
 	Catalogue *NewTenantCatalogue `json:"catalogue,omitempty"`
+	// PlatformAccess is the switch a tenant is created with, named as the
+	// manifest names it: whether the platform's administrators may sign in
+	// to it (platformAccess.adminsEnter). Creating the tenant is the one
+	// time the cluster's administrator turns it on; the manifest says that
+	// they did, for the tenant's administrators to read.
+	PlatformAccess *NewTenantPlatformAccess `json:"platformAccess,omitempty"`
 	// Placed are the components the platform places in the new tenant,
 	// written into it in the commit that creates it. The director's to
 	// say, from the operator's placement; never read from a request.
@@ -428,6 +440,12 @@ type NewTenant struct {
 // created. Its catalogs are added afterwards, through the catalog routes.
 type NewTenantCatalogue struct {
 	Delegated bool `json:"delegated"`
+}
+
+// NewTenantPlatformAccess is the switch in spec.platformAccess of a tenant
+// being created.
+type NewTenantPlatformAccess struct {
+	AdminsEnter bool `json:"adminsEnter"`
 }
 
 // CreateTenant writes a tenant's manifest and commits it.
@@ -458,6 +476,11 @@ func (g *GitOps) CreateTenant(ctx context.Context, req NewTenant, meta Meta) (Re
 		}
 		if req.Catalogue != nil && req.Catalogue.Delegated {
 			if text, err = setTenantCatalogue(text, TenantCatalogue{Delegated: true}); err != nil {
+				return nil, err
+			}
+		}
+		if req.PlatformAccess != nil && req.PlatformAccess.AdminsEnter {
+			if text, err = setSpecBlock(text, []string{"platformAccess"}, platformAccessBlock(meta.actor(), time.Now(), true)); err != nil {
 				return nil, err
 			}
 		}
@@ -497,6 +520,9 @@ func (g *GitOps) createTenant(
 ) (Result, error) {
 	if !gentianov1alpha1.ValidTenantName(name) {
 		return Result{}, fmt.Errorf("%w: tenant %q", ErrInvalidName, name)
+	}
+	if reserved := hostnames.TenantName(name); reserved != nil {
+		return Result{}, fmt.Errorf("%w: %s", ErrInvalidName, hostnames.TenantNameRefusal(name, reserved))
 	}
 	if err := g.refuseInSingleTenancy(ctx, name); err != nil {
 		return Result{}, err

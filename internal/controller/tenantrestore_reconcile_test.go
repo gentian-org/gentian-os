@@ -482,3 +482,33 @@ func rollOutWorkloads(t *testing.T, c client.Client, namespace string) {
 		}
 	}
 }
+
+// A tenant that sleeps admits no pod, and a restore starts the apps it
+// restores: one asked of a sleeping tenant is refused before anything is
+// read or changed, with what to do.
+func TestARestoreIntoASleepingTenantIsRefused(t *testing.T) {
+	ctx := context.Background()
+	w := newRestoreWorld(t, nil)
+	tenant := &gentianov1alpha1.Tenant{}
+	if err := w.c.Get(ctx, types.NamespacedName{Name: "demo"}, tenant); err != nil {
+		t.Fatal(err)
+	}
+	tenant.Spec.Hibernation = &gentianov1alpha1.TenantHibernation{Asleep: true}
+	if err := w.c.Update(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.r.Reconcile(ctx, ctrl.Request{NamespacedName: w.key}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.restore(t)
+	if got.Status.Phase != gentianov1alpha1.TenantExportPhaseFailed || got.Status.StartedAt != nil || len(w.jobs(t)) != 0 {
+		t.Fatalf("phase = %s, started = %v, jobs = %d", got.Status.Phase, got.Status.StartedAt, len(w.jobs(t)))
+	}
+	said := ""
+	for _, c := range got.Status.Conditions {
+		said += c.Reason + ": " + c.Message + "\n"
+	}
+	if !strings.Contains(said, reasonTenantAsleep) || !strings.Contains(said, "wake it first") {
+		t.Errorf("conditions = %s", said)
+	}
+}

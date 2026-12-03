@@ -67,9 +67,13 @@ curl_fetch() {
 verify_cli_binary() {
 	local path="$1"
 	[ -f "${path}" ] && [ -s "${path}" ] && [ -x "${path}" ] || return 1
-	# Reject HTML error pages masquerading as binaries.
-	head -c 4 "${path}" | grep -q $'\x7fELF' && return 0
-	head -c 4 "${path}" | grep -q $'\xcf\xfa\xed\xfe' && return 0 # Mach-O
+	# Reject HTML error pages masquerading as binaries. The first four bytes
+	# are compared as hex: grep on raw bytes fails in a UTF-8 locale on macOS.
+	local magic
+	magic=$(head -c 4 "${path}" | od -An -tx1 | tr -d ' \n')
+	case "${magic}" in
+	7f454c46 | cffaedfe) return 0 ;; # ELF, Mach-O
+	esac
 	return 1
 }
 

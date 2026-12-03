@@ -120,6 +120,8 @@ spec:
       containers:
       - name: litellm
         image: {{ .Values.gateway.image }}
+        resources:
+          {{- toYaml .Values.gateway.resources | nindent 10 }}
         securityContext:
           allowPrivilegeEscalation: false
         # A provider's token reaches the gateway as an environment variable,
@@ -340,6 +342,11 @@ metadata:
 spec:
   instances: 1
   primaryUpdateStrategy: unsupervised
+  # It holds 70 to 110Mi; without a request the scheduler counted it as nothing.
+  resources:
+    requests:
+      cpu: 20m
+      memory: 128Mi
   storage:
     size: 5Gi
 ---

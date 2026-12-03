@@ -73,5 +73,5 @@ data:
         cpu: "4"
         memory: 256Mi
       requests:
-        cpu: 100m
-        memory: 32Mi
+        cpu: {{ .Values.resources.requests.cpu | quote }}
+        memory: {{ .Values.resources.requests.memory | quote }}

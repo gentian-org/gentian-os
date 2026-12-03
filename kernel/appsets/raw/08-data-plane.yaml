@@ -40,6 +40,8 @@ spec:
           - app: tenant-postgres
             path: kernel/data/tenant-postgres
             namespace: sys.postgresql.placeholder
+            cpu: 'size.tenant-postgres.cpu.placeholder'
+            memory: 'size.tenant-postgres.memory.placeholder'
           # The three engines installed by a Release. These charts carry only the
           # prerequisites -- the values ConfigMaps and the credential
           # ExternalSecret -- and the Helm release itself is a provider-helm
@@ -50,12 +52,18 @@ spec:
           - app: infra-mariadb
             path: kernel/services/infra-mariadb/manifests
             namespace: sys.mariadb.placeholder
+            cpu: 'size.infra-mariadb.cpu.placeholder'
+            memory: 'size.infra-mariadb.memory.placeholder'
           - app: infra-cache
             path: kernel/services/infra-cache/manifests
             namespace: sys.cache.placeholder
+            cpu: 'size.infra-cache.cpu.placeholder'
+            memory: 'size.infra-cache.memory.placeholder'
           - app: infra-seaweedfs
             path: kernel/services/infra-seaweedfs/manifests
             namespace: sys.s3.placeholder
+            cpu: 'size.infra-seaweedfs.cpu.placeholder'
+            memory: 'size.infra-seaweedfs.memory.placeholder'
   template:
     metadata:
       name: '{{.app}}-{{.env}}'
@@ -71,6 +79,13 @@ spec:
           parameters:
             - name: env
               value: '{{.env}}'
+            # What the store requests at the cluster's size (kernel/sizes.yaml).
+            - name: resources.requests.cpu
+              value: '{{.cpu}}'
+              forceString: true
+            - name: resources.requests.memory
+              value: '{{.memory}}'
+              forceString: true
             # The namespace the Cluster claim composed for the engine, so the
             # objects land where the Release's valuesFrom finds them;
             # tenant-postgres ignores it.

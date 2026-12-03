@@ -74,6 +74,12 @@ func (e ClusterExports) Start(ctx context.Context, tenant string, backup Backup,
 		},
 		Spec: gentianov1alpha1.TenantExportSpec{Apps: backup.Apps, Destination: backup.Destination},
 	}
+	if backup.SavedState {
+		if !t.SignUpExpires() {
+			return fmt.Errorf("tenant %q removes no sign-ups every night, so it has no saved state to put back: %w", tenant, ErrNotApplicable)
+		}
+		export.Labels = map[string]string{gentianov1alpha1.TenantExportSavedStateLabel: "true"}
+	}
 	if len(backup.Recipients) > 0 {
 		export.Spec.Encryption = &gentianov1alpha1.ExportEncryption{
 			Mode: gentianov1alpha1.ExportEncryptionRecipient, Recipients: backup.Recipients,

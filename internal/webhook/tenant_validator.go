@@ -27,6 +27,7 @@ import (
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/backup"
 	"github.com/gentian-org/gentian-os/internal/handover"
+	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/tenancy"
 )
 
@@ -102,6 +103,14 @@ func (v *TenantValidator) Handle(ctx context.Context, req admission.Request) adm
 			"tenant %q: a tenant's name is a DNS label of at most %d characters (lower-case letters, digits and hyphens, "+
 				"starting and ending with a letter or digit): the names built from it, such as its desktop's Helm release, "+
 				"must fit their own limits", tenant.Name, gentianov1alpha1.MaxTenantNameLength))
+	}
+
+	// Creation only as well: a tenant answers at <name>.<cluster's domain>,
+	// beside the kernel's own names, and may not have one of them.
+	if req.Operation == admissionv1.Create {
+		if reserved := hostnames.TenantName(tenant.Name); reserved != nil {
+			return admission.Denied(hostnames.TenantNameRefusal(tenant.Name, reserved))
+		}
 	}
 
 	// Creation only. An existing tenant must stay manageable: gating updates

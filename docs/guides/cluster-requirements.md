@@ -65,6 +65,60 @@ and three of 8 CPU and 32 GiB leave room for several.
 [node-pool-migration.md](node-pool-migration.md) covers moving a running
 cluster to bigger nodes.
 
+`size` in the Cluster claim (`small`, `medium` or `large`; `small` when
+unset) says how much the components every tenant shares ask the scheduler to
+set aside. Each reads its requests from the row of
+[`kernel/sizes.yaml`](https://github.com/gentian-org/gentian-os/blob/develop/kernel/sizes.yaml)
+the size names, so moving a cluster to another size is that one word. It
+covers Argo CD, Crossplane and its providers, the gateways' proxies,
+Keycloak, OpenFGA, the vault, the kernel's PostgreSQL and the stores every
+tenant shares (PostgreSQL, MariaDB, the cache, the object store). The
+installer reads it (steps A-04, A-05, A-06, B-01 and B-05):
+after changing it, run those steps, and each component it resizes restarts
+once; the vault takes its new requests when its pod is next restarted. `kubectl gentian settings set size=medium` commits the size to the claim and
+names the steps to run.
+
+`requests` in the Cluster claim names single components the size does not
+fit, each with the `cpu` or the `memory` it requests instead, or its
+`memoryLimit` where the table gives the component one; whatever it does not
+name follows the size:
+
+```yaml
+spec:
+  size: small
+  requests:
+    keycloak:
+      memory: 1Gi
+```
+
+What runs once per tenant follows the tenant's size, not the cluster's:
+`size` on the Tenant (`small`, `medium` or `large`), and for a tenant that
+names none `tenantDefaults.size` in the Cluster claim (`small` when unset). A
+profile states its requests per size under `spec.package.sizes`; the operator
+renders each of the tenant's components with the block of the tenant's size,
+so a small and a large tenant on one cluster get different pods. The cluster
+administrator sets a tenant's size through the director
+(`PUT /v1/clusters/<c>/tenants/<t>/size`, `can_configure`), and `DELETE` on the
+same route puts the tenant back on the cluster's default:
+
+```bash
+kubectl gentian tenants size demo            # what git declares, or the cluster's default
+kubectl gentian tenants size demo medium     # one commit: small, medium or large
+kubectl gentian tenants size demo default    # back to the cluster's default
+```
+
+A change restarts the tenant's components that state requests for the new size. The
+desktop states its own under `desktop.sizes` in the operator chart's values.
+
+A tenant's plan limits what its namespace may request in all, whatever its
+size. When the quota refuses a pod, or the volume a pod waits for, the Tenant's
+`QuotaFits` condition is
+`False` and names the workloads, the size and the plan: a smaller size or a
+larger plan lets them start.
+
+`small` is measured on a three-node cluster with a
+handful of tenants; `medium` and `large` are estimates.
+
 ## 3. The platform
 
 `platform` in the Cluster claim says who runs the machines and answers for a

@@ -155,6 +155,14 @@ spec:
                  off, nothing below renders differently from before the
                  setting existed. */}}
             {{- $signUp := dig "signUp" "enabled" false $spec }}
+            {{- $consents := dig "signUp" "consents" "" $spec }}
+            {{- $consentIds := dig "signUp" "consentIds" list $spec }}
+            {{- $passwordByLink := dig "signUp" "passwordByLink" false $spec }}
+            {{- /* Components may make accounts whose links end signed in
+                 (spec.accountCommissioners): the realm needs the step that
+                 does it, as for passwordByLink. */}}
+            {{- $signInAfterLink := or $passwordByLink (dig "signUp" "commissionedAccounts" false $spec) }}
+            {{- $waiting := dig "signUp" "waiting" false $spec }}
             {{- $provList  := dig "provisioningJobs" list $extraRes }}
             {{- $provCM    := ternary (index $provList 0) dict (gt (len $provList) 0) }}
             {{- $jobsJSON  := dig "data" "jobs.json" "[]" $provCM }}
@@ -572,16 +580,22 @@ spec:
                  The platform tenant's zone, the kernel realm's: its desktop is
                  on the zone's domain itself -- platform.<kernel>, not
                  desktop.platform.<kernel> -- and every other component one
-                 label below it, as admin.platform.<kernel>. The operator
-                 routes them by the same rule (exposureHostIn). Beside them are
+                 label below it, as admin.platform.<kernel>. On a
+                 single-tenancy cluster those other components are directly
+                 under the cluster's domain instead, as cluster-admin.<kernel>,
+                 so that no address of such a cluster is two labels deep. The
+                 operator routes them by the same rule (addresses.Host). Beside them are
                  the kernel's own consoles, which sign in through this client
                  too and are directly under the cluster's domain; id is among
                  them because Keycloak's administration is served there behind
                  the kernel session. */}}
+            {{- $singleTenancy := eq (lower (trim (dig "tenancyMode" "" $ccData))) "single" }}
             {{- $zoneHostNames := list }}
             {{- range $h := $zoneHosts }}
             {{- if and $adoptsKernelRealm (eq $h "desktop") }}
             {{- $zoneHostNames = append $zoneHostNames $zoneDomain }}
+            {{- else if and $adoptsKernelRealm $singleTenancy }}
+            {{- $zoneHostNames = append $zoneHostNames (printf "cluster-%s.%s" $h $kd) }}
             {{- else }}
             {{- $zoneHostNames = append $zoneHostNames (printf "%s.%s" $h $zoneDomain) }}
             {{- end }}
@@ -1453,10 +1467,17 @@ spec:
                  what. Into the access token only; the scope's name in it
                  stays this one. The config is every key Keycloak writes back
                  for these mapper types, so the provider does not update them
-                 forever. */}}
+                 forever.
+
+                 The address is the username, as in every other token of the
+                 realm (the built-in email mapper is pointed at it): the
+                 username is the person's address here and their mailbox,
+                 and only an administrator sets it. The account's e-mail
+                 field is the recovery address, which the person changes
+                 themselves and nothing confirms, so it names nobody. */}}
             {{- range $m := (list
                   (dict "name" "roles" "type" "gentian-app-roles" "config" (dict "claim.name" "gentian_app_roles" "gentian.tenant" $tenant "gentian.app" $p))
-                  (dict "name" "email" "type" "oidc-usermodel-attribute-mapper" "config" (dict "claim.name" "email" "user.attribute" "email" "jsonType.label" "String"))
+                  (dict "name" "email" "type" "oidc-usermodel-attribute-mapper" "config" (dict "claim.name" "email" "user.attribute" "username" "jsonType.label" "String"))
                   (dict "name" "full name" "type" "oidc-full-name-mapper" "config" (dict))) }}
             ---
             apiVersion: client.keycloak.crossplane.io/v1alpha1
@@ -2944,6 +2965,29 @@ spec:
                     permissions:
                       - view: [admin]
                         edit: [admin]
+                  {{- /* A consent given at sign-up (spec.signUp.consents):
+                       version and time, written by the registration flow.
+                       Administrators alone see and change it. */}}
+                  {{- /* A waiting account's page, one text per language as
+                       JSON, written by the operator. */}}
+                  {{- if $waiting }}
+                  - name: gentianWaiting
+                    displayName: Waiting page
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
+                  {{- end }}
+                  {{- range $id := $consentIds }}
+                  {{- if regexMatch "^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$" (toString $id) }}
+                  - name: gentianConsent.{{ $id }}
+                    displayName: {{ printf "Consent %s" $id | quote }}
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
+                  {{- end }}
+                  {{- end }}
               providerConfigRef:
                 name: keycloak
 
@@ -3903,7 +3947,14 @@ spec:
                 requirement: REQUIRED
               providerConfigRef:
                 name: keycloak
-            {{- range $i, $auth := (list "registration-user-creation" "registration-password-action" "gentian-pow-captcha") }}
+            {{- /* The form's steps in order: the account's fields, the
+                 password -- or, with passwordByLink, the step that has the
+                 confirmation link set it -- the tenant's consents when it
+                 names any, then the check. */}}
+            {{- $steps := list "registration-user-creation" (ternary "gentian-password-by-link" "registration-password-action" $passwordByLink) }}
+            {{- if $consents }}{{ $steps = append $steps "gentian-consents" }}{{ end }}
+            {{- $steps = append $steps "gentian-pow-captcha" }}
+            {{- range $i, $auth := $steps }}
             ---
             apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
             kind: Execution
@@ -3912,15 +3963,36 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-exec-{{ $auth }}
               name: {{ $tenant }}-registration-exec-{{ $auth }}
             spec:
-              deletionPolicy: Orphan
+              {{- /* A step that is there only under a setting -- the
+                   consents, and either password step -- is deleted when the
+                   setting changes, or the realm keeps it in the form. */}}
+              deletionPolicy: {{ ternary "Delete" "Orphan" (has $auth (list "gentian-consents" "gentian-password-by-link" "registration-password-action")) }}
               forProvider:
                 realmId: {{ $realm }}
                 parentFlowAlias: gentian-registration-form
                 authenticator: {{ $auth }}
                 requirement: REQUIRED
-                {{- /* The order on the form: the account's fields, the
-                     password, then the check. */}}
                 priority: {{ add 10 (mul $i 10) }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- if $consents }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-config-gentian-consents
+              name: {{ $tenant }}-registration-config-gentian-consents
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-registration-exec-gentian-consents
+                alias: gentian-consents
+                config:
+                  consents: {{ $consents | quote }}
               providerConfigRef:
                 name: keycloak
             {{- end }}
@@ -3938,6 +4010,54 @@ spec:
                 registrationFlow: gentian-registration
               providerConfigRef:
                 name: keycloak
+            {{- if $signInAfterLink }}
+            {{- /* The last of the link's steps: the flow ends signed in, not
+                 on Keycloak's "account updated" page. Given only to accounts
+                 made by gentian-password-by-link, after every other action,
+                 and named in the link a component is handed for an account
+                 it made. */}}
+            ---
+            apiVersion: realm.keycloak.crossplane.io/v1alpha1
+            kind: RequiredAction
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-required-action-gentian-sign-in-after-link
+              name: {{ $tenant }}-required-action-gentian-sign-in-after-link
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-sign-in-after-link
+                name: "Signed in after the sign-up link"
+                enabled: true
+                defaultAction: false
+                priority: 1000
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- if $waiting }}
+            {{- /* The page a queued or pending account stops on at every
+                 sign-in, until the operator lets it in and takes the action
+                 off. */}}
+            ---
+            apiVersion: realm.keycloak.crossplane.io/v1alpha1
+            kind: RequiredAction
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-required-action-gentian-waiting
+              name: {{ $tenant }}-required-action-gentian-waiting
+            spec:
+              deletionPolicy: Delete
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-waiting
+                name: "Waiting to come in"
+                enabled: true
+                defaultAction: false
+                priority: 1001
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
             {{- end }}{{- /* $signUp */}}
 
             {{- /* ── the tenant realm, observed ──────────────────────────────

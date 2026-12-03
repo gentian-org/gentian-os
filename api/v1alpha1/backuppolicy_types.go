@@ -113,15 +113,19 @@ type BackupEncryption struct {
 	// tenant's key and the platform's is how a tenant keeps its own copy
 	// without giving up support's ability to restore.
 	//
-	// The pattern is age's bech32 encoding of an X25519 public key: the "age1"
-	// prefix and 58 characters of the bech32 charset, which excludes the four
-	// letters most often misread off paper (1, b, i, o). Checked here so a key
+	// The pattern is age's bech32 encoding of a public key in either of its
+	// forms: an X25519 key, the "age1" prefix and 58 characters, or a hybrid
+	// key of ML-KEM-768 and X25519, the "age1pq1" prefix and 1,952. The bech32
+	// charset excludes the four letters most often misread off paper (1, b,
+	// i, o). The keys of one list are of one form: age does not encrypt to
+	// both at once. The 1,952 are written as two runs of 976: a pattern's
+	// repeat count ends at 1,000. Checked here so a key
 	// mistyped into a form is refused while the person is still looking at it,
 	// rather than at 03:00 in an export's status.
 	// +optional
 	// +kubebuilder:validation:MaxItems=8
-	// +kubebuilder:validation:items:MaxLength=128
-	// +kubebuilder:validation:items:Pattern=`^age1[02-9ac-hj-np-z]{58}$`
+	// +kubebuilder:validation:items:MaxLength=1959
+	// +kubebuilder:validation:items:Pattern=`^age1(pq1[02-9ac-hj-np-z]{976}[02-9ac-hj-np-z]{976}|[02-9ac-hj-np-z]{58})$`
 	Recipients []string `json:"recipients,omitempty"`
 }
 

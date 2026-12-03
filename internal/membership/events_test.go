@@ -27,6 +27,12 @@ import (
 type told struct {
 	entered    [][4]string
 	registered [][2]string
+	confirmed  [][2]string
+}
+
+func (t *told) PersonConfirmed(_ context.Context, realm, sub string) error {
+	t.confirmed = append(t.confirmed, [2]string{realm, sub})
+	return nil
 }
 
 func (t *told) PersonEntered(_ context.Context, realm, sub, provider, providerUser string) error {
@@ -89,6 +95,8 @@ func TestReceiverTellsArrivalsAndRegistrations(t *testing.T) {
 		// Who the person is at the provider is an id, not text.
 		{`{"id":"00000000-0000-0000-0000-000000000004","time":1,"realm":"shop","type":"user.entered","user":"u-4","provider":"tenant-team","providerUser":"a b"}`, http.StatusBadRequest},
 		{`{"id":"00000000-0000-0000-0000-000000000005","time":1,"realm":"shop","type":"user.registered"}`, http.StatusBadRequest},
+		{`{"id":"00000000-0000-0000-0000-000000000007","time":1,"realm":"shop","type":"user.confirmed","user":"u-3"}`, http.StatusNoContent},
+		{`{"id":"00000000-0000-0000-0000-000000000008","time":1,"realm":"shop","type":"user.confirmed"}`, http.StatusBadRequest},
 	} {
 		if code := post(t, rc, priv, c.body); code != c.want {
 			t.Errorf("%s answered %d, want %d", c.body, code, c.want)
@@ -100,6 +108,9 @@ func TestReceiverTellsArrivalsAndRegistrations(t *testing.T) {
 	}
 	if len(got.registered) != 1 || got.registered[0] != [2]string{"shop", "u-3"} {
 		t.Errorf("registered = %v", got.registered)
+	}
+	if len(got.confirmed) != 1 || got.confirmed[0] != [2]string{"shop", "u-3"} {
+		t.Errorf("confirmed = %v", got.confirmed)
 	}
 }
 

@@ -19,6 +19,9 @@ spec:
       valueFiles:
       - $values/kernel/openbao/values.yaml
       parameters:
+      {{- /* The vault's requests at the cluster's size. Like every change to
+           its pod, they take effect when the pod is next restarted. */}}
+      {{- include "sizeParameters" (list . "openbao" "server.resources.requests") | nindent 6 }}
       - name: server.dataStorage.storageClass
         value: {{ .Values.storageClass | quote }}
       # The server configuration is HCL inside a values string, so the seal's

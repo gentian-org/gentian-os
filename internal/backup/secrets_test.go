@@ -12,6 +12,7 @@ package backup
 
 import (
 	"bytes"
+	"errors"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -94,6 +95,45 @@ func TestAppSecretsAreSealedToTheBundlesOwnKey(t *testing.T) {
 
 // The file's format is the API's: names and values, and no field that could
 // say where a value goes.
+// A hybrid key (ML-KEM-768 with X25519) is a recipient like any other, and a
+// list that holds both forms is refused before anything is encrypted: by the
+// operator's own sealing and by the validation of the Jobs.
+func TestHybridRecipientsSealAndAreNotMixedWithX25519(t *testing.T) {
+	doc := &bundle.AppSecrets{App: "wiki", Secrets: map[string]string{"encryption_key": "0123456789abcdef"}}
+	hybrid, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	classic, _ := age.GenerateX25519Identity()
+	if r := hybrid.Recipient().String(); !strings.HasPrefix(r, HybridRecipientPrefix) || len(r) != 1959 {
+		t.Fatalf("a hybrid recipient is %d characters and starts %.8s", len(r), r)
+	}
+
+	enc := Encryption{Mode: gentianov1alpha1.ExportEncryptionRecipient, Recipients: []string{hybrid.Recipient().String()}}
+	if err := enc.Validate(); err != nil {
+		t.Fatalf("a hybrid recipient is refused: %v", err)
+	}
+	sealed, err := SealAppSecrets(enc, "ignored", doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := OpenAppSecrets(sealed, []age.Identity{hybrid}); err != nil || !reflect.DeepEqual(got, doc) {
+		t.Errorf("the hybrid key does not open what was sealed to it: %v", err)
+	}
+	if _, err := OpenAppSecrets(sealed, []age.Identity{classic}); err == nil {
+		t.Error("opened by an X25519 key it was not encrypted to")
+	}
+
+	mixed := Encryption{Mode: gentianov1alpha1.ExportEncryptionRecipient,
+		Recipients: []string{hybrid.Recipient().String(), classic.Recipient().String()}}
+	if err := mixed.Validate(); !errors.Is(err, ErrMixedRecipients) {
+		t.Errorf("a mixed list passes validation: %v", err)
+	}
+	if _, err := SealAppSecrets(mixed, "ignored", doc); !errors.Is(err, ErrMixedRecipients) {
+		t.Errorf("a mixed list is sealed to: %v", err)
+	}
+}
+
 func TestAnAppsSecretsDocumentHoldsNamesAndValuesAndNoPath(t *testing.T) {
 	raw, err := json.Marshal(&bundle.AppSecrets{App: "wiki", Secrets: map[string]string{"a": "1"},
 		Extensions: map[string]map[string]string{"search": {"b": "2"}}})

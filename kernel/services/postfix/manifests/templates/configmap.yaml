@@ -225,6 +225,14 @@ data:
         # smtpd_tls_security_level stays "may" so a sender without TLS still
         # delivers. This governs credentials, not mail.
         smtpd_tls_auth_only: "yes"
+        # The groups a TLS session's keys are agreed with, in the order Postfix
+        # prefers them, as a server on every listener and as a client towards
+        # other mail servers: X25519MLKEM768, the hybrid of X25519 and
+        # ML-KEM-768, with every peer that offers it, and the classical curves
+        # of Postfix's own default with the others. The list is the edge's
+        # (internal/controller/edge_tls.go) with Postfix's remaining curves
+        # after it, so no peer that connected before is turned away.
+        tls_eecdh_auto_curves: "X25519MLKEM768 X25519 X448 prime256v1 secp384r1 secp521r1"
         # What a published submission port needs that an internal one does not.
         #
         # Failed logins get slower and connections are capped per client, so a
@@ -234,6 +242,21 @@ data:
         # a real mail client never meets them.
         smtpd_client_auth_rate_limit: "10"
         smtpd_client_connection_rate_limit: "30"
+        # How much one login may send (values.yaml, sendingLimit).
+        #
+        # The limits above count per client address, and a login is not an
+        # address: whoever holds a password sends from wherever they like.
+        # So at DATA, where Postfix knows how many recipients it accepted for
+        # the message, it asks the policy container beside it, which counts
+        # recipients per login over an hour and a day and answers 450 once a
+        # limit is reached. A client that did not sign in is not counted: its
+        # mail is for a domain this cluster hosts, or it was refused already.
+        #
+        # On every listener, so no port is a way around it. While the policy
+        # container does not answer, Postfix defers the message (451, its
+        # smtpd_policy_service_default_action): nothing is lost and nothing
+        # goes out uncounted.
+        smtpd_data_restrictions: "check_policy_service inet:127.0.0.1:{{ .Values.sendingLimit.port }}"
         smtpd_error_sleep_time: "5s"
         smtpd_soft_error_limit: "3"
         smtpd_hard_error_limit: "10"
@@ -244,53 +267,28 @@ data:
         # makes the worst-case memory a property of the config rather than of
         # however much mail happens to be queued.
         default_process_limit: "20"
-        # Who may relay, and who is merely allowed to deliver to our own tenants.
-        #
-        # Rendered from .Values.trustedNetworks, which documents why the image's
-        # default is unusable once port 25 is published: the load balancer proxies
-        # inbound connections from the node network, which the default trusts, so
-        # every internet client could relay. This is the ONLY thing separating a
-        # tenant realm sending an invite from a spammer sending a campaign, because
-        # both arrive without credentials.
+        # The networks Postfix exempts from its hygiene checks and its limits
+        # per client address: the cluster's own pods. Rendered from
+        # .Values.trustedNetworks. It grants no relay: see below.
         mynetworks: "{{ .Values.trustedNetworks }}"
-        # Stated explicitly rather than left to the default
-        #   permit_mynetworks permit_sasl_authenticated defer_unauth_destination
-        # for the last term. defer_unauth_destination answers an unauthorised relay
-        # attempt with 450 (try again later), which is correct for a temporary
-        # problem and wrong here: nothing about "you may not relay through me" is
-        # temporary, and a rejected spam run that is merely deferred comes back.
-        # reject_unauth_destination answers 554 and ends it.
+        # Who may relay: a client that has signed in, and nobody else.
         #
-        # permit_sasl_authenticated comes FIRST, because it is the grant meant to
-        # outlive the others: it says the sender proved who it is, which is true
-        # on every cluster. permit_mynetworks behind it is the migration path for
-        # senders that do not authenticate yet, and the line this platform should
-        # eventually be able to delete.
+        # No address is trusted to relay, the pod range included. An address
+        # says where a connection came from, and a load balancer or a proxy in
+        # front of this server decides what that is: on a provider whose load
+        # balancer connects from inside a trusted range, every client on the
+        # internet is trusted with it. A login is the same proof on every
+        # cluster, and with smtpd_tls_auth_only it is given inside TLS.
         #
-        # Whether relaying still accepts an unauthenticated in-cluster client.
+        # Mail TO a hosted domain needs no login: reject_unauth_destination
+        # permits an authorized destination, which is how other mail servers
+        # deliver here.
         #
-        # requireAuthentication: true removes permit_mynetworks, so the only way to
-        # relay to a domain this cluster does not host is to authenticate — and,
-        # with smtpd_tls_auth_only, to do so inside TLS. Trust then no longer
-        # depends on an address plan at all, which is the property that makes this
-        # portable: the open relay this stack started with came from exactly that
-        # dependency. Mail TO hosted domains is unaffected either way, because
-        # reject_unauth_destination permits authorised destinations.
-        #
-        # false keeps permit_mynetworks for senders that do not authenticate yet,
-        # and puts warn_if_reject in front of it. warn_if_reject turns the next
-        # restriction into a log line instead of a rejection, so every relay that
-        # WOULD be refused once this is true is logged as
-        #   reject_warning: RCPT from <client>: 554 5.7.1 ...: Relay access denied
-        # while still being delivered. That log is the migration list: when no
-        # in-cluster client appears in it, this can be switched on. Lines from the
-        # load balancer's address are internet clients being refused a relay, which
-        # happens regardless and can be ignored.
-        {{- if .Values.submission.requireAuthentication }}
+        # reject_, not the default defer_unauth_destination: that answers a
+        # relay attempt with 450 (try again later), and nothing about "you may
+        # not relay through me" is temporary. A spam run that is merely
+        # deferred comes back. This answers 554 and ends it.
         smtpd_relay_restrictions: "permit_sasl_authenticated, reject_unauth_destination"
-        {{- else }}
-        smtpd_relay_restrictions: "permit_sasl_authenticated, warn_if_reject reject_unauth_destination, permit_mynetworks, reject_unauth_destination"
-        {{- end }}
         # Inbound tenant mail: hand every message for a registered tenant domain
         # to Dovecot over LMTP, which files it into /var/mail/<domain>/<user>.
         virtual_transport: "lmtp:[dovecot-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local]:24"
@@ -303,10 +301,11 @@ data:
         # and then reject every recipient in a virtual domain with
         #   554 5.7.1 <user@domain>: Recipient address rejected: Access denied
         # since a virtual_mailbox_domain whose map cannot be read has no valid
-        # addresses. texthash: reads the file at lookup time and needs no
-        # postmap run, which is also what makes tenant churn restart-free: the
-        # operator rewrites the ConfigMap, kubelet swaps the mounted files, and
-        # the next lookup sees the new domain.
+        # addresses. texthash: needs no postmap run, which is also what makes
+        # tenant churn restart-free: the operator rewrites the ConfigMap,
+        # kubelet swaps the mounted files, and gentian-maps-reload has Postfix
+        # reload, after which every new process sees the new domain (see
+        # postfix-{{ .Values.env }}-maps-reload).
         virtual_mailbox_domains: "texthash:/etc/postfix/kernel-maps/virtual_mailbox_domains"
         virtual_mailbox_maps: "texthash:/etc/postfix/kernel-maps/virtual_mailbox_maps"
         # abuse@ and postmaster@, rewritten to an address that has a reader.
@@ -319,7 +318,7 @@ data:
         # Written by the operator into the same ConfigMap as the maps above and
         # mounted by the same volume, so it needs no new mount and follows the
         # same restart-free path — the operator rewrites the key, kubelet swaps
-        # the file, the next lookup sees it.
+        # the file, Postfix reloads.
         #
         # The file is EMPTY until a cluster sets mailAdminContact. An empty
         # texthash map is a valid map with no keys, so every lookup misses and
@@ -337,9 +336,9 @@ data:
         #   554 5.7.1 <user@tenant>: Sender address rejected: Access denied
         # and adding a tenant would have needed a Postfix restart to fix.
         #
-        # texthash: for the same reason as the two maps above — read at lookup
-        # time, so a new tenant can send as soon as the operator rewrites the
-        # ConfigMap, with no restart and no postmap.
+        # texthash: for the same reason as the two maps above — no postmap, and
+        # a new tenant can send once the operator has rewritten the ConfigMap
+        # and Postfix has reloaded, with no restart.
         # Order matters, and getting it wrong breaks a whole direction of mail.
         #
         # check_recipient_access comes FIRST and permits anything addressed to a
@@ -413,8 +412,8 @@ data:
     # with it. Verified rather than assumed: an env entry whose optional source is
     # absent does not suppress the envFrom value.
     #
-    # Read once at start, unlike the texthash maps beside it, so a new tenant signs
-    # only after Postfix restarts.
+    # Read once at start, unlike the maps beside it, which a reload reads again, so
+    # a new tenant signs only after Postfix restarts.
     extraEnv:
       # The derived Pod CIDRs win over the value rendered above.
       #
@@ -478,12 +477,59 @@ data:
           - name: dkim-tenants
             mountPath: /tenant-keys
             readOnly: true
+    # What Postfix asks at DATA (smtpd_data_restrictions above), in the same
+    # Pod so that the question never leaves it. A string for the same reason
+    # as the init containers. It holds no credential and no mail: it hears a
+    # login's name and a number of recipients, and keeps the counts in memory,
+    # so a restart of the Pod starts them at nothing.
+    extraContainers: |
+      - name: sending-limit
+        image: {{ .Values.sendingLimit.image }}
+        args: ["-listen", "127.0.0.1:{{ .Values.sendingLimit.port }}"]
+        env:
+          - name: LIMIT_HOUR
+            value: {{ .Values.sendingLimit.hour | quote }}
+          - name: LIMIT_DAY
+            value: {{ .Values.sendingLimit.day | quote }}
+          # The logins with limits of their own, from the Cluster claim
+          # (mail.sendingLimit.logins), written by the operator beside the
+          # maps. Absent until an operator that writes it runs, and then
+          # every login has the default.
+          - name: LIMITS_FILE
+            value: /etc/mail-policy/sending_limits
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 5m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+        volumeMounts:
+          # The whole directory and no subPath: a changed limit reaches the
+          # file without a restart, and the container reads it again.
+          - name: kernel-maps
+            mountPath: /etc/mail-policy
+            readOnly: true
     extraVolumes:
       # The two listeners the mail edge connects to, added to master.cf when
       # the container starts -- see postfix-{{ .Values.env }}-edge-listeners below.
       - name: edge-listeners
         configMap:
           name: postfix-{{ .Values.env }}-edge-listeners
+      # The reload when the maps change -- see postfix-{{ .Values.env }}-maps-reload below.
+      - name: maps-reload
+        configMap:
+          name: postfix-{{ .Values.env }}-maps-reload
       {{- if .Values.kernelDomain }}
       - name: internal-headers
         configMap:
@@ -523,6 +569,14 @@ data:
       - name: edge-listeners
         mountPath: /docker-init.d/gentian-edge-listeners.sh
         subPath: edge-listeners.sh
+        readOnly: true
+      - name: maps-reload
+        mountPath: /docker-init.d/gentian-maps-reload.sh
+        subPath: maps-reload-program.sh
+        readOnly: true
+      - name: maps-reload
+        mountPath: /usr/local/sbin/gentian-maps-reload
+        subPath: maps-reload.sh
         readOnly: true
       {{- if .Values.kernelDomain }}
       - name: internal-headers
@@ -599,9 +653,9 @@ data:
 # Postfix then reads a PROXY-protocol header (version 1 or 2) before anything
 # else and takes the client's address from it. That is what keeps the address
 # of the sender through the proxy in the mail DMZ: without it every connection
-# would come from the proxy's pod, which is inside the range Postfix trusts
-# (mynetworks), and the whole internet would be let through as the cluster's
-# own. With it, a connection that does NOT begin with the header gets no
+# would come from the proxy's pod, which is inside the range of the cluster's
+# own pods (mynetworks), and the whole internet would be exempt from the
+# limits per client address. With it, a connection that does NOT begin with the header gets no
 # greeting: Postfix answers "421 4.3.0 Server local error" -- at once if
 # something else was sent, after smtpd_upstream_proxy_timeout (5s) if nothing
 # was -- and closes, so the port cannot be used as an ordinary one.
@@ -640,6 +694,75 @@ data:
     edge_listener {{ .Values.edge.ports.smtp }} edge-smtp
     edge_listener {{ .Values.edge.ports.submission }} edge-submission
     echo "mail edge listeners: {{ .Values.edge.ports.smtp }} (smtp), {{ .Values.edge.ports.submission }} (submission), PROXY protocol required"
+---
+# Postfix reloads when the operator's maps change.
+#
+# Every map in /etc/postfix/kernel-maps (texthash: and pcre:) is read when a
+# Postfix process opens it and never again: "texthash: ... does not detect
+# changes after the file is read" (postconf(5), DATABASE_README). kubelet swaps
+# the mounted files within a minute of the operator rewriting the ConfigMap,
+# but an smtpd that is already running keeps the table it started with until
+# it exits -- after max_use (100) sessions or max_idle (100s) without one. A
+# client that keeps connecting keeps the old processes alive: a sender the
+# operator had just given a login was refused with "553 5.7.1 ... not owned by
+# user" for about ten minutes.
+#
+# kubelet swaps the files by pointing the mount's ..data link at a new
+# directory, so a changed link is a changed map. gentian-maps-reload looks at
+# the link every 15 seconds and runs `postfix reload` when it moved: the master
+# has its processes finish the session they are in and exit, and the next ones
+# read the new tables. No mail is lost and no connection cut.
+#
+# It runs as a program of the image's supervisord, so it is restarted if it
+# dies. The image has no directory supervisord reads programs from, so the
+# script in /docker-init.d (run before supervisord starts) adds the program to
+# /etc/supervisord.conf.
+#
+# Proven against this image: make test-mail-edge-lab, (b4).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postfix-{{ .Values.env }}-maps-reload
+  namespace: {{ .Values.servicesNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  maps-reload-program.sh: |
+    #!/usr/bin/env bash
+    # Run by the image's start script, before supervisord starts.
+    set -euo pipefail
+    conf=/etc/supervisord.conf
+    grep -q '^\[program:gentian-maps-reload\]' "${conf}" || cat >> "${conf}" <<'EOF'
+
+    [program:gentian-maps-reload]
+    command         = /bin/bash /usr/local/sbin/gentian-maps-reload
+    autostart       = true
+    autorestart     = true
+    startsecs       = 0
+    stdout_logfile  = /dev/stdout
+    stderr_logfile  = /dev/stderr
+    stdout_logfile_maxbytes = 0
+    stderr_logfile_maxbytes = 0
+    EOF
+    echo "kernel maps: postfix reloads when they change"
+  maps-reload.sh: |
+    #!/usr/bin/env bash
+    # Runs `postfix reload` when kubelet has swapped the operator's maps.
+    set -u
+    maps=/etc/postfix/kernel-maps
+    interval="${GENTIAN_MAPS_RELOAD_INTERVAL:-15}"
+    seen="$(readlink "${maps}/..data" 2>/dev/null || true)"
+    echo "kernel maps: watching ${maps} (${seen:-no ..data link}) every ${interval}s"
+    while sleep "${interval}"; do
+      now="$(readlink "${maps}/..data" 2>/dev/null || true)"
+      [[ "${now}" == "${seen}" ]] && continue
+      # Before the master runs, the reload fails and is tried again; a
+      # master that starts after the swap reads the new maps anyway.
+      if postfix reload >/dev/null 2>&1; then
+        echo "kernel maps changed (${now}): postfix reloaded"
+        seen="${now}"
+      fi
+    done
 {{- if .Values.kernelDomain }}
 ---
 # Header rewrites that keep in-cluster hostnames out of mail leaving the cluster.

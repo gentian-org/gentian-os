@@ -20,10 +20,170 @@ metadata:
     gentianos.io/function: gitops
     gentianos.io/kernel-network-policy: "true"
     gentianos.io/tier: kernel
+  name: kernel-ingress-gentian-git
+  namespace: kernel-gitops
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-gitops
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: argocd-applicationset-controller
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-gitops
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: argocd-repo-server
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-control
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: custodian
+          app.kubernetes.io/name: gentian-os
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-control
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: director
+          app.kubernetes.io/name: gentian-os
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gentian-git
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: gitops
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
   name: kernel-ingress
   namespace: kernel-gitops
 spec:
   podSelector: {}
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: provisioning
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
+  name: kernel-ingress-providers
+  namespace: kernel-provisioning
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      pkg.crossplane.io/provider: provider-kubernetes
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: provisioning
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
+  name: kernel-ingress-provider-helm
+  namespace: kernel-provisioning
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      pkg.crossplane.io/provider: provider-helm
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: provisioning
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
+  name: kernel-ingress-provider-keycloak
+  namespace: kernel-provisioning
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      pkg.crossplane.io/provider: provider-keycloak
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: provisioning
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
+  name: kernel-ingress-provider-vault
+  namespace: kernel-provisioning
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 8080
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      pkg.crossplane.io/provider: provider-vault
   policyTypes:
   - Ingress
 ---
@@ -817,6 +977,34 @@ metadata:
     gentianos.io/function: edge
     gentianos.io/kernel-network-policy: "true"
     gentianos.io/tier: kernel
+  name: kernel-ingress-cert-manager
+  namespace: kernel-edge
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - port: 9402
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: edge
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
   name: kernel-ingress-acme-http01-solver
   namespace: kernel-edge
 spec:
@@ -904,6 +1092,35 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: headlamp
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/function: observability
+    gentianos.io/kernel-network-policy: "true"
+    gentianos.io/tier: kernel
+  name: kernel-ingress-alertmanager
+  namespace: kernel-observability
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kernel-control
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: operator
+          app.kubernetes.io/name: gentian-os
+    ports:
+    - port: 9093
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
   policyTypes:
   - Ingress
 ---

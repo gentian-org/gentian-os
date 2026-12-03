@@ -12,6 +12,8 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -185,6 +187,40 @@ func TestABridgeToAnOutsideToolServerIsListedWithWhatItsEntrySays(t *testing.T) 
 	want := `{"recorder":{"url":"https://tools.example/mcp","app":"recorder","outside":{"tools":[{"name":"list-files","tool":"list_files","version":1,"class":"read","description":"Lists recordings.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer"}}}}],"signIn":{"oauth":{"issuer":"https://tools.example"}}}}}`
 	if raw != want {
 		t.Fatalf("the list:\n%s\nwant:\n%s", raw, want)
+	}
+}
+
+// A bridge inside the tenant is listed with the classes its profile gives
+// its tools: a caller takes a tool's class from the reviewed profile, not
+// from the running tool server.
+func TestABridgeInsideTheTenantIsListedWithItsToolsClasses(t *testing.T) {
+	profile := bridgeListProfile([]gentianov1alpha1.ComponentClass{gentianov1alpha1.ComponentClassBridge}, func(p *gentianov1alpha1.ComponentProfile) {
+		p.Spec.Bridge = &gentianov1alpha1.BridgeSpec{Ways: []gentianov1alpha1.BridgeWay{{
+			Name: "tools", Caller: gentianov1alpha1.BridgeCallerAgents, Callee: gentianov1alpha1.BridgeCalleePlatform,
+			Protocol: gentianov1alpha1.BridgeProtocolMCP, SpeaksAs: gentianov1alpha1.BridgeSpeakerPerson,
+			Endpoint: &gentianov1alpha1.ContractEndpoint{Service: "mail-bridge", Port: 8765, Path: "/mcp"},
+			Tools: []gentianov1alpha1.BridgeTool{
+				{Name: "search-messages", Version: 1, Class: "read"},
+				{Name: "send-message", Version: 2, Class: "irreversible"},
+			},
+		}}}
+	})
+	raw, err := agentBridgeList("tenant-acme", []string{"mail-bridge"}, map[string]*gentianov1alpha1.ComponentProfile{"mail-bridge": profile}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list map[string]struct {
+		Tools []gentianov1alpha1.BridgeTool `json:"tools"`
+	}
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatal(err)
+	}
+	want := []gentianov1alpha1.BridgeTool{
+		{Name: "search-messages", Version: 1, Class: "read"},
+		{Name: "send-message", Version: 2, Class: "irreversible"},
+	}
+	if got := list["mail-bridge"].Tools; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the tools of the list entry: %v, want %v\n%s", got, want, raw)
 	}
 }
 

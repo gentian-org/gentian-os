@@ -275,6 +275,49 @@ gentian tenants mail-mode globex disabled
 has "a tenant that has the mode already commits nothing" "${OUT}" "nothing was committed"
 
 echo ""
+echo "kubectl gentian tenants size"
+echo ""
+
+SIZE_TENANTS='{"cluster":"c1","tenants":[{"name":"globex","apps":[],"protected":false},{"name":"acme","apps":[],"protected":false,"size":"large"}]}'
+SIZE_ROUTE="/v1/clusters/c1/tenants/globex/size"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size
+refused "no tenant named is a usage error"
+is "... and asks the director nothing" "$(cat "${CALLS}")" ""
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size acme
+has "a name alone shows the size git declares" "${OUT}" "size large"
+is "... and only reads" "$(cat "${CALLS}")" "GET /v1/clusters/c1/tenants "
+gentian tenants size globex
+has "a tenant that names none is said to take the cluster's default" "${OUT}" "names no size"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+gentian tenants size globex huge
+refused "a word that is not a size is refused"
+is "... before the director is asked to write" "$(writes)" ""
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply PUT "${SIZE_ROUTE}" 202 '{"status":"updated","commit":"0123456789abcdef"}'
+gentian tenants size globex medium
+is "setting a size is one PUT to the director's route" "$(writes)" "PUT ${SIZE_ROUTE} {
+  \"size\": \"medium\"
+}"
+has "... and names the commit" "${OUT}" "committed (01234567)"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply PUT "${SIZE_ROUTE}" 200 '{"status":"unchanged"}'
+gentian tenants size globex medium
+has "a tenant that has the size already commits nothing" "${OUT}" "nothing was committed"
+
+fresh; reply GET /v1/clusters/c1/tenants 200 "${SIZE_TENANTS}"
+reply DELETE "${SIZE_ROUTE}" 202 '{"status":"updated","commit":"0123456789abcdef"}'
+gentian tenants size globex default
+has "default is one DELETE on the same route" "$(writes)" "DELETE ${SIZE_ROUTE}"
+has "... and says the cluster's default applies again" "${OUT}" "cluster's default size applies again"
+
+echo ""
 echo "kubectl gentian tenants hibernate and wake"
 echo ""
 
@@ -293,16 +336,16 @@ is "... and none of them asks the director anything" "$(cat "${CALLS}")" ""
 fresh; reply POST "${SLEEP_ROUTE}" 202 '{"status":"updated","tenant":"globex","asleep":true,"commit":"0123456789abcdef"}'
 gentian tenants hibernate globex
 is "hibernate is one POST to the director's route, with no body" "$(writes)" "POST ${SLEEP_ROUTE} "
-has "... and names the commit" "${OUT}" "put to sleep, committed (01234567)"
+has "... and names the commit" "${OUT}" "hibernated, committed (01234567)"
 
 fresh; reply POST "${SLEEP_ROUTE}" 200 '{"status":"unchanged","tenant":"globex","asleep":true}'
 gentian tenants hibernate globex
 has "a tenant that sleeps already commits nothing" "${OUT}" "nothing was committed"
 
-fresh; reply POST "${SLEEP_ROUTE}" 422 '{"error":"the platform tenant is not put to sleep"}'
+fresh; reply POST "${SLEEP_ROUTE}" 422 '{"error":"the platform tenant is not hibernated"}'
 gentian tenants hibernate globex
 refused "a refusal is a non-zero exit"
-has "... in the director's own words" "${OUT}" "the platform tenant is not put to sleep"
+has "... in the director's own words" "${OUT}" "the platform tenant is not hibernated"
 
 fresh; reply POST "${WAKE_ROUTE}" 202 '{"status":"updated","tenant":"globex","asleep":false,"awakeUntil":"2026-12-01T10:00:00Z","commit":"0123456789abcdef"}'
 gentian tenants wake globex --for 5d
@@ -314,11 +357,11 @@ has "... and says until when the tenant is awake" "${OUT}" "awake until 2026-12-
 fresh; reply POST "${WAKE_ROUTE}" 202 '{"status":"updated","tenant":"globex","asleep":false,"commit":"0123456789abcdef"}'
 gentian tenants wake globex
 is "wake alone sends no body" "$(writes)" "POST ${WAKE_ROUTE} "
-has "... and says the tenant stays awake" "${OUT}" "stays awake until it is put to sleep"
+has "... and says the tenant stays awake" "${OUT}" "stays awake until it is hibernated"
 
 fresh; reply GET /v1/clusters/c1/tenants 200 '{"cluster":"c1","tenants":[{"name":"globex","apps":[],"protected":false,"asleep":true},{"name":"acme","apps":[],"protected":false,"asleep":false,"awakeUntil":"2026-12-01T10:00:00Z"}]}'
 gentian tenants list
-has "the listing shows a sleeping tenant" "${OUT}" "asleep"
+has "the listing shows a hibernated tenant" "${OUT}" "hibernated"
 has "... and until when one is kept awake" "${OUT}" "awake until 2026-12-01T10:00:00Z"
 
 fresh; reply GET /v1/clusters/c1/tenants 200 "${TENANTS}"
@@ -1028,7 +1071,13 @@ is "set moves the tenant through the cluster's route" "$(tr -d ' \n' < "${CALLS}
 fresh; reply GET '/v1/clusters/c1/resources/report?from=2026-10-01T00%3A00%3A00Z&to=2026-11-01T00%3A00%3A00Z' 200 '{"tenants":[{"tenant":"demo","intervals":[{"plan":"base","productSku":"sku-1","from":"2026-10-01T00:00:00Z","to":"2026-11-01T00:00:00Z","seconds":2678400}]}],"unavailable":[{"tenant":"solo","reason":"no store"}]}'
 gentian resources report --all --from 2026-10-01T00:00:00Z --to 2026-11-01T00:00:00Z
 has "report --all lists every tenant's intervals" "${OUT}" "demo"
+
 has "... and names the tenant it could not report" "${OUT}" "unavailable: no store"
+
+fresh; reply GET '/v1/tenants/demo/resources/report?from=2026-10-01T00%3A00%3A00Z&to=2026-11-01T00%3A00%3A00Z' 200 '{"tenant":"demo","intervals":[{"plan":"base","productSku":"sku-1","from":"2026-10-01T00:00:00Z","to":"2026-10-10T00:00:00Z","seconds":777600},{"plan":"base","productSku":"sku-1","from":"2026-10-10T00:00:00Z","to":"2026-11-01T00:00:00Z","seconds":1900800,"asleep":true}]}'
+gentian resources report --tenant demo --from 2026-10-01T00:00:00Z --to 2026-11-01T00:00:00Z
+has "report says which intervals the tenant was hibernated through" "${OUT}" "HIBERNATED"
+is "... one of the two here" "$(printf '%s\n' "${OUT}" | awk '$5 == "yes"' | wc -l | tr -d ' ')" "1"
 
 NOTICEFILE="${SANDBOX}/notice.json"
 printf '%s' '{"text":{"en":"Order in the Center"},"url":"https://center.example/{tenant}"}' > "${NOTICEFILE}"
@@ -1526,5 +1575,49 @@ is "... and asks the director nothing" "$(cat "${CALLS}")" ""
 
 has "the token reaches curl as a header it reads from a file" "$(cat "${CALLS}.headers")" "Authorization: Bearer stub-access-token"
 lacks "... and is none of curl's arguments" "$(cat "${CALLS}.argv")" "stub-access-token"
+
+echo ""
+echo "kubectl gentian alerts"
+# The alerts that fire are the usher's answer, and who is mailed them the
+# registrar's: a person is named by login and sent by account id.
+fresh; reply GET /v1/clusters/c1/alerts 200 '{"monitoring":true,"alerts":[{"name":"TenantBackupMissed","severity":"critical","tenant":"acme","summary":"The scheduled backup of tenant acme is overdue.","startsAt":"2026-12-02T02:00:00Z","labels":{}}]}'
+gentian alerts
+is "alerts asks the usher for the cluster's" "$(cat "${CALLS}")" "GET /v1/clusters/c1/alerts "
+has "... and lists what fires" "${OUT}" "TenantBackupMissed"
+fresh; reply GET /v1/tenants/acme/alerts 200 '{"monitoring":true,"tenant":"acme","alerts":[]}'
+gentian alerts --tenant acme
+is "alerts --tenant asks for that tenant's" "$(cat "${CALLS}")" "GET /v1/tenants/acme/alerts "
+has "... and says when none fires" "${OUT}" "No alert fires"
+fresh; reply GET /v1/clusters/c1/alerts 200 '{"monitoring":false,"alerts":[]}'
+gentian alerts
+has "a cluster without monitoring is said to be unwatched, not quiet" "${OUT}" "runs no monitoring"
+
+fresh; reply GET /v1/clusters/c1/alert-subscriptions 200 '{"subscriptions":[{"person":"u1","address":"ops@k.example","minSeverity":"warning","by":"ops@k.example","at":"2026-12-02T10:00:00Z"}],"severities":["critical","warning","info"]}'
+gentian alerts subscriptions
+is "subscriptions asks the registrar for the cluster's list" "$(cat "${CALLS}")" "GET /v1/clusters/c1/alert-subscriptions "
+has "... and lists who is mailed, from which severity" "${OUT}" "ops@k.example  warning"
+
+fresh; reply GET '/v1/tenants/platform/people?search=ops%40k.example' 200 '{"tenant":"platform","people":[{"id":"u1","username":"ops@k.example","email":"ops@k.example","enabled":true}]}'
+reply POST /v1/clusters/c1/actions/subscribe-alerts 200 '{"person":"u1","address":"ops@k.example","minSeverity":"critical"}'
+gentian alerts subscribe ops@k.example --severity critical
+is "subscribe sends the account's id and the severity to the cluster's list" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/subscribe-alerts{"person":"u1","minSeverity":"critical"}'
+has "... and says who is mailed from which severity" "${OUT}" "ops@k.example is mailed the cluster's alerts from critical upward"
+
+fresh; reply GET '/v1/tenants/acme/people?search=it%40acme.example' 200 '{"tenant":"acme","people":[{"id":"t7","username":"it@acme.example","email":"it@acme.example","enabled":true}]}'
+reply POST /v1/tenants/acme/actions/subscribe-alerts 200 '{"person":"t7","address":"it@acme.example","minSeverity":"warning"}'
+gentian alerts subscribe it@acme.example --tenant acme
+is "subscribe --tenant names a person of that tenant on its own list, with no severity of its own" "$(writes | tr -d ' \n')" 'POST/v1/tenants/acme/actions/subscribe-alerts{"person":"t7"}'
+
+fresh; reply GET '/v1/tenants/platform/people?search=nobody%40k.example' 200 '{"tenant":"platform","people":[]}'
+gentian alerts subscribe nobody@k.example
+refused "a login nobody of the platform tenant has is refused"
+is "... and nothing is sent" "$(writes)" ""
+
+fresh; reply GET '/v1/tenants/platform/people?search=ops%40k.example' 200 '{"tenant":"platform","people":[{"id":"u1","username":"ops@k.example","email":"ops@k.example","enabled":true}]}'
+reply POST /v1/clusters/c1/actions/unsubscribe-alerts 200 '{"person":"u1","subscribed":false}'
+gentian alerts unsubscribe ops@k.example
+is "unsubscribe sends the account's id" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/unsubscribe-alerts{"person":"u1"}'
+gentian alerts subscribe ops@k.example --severity loud
+refused "a severity that is none of the three is refused"
 
 finish

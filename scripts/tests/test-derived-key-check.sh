@@ -77,6 +77,8 @@ kubectl() {
     case "$*" in
         "get externalsecrets.external-secrets.io -A -o json") cat "${STUB_ES}" ;;
         "get secret gentian-os-master-password"*) [[ "${MASTER_SECRET}" == present ]] ;;
+        "get secretv2.kv.vault.upbound.io -o json") cat "${STUB_SEEDS:-/dev/null}" ;;
+        "get secret gentian-os-kernel-"*) [[ " ${SEED_SECRETS:-} " == *" $3 "* ]] ;;
         *) return 1 ;;
     esac
 }
@@ -114,5 +116,22 @@ jq '.items |= map(select(.metadata.name == "kernel-postgres-role-keycloak" or .m
     "${WORK}/es.json" >"${WORK}/ready.json"
 MASTER_SECRET=present STUB_ES="${WORK}/ready.json"; verdict
 check "every derived path's reader Ready: satisfied" '[[ ${rc} == ${CHECK_SATISFIED} ]]'
+
+# A seed the composition has and the step has not written the Secret for: an
+# ExternalSecret on its path may be Ready with no Secret made, so the seed
+# itself is what says the step has work.
+cat >"${WORK}/seeds.json" <<'JSON'
+{"items": [
+ {"spec": {"forProvider": {"name": "gentian-os/kernel/mail/dovecot", "dataJsonSecretRef": {"name": "gentian-os-kernel-mail-dovecot"}}}},
+ {"spec": {"forProvider": {"name": "gentian-os/kernel/mail/system-submission", "dataJsonSecretRef": {"name": "gentian-os-kernel-mail-system-submission"}}}},
+ {"spec": {"forProvider": {"name": "elsewhere", "dataJsonSecretRef": {"name": "somebody-elses"}}}}
+]}
+JSON
+STUB_SEEDS="${WORK}/seeds.json" SEED_SECRETS="gentian-os-kernel-mail-dovecot"
+check "a seed whose Secret is not there is named, and no other" '[[ "$(kv_seeds_without_input)" == "gentian-os-kernel-mail-system-submission" ]]' "$(kv_seeds_without_input)"
+MASTER_SECRET=present STUB_ES="${WORK}/ready.json"; verdict
+check "a seed without its Secret: missing" '[[ ${rc} == ${CHECK_MISSING} ]]'
+SEED_SECRETS="gentian-os-kernel-mail-dovecot gentian-os-kernel-mail-system-submission"; verdict
+check "every seed has its Secret: satisfied" '[[ ${rc} == ${CHECK_SATISFIED} ]]'
 
 finish

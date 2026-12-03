@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	goerrors "errors"
 	"fmt"
 	"os"
@@ -636,6 +637,8 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	// Handle deletion
 	if !tenant.DeletionTimestamp.IsZero() {
+		// A tenant that is going has no backups to alert on.
+		forgetExportOutcomes(tenant.Name)
 		if r.tenantGoneFromAPI(ctx, req.NamespacedName) {
 			// The cache is still serving a Tenant the API server no longer has:
 			// its finalizer came off, the object was removed, and this reconcile
@@ -1257,7 +1260,36 @@ func (r *TenantReconciler) buildXTenant(ctx context.Context, tenant *gentianov1a
 	// Composition's default, which is off, and a tenant made before the
 	// field existed composes exactly as it did.
 	if tenant.SignUpEnabled() {
-		spec["signUp"] = map[string]interface{}{"enabled": true}
+		signUp := map[string]interface{}{"enabled": true}
+		// The consents go to the registration flow as one JSON value, the
+		// way its execution's config holds them; the realm's user profile
+		// declares an attribute per id.
+		if consents := tenant.Spec.SignUp.Consents; len(consents) > 0 {
+			raw, err := json.Marshal(consents)
+			if err != nil {
+				return nil, fmt.Errorf("the consents of %s: %w", tenant.Name, err)
+			}
+			ids := make([]interface{}, 0, len(consents))
+			for _, c := range consents {
+				ids = append(ids, c.ID)
+			}
+			signUp["consents"] = string(raw)
+			signUp["consentIds"] = ids
+		}
+		if tenant.Spec.SignUp.PasswordByLink {
+			signUp["passwordByLink"] = true
+		}
+		// A component may make accounts here (spec.accountCommissioners):
+		// the realm needs the step its links end signed in with.
+		if len(tenant.Spec.AccountCommissioners) > 0 {
+			signUp["commissionedAccounts"] = true
+		}
+		// A tenant that queues or approves holds waiting accounts on a page
+		// of their own: the realm needs the action and the attribute.
+		if tenant.SignUpAdmission() != gentianov1alpha1.SignUpAdmissionOpen {
+			signUp["waiting"] = true
+		}
+		spec["signUp"] = signUp
 	}
 	// The same: only where there is one, so a tenant without composes as it
 	// did.

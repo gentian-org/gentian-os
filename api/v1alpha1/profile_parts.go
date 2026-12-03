@@ -389,6 +389,67 @@ type ServiceRequirements struct {
 	// in its tenant, and of images of its own. See RunsRequirement.
 	// +optional
 	Runs *RunsRequirement `json:"runs,omitempty"`
+
+	// SignUps declares that the component takes the confirmed sign-ups of
+	// its tenant, when the tenant names it (spec.signUp.notify). See
+	// SignUpsRequirement.
+	// +optional
+	SignUps *SignUpsRequirement `json:"signUps,omitempty"`
+
+	// Accounts declares that the component makes accounts in the realms of
+	// tenants that name it. See AccountsRequirement.
+	// +optional
+	Accounts *AccountsRequirement `json:"accounts,omitempty"`
+}
+
+// AccountsRequirement declares a component's part in making people's
+// accounts.
+//
+// Commission is half of a grant, as for partners: the tenant whose realm
+// gets the account names the component in spec.accountCommissioners. With
+// both, the component's own key (the Secret rights-check-<component>,
+// RIGHTS_CHECK_KEY, beside the registrar's address REGISTRAR_URL) admits it
+// at the registrar's POST /v1/tenants/{tenant}/accounts, for that tenant and
+// nothing else. The body is {"email": "<address>"}. A new address gets an
+// account whose address is confirmed, which holds the tenant's
+// spec.signUp.positions, and the answer (201) carries a single-use link that
+// sets the password and signs the person in, with its expiry. An address
+// that has an account gets nothing; the answer (409) says
+// {"exists": true}.
+type AccountsRequirement struct {
+	// Commission says the component asks the registrar to make accounts in
+	// the tenants that name it.
+	// +optional
+	Commission bool `json:"commission,omitempty"`
+}
+
+// SignUpsRequirement declares where a component takes confirmed sign-ups.
+//
+// The operator posts each to Service:Port/Path once the address is
+// confirmed, as JSON: {"id","tenant","account","email","confirmedAt",
+// "consents":[{"id","version","at"}]}. id is the same on every retry of one
+// sign-up. The request carries X-Gentian-Signature: t=<unix seconds>,
+// sig=<hex HMAC-SHA256 over "<t>.<body>">, keyed with SIGN_UPS_KEY of the
+// Secret sign-ups-<component> in the tenant's namespace, which the operator
+// writes and the component mounts. Any 2xx answer is a delivery; anything
+// else is retried a minute later.
+type SignUpsRequirement struct {
+	// Service is the name of the Service, in the component's namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Service string `json:"service"`
+
+	// Port is the Service's port.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+
+	// Path is where the sign-ups are posted. Empty means /.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^(/[A-Za-z0-9._~-]+)*$`
+	Path string `json:"path,omitempty"`
 }
 
 // RunsRequirement declares that the component starts runs through the
@@ -1278,6 +1339,36 @@ type DatabaseRequirement struct {
 	// +optional
 	// +kubebuilder:validation:Enum=app-schema;public
 	SchemaPreference SchemaPreference `json:"schemaPreference,omitempty"`
+
+	// SchemaRoles are further accounts on the app's database, each the owner
+	// of one schema there and with no right on anything else in it: for a
+	// workload of the app that keeps state of its own and is to reach none of
+	// the app's. The platform makes each account and its schema with the
+	// app's, and exports, restores and purges the schema with the database.
+	// The chart is handed an account through
+	// package.valueMapping.database.schemaRoles. PostgreSQL only.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=8
+	SchemaRoles []DatabaseSchemaRole `json:"schemaRoles,omitempty"`
+}
+
+// DatabaseSchemaRole is one further account on an app's database, and the
+// schema it owns.
+type DatabaseSchemaRole struct {
+	// Name is the schema's name, and what the account's name ends with. Not
+	// the database's own name, nor public, nor one PostgreSQL keeps (pg_...).
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_]{0,23}$`
+	// +kubebuilder:validation:XValidation:rule="self != 'public' && self != 'information_schema' && !self.startsWith('pg_')",message="public, information_schema and names beginning with pg_ are PostgreSQL's own"
+	Name string `json:"name"`
+
+	// ConnectionLimit is the most connections the account may hold at once.
+	// Unset is DefaultDatabaseConnectionLimit.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	ConnectionLimit *int32 `json:"connectionLimit,omitempty"`
 }
 
 // SchemaPreference selects the search_path order for an app's PostgreSQL role.
@@ -1814,6 +1905,29 @@ type DatabaseValueMapping struct {
 	// PasswordKey is the Helm value key for the database password.
 	// +optional
 	PasswordKey string `json:"passwordKey,omitempty"`
+	// SchemaRoles hand the chart the further accounts the profile declares
+	// (requires.services.database.schemaRoles). Host, port and database name
+	// are the database's own, above.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	SchemaRoles []SchemaRoleValueMapping `json:"schemaRoles,omitempty"`
+}
+
+// SchemaRoleValueMapping maps one schema role's values to Helm chart keys.
+type SchemaRoleValueMapping struct {
+	// Name is the schema role's name in requires.services.database.schemaRoles.
+	Name string `json:"name"`
+	// UserKey is the Helm value key for the account's name.
+	// +optional
+	UserKey string `json:"userKey,omitempty"`
+	// PasswordKey is the Helm value key for the account's password.
+	// +optional
+	PasswordKey string `json:"passwordKey,omitempty"`
+	// SchemaKey is the Helm value key for the name of the schema the account
+	// owns.
+	// +optional
+	SchemaKey string `json:"schemaKey,omitempty"`
 }
 
 // S3ValueMapping maps S3 object storage values to Helm chart keys.

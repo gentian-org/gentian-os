@@ -152,6 +152,15 @@ deletion waits for that step as it waits for a store's. Two things are left
 behind: the keys an app wrote into the shared cache, and the tenant's entries
 in the rights store other than its apps' (§7).
 
+**Hibernating and waking** a tenant is not one of the eight acts either,
+because it touches none of the tenant's data: no store is copied, emptied or
+destroyed, only the tenant's pods stop
+([multi-tenancy.md §1.1](multi-tenancy.md#11-a-hibernated-tenant)). What it
+changes for the acts is their timing: a hibernated tenant is not exported
+(the export ends as `Skipped`) and not restored into (the restore is
+refused), and a tenant is not hibernated while an export or a restore of it
+runs.
+
 **Removing a person** is not one of the eight acts, and it is the one moment
 a single mailbox is decided about. Whoever removes the person chooses:
 *archive* moves the mailbox out of the live mail tree into
@@ -159,6 +168,14 @@ a single mailbox is decided about. Whoever removes the person chooses:
 it. An archived mailbox is then the tenant's like its mailboxes: in every
 backup, put back as archived, destroyed with the tenant, and deletable
 before that from the Admin Console. [mail.md §5c](mail.md) has the detail.
+
+**Who is mailed the tenant's alerts** is the tenant's too
+([alerts.md](../guides/alerts.md#who-is-told)): a backup of the tenant's own
+records the list in its manifest, and the platform tenant's records the
+cluster's list beside. A restore puts a list back only where the cluster
+holds none, and nobody on it is mailed before the registrar has asked again
+whether they may be: a person who does not administer the tenant where it is
+restored is left off.
 
 Mailboxes on a domain the tenant shares with the cluster are not the
 tenant's alone: on a single-tenancy cluster the user tenant's addresses are

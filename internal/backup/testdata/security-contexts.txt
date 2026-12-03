@@ -1,8 +1,8 @@
 cache destroy: fba887a81565408f
   .spec.template.spec.containers[0].securityContext {"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}
-hardened, already set: 6b4d1a5c1f7e484f
+hardened, already set: 65a45b7858fbe7e9
   [0].securityContext {"allowPrivilegeEscalation":false,"privileged":false,"seccompProfile":{"type":"RuntimeDefault"}}
-hardened, empty: 1289abc8b585a9e7
+hardened, empty: 709ef13166ab748a
   [0].securityContext {"allowPrivilegeEscalation":false,"seccompProfile":{"type":"RuntimeDefault"}}
 mail: 8b7b5e586ca06dcf
   .securityContext {"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}

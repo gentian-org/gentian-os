@@ -82,6 +82,55 @@ spec:
   # crossplane-contrib/provider-keycloak: Upjet bridge over mrparkers/keycloak TF provider.
   # Manages Keycloak OIDC clients, protocol mappers, and client scopes via GitOps.
   package: xpkg.upbound.io/crossplane-contrib/provider-keycloak:v2.19.0
+  runtimeConfigRef:
+    apiVersion: pkg.crossplane.io/v1beta1
+    kind: DeploymentRuntimeConfig
+    name: keycloak-config
+---
+# What each provider asks the scheduler to set aside is named in its runtime
+# config below. Crossplane gives a provider no request, so the scheduler
+# counted the four of them, about 1.2Gi together, as nothing. Requests only:
+# what a provider holds grows with the objects it manages, and a limit would
+# turn that growth into a provider that restarts in the middle of a tenant.
+#
+# The same figure is each provider's memory target: GOMEMLIMIT reads the
+# container's own memory request. Without a target a Go process lets its heap
+# grow to twice what is live before it collects, and the providers held about
+# three times their live heap. With one it collects sooner as it nears the
+# request. The target is soft: a provider that needs more takes more and
+# spends more time collecting, which shows as CPU, and nothing is killed.
+#
+# The figures in this file are those of size small. The installer applies the
+# file with the row of kernel/sizes.yaml the Cluster claim's size names
+# (step B-05), so a provider is resized there and not here.
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: keycloak-config
+spec:
+  deploymentTemplate:
+    spec:
+      # The provider label, as in helm-config below.
+      selector:
+        matchLabels:
+          pkg.crossplane.io/provider: provider-keycloak
+      template:
+        metadata:
+          labels:
+            pkg.crossplane.io/provider: provider-keycloak
+        spec:
+          containers:
+            - name: package-runtime
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 384Mi
+              env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
@@ -97,6 +146,29 @@ spec:
   serviceAccountTemplate:
     metadata:
       name: provider-kubernetes
+  deploymentTemplate:
+    spec:
+      # The provider label, as in helm-config below.
+      selector:
+        matchLabels:
+          pkg.crossplane.io/provider: provider-kubernetes
+      template:
+        metadata:
+          labels:
+            pkg.crossplane.io/provider: provider-kubernetes
+        spec:
+          containers:
+            - name: package-runtime
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+              env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
@@ -123,6 +195,16 @@ spec:
         spec:
           containers:
             - name: package-runtime
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 128Mi
+              env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
               args:
                 # provider-helm's --timeout defaults to 10m and is a hard
                 # kill: "Controls how long helm commands may run before they
@@ -162,7 +244,16 @@ spec:
           serviceAccountName: crossplane-provider-vault
           containers:
             - name: package-runtime
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 384Mi
               env:
+                # The memory target: see the note above keycloak-config.
+                - name: GOMEMLIMIT
+                  valueFrom:
+                    resourceFieldRef:
+                      resource: requests.memory
                 # provider-vault verifies OpenBao against the vault's CA
                 # openbao-ca: B-01 copies its certificate, and nothing else,
                 # into this namespace as openbao-ca-bundle before B-05 installs

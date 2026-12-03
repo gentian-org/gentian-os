@@ -18,7 +18,7 @@
 #   kubectl gentian tenants list
 #   kubectl gentian tenants show <name>
 #   kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues]
-#                                  [--self-sign-up]
+#                                  [--self-sign-up] [--admins-enter]
 #                                  [--country <ISO 3166-1 alpha-2, e.g. CH>] [--reuse-name]
 #                                  (sign-up is off, and is said out loud when it is on:
 #                                  anybody may make an account; --reuse-name approves
@@ -40,8 +40,20 @@
 #   kubectl gentian tenants domain <name> --remove [--yes]     back to its default address
 #   kubectl gentian tenants mail-mode <name> [<mode>]          what the operator provisions for its mail:
 #                                                             selfhosted, external, transport-only, disabled
-#   kubectl gentian tenants hibernate <name>                   put it to sleep: it runs nothing and keeps its data
-#   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it sleeps again by itself
+#   kubectl gentian tenants size <name> [<size>]               how much its components request: small, medium, large,
+#                                                             or default for the cluster's default
+#   kubectl gentian tenants hibernate <name>                   hibernate it: it runs nothing and keeps its data
+#   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it is hibernated again by itself
+#   kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
+#                                                             accounts waiting to come in: queued for a seat or pending
+#                                                             approval; approve lets one in, refuse removes it
+#   kubectl gentian tenants sign-up <name> [--set <key>=<value> ...]
+#                                                             a sign-up tenant's options; the cluster's administrators
+#                                                             set enabled, positions, notify; the tenant's set admission,
+#                                                             seats, approvers, expiry, password-by-link, home,
+#                                                             texts.<text>.<lang>, consents.<id>.version|text.<lang>
+#   kubectl gentian tenants save-state <name>                  a tenant whose visitors are removed every night: take a
+#                                                             backup its data is put back to after each removal
 #   kubectl gentian tenants sign-in <name> [--from <tenant> --positions <p>,... | --remove <tenant>]
 #                                                             people of another tenant of this cluster signing in here
 #   kubectl gentian tenants partners <name>                    realms of other clusters its realm links accounts with
@@ -61,6 +73,13 @@
 #                                                             every other tenant's administrators
 #   kubectl gentian platform-roles members                     the platform tenant's role holders, as the kernel realm knows them
 #   kubectl gentian platform-roles review [--next <RFC 3339>]  review both lists and record it on the claim
+#
+#   kubectl gentian alerts [--tenant <tenant>]                 the alerts that fire: the cluster's, or one tenant's
+#   kubectl gentian alerts subscriptions [--tenant <tenant>]   who is mailed them
+#   kubectl gentian alerts subscribe <login> [--tenant <tenant>] [--severity critical|warning|info]
+#                                                             mail a person the alerts of that severity and of
+#                                                             every more urgent one (warning unless said)
+#   kubectl gentian alerts unsubscribe <login> [--tenant <tenant>]   no longer
 #
 #   kubectl gentian credentials list [--tenant <tenant>]       what is asked for, and whether it is set
 #   kubectl gentian credentials set <name> --field <key>=@<file> [--field <key>=-]
@@ -603,7 +622,7 @@ cmd_whoami() {
 cmd_tenants_list() {
     _discover
     _call GET "/v1/clusters/${_CLUSTER}/tenants" |
-        jq -r '(["TENANT","NAME","APPS","STATE","ADMINS-ADD-CATALOGUES"] | @tsv), (.tenants[] | [.name, (.displayName // .name), ((.apps // []) | length | tostring), (if .purging then "purging" elif .protected then "protected" elif .asleep then "asleep" elif .awakeUntil then "awake until \(.awakeUntil)" else "-" end), (if .cataloguesDelegated then "yes" else "no" end)] | @tsv)' |
+        jq -r '(["TENANT","NAME","APPS","STATE","ADMINS-ADD-CATALOGUES"] | @tsv), (.tenants[] | [.name, (.displayName // .name), ((.apps // []) | length | tostring), (if .purging then "purging" elif .protected then "protected" elif .asleep then "hibernated" elif .awakeUntil then "awake until \(.awakeUntil)" else "-" end), (if .cataloguesDelegated then "yes" else "no" end)] | @tsv)' |
         column -t -s $'\t'
 }
 
@@ -625,7 +644,7 @@ cmd_tenants_show() {
         "Signs in under:  \(.loginDomain // "-")",
         "Own domain:      \(.customDomain // "none")",
         "Country:         \(.country // "none")",
-        "State:           \(if .purging then "purging" elif .protected then "protected" elif .asleep then "asleep" elif .awakeUntil then "awake until \(.awakeUntil)" else "-" end)",
+        "State:           \(if .purging then "purging" elif .protected then "protected" elif .asleep then "hibernated" elif .awakeUntil then "awake until \(.awakeUntil)" else "-" end)",
         "",
         "Its administrators may add catalogues:            \(if .cataloguesDelegated then "yes" else "no" end)",
         "Anybody may sign up (chosen when it was made):    \(if .signUp then "yes" else "no" end)"'
@@ -636,14 +655,19 @@ cmd_tenants_show() {
 }
 
 cmd_tenants_create() {
-    local name="" display="" mfa="true" catalogues="false" signup="false" country="" reuse="false" answer
-    local usage_text="usage: kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues] [--self-sign-up] [--country <alpha-2>] [--reuse-name]"
+    local name="" display="" mfa="true" catalogues="false" signup="false" country="" reuse="false" enter="false" answer
+    local usage_text="usage: kubectl gentian tenants create <name> [--display-name <text>] [--no-mfa] [--admins-add-catalogues] [--self-sign-up] [--admins-enter] [--country <alpha-2>] [--reuse-name]"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --display-name) display="${2:?}"; shift 2 ;;
             --no-mfa) mfa="false"; shift ;;
             --admins-add-catalogues) catalogues="true"; shift ;;
             --self-sign-up) signup="true"; shift ;;
+            # The platform's administrators may sign in to the tenant as its
+            # administrators (spec.platformAccess.adminsEnter). Creating the
+            # tenant is the one time the cluster's administrator says so;
+            # afterwards it is the tenant's administrators' switch.
+            --admins-enter) enter="true"; shift ;;
             # The country the tenant is in, ISO 3166-1 alpha-2 (CH, DE).
             --country) country="${2:?--country <alpha-2>}"; shift 2 ;;
             # Approves the name of a retired tenant: what recovering it needs.
@@ -667,9 +691,10 @@ cmd_tenants_create() {
         echo "  realm can send. For a tenant whose apps serve the public; not for a workspace." >&2
     fi
     answer="$(_call POST "/v1/clusters/${_CLUSTER}/tenants" \
-        "$(jq -n --arg n "${name}" --arg d "${display}" --argjson m "${mfa}" --argjson c "${catalogues}" --argjson s "${signup}" --arg k "${country}" --argjson r "${reuse}" \
+        "$(jq -n --arg n "${name}" --arg d "${display}" --argjson m "${mfa}" --argjson c "${catalogues}" --argjson s "${signup}" --arg k "${country}" --argjson r "${reuse}" --argjson e "${enter}" \
             '{name:$n, displayName:$d, requireMFA:$m}
              + (if $c then {catalogue:{delegated:true}} else {} end)
+             + (if $e then {platformAccess:{adminsEnter:true}} else {} end)
              + (if $s then {signUp:true} else {} end)
              + (if $k != "" then {country:$k} else {} end)
              + (if $r then {reuseName:true} else {} end)')")" || exit 1
@@ -683,6 +708,10 @@ cmd_tenants_create() {
     fi
     if [[ -n "${country}" ]]; then
         echo "Its country: ${country}."
+    fi
+    if [[ "${enter}" == "true" ]]; then
+        echo "The platform's administrators may sign in to it as its administrators. Its own"
+        echo "  administrators are told who turned that on, and turn it off when they want."
     fi
     echo "When it is ready, hand the administrator account over:"
     echo "  kubectl gentian tenants activate-admin ${name} [--recovery-email <address>]"
@@ -1791,9 +1820,216 @@ cmd_tenants_mail_mode() {
     echo "Tenant ${name}: mail mode ${mode}, committed ($(_committed "${answer}")). The operator provisions accordingly."
 }
 
-# tenants hibernate and wake: a sleeping tenant runs nothing and keeps
+# tenants size: which block of each profile's requests the tenant's
+# components are rendered with (docs/guides/cluster-requirements.md). A name
+# alone shows what git declares; with a size it is one commit, and "default"
+# takes the tenant's own size out so the cluster's default applies again.
+cmd_tenants_size() {
+    local name="${1:-}" size="${2:-}" tenants current answer
+    [[ -n "${name}" && $# -le 2 ]] || die "usage: kubectl gentian tenants size <name> [small|medium|large|default]"
+    need jq
+    _discover
+    tenants="$(_call GET "/v1/clusters/${_CLUSTER}/tenants")" || exit 1
+    printf '%s' "${tenants}" | jq -e --arg n "${name}" '.tenants[]? | select(.name == $n)' >/dev/null ||
+        die "no tenant named ${name} in git (kubectl gentian tenants list)"
+    current="$(printf '%s' "${tenants}" | jq -r --arg n "${name}" '.tenants[] | select(.name == $n) | .size // ""')"
+    if [[ -z "${size}" ]]; then
+        if [[ -n "${current}" ]]; then
+            echo "Tenant ${name}: size ${current}."
+        else
+            echo "Tenant ${name} names no size: the cluster's default applies (tenantDefaults.size in the Cluster claim)."
+        fi
+        return 0
+    fi
+    case "${size}" in
+        small|medium|large)
+            answer="$(_call PUT "/v1/clusters/${_CLUSTER}/tenants/${name}/size" "$(jq -n --arg s "${size}" '{size: $s}')")" || exit 1
+            if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "unchanged" ]]; then
+                echo "Tenant ${name} already has size ${size}; nothing was committed."
+                return 0
+            fi
+            echo "Tenant ${name}: size ${size}, committed ($(_committed "${answer}")). Its components that state requests for"
+            echo "that size restart; the Tenant's QuotaFits condition says so if its quota refuses one."
+            ;;
+        default)
+            answer="$(_call DELETE "/v1/clusters/${_CLUSTER}/tenants/${name}/size")" || exit 1
+            if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "unchanged" ]]; then
+                echo "Tenant ${name} names no size already; nothing was committed."
+                return 0
+            fi
+            echo "Tenant ${name}: the cluster's default size applies again, committed ($(_committed "${answer}"))."
+            ;;
+        *) die "not a size: ${size} (small, medium, large, or default)" ;;
+    esac
+}
+
+# tenants hibernate and wake: a hibernated tenant runs nothing and keeps
 # everything it has; what that takes is the operator's. Each is one commit of
 # the tenant's manifest, the cluster administrator's to make.
+# tenants save-state: the backup a sign-up tenant's data goes back to every
+# night, after its visitors are removed (spec.signUp.expiry). An ordinary
+# backup, marked as the saved state; the newest one counts.
+# tenants sign-ups: the accounts of a sign-up tenant that wait to come in
+# (spec.signUp.admission), and an administrator's decision on one.
+cmd_tenants_sign_ups() {
+    local name="${1:-}" verb="${2:-}" address="${3:-}" answer
+    [[ -n "${name}" ]] || die "usage: kubectl gentian tenants sign-ups <name> [approve|refuse <address>]"
+    _tenant "The tenant" "${name}"
+    need jq
+    _discover
+    case "${verb}" in
+        "")
+            answer="$(_call GET "/v1/tenants/${name}/sign-ups")" || exit 1
+            if [[ "$(printf '%s' "${answer}" | jq '.signUps | length')" == "0" ]]; then
+                echo "No account of ${name} is waiting."
+                return 0
+            fi
+            printf '%s' "${answer}" | jq -r '.signUps[] | [.state, (if .place then "#\(.place)" else "-" end), .address, .signedUpAt, (.seatAt // "-")] | @tsv' |
+                awk 'BEGIN { FS = "\t"; printf "%-8s %-6s %-40s %-21s %s\n", "STATE", "PLACE", "ADDRESS", "SIGNED UP", "SEAT" }
+                     { printf "%-8s %-6s %-40s %-21s %s\n", $1, $2, $3, $4, $5 }'
+            ;;
+        approve|refuse)
+            [[ -n "${address}" && $# -eq 3 ]] || die "usage: kubectl gentian tenants sign-ups <name> ${verb} <address>"
+            answer="$(_call POST "/v1/tenants/${name}/sign-ups/actions/${verb}" "$(jq -nc --arg a "${address}" '{address: $a}')")" || exit 1
+            if [[ "${verb}" == approve ]]; then
+                echo "${address}: approved in ${name}; it holds the sign-up positions now and has been mailed."
+            else
+                echo "${address}: refused in ${name}; the account is removed."
+            fi
+            ;;
+        *) die "usage: kubectl gentian tenants sign-ups <name> [approve|refuse <address>]" ;;
+    esac
+}
+
+# tenants sign-up: a sign-up tenant's options (Tenant spec.signUp), in the
+# two halves the director writes. What grants something -- enabled,
+# positions, notify -- is the cluster's administrators' (PUT
+# /v1/clusters/<c>/tenants/<t>/sign-up); how the tenant receives the people
+# who sign up is the tenant's administrators' (PUT /v1/tenants/<t>/sign-up).
+# Each --set changes one key of the half it belongs to; the rest of that
+# half is sent as it is, and an empty value clears the key.
+#   enabled=true|false  positions=<p>,...  notify=<component>
+#   expiry=on|off  account-commissioners=<tenant>/<profile>,...   (the cluster's administrators)
+#   admission=open|capped|approval  seats=<n>  approvers=<address>,...
+#   expiry=<HH:MM>  password-by-link=true|false  home=<https address>
+#   texts.queued|pending.<lang>=<text>
+#   texts.seatReady|toApprover|approved.subject|body.<lang>=<text>
+#   consents.<id>.version=<v>  consents.<id>.text.<lang>=<text>  consents.<id>=   (removes it)
+cmd_tenants_sign_up() {
+    local usage_text="usage: kubectl gentian tenants sign-up <name> [--set <key>=<value> ...]"
+    local name="${1:-}" sets=() grants=() options=() answer body set key
+    [[ -n "${name}" && "${name}" != -* ]] || die "${usage_text}"
+    shift
+    _tenant "The tenant" "${name}"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --set) [[ $# -ge 2 && "$2" == *=* ]] || die "${usage_text}"; sets+=("$2"); shift 2 ;;
+            --set=*=*) sets+=("${1#--set=}"); shift ;;
+            *) die "${usage_text}" ;;
+        esac
+    done
+    need curl jq
+    _discover
+    _connect
+    if [[ ${#sets[@]} -eq 0 ]]; then
+        _try GET "/v1/clusters/${_CLUSTER}/tenants/${name}/sign-up"
+        if [[ "${_TRY_STATUS}" -ge 300 ]]; then
+            answer="$(_call GET "/v1/tenants/${name}/sign-up")" || exit 1
+        else
+            answer="${_TRY_ANSWER}"
+        fi
+        jq -r '
+            def langs: to_entries | map("\(.key): \(.value)") | join(" | ");
+            "sign-up:          \(if .enabled then "open" else "closed" end)",
+            "positions:        \(if (.positions | length) > 0 then (.positions | join(", ")) else "none" end)",
+            "notify:           \(.notify.component // "-")",
+            "account makers:   \(if ((.accountCommissioners // []) | length) > 0 then (.accountCommissioners | map("\(.tenant)/\(.profile)") | join(", ")) else "none" end)",
+            "admission:        \(.admission)" + (if .admission == "capped" then ", \(.seats) seats" else "" end),
+            "approvers:        \(if ((.approval.notify // []) | length) > 0 then (.approval.notify | join(", ")) else "the administrator'"'"'s address" end)",
+            "nightly removal:  \(if .expiry then (.expiry.at // "" | if . == "" then "03:00" else . end) else "off" end)",
+            "password by link: \(.passwordByLink)",
+            "home:             \(if .home == "" then "-" else .home end)",
+            (.consents[] | "consent \(.id) (\(.version)): \(.text | langs)"),
+            ((.texts // {}) | to_entries[] |
+                if (.value | has("subject") or has("body")) then
+                    (.key as $k | .value | to_entries[] | "text \($k).\(.key): \(.value | langs)")
+                else "text \(.key): \(.value | langs)" end)' <<<"${answer}"
+        return 0
+    fi
+    for set in "${sets[@]}"; do
+        key="${set%%=*}"
+        case "${key}" in
+            enabled|positions|notify|account-commissioners) grants+=("${set}") ;;
+            # On and off are the cluster's administrators'; the time is the tenant's.
+            expiry) case "${set#*=}" in on|off|"") grants+=("${set}") ;; *) options+=("${set}") ;; esac ;;
+            admission|seats|approvers|password-by-link|home|texts.*|consents.*) options+=("${set}") ;;
+            *) die "no sign-up option ${key}: enabled, positions, notify, account-commissioners, admission, seats, approvers, expiry, password-by-link, home, texts.<text>.<lang>, consents.<id>.<field>" ;;
+        esac
+    done
+    # _sign_up_edits <half's JSON> <key=value>... — the half with each key set.
+    _sign_up_edits() {
+        local doc="$1" one
+        shift
+        # One entry per value, so a text may hold line breaks.
+        for one in "$@"; do
+            jq -nc --arg s "${one}" '($s | index("=")) as $i | {key: $s[0:$i], value: $s[$i+1:]}'
+        done | jq -s --argjson doc "${doc}" '
+            def list: split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""));
+            reduce .[] as $e ($doc | .consents = ((.consents // []) | map({key: .id, value: .}) | from_entries);
+                ($e.key | split(".")) as $p | $e.value as $v |
+                if $e.key == "enabled" then .enabled = ($v == "true")
+                elif $e.key == "positions" then .positions = ($v | list)
+                elif $e.key == "notify" then .notify = (if $v == "" then null else {component: $v} end)
+                elif $e.key == "account-commissioners" then .accountCommissioners = ($v | list | map(split("/") | {tenant: .[0], profile: (.[1] // "")}))
+                elif $e.key == "expiry" and has("nightlyRemoval") then .nightlyRemoval = ($v == "on")
+                elif $e.key == "admission" then .admission = $v
+                elif $e.key == "seats" then .seats = (if $v == "" then 0 else ($v | tonumber) end)
+                elif $e.key == "approvers" then .approval = {notify: ($v | list)}
+                elif $e.key == "expiry" then (if .expiry == null then error("the nightly removal is off; the cluster'"'"'s administrators switch it on with expiry=on") else .expiry = {at: $v} end)
+                elif $e.key == "password-by-link" then .passwordByLink = ($v == "true")
+                elif $e.key == "home" then .home = $v
+                elif $p[0] == "consents" and ($p | length) == 2 and $v == "" then .consents |= del(.[$p[1]])
+                elif $p[0] == "consents" and ($p | length) == 2 then error("consents.\($p[1]) takes an empty value only, which removes it")
+                elif $p[0] == "consents" then (.consents[$p[1]].id = $p[1]) | setpath($p; $v)
+                elif $v == "" then delpaths([$p])
+                else setpath($p; $v) end)
+            | .consents = [.consents[]]'
+    }
+    if [[ ${#grants[@]} -gt 0 ]]; then
+        answer="$(_call GET "/v1/clusters/${_CLUSTER}/tenants/${name}/sign-up")" || exit 1
+        body="$(_sign_up_edits "$(jq -c '{enabled, positions, notify, nightlyRemoval, accountCommissioners}' <<<"${answer}")" "${grants[@]}" | jq -c 'del(.consents)')" ||
+            die "the values given do not make the options"
+        answer="$(_call PUT "/v1/clusters/${_CLUSTER}/tenants/${name}/sign-up" "${body}")" || exit 1
+        if [[ "$(jq -r '.status // ""' <<<"${answer}")" == "unchanged" ]]; then
+            echo "Tenant ${name}: who may sign up is as declared already; nothing was committed."
+        else
+            echo "Tenant ${name}: who may sign up and what they hold, committed ($(_committed "${answer}"))."
+        fi
+    fi
+    if [[ ${#options[@]} -gt 0 ]]; then
+        answer="$(_call GET "/v1/tenants/${name}/sign-up")" || exit 1
+        body="$(_sign_up_edits "$(jq -c '{admission, seats, approval, texts, consents, expiry, passwordByLink, home}' <<<"${answer}")" "${options[@]}")" ||
+            die "the values given do not make the options"
+        answer="$(_call PUT "/v1/tenants/${name}/sign-up" "${body}")" || exit 1
+        if [[ "$(jq -r '.status // ""' <<<"${answer}")" == "unchanged" ]]; then
+            echo "Tenant ${name}: its sign-up options are as declared already; nothing was committed."
+        else
+            echo "Tenant ${name}: sign-up options committed ($(_committed "${answer}"))."
+        fi
+    fi
+}
+
+cmd_tenants_save_state() {
+    local name="${1:-}" answer
+    [[ -n "${name}" && $# -eq 1 ]] || die "usage: kubectl gentian tenants save-state <name>"
+    _tenant "The tenant" "${name}"
+    need jq
+    _discover
+    answer="$(_call POST "/v1/tenants/${name}/actions/backup" '{"savedState": true}')" || exit 1
+    echo "Tenant ${name}: saved state $(printf '%s' "${answer}" | jq -r '.name // "?"') is being taken."
+    echo "Once it is Ready, every nightly removal puts the apps' data and the desktop back to it."
+}
+
 cmd_tenants_hibernate() {
     local name="${1:-}" answer
     [[ -n "${name}" && $# -eq 1 ]] || die "usage: kubectl gentian tenants hibernate <name>"
@@ -1802,11 +2038,11 @@ cmd_tenants_hibernate() {
     _discover
     answer="$(_call POST "/v1/clusters/${_CLUSTER}/tenants/${name}/actions/hibernate")" || exit 1
     if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "unchanged" ]]; then
-        echo "Tenant ${name} is asleep already; nothing was committed."
+        echo "Tenant ${name} is hibernated already; nothing was committed."
         return 0
     fi
-    echo "Tenant ${name}: put to sleep, committed ($(_committed "${answer}")). Its apps stop and its addresses"
-    echo "answer that it is asleep; its data stays. Wake it with: kubectl gentian tenants wake ${name} [--for 5d]"
+    echo "Tenant ${name}: hibernated, committed ($(_committed "${answer}")). Its apps stop and its addresses"
+    echo "answer that the workspace is asleep; its data stays. Wake it with: kubectl gentian tenants wake ${name} [--for 5d]"
 }
 
 cmd_tenants_wake() {
@@ -1835,9 +2071,9 @@ cmd_tenants_wake() {
         return 0
     fi
     if [[ -n "${until}" ]]; then
-        echo "Tenant ${name}: awake until ${until}, committed ($(_committed "${answer}")). It sleeps again by itself then."
+        echo "Tenant ${name}: awake until ${until}, committed ($(_committed "${answer}")). It is hibernated again by itself then."
     else
-        echo "Tenant ${name}: woken, committed ($(_committed "${answer}")). It stays awake until it is put to sleep."
+        echo "Tenant ${name}: woken, committed ($(_committed "${answer}")). It stays awake until it is hibernated."
     fi
 }
 
@@ -1947,6 +2183,10 @@ cmd_tenants_platform_access() {
         answer="$(_call GET "/v1/tenants/${name}/platform-access")" || exit 1
         if [[ "$(jq -r '.adminsEnter' <<<"${answer}")" == "true" ]]; then
             echo "The platform's administrators may sign in to ${name} as its administrators."
+            jq -r 'if (.setBy // "") != "" then
+                     "  Turned on by \(.setBy)" + (if (.setAt // "") != "" then " on \(.setAt)" else "" end)
+                     + (if .setAtCreation then ", when creating the tenant." else "." end)
+                   else empty end' <<<"${answer}"
             [[ -n "${_KERNEL_DOMAIN}" ]] && echo "  https://desktop.${name}.${_KERNEL_DOMAIN}/?kc_idp_hint=kernel"
         else
             echo "The platform's administrators may not sign in to ${name}."
@@ -1989,6 +2229,95 @@ cmd_tenants_platform_access() {
 # add looks the login up in the candidates through the registrar and commits
 # the account's subject; remove takes the claim's entry by the login, or by
 # the subject.
+# alerts: the alerts that fire, read at the usher, and who is mailed them,
+# kept by the registrar. Without --tenant it is the cluster's: every alert,
+# its tenants' among them, and the cluster's list, for a person of the
+# platform tenant who may audit the cluster. With --tenant it is that
+# tenant's alerts and its own list, for a person who administers it.
+cmd_alerts() {
+    local sub="" tenant="" severity="" login=""
+    local usage="usage: kubectl gentian alerts [subscriptions | subscribe <login> [--severity critical|warning|info] | unsubscribe <login>] [--tenant <tenant>]"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --tenant) [[ $# -ge 2 ]] || die "${usage}"; tenant="$2"; shift 2 ;;
+            --severity) [[ $# -ge 2 ]] || die "${usage}"; severity="$2"; shift 2 ;;
+            -*) die "unknown option $1" ;;
+            *)
+                if [[ -z "${sub}" ]]; then sub="$1"
+                elif [[ -z "${login}" ]]; then login="$1"
+                else die "${usage}"; fi
+                shift ;;
+        esac
+    done
+    need jq
+    [[ -z "${tenant}" ]] || _tenant "The tenant" "${tenant}"
+    _discover
+    # Where the list and the alerts of this scope are, and whose people may
+    # be on the list: the tenant's own, or the platform tenant's.
+    local scope="/v1/clusters/${_CLUSTER}" realm_of="platform" whose="the cluster's"
+    if [[ -n "${tenant}" ]]; then
+        scope="/v1/tenants/${tenant}"; realm_of="${tenant}"; whose="${tenant}'s"
+    fi
+    local answer
+    case "${sub}" in
+        "")
+            [[ -z "${login}" && -z "${severity}" ]] || die "${usage}"
+            answer="$(_call_usher GET "${scope}/alerts")" || exit 1
+            if [[ "$(jq -r '.monitoring' <<<"${answer}")" != "true" ]]; then
+                echo "This cluster runs no monitoring: nothing watches it, which is not the same as nothing firing."
+                return 0
+            fi
+            if [[ "$(jq '.alerts | length' <<<"${answer}")" == "0" ]]; then
+                echo "No alert fires."
+                return 0
+            fi
+            jq -r '(["SEVERITY","ALERT","TENANT","SINCE","SUMMARY"] | @tsv),
+                (.alerts[] | [.severity, .name, (.tenant // "-" | if . == "" then "-" else . end), .startsAt, (.summary // "")] | @tsv)' <<<"${answer}" |
+                column -t -s $'\t'
+            ;;
+        subscriptions)
+            [[ -z "${login}" && -z "${severity}" ]] || die "${usage}"
+            answer="$(_call_registrar GET "${scope}/alert-subscriptions")" || exit 1
+            if [[ "$(jq '.subscriptions | length' <<<"${answer}")" == "0" ]]; then
+                echo "Nobody is mailed ${whose} alerts."
+                echo "  kubectl gentian alerts subscribe <login>${tenant:+ --tenant ${tenant}}"
+                return 0
+            fi
+            jq -r '(["ADDRESS","FROM SEVERITY","NAME","BY","SINCE"] | @tsv),
+                (.subscriptions[] | [.address, .minSeverity, (.name // "-" | if . == "" then "-" else . end), (.by // "-"), (.at // "-")] | @tsv)' <<<"${answer}" |
+                column -t -s $'\t'
+            ;;
+        subscribe|unsubscribe)
+            [[ -n "${login}" ]] || die "${usage}"
+            [[ "${sub}" == "subscribe" || -z "${severity}" ]] || die "${usage}"
+            case "${severity}" in
+                ""|critical|warning|info) ;;
+                *) die "--severity is critical, warning or info" ;;
+            esac
+            # The registrar takes an account, not an address: the one of
+            # this scope's people who signs in as, or receives at, the login.
+            local people person
+            people="$(_call_registrar GET "/v1/tenants/${realm_of}/people?search=$(jq -rn --arg s "${login}" '$s | @uri')")" || exit 1
+            person="$(jq -c --arg l "${login}" '[(.people // [])[] |
+                select((.username | ascii_downcase) == ($l | ascii_downcase) or ((.email // "") | ascii_downcase) == ($l | ascii_downcase) or .id == $l)] | first // empty' <<<"${people}")"
+            [[ -n "${person}" ]] || die "nobody of ${realm_of} signs in as, or receives at, ${login}"
+            local id address body
+            id="$(jq -r '.id' <<<"${person}")"
+            address="$(jq -r '.email // .username' <<<"${person}")"
+            if [[ "${sub}" == "subscribe" ]]; then
+                body="$(jq -n --arg p "${id}" --arg s "${severity}" '{person: $p} + (if $s != "" then {minSeverity: $s} else {} end)')"
+                answer="$(_call_registrar POST "${scope}/actions/subscribe-alerts" "${body}")" || exit 1
+                echo "$(jq -r '.address' <<<"${answer}") is mailed ${whose} alerts from $(jq -r '.minSeverity' <<<"${answer}") upward."
+            else
+                body="$(jq -n --arg p "${id}" '{person: $p}')"
+                _call_registrar POST "${scope}/actions/unsubscribe-alerts" "${body}" >/dev/null || exit 1
+                echo "${address} is no longer mailed ${whose} alerts."
+            fi
+            ;;
+        *) die "${usage}" ;;
+    esac
+}
+
 cmd_platform_roles() {
     local sub="${1:-}"
     shift || true
@@ -3330,16 +3659,16 @@ cmd_resources() {
             if [[ "${all}" == "true" ]]; then
                 _discover
                 _call_usher GET "/v1/clusters/${_CLUSTER}/resources/report?${window}" |
-                    jq -r '(["TENANT","PLAN","DAYS","FROM","TO","SKU"] | @tsv),
-                           (.tenants[] | .tenant as $t | (.intervals // [])[] | [$t, .plan, ((.seconds / 86400) * 100 | round / 100 | tostring), .from[0:19], .to[0:19], (.productSku // "")] | @tsv),
+                    jq -r '(["TENANT","PLAN","DAYS","FROM","TO","HIBERNATED","SKU"] | @tsv),
+                           (.tenants[] | .tenant as $t | (.intervals // [])[] | [$t, .plan, ((.seconds / 86400) * 100 | round / 100 | tostring), .from[0:19], .to[0:19], (if .asleep then "yes" else "-" end), (.productSku // "")] | @tsv),
                            (.unavailable[] | [.tenant, "unavailable: " + .reason] | @tsv)' |
                     column -t -s $'\t'
                 return 0
             fi
             _call_usher GET "/v1/tenants/${t}/resources/report?${window}" |
                 jq -r 'if .incomplete then "Nothing is known about the plan in force when this window opened; the first interval starts later.\n" else "" end,
-                       (["PLAN","DAYS","FROM","TO","SKU"] | @tsv),
-                       ((.intervals // [])[] | [.plan, ((.seconds / 86400) * 100 | round / 100 | tostring), .from[0:19], .to[0:19], (.productSku // "")] | @tsv)' |
+                       (["PLAN","DAYS","FROM","TO","HIBERNATED","SKU"] | @tsv),
+                       ((.intervals // [])[] | [.plan, ((.seconds / 86400) * 100 | round / 100 | tostring), .from[0:19], .to[0:19], (if .asleep then "yes" else "-" end), (.productSku // "")] | @tsv)' |
                 column -t -s $'\t'
             ;;
         catalog)
@@ -3547,12 +3876,16 @@ main() {
                 delegate-trusted-domains) cmd_tenants_delegate_trusted_domains "$@" ;;
                 domain) cmd_tenants_domain "$@" ;;
                 mail-mode) cmd_tenants_mail_mode "$@" ;;
+                size) cmd_tenants_size "$@" ;;
                 hibernate) cmd_tenants_hibernate "$@" ;;
+                save-state) cmd_tenants_save_state "$@" ;;
+                sign-up) cmd_tenants_sign_up "$@" ;;
+                sign-ups) cmd_tenants_sign_ups "$@" ;;
                 wake) cmd_tenants_wake "$@" ;;
                 partners) cmd_tenants_partners "$@" ;;
                 sign-in) cmd_tenants_sign_in "$@" ;;
                 platform-access) cmd_tenants_platform_access "$@" ;;
-                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|hibernate|wake|partners|groups|sign-in|platform-access" ;;
+                *) die "usage: kubectl gentian tenants list|show|create|set|activate-admin|retire|import|delegate-catalogues|delegate-trusted-domains|domain|mail-mode|size|hibernate|wake|save-state|sign-up|sign-ups|partners|groups|sign-in|platform-access" ;;
             esac
             ;;
         app|apps) cmd_apps "$@" ;;
@@ -3563,6 +3896,7 @@ main() {
         release) cmd_release "$@" ;;
         domain|domains) cmd_domains "$@" ;;
         platform-role|platform-roles) cmd_platform_roles "$@" ;;
+        alert|alerts) cmd_alerts "$@" ;;
         exposure|exposures) cmd_exposures "$@" ;;
         trusted-domains) cmd_trusted_domains "$@" ;;
         approval|approvals) cmd_approvals "$@" ;;

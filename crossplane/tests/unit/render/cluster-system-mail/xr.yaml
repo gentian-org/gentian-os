@@ -40,5 +40,13 @@ spec:
     letsencryptEmail: admin@platform.example.test
   mail:
     serviceMode: internal
+    sendingLimit:
+      logins:
+        - login: news@acme.example.test
+          hour: 5000
+          day: 50000
+        - login: smtp-acme
+          hour: 0
+          day: 10000
   compositeDeletePolicy: Background
   resourceRefs: []

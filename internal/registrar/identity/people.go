@@ -12,10 +12,8 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -744,24 +742,40 @@ func (c *Client) ActivateAccount(ctx context.Context, r Realm, id, email string,
 	if redirectURI != "" {
 		body["redirectUri"] = redirectURI
 	}
-	rel := "/realms/" + url.PathEscape(r.name) + "/gentian-activation/users/" + url.PathEscape(id) + "/link"
-	resp, err := c.doAt(ctx, r, http.MethodPost, rel, "/gentian-activation/users/{id}/link", nil, body)
+	link, expires, err := c.activationLink(ctx, r, id, body)
 	if err != nil {
 		return Activation{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := statusError(resp.StatusCode, http.MethodPost, "/gentian-activation/users/{id}/link", raw); err != nil {
+	return Activation{Link: link, ExpiresAt: expires, Actions: actions, Email: mailTo, MailError: mailError}, nil
+}
+
+// ErrHasPassword refuses to show a link for an account whose holder has
+// already set a password.
+var ErrHasPassword = errors.New("the account already has a password")
+
+// ShowInvitationLink is the invitation for a realm that cannot mail it: the
+// same single-use, expiring link, returned to the administrator who invited
+// the person, to hand over themselves.
+//
+// Only for somebody who has not set a password yet. Once they have, a link
+// shown to an administrator would let the administrator choose the password
+// of an account that is in use, which a mailed link never does.
+func (c *Client) ShowInvitationLink(ctx context.Context, r Realm, id string, requireMFA bool, clientID, redirectURI string) (Activation, error) {
+	if !plainID(id) {
+		return Activation{}, fmt.Errorf("%w: user %q", ErrNotFound, id)
+	}
+	var creds []struct {
+		Type string `json:"type"`
+	}
+	if err := c.call(ctx, r, http.MethodGet, "/users/"+url.PathEscape(id)+"/credentials", nil, nil, &creds); err != nil {
 		return Activation{}, err
 	}
-	var out struct {
-		Link      string `json:"link"`
-		ExpiresAt int64  `json:"expiresAt"`
+	for _, cr := range creds {
+		if cr.Type == "password" {
+			return Activation{}, ErrHasPassword
+		}
 	}
-	if err := json.Unmarshal(raw, &out); err != nil || out.Link == "" {
-		return Activation{}, fmt.Errorf("the realm answered no activation link")
-	}
-	return Activation{Link: out.Link, ExpiresAt: out.ExpiresAt, Actions: actions, Email: mailTo, MailError: mailError}, nil
+	return c.ActivateAccount(WithShownOnly(ctx), r, id, "", requireMFA, clientID, redirectURI)
 }
 
 func containsString(list []string, s string) bool {

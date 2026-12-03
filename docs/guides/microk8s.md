@@ -151,13 +151,14 @@ Install [Homebrew](https://brew.sh) if the Mac does not have it yet. Then:
 
 ```bash
 brew install --cask multipass
-brew install ubuntu/microk8s/microk8s
-microk8s install --channel=1.35/stable --cpu=8 --mem=24 --disk=150
-microk8s status --wait-ready
-microk8s enable dns rbac hostpath-storage
+multipass launch 24.04 --name microk8s-vm --cpus 8 --memory 24G --disk 150G
+multipass exec microk8s-vm -- sudo snap install microk8s --classic --channel=1.35/stable
+multipass exec microk8s-vm -- sudo usermod -a -G microk8s ubuntu
+multipass exec microk8s-vm -- sudo microk8s status --wait-ready
+multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
 ```
 
-`microk8s install` creates the virtual machine with 8 CPU cores, 24 GB of
+`multipass launch` creates the virtual machine with 8 CPU cores, 24 GB of
 memory and 150 GB of disk, which leaves the rest of the Mac for macOS.
 
 So the Mac stays on, open **System Settings → Energy** and turn on **Prevent
@@ -185,7 +186,7 @@ Run the commands of [§2.2](#22-let-the-node-run-enough-pods) and
 ```bash
 brew install kubectl
 mkdir -p ~/.kube && chmod 0700 ~/.kube
-microk8s config > ~/.kube/config
+multipass exec microk8s-vm -- sudo microk8s config > ~/.kube/config
 chmod 600 ~/.kube/config
 kubectl get nodes
 ```
@@ -205,9 +206,12 @@ On Ubuntu:
 
 ```bash
 sudo apt update
-sudo apt install -y git gpg jq curl openssl python3 make age qrencode
+sudo apt install -y git gpg jq curl openssl python3 make qrencode
 sudo snap install helm --classic
 ARCH="$(dpkg --print-architecture)"    # amd64 or arm64
+# age 1.3 or newer; the distribution's package is older.
+curl -fsSL "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-${ARCH}.tar.gz" \
+    | sudo tar -xz -C /usr/local/bin --strip-components=1 age/age age/age-keygen
 sudo curl -fsSL -o /usr/local/bin/yq \
     "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH}"
 sudo chmod +x /usr/local/bin/yq

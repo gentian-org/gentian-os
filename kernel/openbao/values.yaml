@@ -85,6 +85,16 @@ server:
       secretName: openbao-transit-token
       secretKey: token
 
+  # What the vault asks the scheduler to set aside. The chart gives it no
+  # request, so the scheduler counted a process that holds about 800Mi and
+  # works at a fifth of a core at rest as nothing. Requests only: a kill
+  # would seal it. Like every change to this pod, it takes effect when the
+  # pod is next restarted.
+  resources:
+    requests:
+      cpu: 200m
+      memory: 896Mi
+
   volumes:
     - name: tls
       secret:

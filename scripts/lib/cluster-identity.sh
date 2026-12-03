@@ -227,7 +227,10 @@ gentian_check_deployments_checkout() {
     local have_repo="" have_branch="" bad=0
     # No checkout yet, or one with no origin: nothing to disagree with.
     if [[ -d "${path}/.git" ]]; then
-        have_repo="$(git -C "${path}" remote get-url origin 2>/dev/null || true)"
+        # The address the checkout records, not the one git would use: a
+        # run's url.<x>.insteadOf (the forward to a repository kept in the
+        # cluster, scripts/lib/in-cluster-git.sh) must not make it another.
+        have_repo="$(git -C "${path}" config --get remote.origin.url 2>/dev/null || true)"
         have_branch="$(git -C "${path}" branch --show-current 2>/dev/null || true)"
     fi
 

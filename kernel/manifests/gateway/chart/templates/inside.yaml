@@ -43,6 +43,7 @@ spec:
               upstream: "%UPSTREAM_CLUSTER%"
               client: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
               user_agent: "%REQ(USER-AGENT)%"
+              tls_version: "%DOWNSTREAM_TLS_VERSION%"
           sinks:
             - type: File
               file:
@@ -54,6 +55,8 @@ spec:
         replicas: {{ .Values.envoy.replicas }}
         container:
           image: {{ .Values.envoy.image | quote }}
+          resources:
+            {{- toYaml .Values.envoy.resources.inside | nindent 12 }}
         pod:
           topologySpreadConstraints:
             - maxSkew: 1

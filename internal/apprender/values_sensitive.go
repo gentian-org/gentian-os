@@ -18,6 +18,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/kernel/secrets"
 )
 
@@ -110,6 +111,12 @@ func (r *valuesRender) sensitiveValues() *valuesSensitive {
 		}
 		read(m.UserKey, "db-user", path, "user")
 		read(m.PasswordKey, "db-password", path, "password")
+		for _, sr := range r.schemaRoles() {
+			path := r.appPath(secrets.SchemaRoleCategory(sr.Name))
+			read(sr.UserKey, schemaRoleKey(sr.Name, "user"), path, "user")
+			read(sr.PasswordKey, schemaRoleKey(sr.Name, "password"), path, "password")
+			read(sr.SchemaKey, schemaRoleKey(sr.Name, "schema"), path, "schema")
+		}
 	}
 	if m := vm.S3; m != nil {
 		path := r.appPath("s3")
@@ -181,6 +188,11 @@ func (r *valuesRender) sensitiveValues() *valuesSensitive {
 		set(m.UserKey, "db-user")
 		set(m.ReadUserKey, "db-user")
 		set(m.PasswordKey, "db-password")
+		for _, sr := range r.schemaRoles() {
+			set(sr.UserKey, schemaRoleKey(sr.Name, "user"))
+			set(sr.PasswordKey, schemaRoleKey(sr.Name, "password"))
+			set(sr.SchemaKey, schemaRoleKey(sr.Name, "schema"))
+		}
 	}
 	if m := vm.S3; m != nil {
 		set(m.EndpointKey, "s3-endpoint")
@@ -284,4 +296,30 @@ func (r *valuesRender) sensitiveSecret(v *valuesSensitive) *unstructured.Unstruc
 	// namespace.
 	es := secrets.ExternalSecret(r.secretName(), r.ns, secrets.TenantStore(r.tenant), target, v.data)
 	return es
+}
+
+// schemaRoleKey is the key of the app's Secret that holds one value of the
+// schema role name.
+func schemaRoleKey(name, value string) string {
+	return "db-role-" + name + "-" + value
+}
+
+// schemaRoles are the mapped schema roles the profile also declares: the
+// record of one it does not declare is never written, and an entry naming a
+// path that is never written fails on every refresh.
+func (r *valuesRender) schemaRoles() []gentianov1alpha1.SchemaRoleValueMapping {
+	if r.vm == nil || r.vm.Database == nil || r.services().Database == nil {
+		return nil
+	}
+	declared := map[string]bool{}
+	for _, sr := range r.services().Database.SchemaRoles {
+		declared[sr.Name] = true
+	}
+	var mapped []gentianov1alpha1.SchemaRoleValueMapping
+	for _, sr := range r.vm.Database.SchemaRoles {
+		if declared[sr.Name] {
+			mapped = append(mapped, sr)
+		}
+	}
+	return mapped
 }

@@ -16,6 +16,7 @@ beyond what a realm is entitled to say about its own people.
 |---|---|
 | user: `LOGIN`, `IDENTITY_PROVIDER_FIRST_LOGIN` through an identity provider | `user.entered`: the provider, and the person's id there (`providerUser`) when the realm holds the link |
 | user: `REGISTER` on the registration page (not through a provider) | `user.registered` |
+| user: `VERIFY_EMAIL`, the realm's mail answered | `user.confirmed` |
 | model: user removed | `user.deleted` |
 
 Statements are sent after the transaction commits, from one background
@@ -29,6 +30,7 @@ X-Gentian-Signature: keyid=<key-id>,t=<unix seconds>,sig=<base64 Ed25519 over "<
 
 {"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.entered","user":"<user id>","provider":"tenant-team","providerUser":"<id at the provider>"}
 {"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.registered","user":"<user id>"}
+{"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.confirmed","user":"<user id>"}
 {"id":"<uuid>","time":<ms>,"realm":"shop","type":"user.deleted","user":"<user id>"}
 ```
 
@@ -95,6 +97,38 @@ lives on the authentication session and is spent on the first answer, so it
 serves the registration it was made for and no other. The browser's half is
 the login theme's `js/pow-captcha.js`; `PowChallengeTest` holds the two
 halves to the same arithmetic.
+
+
+## The registration form's consents
+
+`gentian-consents` (`io.gentianos.keycloak.consents`) is a form action on the
+same registration flow, there only when the tenant names consents
+(`spec.signUp.consents`). Its execution's config holds them as JSON
+(`consents`: `[{"id","version","text":{"en":...}}]`), written by the tenant
+Composition. The page shows one checkbox per consent with the text of its
+language (the theme's `register.ftl`); the form is refused unless every one is
+ticked; the account gets `gentianConsent.<id>` = `<version>@<time>`. An entry
+whose id or version is not what the platform writes is left out
+(`ConsentsTest`).
+
+## Sign-up with the address alone
+
+`gentian-password-by-link` (`io.gentianos.keycloak.passwordbylink`) takes the
+place of Keycloak's password step on the registration flow of a tenant with
+`spec.signUp.passwordByLink`: the account is made without a password and given
+*update password* and the required action `gentian-sign-in-after-link`.
+The realm's verification mail then confirms the address, sets the password
+and, through that last action, ends as a sign-in to the application instead
+of Keycloak's "account updated" page, which is where a link opened in another
+browser stops. The action removes the action token's
+`END_AFTER_REQUIRED_ACTIONS` note and itself, and asks nothing.
+
+The same action ends the link the registrar hands a component for an account
+it made (`spec.accountCommissioners`): the activation endpoint
+(`gentian-activation`) accepts it beside *update password*. It is a one-time
+action, so Keycloak takes a link that names it as used once its flow has
+finished: such a link works once, where an "execute actions" link otherwise
+works until it expires.
 
 ## A client bound to a request parameter
 

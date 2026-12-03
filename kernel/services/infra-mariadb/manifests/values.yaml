@@ -24,3 +24,11 @@ networkPolicy:
   ports:
     # The port apps are handed (provisioner.MariaDBPort).
     mariadb: 3306
+
+# What the server asks the scheduler to set aside. The figures are those of
+# size small; a cluster's own come as parameters from the row of
+# kernel/sizes.yaml its size names.
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi

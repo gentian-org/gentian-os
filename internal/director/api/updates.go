@@ -562,6 +562,85 @@ func (s *Server) moveOutdated(w http.ResponseWriter, r *http.Request, c call) {
 	s.json(w, http.StatusAccepted, map[string]any{"moved": moved, "skipped": skipped})
 }
 
+// updateApp is one app's update, asked for in its tenant.
+//
+// A move to the build the app is pinned to that was rolled back or did not
+// start is asked for once more. That is whoever may install here's to ask,
+// whatever mode the app moves under: the build was chosen by whoever the
+// mode allows, and asking again chooses nothing.
+//
+// An app behind the newest build its catalog offers is moved to it, where
+// its mode makes that this caller's (moveAllowed): the same move an install
+// of that build asks for.
+//
+// Anything else changes nothing and says so.
+func (s *Server) updateApp(w http.ResponseWriter, r *http.Request, c call) {
+	ctx := r.Context()
+	tenant, profile := r.PathValue("t"), r.PathValue("p")
+	report, err := s.updateReport(ctx, tenant)
+	if err != nil {
+		s.repoError(w, r, err)
+		return
+	}
+	var entry *updateEntry
+	for i := range report.Entries {
+		if e := &report.Entries[i]; e.Tenant == tenant && e.Profile == profile && e.AddonOf == "" {
+			entry = e
+			break
+		}
+	}
+	if entry == nil {
+		s.fail(w, r, http.StatusNotFound, "the tenant does not have "+profile+" installed")
+		return
+	}
+	e := *entry
+	switch {
+	case e.Asleep:
+		s.fail(w, r, http.StatusConflict, fmt.Sprintf(
+			"tenant %s is asleep: %s stays on the build it has until the tenant wakes. Nothing was changed", tenant, profile))
+	case retryable(e):
+		res, err := s.cfg.Repo.RetryMove(ctx, tenant, profile, e.Pinned, c.meta)
+		if err != nil {
+			s.repoError(w, r, err)
+			return
+		}
+		answer := map[string]any{"status": res.Status, "to": e.Pinned, "message": retryMessage(e.Rollout)}
+		if !res.Changed {
+			s.json(w, http.StatusOK, answer)
+			return
+		}
+		answer["commit"] = res.Commit
+		s.json(w, http.StatusAccepted, answer)
+	case e.Rollout != nil && (e.Rollout.Phase == "Exporting" || e.Rollout.Phase == "Rolling"):
+		s.fail(w, r, http.StatusConflict, "an update of "+profile+" is under way. Nothing was changed")
+	case e.Outdated:
+		apps, err := s.cfg.Repo.Apps(ctx, tenant)
+		if err != nil {
+			s.repoError(w, r, err)
+			return
+		}
+		for _, app := range apps {
+			if app.Profile == profile && !s.moveAllowed(w, r, c, tenant, app) {
+				return
+			}
+		}
+		res, detail, err := s.moveEntry(ctx, c, e)
+		if err != nil {
+			s.fail(w, r, http.StatusConflict, detail)
+			return
+		}
+		answer := map[string]any{"status": res.Status, "to": e.Newest}
+		if !res.Changed {
+			s.json(w, http.StatusOK, answer)
+			return
+		}
+		answer["commit"] = res.Commit
+		s.json(w, http.StatusAccepted, answer)
+	default:
+		s.fail(w, r, http.StatusConflict, profile+" runs the newest build its catalog offers, and no update of it failed. Nothing was changed")
+	}
+}
+
 // moveEntry moves what one entry of the report names to its newest build:
 // an app's own pin, or an add-on's pin in its app.
 func (s *Server) moveEntry(ctx context.Context, c call, e updateEntry) (gitops.Result, string, error) {

@@ -196,20 +196,6 @@ func TestDomainRecipients(t *testing.T) {
 	})
 }
 
-// The kernel domain's owners live in the kernel realm, every other key is a
-// tenant whose realm is its name. Getting this wrong narrows a domain against
-// the wrong realm, which is how a recipient map bounces everyone.
-func TestMailRealmForRegistryKey(t *testing.T) {
-	t.Parallel()
-	r := &TenantReconciler{KernelRealm: "kernel"}
-	if got := r.mailRealmForRegistryKey("_kernel"); got != "kernel" {
-		t.Errorf("_kernel -> %q, want kernel", got)
-	}
-	if got := r.mailRealmForRegistryKey("finnor"); got != "finnor" {
-		t.Errorf("finnor -> %q, want finnor", got)
-	}
-}
-
 // The kernel realm's administrator is "administrator" with the address in the
 // email field, while a tenant realm's users are created with the address AS the
 // username. Reading the login for both is what left the kernel domain reporting

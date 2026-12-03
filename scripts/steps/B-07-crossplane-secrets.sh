@@ -22,6 +22,17 @@ check() {
         for es in ${unready}; do warn "  ${es}"; done
         return "${CHECK_MISSING}"
     fi
+
+    # And a release can add a seed: a vault path the composition creates from
+    # a Secret this step writes. Without that Secret the path is never made.
+    local unseeded
+    unseeded="$(kv_seeds_without_input)"
+    if [[ -n "${unseeded}" ]]; then
+        warn "The composition seeds a vault path from a Secret that is not there:"
+        local seed
+        for seed in ${unseeded}; do warn "  ${seed}"; done
+        return "${CHECK_MISSING}"
+    fi
 }
 
 apply() {

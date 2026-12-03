@@ -36,12 +36,25 @@ spec:
           - env: dev
       - list:
           elements:
+          # requests, limits: where the app's chart takes them, and what its
+          # requests and its memory limit are at the cluster's size
+          # (kernel/sizes.yaml).
           - app: keycloak-idp
             namespace: ns.authentication.placeholder
             release: gentian-idp-keycloak
+            requests: keycloakx.resources.requests
+            limits: keycloakx.resources.limits
+            cpu: 'size.keycloak.cpu.placeholder'
+            memory: 'size.keycloak.memory.placeholder'
+            memoryLimit: 'size.keycloak.memoryLimit.placeholder'
           - app: openfga
             namespace: ns.authorization.placeholder
             release: gentian-openfga
+            requests: openfga.resources.requests
+            limits: openfga.resources.limits
+            cpu: 'size.openfga.cpu.placeholder'
+            memory: 'size.openfga.memory.placeholder'
+            memoryLimit: 'size.openfga.memoryLimit.placeholder'
   template:
     metadata:
       name: '{{.app}}-{{.env}}'
@@ -58,6 +71,15 @@ spec:
           parameters:
             - name: env
               value: '{{.env}}'
+            - name: '{{.requests}}.cpu'
+              value: '{{.cpu}}'
+              forceString: true
+            - name: '{{.requests}}.memory'
+              value: '{{.memory}}'
+              forceString: true
+            - name: '{{.limits}}.memory'
+              value: '{{.memoryLimit}}'
+              forceString: true
             - name: kernelDomain
               value: 'kernel.domain.placeholder'
             # Kernel data lives on kernel-postgres, in the data namespace:
@@ -77,7 +99,7 @@ spec:
             # alone leaves Keycloak's pod alone: no restart, and no wait on an
             # image a failed build never published.
             - name: global.eventListener.image
-              value: 'ghcr.io/gentian-org/keycloak-event-listener:src-74bcc808b24a'
+              value: 'ghcr.io/gentian-org/keycloak-event-listener:src-95ba57f1dc20'
             # The OPERATOR's endpoint, not the director's. Who is in which
             # group is cluster state, so the thing that turns declared state
             # into cluster state projects it; the director reads the graph to
@@ -96,6 +118,15 @@ spec:
             # empty smtp_host, and the realm was configured to send to ":587".
             - name: relayHost
               value: 'mail.relay.placeholder'
+            # The cluster's mail mode, which decides who writes
+            # keycloak-smtp-credentials: an ExternalSecret from the relay
+            # credential at a relay or an external mail server, installer
+            # step D-03 with the platform's own sender on a cluster with its
+            # own mail. Left at the chart's default, a cluster with its own
+            # mail got the relay form with an empty login, and its sender
+            # was never registered with its mail server.
+            - name: mailServiceMode
+              value: 'mail.mode.placeholder'
           valueFiles:
             - values.yaml
             - values-{{.env}}.yaml

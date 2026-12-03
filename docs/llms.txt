@@ -13,6 +13,7 @@
 
 ## Guides
 
+- [Alerts](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/alerts.md): What the platform provides for alerting, and what the monitoring stack beside it has to bring.
 - [App Customization Framework — the Gentian Customization Ladder](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/app-customization.md): Gentian has customization mechanisms — `extraValues`, `Tenant.spec.apps[].config`, profile annotations, `composition.yaml`, the `gentian-sidecar-git-modules` addon sync, the `ocb` Odoo fork — and…
 - [A domain, a tunnel and a token from Cloudflare](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/cloudflare.md): This guide sets up the three things a cluster needs from Cloudflare before Gentian OS is installed on it:
 - [Preparing a cluster: requirements, platform and DNS provider](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/cluster-requirements.md): What the Kubernetes cluster has to offer before the install, how big it has to be, and how the platform learns where the cluster runs and who hosts its DNS.
@@ -21,11 +22,16 @@
 - [Using the edge: ways in and ways out](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/edge.md): Every way traffic enters or leaves the cluster: which one to choose, what a profile declares, who approves it, and how to check it.
 - [The deployments repository on GitHub](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/github-deployments.md): Gentian OS keeps the definition of a cluster as files in a Git repository, the deployments repository: its settings, its tenants, and the apps each tenant has installed.
 - [Identity brokering: people of one realm signing in to another](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/identity-brokering.md): People who already have an account in one realm — another tenant of this cluster, or a tenant of another cluster — sign in to a second realm with that account.
+- [Installing Apps from the App Store](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/install-apps.md): Apps are installed from the App Store, a tile on the desktop.
+- [Inviting People to a Workspace](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/invite-people.md): Everybody in a workspace has an account that was made by an invitation.
+- [Setting Up a Mail Relay](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/mail-relay.md): A cluster installed with `./install.sh --lite` sends no mail: invitations are shown as links (invite-people.md) and nobody can reset a lost password.
 - [Setting up a cluster with MicroK8s](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/microk8s.md): This guide turns one computer into a Kubernetes cluster that Gentian OS can be installed on, and sets that computer up with the tools the installer runs.
 - [Migrating a cluster to a new node flavor](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/node-pool-migration.md): Moving a running cluster onto different worker nodes — usually to a larger or memory-heavier flavor.
+- [Quickstart: Mac mini](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/quickstart-mac-mini.md): Your own cloud workspace for one team, in ten steps, from a new Mac mini.
 - [Recovery Playbook](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/recovery.md): What to do when something is gone.
 - [A fixed IP address for the cluster](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/static-ip.md): This guide reserves the one public address a cluster answers on, before Gentian OS is installed on it.
 - [Backing Up and Recovering Your Workspace](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/tenant-backup.md): A backup captures your whole workspace — your apps' databases, the files they store, and your member accounts — into a single encrypted bundle.
+- [Hibernating and Waking a Tenant](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/tenant-hibernation.md): A hibernated tenant runs nothing and keeps everything.
 
 ## Reference
 
@@ -35,6 +41,7 @@
 - [Dispatcher API and the run contract](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/dispatcher-api.md): What a component that starts runs calls, what a run's pod is told, and what the component answers.
 - [Install flags and steps](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/install-steps.md): The options `install.sh` accepts, in the order it parses them, with the help `install.sh --help` prints for each.
 - [Install reference](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/install.md): Everything about installing that is not the first-install walkthrough.
+- [Metrics](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/metrics.md): The metrics the platform's own programs expose, in Prometheus' format.
 - [Namespace layout](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/namespaces.md): The cluster's namespace layout by tier, as `kernel/namespaces.yaml` declares it: the one list the installer creates from, the operator selects on and the lints check against.
 - [The store API](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/store-api/store-api.md): What a store serves, written for whoever builds one.
 - [Component versions](https://github.com/gentian-org/gentian-os/blob/develop/docs/reference/versions.md): Every external component the installer pulls, pinned once for the release, with each value exactly as `versions.yaml` writes it; `scripts/lib/versions.sh` reads the same file for the installer.

@@ -97,6 +97,10 @@ spec:
       {{- with .Values.desktop.extraValues }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
+    {{- with .Values.desktop.sizes }}
+    sizes:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
   requires:
     services:
       database:

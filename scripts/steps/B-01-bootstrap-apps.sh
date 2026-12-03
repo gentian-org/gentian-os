@@ -157,6 +157,9 @@ _v5_render() {
     # The component pins the same way: every Application of the chart that
     # installs an upstream chart reads its version and repository from here.
     { echo "versions:"; sed 's/^/  /' "${GENTIAN_VERSIONS_FILE}"; } > "${tmp}/versions.yaml"
+    # And what each component requests at the cluster's size: the row of
+    # kernel/sizes.yaml the claim's spec.size names.
+    gentian_size_row > "${tmp}/sizes.yaml" || { rm -rf "${tmp}"; return 1; }
 
     # The keys the AppProject will accept commits from (AD-2), read out of the
     # deployments checkout rather than this host's keyring: the repository is
@@ -210,7 +213,7 @@ _v5_render() {
         < <(gentian_set_args_from_pairs dnsParams "${DNS_PARAMS:-}")
 
     helm template gentian-bootstrap "${SCRIPT_DIR}/kernel/bootstrap/chart" \
-        -f "${tmp}/namespaces.yaml" -f "${tmp}/versions.yaml" -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
+        -f "${tmp}/namespaces.yaml" -f "${tmp}/versions.yaml" -f "${tmp}/sizes.yaml" -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
         -f "${signing_values}" -f "${installer_values}" -f "${dns_zones_values}" \
         --set-string "dnsProvider=$(gentian_dns_provider)" \
         --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
@@ -231,6 +234,7 @@ _v5_render() {
         --set-string "operator.tag=${GENTIAN_OS_IMAGE_TAG:-}" \
         --set-string "headlamp.oidc.enabled=${V5_HEADLAMP_OIDC:-$(_v5_reached headlamp-oidc)}" \
         --set-string "kernelRealm=${KERNEL_REALM:-kernel}" \
+        --set-string "monitoringChartRepository=${MONITORING_CHART_REPOSITORY:-}" \
         --set-string "desktop.chartVersion=$(_v5_keep_chart_version desktop "${DESKTOP_CHART_VERSION:-}")" \
         --set-string "adminConsole.chartVersion=$(_v5_keep_chart_version admin-console "${ADMIN_CONSOLE_CHART_VERSION:-}")" \
         --set-string "concierge.chartVersion=$(_v5_keep_chart_version concierge "${CONCIERGE_CHART_VERSION:-}")" \
@@ -344,6 +348,13 @@ check() {
         told_rules="$(kubectl get application gentian-os -n "${ns}" \
             -o jsonpath='{.spec.sources[?(@.path=="charts/gentian-os")].helm.valuesObject.kernelNetworkPolicies}' 2>/dev/null)"
         [[ "${told_rules:-false}" == "${want_rules}" ]] || return 1
+    fi
+    # The repository of the monitoring chart the claim names, admitted by the
+    # project: a chart named after this step last ran is otherwise never
+    # admitted, and its Application cannot sync.
+    if [[ -n "${MONITORING_CHART_REPOSITORY:-}" ]]; then
+        kubectl get appproject gentian -n "${ns}" -o jsonpath='{.spec.sourceRepos}' 2>/dev/null \
+            | grep -qF "\"${MONITORING_CHART_REPOSITORY}\"" || return 1
     fi
     # And the build: a run from a newer checkout is how a cluster takes it.
     _v5_os_build_pinned || return 1

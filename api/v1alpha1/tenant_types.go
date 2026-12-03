@@ -72,6 +72,184 @@ type TenantSignUp struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern=`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^?#\s]*)?$`
 	Home string `json:"home,omitempty"`
+	// Expiry removes, every night, the accounts people made on the
+	// registration page: the tenant is a demo whose visitors come for a
+	// day. Only with Enabled. A tenant with an expiry takes no scheduled
+	// backup: its people are gone every morning, and nothing of theirs is
+	// worth keeping. Unset, accounts stay until somebody removes them.
+	// +optional
+	Expiry *TenantSignUpExpiry `json:"expiry,omitempty"`
+	// Notify names a component of this tenant that is told of every
+	// account whose address was confirmed: the address, the account and
+	// the consents it recorded, once, retried until the component answers.
+	// The component's profile declares it takes these calls
+	// (requires.services.signUps); one that does not is told nothing. Only
+	// with Enabled.
+	// +optional
+	Notify *TenantSignUpNotify `json:"notify,omitempty"`
+	// Admission is how a confirmed account comes in: open (the default)
+	// gives it Positions at once; capped gives them while fewer than Seats
+	// accounts hold them and puts the rest in a queue that gets its seats
+	// at the nightly removal (Expiry); approval leaves it pending until an
+	// administrator of the tenant approves or refuses it. A queued or
+	// pending account holds no position, signs in to a page that says why
+	// (Texts), and is not removed at night. Only with Enabled.
+	// +optional
+	// +kubebuilder:validation:Enum=open;capped;approval
+	Admission string `json:"admission,omitempty"`
+	// Seats is how many accounts made on the registration page hold
+	// Positions at once in capped admission.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100000
+	Seats int32 `json:"seats,omitempty"`
+	// Approval is who is asked in approval admission.
+	// +optional
+	Approval *TenantSignUpApproval `json:"approval,omitempty"`
+	// Texts are the tenant's wording of the waiting pages and the mails,
+	// per language; the platform's own wording stands in for what is not
+	// set. See TenantSignUpTexts.
+	// +optional
+	Texts *TenantSignUpTexts `json:"texts,omitempty"`
+	// Consents are what a person must agree to before the account is made:
+	// one checkbox each on the registration page, with the tenant's own
+	// text, and the form is refused unless every one is ticked. The account
+	// records each as the attribute gentianConsent.<id>, holding the version
+	// and the time it was given (<version>@<RFC 3339 time>). A changed
+	// wording is a new version; accounts keep the version they agreed to.
+	// The platform carries no text of its own. Only with Enabled.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	// +listType=map
+	// +listMapKey=id
+	Consents []TenantSignUpConsent `json:"consents,omitempty"`
+	// PasswordByLink asks for the address alone on the registration page:
+	// no password field. The realm's one mail confirms the address, asks
+	// for a password and leaves the person signed in at the application
+	// they registered from, in whichever browser the link is opened. Only
+	// with Enabled; off, the form asks for the password as before.
+	// +optional
+	PasswordByLink bool `json:"passwordByLink,omitempty"`
+}
+
+// TenantSignUpApproval is who decides on pending accounts.
+type TenantSignUpApproval struct {
+	// Notify are the addresses mailed for every new pending account. Unset,
+	// the tenant administrator's address (status.adminEmail).
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=254
+	// +kubebuilder:validation:items:Pattern=`^[^@\s]+@[^@\s]+$`
+	Notify []string `json:"notify,omitempty"`
+}
+
+// TenantSignUpTexts are a sign-up tenant's own wording, per language (en,
+// de, ...). Placeholders are filled in: {position} the place in the queue,
+// counted with the seats (the first queued account of a tenant with 50
+// seats is 51); {date} and {time} when that place gets its seat, in the
+// tenant's time zone; {address} the account's address; {link} the
+// tenant's desktop, or for the approver, where accounts are decided.
+type TenantSignUpTexts struct {
+	// Queued is the page a queued account signs in to.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Queued map[string]string `json:"queued,omitempty"`
+	// SeatReady is the mail a queued account gets with its seat.
+	// +optional
+	SeatReady *TenantSignUpMail `json:"seatReady,omitempty"`
+	// Pending is the page an account waiting for approval signs in to.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Pending map[string]string `json:"pending,omitempty"`
+	// ToApprover is the mail to Approval.Notify for a new pending account.
+	// +optional
+	ToApprover *TenantSignUpMail `json:"toApprover,omitempty"`
+	// Approved is the mail an approved account gets.
+	// +optional
+	Approved *TenantSignUpMail `json:"approved,omitempty"`
+}
+
+// TenantSignUpMail is one mail's subject and body, per language.
+type TenantSignUpMail struct {
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Subject map[string]string `json:"subject,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	Body map[string]string `json:"body,omitempty"`
+}
+
+// The admission modes of spec.signUp.admission.
+const (
+	SignUpAdmissionOpen     = "open"
+	SignUpAdmissionCapped   = "capped"
+	SignUpAdmissionApproval = "approval"
+)
+
+// SignUpAdmission is how a confirmed account comes in: open, capped or
+// approval; open for a tenant that does not say, and for capped without
+// seats.
+func (t *Tenant) SignUpAdmission() string {
+	if !t.SignUpEnabled() {
+		return SignUpAdmissionOpen
+	}
+	switch t.Spec.SignUp.Admission {
+	case SignUpAdmissionCapped:
+		if t.Spec.SignUp.Seats > 0 {
+			return SignUpAdmissionCapped
+		}
+	case SignUpAdmissionApproval:
+		return SignUpAdmissionApproval
+	}
+	return SignUpAdmissionOpen
+}
+
+// TenantSignUpNotify is the component told of confirmed sign-ups.
+type TenantSignUpNotify struct {
+	// Component is the component's name in the tenant.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Component string `json:"component"`
+}
+
+// TenantSignUpConsent is one consent a person gives to register.
+type TenantSignUpConsent struct {
+	// ID names the consent; it is the form field and the account
+	// attribute (gentianConsent.<id>).
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$`
+	ID string `json:"id"`
+	// Version is the version of the wording, e.g. 2026-12. Change it with
+	// the text.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9._-]{1,32}$`
+	Version string `json:"version"`
+	// Text is the wording per language (en, de, ...): the page shows the
+	// one of its language, else English, else any.
+	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=16
+	Text map[string]string `json:"text"`
+}
+
+// TenantSignUpExpiry is when a tenant's signed-up accounts are removed.
+type TenantSignUpExpiry struct {
+	// At is the time of day, HH:MM on a 24-hour clock, in the tenant's
+	// time zone (spec.organization.timeZone; UTC when it names none).
+	// 03:00 when unset.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^([01][0-9]|2[0-3]):[0-5][0-9]$`
+	At string `json:"at,omitempty"`
+}
+
+// TenantSignUpStatus is what the operator last did about the accounts
+// people made themselves.
+type TenantSignUpStatus struct {
+	// LastExpiry is when the nightly removal last ran, or when the operator
+	// first saw the expiry: the next run is the first time of day after it.
+	// +optional
+	LastExpiry *metav1.Time `json:"lastExpiry,omitempty"`
+	// Removed is how many accounts that run removed.
+	// +optional
+	Removed int `json:"removed,omitempty"`
 }
 
 // TenantPartner is another realm -- usually of another cluster -- this
@@ -342,6 +520,58 @@ func (t *Tenant) SignUpHome() string {
 	return t.Spec.SignUp.Home
 }
 
+// DefaultSignUpExpiryAt is when signed-up accounts are removed when the
+// tenant does not say.
+const DefaultSignUpExpiryAt = "03:00"
+
+// SignUpNotifies names the component told of confirmed sign-ups
+// (spec.signUp.notify), or "" for none.
+func (t *Tenant) SignUpNotifies() string {
+	if !t.SignUpEnabled() || t.Spec.SignUp.Notify == nil {
+		return ""
+	}
+	return t.Spec.SignUp.Notify.Component
+}
+
+// SignUpExpires reports whether the accounts people made on the
+// registration page are removed every night (spec.signUp.expiry).
+func (t *Tenant) SignUpExpires() bool {
+	return t.SignUpEnabled() && t.Spec.SignUp.Expiry != nil
+}
+
+// SignUpExpiryLocation is the time zone the expiry's time of day is read
+// in: the organization's, or UTC when it names none or an unknown one.
+func (t *Tenant) SignUpExpiryLocation() *time.Location {
+	if org := t.Spec.Organization; org != nil && org.TimeZone != "" && org.TimeZone != "Local" {
+		if loc, err := time.LoadLocation(org.TimeZone); err == nil {
+			return loc
+		}
+	}
+	return time.UTC
+}
+
+// SignUpExpiryAfter is the first time the nightly removal is due after
+// since, or the zero time for a tenant without an expiry.
+func (t *Tenant) SignUpExpiryAfter(since time.Time) time.Time {
+	if !t.SignUpExpires() {
+		return time.Time{}
+	}
+	at := t.Spec.SignUp.Expiry.At
+	if at == "" {
+		at = DefaultSignUpExpiryAt
+	}
+	clock, err := time.Parse("15:04", at)
+	if err != nil {
+		clock, _ = time.Parse("15:04", DefaultSignUpExpiryAt)
+	}
+	local := since.In(t.SignUpExpiryLocation())
+	due := time.Date(local.Year(), local.Month(), local.Day(), clock.Hour(), clock.Minute(), 0, 0, local.Location())
+	if !due.After(since) {
+		due = time.Date(local.Year(), local.Month(), local.Day()+1, clock.Hour(), clock.Minute(), 0, 0, local.Location())
+	}
+	return due
+}
+
 // TenantHibernation says whether a tenant sleeps, and until when it does not.
 type TenantHibernation struct {
 	// Asleep puts the tenant to sleep. The platform tenant is never asleep,
@@ -432,6 +662,15 @@ type TenantSpec struct {
 	// +kubebuilder:validation:MaxLength=256
 	DisplayName string `json:"displayName"`
 
+	// Size is how much what runs once for this tenant asks the scheduler to
+	// set aside: its apps and the platform's own components in its
+	// namespace. A profile that states requests per size
+	// (spec.package.sizes) is rendered with the block this names. Unset, the
+	// cluster's default applies (the Cluster claim's tenantDefaults.size).
+	// +optional
+	// +kubebuilder:validation:Enum=small;medium;large
+	Size string `json:"size,omitempty"`
+
 	// Admin is how the tenant's administrator account is handed over. The
 	// account is created with no password: its holder sets one through a
 	// single-use, expiring link, mailed to a recovery address when the person
@@ -465,6 +704,18 @@ type TenantSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=8
 	PartnerCommissioners []TenantComponentRef `json:"partnerCommissioners,omitempty"`
+
+	// AccountCommissioners are the components, of this tenant or another,
+	// that may make an account in this tenant's realm for an address they
+	// vouch for, and are handed a single-use link that sets its password.
+	// The account holds spec.signUp.positions and nothing else. A component
+	// is admitted only when its profile declares
+	// requires.services.accounts.commission as well, and only while the
+	// tenant takes sign-ups and has a realm to itself. Declared by hand in
+	// git; nothing writes it.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	AccountCommissioners []TenantComponentRef `json:"accountCommissioners,omitempty"`
 
 	// Positions are the tenant's own positions, beside the four every
 	// tenant has (user, all-apps, app-administrator, tenant-administrator);
@@ -1199,9 +1450,25 @@ type TenantPlatformAccess struct {
 	// realm, and are given its position tenant-administrator, which is taken
 	// again when this goes off: the tenant's realm composes the identity
 	// provider "kernel" while this is on. Off unless the tenant's own
-	// administrators turn it on.
+	// administrators turn it on, or the cluster's administrator did when
+	// creating the tenant.
 	// +optional
 	AdminsEnter bool `json:"adminsEnter,omitempty"`
+
+	// SetBy names who turned adminsEnter on, and SetAt says when. They are
+	// what a console tells the tenant's administrators, who may not have
+	// turned it on themselves (setAtCreation).
+	// +optional
+	// +kubebuilder:validation:MaxLength=320
+	SetBy string `json:"setBy,omitempty"`
+	// +optional
+	SetAt *metav1.Time `json:"setAt,omitempty"`
+
+	// SetAtCreation says the cluster's administrator turned adminsEnter on
+	// when creating the tenant, the one time it is theirs to turn on. The
+	// tenant's own administrators turn it off, and on again, as ever.
+	// +optional
+	SetAtCreation bool `json:"setAtCreation,omitempty"`
 }
 
 // PlatformAdminsEnter says whether the platform's administrators may sign in
@@ -1703,6 +1970,11 @@ type TenantStatus struct {
 	// absent for a tenant that never slept.
 	// +optional
 	Hibernation *TenantHibernationStatus `json:"hibernation,omitempty"`
+
+	// SignUp is what the operator last did about the accounts people made
+	// on the registration page; absent for a tenant without an expiry.
+	// +optional
+	SignUp *TenantSignUpStatus `json:"signUp,omitempty"`
 
 	// ProvisionedApps lists apps that have been successfully provisioned.
 	// +optional

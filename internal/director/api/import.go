@@ -28,6 +28,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/director/gitops"
 	"github.com/gentian-org/gentian-os/internal/director/lifecycle"
 	"github.com/gentian-org/gentian-os/internal/guard"
+	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/httpbody"
 	"github.com/gentian-org/gentian-os/internal/profilebundle"
 )
@@ -305,6 +306,10 @@ func (s *Server) importTenant(w http.ResponseWriter, r *http.Request, c call) {
 	if !gentianov1alpha1.ValidTenantName(name) {
 		s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
 			"the tenant name is not a DNS label of at most %d characters", gentianov1alpha1.MaxTenantNameLength))
+		return
+	}
+	if reserved := hostnames.TenantName(name); reserved != nil {
+		s.fail(w, r, http.StatusBadRequest, hostnames.TenantNameRefusal(name, reserved)+". Nothing was changed")
 		return
 	}
 	if insp.Manifest.TenantSpec == nil {

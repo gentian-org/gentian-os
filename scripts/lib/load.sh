@@ -31,6 +31,9 @@ SCRIPT_DIR="${SCRIPT_DIR:-$(cd "${__GENTIAN_SCRIPTS_DIR}/.." && pwd)}"
 # no dependencies of its own by design.
 # shellcheck source=scripts/lib/versions.sh
 source "${__GENTIAN_LIB_DIR}/versions.sh"
+# What each component requests at the cluster's size: needs only versions.sh.
+# shellcheck source=scripts/lib/sizes.sh
+source "${__GENTIAN_LIB_DIR}/sizes.sh"
 # shellcheck source=scripts/lib/compat.sh
 source "${__GENTIAN_LIB_DIR}/compat.sh"
 
@@ -47,7 +50,7 @@ source "${__GENTIAN_LIB_DIR}/helm-pinned.sh"
 # shellcheck source=scripts/lib/derive.sh
 source "${__GENTIAN_LIB_DIR}/derive.sh"
 
-for _gentian_lib in portforward common signing certs openbao-curl openbao argocd catalogue validators credentials cluster-identity recovery bootstrap teardown; do
+for _gentian_lib in portforward common signing certs openbao-curl openbao argocd catalogue validators credentials cluster-identity in-cluster-git recovery bootstrap teardown; do
     # shellcheck source=/dev/null
     source "${__GENTIAN_LIB_DIR}/${_gentian_lib}.sh"
 done

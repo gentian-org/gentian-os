@@ -194,6 +194,11 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 	if err := r.ensureRegistrarPositionGivers(ctx); err != nil {
 		return fmt.Errorf("ensure registrar position givers: %w", err)
 	}
+	// And its list of the components that make accounts in the tenants
+	// that name them, from the same Secrets.
+	if err := r.ensureRegistrarAccountCommissioners(ctx); err != nil {
+		return fmt.Errorf("ensure registrar account commissioners: %w", err)
+	}
 	// The confidant's list of the components that keep secrets of people,
 	// from the same Secrets.
 	if err := r.ensureConfidantKeys(ctx); err != nil {
@@ -204,8 +209,20 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 	if err := r.ensureDirectorCommissionKeys(ctx); err != nil {
 		return fmt.Errorf("ensure director commission keys: %w", err)
 	}
+	// After the bouncer's table, which is of the routes behind a session:
+	// what the perimeter publishes under a wildcard listener's certificate is
+	// answered 421 there (misdirected.go).
+	perimeter := buildPerimeterGateway(r.KernelDomain, r.TenancyMode, r.MainAddressTenant, r.kernelRealm(), tenantList.Items, profiles)
+	misdirected := misdirectedRouteSpecs(perimeterHTTPSHosts(perimeter), r.KernelDomain, effectiveDomains, tenantNames, specs)
+	if len(misdirected) > 0 {
+		if err := ensureMisdirectedFilter(ctx, r.Client); err != nil {
+			return fmt.Errorf("ensure the misdirected-request answer: %w", err)
+		}
+		specs = append(specs, misdirected...)
+	}
 	expected := make(map[string]struct{}, len(specs))
 	expectedPolicies := map[string]struct{}{}
+	expectedClientPolicies := map[string]struct{}{}
 	for _, spec := range specs {
 		expected[spec.name] = struct{}{}
 		route := buildKernelHTTPRoute(spec)
@@ -224,28 +241,37 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 			}
 		}
 		if spec.clientPolicy != nil {
+			expectedClientPolicies[kernelClientTrafficPolicyName(spec.name)] = struct{}{}
 			if err := r.ensureKernelClientTrafficPolicy(ctx, spec); err != nil {
 				return fmt.Errorf("ensure kernel ClientTrafficPolicy %s: %w", spec.name, err)
 			}
 		}
 	}
-	needsWildcard, err := clusterNeedsEscapedSlashesKeepUnchanged(ctx, r.Client)
+	keepEscapedSlashes, err := clusterNeedsEscapedSlashesKeepUnchanged(ctx, r.Client)
 	if err != nil {
 		return fmt.Errorf("detect escaped-slashes gateway policy need: %w", err)
 	}
-	if needsWildcard {
-		if err := r.ensureKernelClientTrafficPolicyNamed(ctx, "kernel-wildcard-escaped-slashes", wildcardListenerName, escapedSlashesKeepUnchangedClientTrafficPolicySpec()); err != nil {
-			return fmt.Errorf("ensure kernel wildcard escaped-slashes ClientTrafficPolicy: %w", err)
-		}
-		for _, tenantName := range tenantNames {
-			name := fmt.Sprintf("tenant-%s-wildcard-escaped-slashes", tenantName)
-			sectionName := tenantGatewayListenerName(tenantName)
-			if err := r.ensureKernelClientTrafficPolicyNamed(ctx, name, sectionName, escapedSlashesKeepUnchangedClientTrafficPolicySpec()); err != nil {
-				return fmt.Errorf("ensure kernel tenant wildcard escaped-slashes ClientTrafficPolicy: %w", err)
-			}
+	// One client policy per wildcard listener: Envoy Gateway takes one per
+	// listener, so what the listener offers and how it reads a path are in
+	// the same one.
+	listenerPolicies := map[string]string{"kernel-wildcard": wildcardListenerName}
+	for _, tenantName := range tenantNames {
+		listenerPolicies[fmt.Sprintf("tenant-%s-wildcard", tenantName)] = tenantGatewayListenerName(tenantName)
+	}
+	for name, sectionName := range listenerPolicies {
+		expectedClientPolicies[kernelClientTrafficPolicyName(name)] = struct{}{}
+		if err := r.ensureKernelClientTrafficPolicyNamed(ctx, name, sectionName, wildcardListenerClientTrafficPolicySpec(keepEscapedSlashes)); err != nil {
+			return fmt.Errorf("ensure the client policy of listener %s: %w", sectionName, err)
 		}
 	}
-	return r.deleteStaleKernelRoutesAndPolicies(ctx, expected, expectedPolicies)
+	gatewayPolicies, err := r.ensureGatewayClientTrafficPolicies(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range gatewayPolicies {
+		expectedClientPolicies[name] = struct{}{}
+	}
+	return r.deleteStaleKernelRoutesAndPolicies(ctx, expected, expectedPolicies, expectedClientPolicies)
 }
 
 // deleteStaleKernelRoutesAndPolicies removes what is no longer listed: the
@@ -256,7 +282,7 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 // switched off -- would stand on the authenticated Gateway with its backend
 // and no question for as long as the second delete took to follow, or for
 // good if it failed. A policy that outlives its route targets nothing.
-func (r *GatewayPlatformReconciler) deleteStaleKernelRoutesAndPolicies(ctx context.Context, routes, policies map[string]struct{}) error {
+func (r *GatewayPlatformReconciler) deleteStaleKernelRoutesAndPolicies(ctx context.Context, routes, policies, clientPolicies map[string]struct{}) error {
 	selected := []client.ListOption{
 		client.InNamespace(servicesNamespace),
 		client.MatchingLabels{managedByLabel: managedByValue, gatewayComponentLabel: gatewayComponentKernel},
@@ -268,6 +294,13 @@ func (r *GatewayPlatformReconciler) deleteStaleKernelRoutesAndPolicies(ctx conte
 	policyList.SetGroupVersionKind(securityPolicyGVK.GroupVersion().WithKind(securityPolicyGVK.Kind + "List"))
 	if err := deleteUnlisted(ctx, r.Client, securityPolicyGVK.Kind, policyList, policies, selected...); err != nil {
 		return fmt.Errorf("delete stale kernel SecurityPolicies: %w", err)
+	}
+	// A listener takes one client policy, so one left behind under another
+	// name, or for a tenant that is gone, would stand against the listed one.
+	clientPolicyList := &unstructured.UnstructuredList{}
+	clientPolicyList.SetGroupVersionKind(clientTrafficPolicyGVK.GroupVersion().WithKind(clientTrafficPolicyGVK.Kind + "List"))
+	if err := deleteUnlisted(ctx, r.Client, clientTrafficPolicyGVK.Kind, clientPolicyList, clientPolicies, selected...); err != nil {
+		return fmt.Errorf("delete stale kernel ClientTrafficPolicies: %w", err)
 	}
 	return nil
 }
@@ -1207,6 +1240,10 @@ func (r *GatewayPlatformReconciler) ensureKernelClientTrafficPolicy(ctx context.
 	return r.ensureKernelClientTrafficPolicyNamed(ctx, spec.name, wildcardListenerName, spec.clientPolicy)
 }
 
+func kernelClientTrafficPolicyName(policyName string) string {
+	return fmt.Sprintf("ctp-%s", policyName)
+}
+
 func (r *GatewayPlatformReconciler) ensureKernelClientTrafficPolicyNamed(
 	ctx context.Context,
 	policyName, sectionName string,
@@ -1215,10 +1252,9 @@ func (r *GatewayPlatformReconciler) ensureKernelClientTrafficPolicyNamed(
 	policySpec := cloneMap(clientPolicy)
 	attachKernelClientTrafficPolicyTarget(policySpec, sectionName)
 
-	name := fmt.Sprintf("ctp-%s", policyName)
 	desired := &unstructured.Unstructured{}
 	desired.SetGroupVersionKind(clientTrafficPolicyGVK)
-	desired.SetName(name)
+	desired.SetName(kernelClientTrafficPolicyName(policyName))
 	desired.SetNamespace(servicesNamespace)
 	desired.SetLabels(map[string]string{
 		managedByLabel:        managedByValue,

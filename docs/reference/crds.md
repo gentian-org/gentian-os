@@ -366,6 +366,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].protocol` | string | yes | `Protocol` is what the calls are made in. |
 | `spec.bridge.ways[].root` | string |  | `Root` is where a calendar or contact program that found the door by its discovery address (RFC 6764: /.well-known/caldav, /.well-known/carddav) is sent, to ask… |
 | `spec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
+| `spec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
+| `spec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
+| `spec.bridge.ways[].tools[].name` | string | yes | `Name` is the tool's name without its version: the server lists the tool as \<name>.v\<version>. |
+| `spec.bridge.ways[].tools[].version` | integer (int32) | yes | `Version` is the tool's version. |
 | `spec.classes` | []string | yes | `Classes` lists the modes this component may be deployed under. |
 | `spec.comesWith` | []string |  | `ComesWith` names the profiles of the apps this app is installed together with. |
 | `spec.customization` | object |  | `Customization` declares what a tenant may change about this component. |
@@ -467,6 +471,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].chart.version` | string | yes | `Version` is the chart version to deploy. |
 | `spec.extensions[].extraValues` | object (free-form) |  | `ExtraValues` are merged into the sidecar Helm release values. |
 | `spec.extensions[].kernelRequirements` | object |  | ServiceRequirements declares kernel services the sidecar needs. |
+| `spec.extensions[].kernelRequirements.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `spec.extensions[].kernelRequirements.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `spec.extensions[].kernelRequirements.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `spec.extensions[].kernelRequirements.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `spec.extensions[].kernelRequirements.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -482,6 +488,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].kernelRequirements.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `spec.extensions[].kernelRequirements.database.engine` | string |  | `Engine` selects the database engine. |
 | `spec.extensions[].kernelRequirements.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `spec.extensions[].kernelRequirements.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `spec.extensions[].kernelRequirements.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `spec.extensions[].kernelRequirements.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `spec.extensions[].kernelRequirements.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `spec.extensions[].kernelRequirements.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `spec.extensions[].kernelRequirements.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -546,6 +555,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].kernelRequirements.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `spec.extensions[].kernelRequirements.runs.own[].resources.cpu` | int-or-string |  |  |
 | `spec.extensions[].kernelRequirements.runs.own[].resources.memory` | int-or-string |  |  |
+| `spec.extensions[].kernelRequirements.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `spec.extensions[].kernelRequirements.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `spec.extensions[].kernelRequirements.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `spec.extensions[].kernelRequirements.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `spec.extensions[].kernelRequirements.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `spec.extensions[].kernelRequirements.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `spec.extensions[].kernelRequirements.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -645,6 +658,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.images` | []object |  | `Images` are the private images the component runs, each at the one build it may run. |
 | `spec.package.images[].digest` | string | yes | `Digest` is the build. |
 | `spec.package.images[].repository` | string | yes | `Repository` is the image's address without a tag. |
+| `spec.package.sizes` | object |  | `Sizes` are chart values per tenant size, merged over ExtraValues: what the component requests for a small, a medium and a large tenant. |
+| `spec.package.sizes.large` | object (free-form) |  | `Large` are the values for a tenant of size large. |
+| `spec.package.sizes.medium` | object (free-form) |  | `Medium` are the values for a tenant of size medium. |
+| `spec.package.sizes.small` | object (free-form) |  | `Small` are the values for a tenant of size small. |
 | `spec.package.valueMapping` | object |  | `ValueMapping` places what the platform granted into the chart's values. |
 | `spec.package.valueMapping.cache` | object |  | `Cache` maps caching backend values to Helm keys. |
 | `spec.package.valueMapping.cache.hostKey` | string |  | `HostKey` is the Helm value key for the cache host. |
@@ -658,6 +675,11 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.valueMapping.database.portKey` | string |  | `PortKey` is the Helm value key for the database port. |
 | `spec.package.valueMapping.database.readNameKey` | string |  | `ReadNameKey` is the Helm value key for the read-replica database name. |
 | `spec.package.valueMapping.database.readUserKey` | string |  | `ReadUserKey` is the Helm value key for the read-replica database user. |
+| `spec.package.valueMapping.database.schemaRoles` | []object |  | `SchemaRoles` hand the chart the further accounts the profile declares (requires.services.database.schemaRoles). |
+| `spec.package.valueMapping.database.schemaRoles[].name` | string | yes | `Name` is the schema role's name in requires.services.database.schemaRoles. |
+| `spec.package.valueMapping.database.schemaRoles[].passwordKey` | string |  | `PasswordKey` is the Helm value key for the account's password. |
+| `spec.package.valueMapping.database.schemaRoles[].schemaKey` | string |  | `SchemaKey` is the Helm value key for the name of the schema the account owns. |
+| `spec.package.valueMapping.database.schemaRoles[].userKey` | string |  | `UserKey` is the Helm value key for the account's name. |
 | `spec.package.valueMapping.database.secretNameKey` | string |  | HostKey is the Helm value key for the database host. |
 | `spec.package.valueMapping.database.userKey` | string |  | `UserKey` is the Helm value key for the database user. |
 | `spec.package.valueMapping.imap` | object |  | `IMAP` maps mail access values to Helm keys. |
@@ -782,6 +804,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.privileges.podSecurity[].reason` | string | yes | `Reason` is what the approver reads. |
 | `spec.requires.privileges.podSecurity[].scope` | string | yes | `Scope` is the container or composition part it is waived for. |
 | `spec.requires.services` | object |  | `Services` are what the platform must fulfill before this component runs: identity, database, object storage, cache, mail, MCP. |
+| `spec.requires.services.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `spec.requires.services.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `spec.requires.services.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `spec.requires.services.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `spec.requires.services.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -797,6 +821,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.services.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `spec.requires.services.database.engine` | string |  | `Engine` selects the database engine. |
 | `spec.requires.services.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `spec.requires.services.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `spec.requires.services.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `spec.requires.services.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `spec.requires.services.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `spec.requires.services.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `spec.requires.services.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -861,6 +888,10 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.services.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `spec.requires.services.runs.own[].resources.cpu` | int-or-string |  |  |
 | `spec.requires.services.runs.own[].resources.memory` | int-or-string |  |  |
+| `spec.requires.services.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `spec.requires.services.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `spec.requires.services.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `spec.requires.services.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `spec.requires.services.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `spec.requires.services.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `spec.requires.services.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -1281,6 +1312,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].protocol` | string | yes | `Protocol` is what the calls are made in. |
 | `status.profileSpec.bridge.ways[].root` | string |  | `Root` is where a calendar or contact program that found the door by its discovery address (RFC 6764: /.well-known/caldav, /.well-known/carddav) is sent, to ask… |
 | `status.profileSpec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
+| `status.profileSpec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
+| `status.profileSpec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
+| `status.profileSpec.bridge.ways[].tools[].name` | string | yes | `Name` is the tool's name without its version: the server lists the tool as \<name>.v\<version>. |
+| `status.profileSpec.bridge.ways[].tools[].version` | integer (int32) | yes | `Version` is the tool's version. |
 | `status.profileSpec.classes` | []string | yes | `Classes` lists the modes this component may be deployed under. |
 | `status.profileSpec.comesWith` | []string |  | `ComesWith` names the profiles of the apps this app is installed together with. |
 | `status.profileSpec.customization` | object |  | `Customization` declares what a tenant may change about this component. |
@@ -1382,6 +1417,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].chart.version` | string | yes | `Version` is the chart version to deploy. |
 | `status.profileSpec.extensions[].extraValues` | object (free-form) |  | `ExtraValues` are merged into the sidecar Helm release values. |
 | `status.profileSpec.extensions[].kernelRequirements` | object |  | ServiceRequirements declares kernel services the sidecar needs. |
+| `status.profileSpec.extensions[].kernelRequirements.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `status.profileSpec.extensions[].kernelRequirements.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `status.profileSpec.extensions[].kernelRequirements.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `status.profileSpec.extensions[].kernelRequirements.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `status.profileSpec.extensions[].kernelRequirements.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -1397,6 +1434,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].kernelRequirements.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `status.profileSpec.extensions[].kernelRequirements.database.engine` | string |  | `Engine` selects the database engine. |
 | `status.profileSpec.extensions[].kernelRequirements.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `status.profileSpec.extensions[].kernelRequirements.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `status.profileSpec.extensions[].kernelRequirements.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `status.profileSpec.extensions[].kernelRequirements.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `status.profileSpec.extensions[].kernelRequirements.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `status.profileSpec.extensions[].kernelRequirements.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `status.profileSpec.extensions[].kernelRequirements.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -1461,6 +1501,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].kernelRequirements.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `status.profileSpec.extensions[].kernelRequirements.runs.own[].resources.cpu` | int-or-string |  |  |
 | `status.profileSpec.extensions[].kernelRequirements.runs.own[].resources.memory` | int-or-string |  |  |
+| `status.profileSpec.extensions[].kernelRequirements.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `status.profileSpec.extensions[].kernelRequirements.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `status.profileSpec.extensions[].kernelRequirements.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `status.profileSpec.extensions[].kernelRequirements.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `status.profileSpec.extensions[].kernelRequirements.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -1560,6 +1604,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.images` | []object |  | `Images` are the private images the component runs, each at the one build it may run. |
 | `status.profileSpec.package.images[].digest` | string | yes | `Digest` is the build. |
 | `status.profileSpec.package.images[].repository` | string | yes | `Repository` is the image's address without a tag. |
+| `status.profileSpec.package.sizes` | object |  | `Sizes` are chart values per tenant size, merged over ExtraValues: what the component requests for a small, a medium and a large tenant. |
+| `status.profileSpec.package.sizes.large` | object (free-form) |  | `Large` are the values for a tenant of size large. |
+| `status.profileSpec.package.sizes.medium` | object (free-form) |  | `Medium` are the values for a tenant of size medium. |
+| `status.profileSpec.package.sizes.small` | object (free-form) |  | `Small` are the values for a tenant of size small. |
 | `status.profileSpec.package.valueMapping` | object |  | `ValueMapping` places what the platform granted into the chart's values. |
 | `status.profileSpec.package.valueMapping.cache` | object |  | `Cache` maps caching backend values to Helm keys. |
 | `status.profileSpec.package.valueMapping.cache.hostKey` | string |  | `HostKey` is the Helm value key for the cache host. |
@@ -1573,6 +1621,11 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.valueMapping.database.portKey` | string |  | `PortKey` is the Helm value key for the database port. |
 | `status.profileSpec.package.valueMapping.database.readNameKey` | string |  | `ReadNameKey` is the Helm value key for the read-replica database name. |
 | `status.profileSpec.package.valueMapping.database.readUserKey` | string |  | `ReadUserKey` is the Helm value key for the read-replica database user. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles` | []object |  | `SchemaRoles` hand the chart the further accounts the profile declares (requires.services.database.schemaRoles). |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].name` | string | yes | `Name` is the schema role's name in requires.services.database.schemaRoles. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].passwordKey` | string |  | `PasswordKey` is the Helm value key for the account's password. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].schemaKey` | string |  | `SchemaKey` is the Helm value key for the name of the schema the account owns. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].userKey` | string |  | `UserKey` is the Helm value key for the account's name. |
 | `status.profileSpec.package.valueMapping.database.secretNameKey` | string |  | HostKey is the Helm value key for the database host. |
 | `status.profileSpec.package.valueMapping.database.userKey` | string |  | `UserKey` is the Helm value key for the database user. |
 | `status.profileSpec.package.valueMapping.imap` | object |  | `IMAP` maps mail access values to Helm keys. |
@@ -1697,6 +1750,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.privileges.podSecurity[].reason` | string | yes | `Reason` is what the approver reads. |
 | `status.profileSpec.requires.privileges.podSecurity[].scope` | string | yes | `Scope` is the container or composition part it is waived for. |
 | `status.profileSpec.requires.services` | object |  | `Services` are what the platform must fulfill before this component runs: identity, database, object storage, cache, mail, MCP. |
+| `status.profileSpec.requires.services.accounts` | object |  | `Accounts` declares that the component makes accounts in the realms of tenants that name it. |
+| `status.profileSpec.requires.services.accounts.commission` | boolean |  | `Commission` says the component asks the registrar to make accounts in the tenants that name it. |
 | `status.profileSpec.requires.services.authorization` | object |  | `Authorization` declares that the component keeps its own relations in an authorization store the platform makes for it. |
 | `status.profileSpec.requires.services.authorization.groups` | string |  | `Groups` "mirror" is accepted and has no effect: no group of the realm carries a right, and the platform writes nothing for it. |
 | `status.profileSpec.requires.services.authorization.model` | string | yes | `Model` is the store's authorization model in the OpenFGA DSL ("model / schema 1.1 / type user / ..."). |
@@ -1712,6 +1767,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.services.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `status.profileSpec.requires.services.database.engine` | string |  | `Engine` selects the database engine. |
 | `status.profileSpec.requires.services.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `status.profileSpec.requires.services.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `status.profileSpec.requires.services.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `status.profileSpec.requires.services.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `status.profileSpec.requires.services.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `status.profileSpec.requires.services.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `status.profileSpec.requires.services.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -1776,6 +1834,10 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.services.runs.own[].resources` | object |  | `Resources` is what one attempt is given. |
 | `status.profileSpec.requires.services.runs.own[].resources.cpu` | int-or-string |  |  |
 | `status.profileSpec.requires.services.runs.own[].resources.memory` | int-or-string |  |  |
+| `status.profileSpec.requires.services.signUps` | object |  | `SignUps` declares that the component takes the confirmed sign-ups of its tenant, when the tenant names it (spec.signUp.notify). |
+| `status.profileSpec.requires.services.signUps.path` | string |  | `Path` is where the sign-ups are posted. |
+| `status.profileSpec.requires.services.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
+| `status.profileSpec.requires.services.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `status.profileSpec.requires.services.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
 | `status.profileSpec.requires.services.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `status.profileSpec.requires.services.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
@@ -1871,6 +1933,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `spec` | object |  |  |
+| `spec.accountCommissioners` | []object |  | `AccountCommissioners` are the components, of this tenant or another, that may make an account in this tenant's realm for an address they vouch for, and are… |
+| `spec.accountCommissioners[].profile` | string | yes | `Profile` is the profile it runs. |
+| `spec.accountCommissioners[].tenant` | string | yes | `Tenant` is the tenant the component runs in. |
 | `spec.admin` | object |  | `Admin` is how the tenant's administrator account is handed over. |
 | `spec.admin.requireMFA` | boolean |  | `RequireMFA` makes enrolling a second factor part of activating the account. |
 | `spec.apps` | []object |  | `Apps` lists the applications to install for this tenant. |
@@ -2003,6 +2068,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.partners[].name` | string | yes | `Name` is the partner's name here: the realm's scope and identity provider for it are partner-\<name>. |
 | `spec.platformAccess` | object |  | `PlatformAccess` is what the tenant opens to the platform's own people beyond the director: whether the platform's administrators may sign in to the tenant. |
 | `spec.platformAccess.adminsEnter` | boolean |  | `AdminsEnter` says the cluster's administrators (the Cluster claim's role holders admin) may sign in to this tenant, through the kernel realm, and are given its… |
+| `spec.platformAccess.setAt` | string (date-time) |  |  |
+| `spec.platformAccess.setAtCreation` | boolean |  | `SetAtCreation` says the cluster's administrator turned adminsEnter on when creating the tenant, the one time it is theirs to turn on. |
+| `spec.platformAccess.setBy` | string |  | `SetBy` names who turned adminsEnter on, and SetAt says when. |
 | `spec.positionGivers` | []object |  | `PositionGivers` are the components, of this tenant or another, that may give this tenant's people some of its positions and take them again; see… |
 | `spec.positionGivers[].component` | string | yes | `Component` is the profile the component runs. |
 | `spec.positionGivers[].positions` | []string | yes | `Positions` are the positions of this tenant the component gives and takes: user, all-apps or a name of spec.positions. |
@@ -2057,9 +2125,35 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.signInFrom[].tenant` | string | yes | `Tenant` is the other tenant. |
 | `spec.signInTo` | []string |  | `SignInTo` are other tenants of this cluster this tenant's people may sign in to with their account here: this tenant's half of the other's spec.signInFrom. |
 | `spec.signUp` | object |  | `SignUp` is whether people make their own accounts in the realm. |
+| `spec.signUp.admission` | string |  | `Admission` is how a confirmed account comes in: open (the default) gives it Positions at once; capped gives them while fewer than Seats accounts hold them and… |
+| `spec.signUp.approval` | object |  | `Approval` is who is asked in approval admission. |
+| `spec.signUp.approval.notify` | []string |  | `Notify` are the addresses mailed for every new pending account. |
+| `spec.signUp.consents` | []object |  | `Consents` are what a person must agree to before the account is made: one checkbox each on the registration page, with the tenant's own text, and the form is… |
+| `spec.signUp.consents[].id` | string | yes | `ID` names the consent; it is the form field and the account attribute (gentianConsent.\<id>). |
+| `spec.signUp.consents[].text` | map[string]string | yes | `Text` is the wording per language (en, de, ...): the page shows the one of its language, else English, else any. |
+| `spec.signUp.consents[].version` | string | yes | `Version` is the version of the wording, e.g. 2026-12. |
 | `spec.signUp.enabled` | boolean |  | `Enabled` opens the realm's registration page: anybody on the internet may make an account, with an e-mail address as the login, a message to that address to… |
+| `spec.signUp.expiry` | object |  | `Expiry` removes, every night, the accounts people made on the registration page: the tenant is a demo whose visitors come for a day. |
+| `spec.signUp.expiry.at` | string |  | `At` is the time of day, HH:MM on a 24-hour clock, in the tenant's time zone (spec.organization.timeZone; UTC when it names none). |
 | `spec.signUp.home` | string |  | `Home` is where the people of such a tenant are sent instead of its desktop: the page of the app they made their account for, e.g. a website's account page. |
+| `spec.signUp.notify` | object |  | `Notify` names a component of this tenant that is told of every account whose address was confirmed: the address, the account and the consents it recorded… |
+| `spec.signUp.notify.component` | string | yes | `Component` is the component's name in the tenant. |
+| `spec.signUp.passwordByLink` | boolean |  | `PasswordByLink` asks for the address alone on the registration page: no password field. |
 | `spec.signUp.positions` | []string |  | `Positions` are the positions of this tenant an account is given when the person made it themself on the registration page: user, all-apps or a name of… |
+| `spec.signUp.seats` | integer (int32) |  | `Seats` is how many accounts made on the registration page hold Positions at once in capped admission. |
+| `spec.signUp.texts` | object |  | `Texts` are the tenant's wording of the waiting pages and the mails, per language; the platform's own wording stands in for what is not set. |
+| `spec.signUp.texts.approved` | object |  | `Approved` is the mail an approved account gets. |
+| `spec.signUp.texts.approved.body` | map[string]string |  |  |
+| `spec.signUp.texts.approved.subject` | map[string]string |  |  |
+| `spec.signUp.texts.pending` | map[string]string |  | `Pending` is the page an account waiting for approval signs in to. |
+| `spec.signUp.texts.queued` | map[string]string |  | `Queued` is the page a queued account signs in to. |
+| `spec.signUp.texts.seatReady` | object |  | `SeatReady` is the mail a queued account gets with its seat. |
+| `spec.signUp.texts.seatReady.body` | map[string]string |  |  |
+| `spec.signUp.texts.seatReady.subject` | map[string]string |  |  |
+| `spec.signUp.texts.toApprover` | object |  | `ToApprover` is the mail to Approval.Notify for a new pending account. |
+| `spec.signUp.texts.toApprover.body` | map[string]string |  |  |
+| `spec.signUp.texts.toApprover.subject` | map[string]string |  |  |
+| `spec.size` | string |  | `Size` is how much what runs once for this tenant asks the scheduler to set aside: its apps and the platform's own components in its namespace. |
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |
 | `spec.storeTerms.version` | string | yes | `Version` is the version of the terms the store named when they were accepted. |
@@ -2095,6 +2189,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `status.provisionedApps` | []string |  | `ProvisionedApps` lists apps that have been successfully provisioned. |
 | `status.readyApps` | integer |  | `ReadyApps` is the number of apps that have been successfully provisioned. |
 | `status.resourcePlan` | string |  | `ResourcePlan` is the plan whose selection was last recorded in the tenant's usage history: the value of the resource-plan annotation at the time the plan event… |
+| `status.signUp` | object |  | `SignUp` is what the operator last did about the accounts people made on the registration page; absent for a tenant without an expiry. |
+| `status.signUp.lastExpiry` | string (date-time) |  | `LastExpiry` is when the nightly removal last ran, or when the operator first saw the expiry: the next run is the first time of day after it. |
+| `status.signUp.removed` | integer |  | `Removed` is how many accounts that run removed. |
 
 ## 19. TenantDomain
 
@@ -2239,6 +2336,7 @@ TenantRestore restores a tenant's data from a bundle.
 | `spec.bundle.prefix` | string |  | `Prefix` is the directory-like key prefix this bundle occupies. |
 | `spec.bundle.region` | string |  | `Region` accompanies Endpoint for tooling that needs it. |
 | `spec.confirmTenant` | string | yes | `ConfirmTenant` must equal the tenant being restored into. |
+| `spec.dataOnly` | boolean |  | `DataOnly` puts back the apps' data and the desktop's database and nothing else of the tenant's own: the realm and its accounts, the rights store's entries and… |
 | `spec.decryption` | object |  | `Decryption` supplies the key material for the bundle. |
 | `spec.decryption.identitySecretRef` | object |  | `IdentitySecretRef` holds an age identity (AGE-SECRET-KEY-1…) for a recipient-encrypted bundle. |
 | `spec.decryption.identitySecretRef.key` | string |  | `Key` defaults to "passphrase". |
@@ -2250,6 +2348,14 @@ TenantRestore restores a tenant's data from a bundle.
 | `spec.intoNewTenant` | boolean |  | `IntoNewTenant` says the tenant restored into was made new for this bundle: an import. |
 | `spec.skipVersionCheck` | boolean |  | `SkipVersionCheck` permits restoring an app's data into a build of the app older than the one that wrote it, or one whose version cannot be compared with it. |
 | `status` | object |  | TenantRestoreStatus reports progress and what was decided during preflight. |
+| `status.alertSubscriptions` | []object |  | `AlertSubscriptions` is who the bundle says was mailed the tenant's alerts, and ClusterAlertSubscriptions the cluster's. |
+| `status.alertSubscriptions[].address` | string | yes | `Address` is where the mail goes: the account's address, as read at the identity provider when the person was put on the list or last looked at. |
+| `status.alertSubscriptions[].at` | string (date-time) |  |  |
+| `status.alertSubscriptions[].by` | string |  | `By` put the person on the list, At when. |
+| `status.alertSubscriptions[].minSeverity` | string | yes | `MinSeverity` is the least urgent severity the person is told of: critical, warning or info. |
+| `status.alertSubscriptions[].name` | string |  |  |
+| `status.alertSubscriptions[].person` | string | yes | `Person` is the account's id in its realm, Realm the realm. |
+| `status.alertSubscriptions[].realm` | string |  |  |
 | `status.apps` | []object |  | `Apps` reports per-app progress. |
 | `status.apps[].artefacts` | []object |  | `Artefacts` lists each artifact captured for this app, or planned to be restored for it: what the bundle's manifest says the bundle holds. |
 | `status.apps[].artefacts[].claim` | object |  | `Claim` is the volume claim a volume was captured from, as far as making it again takes. |
@@ -2309,6 +2415,14 @@ TenantRestore restores a tenant's data from a bundle.
 | `status.bundle.prefix` | string |  | `Prefix` is the directory-like key prefix this bundle occupies. |
 | `status.bundle.region` | string |  | `Region` accompanies Endpoint for tooling that needs it. |
 | `status.bundleSchemaVersion` | integer |  | `BundleSchemaVersion` is the format version of the manifest this restore read. |
+| `status.clusterAlertSubscriptions` | []object |  |  |
+| `status.clusterAlertSubscriptions[].address` | string | yes | `Address` is where the mail goes: the account's address, as read at the identity provider when the person was put on the list or last looked at. |
+| `status.clusterAlertSubscriptions[].at` | string (date-time) |  |  |
+| `status.clusterAlertSubscriptions[].by` | string |  | `By` put the person on the list, At when. |
+| `status.clusterAlertSubscriptions[].minSeverity` | string | yes | `MinSeverity` is the least urgent severity the person is told of: critical, warning or info. |
+| `status.clusterAlertSubscriptions[].name` | string |  |  |
+| `status.clusterAlertSubscriptions[].person` | string | yes | `Person` is the account's id in its realm, Realm the realm. |
+| `status.clusterAlertSubscriptions[].realm` | string |  |  |
 | `status.complete` | boolean |  | `Complete` says whether everything the bundle holds -- or, with spec.apps, everything asked for -- was put back. |
 | `status.completedAt` | string (date-time) |  |  |
 | `status.conditions` | []object |  | `Conditions` carry Accepted (admitted, and preflight passed) and Complete, and OutsideGuarantee when the restore is not the round trip the platform guarantees… |

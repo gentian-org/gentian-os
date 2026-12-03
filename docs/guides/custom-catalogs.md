@@ -396,6 +396,35 @@ that cannot be configured so cannot use the field on MariaDB. Databases so named
 restored and purged with the app. On PostgreSQL the app's role owns what it creates and the names
 are free.
 
+**An app with a workload that is to reach only its own state** declares a schema role on its
+PostgreSQL database: a further account that owns one schema there and has no right on anything
+else in it.
+
+```yaml
+spec:
+  requires:
+    services:
+      database:
+        engine: postgresql
+        schemaRoles:
+          - name: worker            # the schema; the account is <tenant>_<profile>_worker
+  package:
+    valueMapping:
+      database:
+        hostKey: database.host
+        nameKey: database.name
+        schemaRoles:
+          - name: worker
+            userKey: worker.database.user
+            passwordKey: worker.database.password
+            schemaKey: worker.database.schema
+```
+
+Host, port and database name are the database's own. The account's `search_path` is its schema
+alone. The app's own account has no right on the schema either: what the workload keeps there is
+reached through the workload. The schema is exported, restored and purged with the database. A
+schema role taken out of the profile loses its login; its schema stays until the app is purged.
+
 **An app that calls language models** declares the model gateway
 (`spec.requires.services.llm: {}`) and receives its address and a key of its own, in the Secret
 `llm-credentials-<profile>` and, for a chart that takes them as values, through
@@ -633,6 +662,23 @@ no position giver's, a position the tenant does not name for the component, and 
 administers are each `403`; a person who is not `<t>`'s is `404`. A take ends the person's sessions
 in the realm ([iam.md §1.2](../concepts/iam.md)); a give takes effect at their next sign-in. The
 routes and their answers: [iam.md §1.2a](../concepts/iam.md#12a-the-registrars-rights-routes).
+
+**A component that makes accounts in a sign-up tenant** for an address it vouches for declares
+`spec.requires.services.accounts.commission: true`, and the tenant names it in
+`spec.accountCommissioners` (`[{tenant, profile}]`, written in git). Its Secret
+`rights-check-<profile>` then carries `RIGHTS_CHECK_KEY` and `REGISTRAR_URL`:
+
+```bash
+curl -s -X POST "$REGISTRAR_URL/v1/tenants/customers/accounts" \
+  -H "Authorization: Bearer $RIGHTS_CHECK_KEY" -H 'Content-Type: application/json' \
+  -d '{"email": "ada@example.com"}'
+```
+
+`201 {"account": {"id", "username", "email"}, "positions", "link", "expiresAt"}` for a new address:
+hand `link` to the person at once; it works once and for fifteen minutes, and ends signed in. `409
+{"exists": true}` for an address that has an account: send the person to the ordinary sign-in.
+`403` for a tenant that does not name the component or takes no sign-ups
+([iam.md §1.1b](../concepts/iam.md)).
 
 **A component that calls apps of other clusters for the person**, or takes such calls, declares
 `spec.requires.services.partners` with `call` and `accept` (docs/guides/app-customization.md §1.1).

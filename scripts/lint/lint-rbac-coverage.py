@@ -102,6 +102,44 @@ def load_clusterrole():
     return pairs, wildcard_groups
 
 
+# Programs other than the operator that build a GroupVersionKind run under
+# roles of their own, declared in their own template: what such a program
+# reads is held to those, by the directory its source is in.
+OWN_ROLES = {
+    "internal/registrar/": ROOT / "charts/gentian-os/templates/registrar.yaml",
+}
+
+
+def load_roles(template: pathlib.Path):
+    """Every (apiGroup, resource) a template's Roles and ClusterRoles grant."""
+    import yaml
+
+    pairs, wildcard_groups = set(), set()
+    raw = re.sub(r"\{\{-?.*?-?\}\}", "", template.read_text(), flags=re.S)
+    for part in re.split(r"^---\s*$", raw, flags=re.M):
+        try:
+            doc = yaml.safe_load(part)
+        except yaml.YAMLError:
+            continue
+        if not isinstance(doc, dict) or doc.get("kind") not in ("Role", "ClusterRole"):
+            continue
+        for rule in doc.get("rules", []) or []:
+            for g in rule.get("apiGroups", []) or []:
+                if "*" in (rule.get("resources", []) or []):
+                    wildcard_groups.add(g)
+                for r in rule.get("resources", []) or []:
+                    pairs.add((g, r.split("/", 1)[0]))
+    return pairs, wildcard_groups
+
+
+def roles_for(loc: str, operator):
+    """The rules the program at loc runs under: its own, or the operator's."""
+    for prefix, template in OWN_ROLES.items():
+        if loc.startswith(prefix):
+            return load_roles(template)
+    return operator
+
+
 GVK_LITERAL = re.compile(r"schema\.GroupVersionKind\{(.*?)\}", re.S)
 FIELD_STR = r'{}\s*:\s*"([^"]*)"'
 # `Group: someGVK.Group` — a GVK defined from another one, which is common
@@ -194,10 +232,12 @@ def main() -> int:
         base = kind[:-4] if kind.endswith("List") and len(kind) > 4 else kind
         resource = plural(base)
         key = (group, resource)
-        if key in checked:
+        own = any(loc.startswith(prefix) for prefix in OWN_ROLES)
+        if (key, own) in checked:
             continue
-        checked.add(key)
-        if group in wildcard_groups or key in pairs:
+        checked.add((key, own))
+        granted, granted_groups = roles_for(loc, (pairs, wildcard_groups))
+        if group in granted_groups or key in granted:
             continue
         missing.append((group, resource, kind, loc))
 

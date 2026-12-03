@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -225,6 +226,47 @@ func TestAVersionMovesEveryInstallerApplicationToTheRelease(t *testing.T) {
 	// patch mode: nothing newer on the line, v0.6.0 waits for a person.
 	if _, ok := status["available"]; ok || status["pending"] != "v0.6.0" || status["pendingNotes"] != "https://example.org/v0.6.0" {
 		t.Fatalf("status.release offers = %v", status)
+	}
+}
+
+func TestTheReleaseIsExportedForTheAlertRules(t *testing.T) {
+	objs := releaseFixtures(map[string]any{"version": "v0.5.1", "autoUpgrade": "patch"})
+	c := releaseClient(objs)
+	r := newReconciler(c, indexServer(t).URL, fakeResolver{})
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.ToFloat64(releaseInfo.WithLabelValues("v0.5.1")); got != 1 {
+		t.Fatalf("gentianos_release_info{version=v0.5.1} = %v", got)
+	}
+	if got := testutil.ToFloat64(releasePendingInfo.WithLabelValues("v0.6.0", "v0.5.1")); got != 1 {
+		t.Fatalf("gentianos_release_pending_info{release=v0.6.0,running=v0.5.1} = %v", got)
+	}
+	// An index that cannot be read takes no pending release away.
+	r.IndexURL = "http://127.0.0.1:1/index.yaml"
+	_ = r.Once(context.Background())
+	if n := testutil.CollectAndCount(releasePendingInfo); n != 1 {
+		t.Fatalf("pending series after an unreadable index = %d", n)
+	}
+	// The cluster moves to v0.6.0: one release series, nothing pending.
+	r.IndexURL = indexServer(t).URL
+	claim := &unstructured.Unstructured{}
+	claim.SetGroupVersionKind(clusterClaimGVK)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: clusterConfigNamespace, Name: "cluster"}, claim); err != nil {
+		t.Fatal(err)
+	}
+	_ = unstructured.SetNestedField(claim.Object, "v0.6.0", "spec", "release", "version")
+	if err := c.Update(context.Background(), claim); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := testutil.CollectAndCount(releaseInfo); n != 1 || testutil.ToFloat64(releaseInfo.WithLabelValues("v0.6.0")) != 1 {
+		t.Fatalf("gentianos_release_info after the move: %d series", n)
+	}
+	if n := testutil.CollectAndCount(releasePendingInfo); n != 0 {
+		t.Fatalf("pending series after the move = %d", n)
 	}
 }
 

@@ -18,7 +18,7 @@ Three layers are easy to conflate:
 | **Cluster** | `mail.serviceMode` on the Cluster claim (`relay` \| `external` \| `internal`) | Where the cluster's mail is: sent through a provider with no mailboxes (`relay`), on a mail server outside the cluster (`external`, §8a), or on the cluster's own Postfix and Dovecot (`internal`). A claim that says `system` or `kernel`, the former names of `internal`, is refused, and so is one that says `external` and names no `mail.imap.host`, which is what `relay` used to be called |
 | **Per tenant** | `Tenant.spec.mail.mode` | What the operator provisions: the tenant's mail domain, its entries in the Postfix maps, and its Dovecot realm auth |
 | **Per app** | `ComponentProfile` `spec.requires.services.mail.smtp` / `.imap` | Whether the operator hands an app kernel or external mail endpoints |
-| **Cluster** | `mailAdminContact` and `mailAliases` in the chart's values | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded: an address off the cluster, written into Postfix's `virtual_alias` map by the operator |
+| **Cluster** | `spec.mail.adminContact` and `spec.mail.aliases` on the Cluster claim, set through the director's cluster settings (`PATCH /v1/clusters/{c}/settings`, `mail.adminContact`, `mail.aliases` as `address=target` items) | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded, written into Postfix's `virtual_alias` map by the operator. The contact is an address off the cluster. A listed address goes to every target given for it (the address listed once per target), each off the cluster or the address of a person who has a mailbox on it; a target on the cluster that is no person's is not written, and the operator's log says so. `abuse@` or `postmaster@` of a domain, listed, follows its own targets and not the contact. The chart's `mailAdminContact` and `mailAliases` are read beside them while a cluster still carries them; the claim's contact and the claim's target for an address win |
 
 On a cluster with its own mail (`internal`), Postfix and Dovecot run in
 `system-mail`, and the operator writes what they
@@ -156,9 +156,48 @@ platforms all work this way. What *is* per-tenant is SPF, DKIM and DMARC, and
 DMARC alignment compares the From: domain against the DKIM signing domain and
 the envelope sender — the PTR takes no part in it.
 
-So multi-tenant sending is sound, but the reputation is collective. The
-mitigations are per-tenant outbound rate limits, bounce and complaint
-monitoring, and a dedicated IP for any tenant whose volume justifies one.
+So multi-tenant sending is sound, but the reputation is collective. What
+bounds the damage one sender can do is the sending limit below; beyond it the
+mitigations are bounce and complaint monitoring, and a dedicated IP for any
+tenant whose volume justifies one.
+
+### Sending limit per login
+
+Every login may send to 500 recipients in an hour and 2000 in a day. A login
+is what a client signs in with at submission: a person's address, a realm's
+sender, or `smtp-<tenant>`, which a tenant's apps share. The limit is on the
+login and not on the client's address, because whoever holds a password sends
+from wherever they like.
+
+Postfix asks at DATA, where it knows how many recipients it accepted for the
+message, on every listener. The container `sending-limit` in its pod
+(`kernel/images/mail-policy`) counts recipients per login and answers:
+
+| Case | Answer |
+|---|---|
+| The client did not sign in | Not counted: the mail is for a domain this cluster hosts |
+| The message stays within both limits | Accepted and counted |
+| The message would pass a limit | `450 4.7.1`, not counted; a client that queues tries again later |
+| The container does not answer | `451 4.3.5`: Postfix defers the message, so nothing goes out uncounted |
+
+A refusal is logged by the container with the login, its counts and the
+client's address. The counts are in memory, so a restart of Postfix's pod
+starts them at nothing.
+
+A login that sends more, a newsletter for instance, is given limits of its own
+on the Cluster claim; 0 is no limit for that window:
+
+```yaml
+mail:
+  sendingLimit:
+    logins:
+      - login: news@acme.example
+        hour: 5000
+        day: 50000
+```
+
+The operator writes these beside Postfix's maps and the container reads them
+again when they change, without a restart.
 
 ## 5. Provisioning Flow (selfhosted mode)
 
@@ -182,7 +221,10 @@ When a Tenant with `mail.mode: selfhosted` is reconciled, the
    - DMARC record (`_dmarc.<domain>`)
 
 Postfix reads its maps again without a restart, except the list of signing
-domains (§10). Dovecot is restarted when its passwd-files or the set of
+domains (§10): a Postfix process reads a map once, when it opens it, so a
+watcher in the mail container (`gentian-maps-reload`) runs `postfix reload`
+within 15 seconds of kubelet swapping the mounted files, and the processes
+that follow read the new maps. Dovecot is restarted when its passwd-files or the set of
 realms change.
 
 `mail.serviceMode` — the cluster-level knob — is read from the Cluster claim via
@@ -197,10 +239,10 @@ mail, and who reads it:
 
 | Object | Namespace | Read by |
 |---|---|---|
-| ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks it trusts. The mount is required |
+| ConfigMap `postfix-kernel-virtual-mailbox-maps` | `system-mail` | Postfix's pod mounts it: the domains it accepts, where each address is delivered, who may send, the networks of the cluster's own pods (exempt from the limits per client address; no address may relay), and the logins with a sending limit of their own, which the container beside Postfix reads. The mount is required |
 | Secret `postfix-dkim-tenants` | `system-mail` | Postfix's pod mounts the signing keys and tables |
 | Secret `dovecot-app-passwords` | `system-mail` | Dovecot's pod mounts the passwd-files: app passwords and every submission credential |
-| Secret `dovecot-realm-auth` | `system-mail` | Dovecot's pod mounts the per-realm token settings |
+| Secret `dovecot-realm-auth` | `system-mail` | Dovecot's pod mounts the per-realm token settings: each realm's issuer, signing keys and mail domains. A realm's token opens mailboxes of its own domains only |
 | ConfigMaps `mail-postfix-virtual-domains`, `mail-dovecot-domains`; Secrets `dkim-<tenant>`, `dkim-kernel`, `mail-apppw-seed-<tenant>` | `system-mail` | the operator alone |
 | Secret `mail-submission-<tenant>` | `kernel-authentication` | the Job that configures the realm's mail, and the realm the tenant's Composition declares |
 | Secrets `mail-app-passwords`, `smtp-credentials-<tenant>` | the tenant's namespace | the tenant's mail client and apps |
@@ -343,8 +385,9 @@ directory is made.
   refusal is permanent for the sender, so none is made on a guess.
 - How: the operator writes one line per address into the file Postfix asks
   about a recipient first (`virtual_mailbox_domains` in
-  `postfix-kernel-virtual-mailbox-maps`), which is read at every lookup. No
-  Postfix setting changed, and no restart is needed
+  `postfix-kernel-virtual-mailbox-maps`), which Postfix reads again after the
+  reload that follows the change (§5). No Postfix setting changed, and no
+  restart is needed
   (`internal/controller/mail_removed_recipients.go`).
 - Nothing else changes: mail to an address nobody was removed from is
   accepted or refused by the recipient policy as before.
@@ -357,8 +400,10 @@ test-mail-edge-lab`, part a2).
 - A person whose record is gone is not known: mail to that address is accepted under `catchall` as before.
 - An IMAP session that was open when the person was removed is not ended.
 - The platform has no shared mailboxes. The only aliases are `abuse@` and
-  `postmaster@`, forwarded to the chart's `mailAdminContact`, and the
-  addresses the chart's `mailAliases` list forwards; all have no mailbox.
+  `postmaster@`, forwarded to the claim's `mail.adminContact`, and the
+  addresses its `mail.aliases` forward, each to one or more readers: people
+  with a mailbox here, or addresses off the cluster. An alias has no mailbox
+  of its own.
 - The record of a mailbox that is gone is removed after 30 days, and its
   address is refused for those 30 days. The record of an archived mailbox
   stays as long as the archive.
@@ -379,7 +424,7 @@ realm names (`smtpServer`), logged in:
 
 | Realm | Mail mode | Login | Written by |
 |---|---|---|---|
-| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials` |
+| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`, the operator registering it with the mail server from there; the Cluster Composition seeds the same login into the vault (`gentian-os/kernel/mail/system-submission`, from step `B-07`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)). The identity service is told the cluster's mode, so no ExternalSecret writes the Secret here; one a relay's ExternalSecret left is replaced by `D-03` |
 | kernel | `relay`, `external` | the relay's or the external mail server's | step `D-03`, from `keycloak-smtp-credentials`, which an ExternalSecret builds from the relay credential |
 | tenant | `internal` | `noreply@<tenant domain>`, from `mail-submission-<tenant>` | the tenant's Composition, which declares every field, and the Job `keycloak-tenant-smtp-<tenant>`, which writes the same fields with the password |
 | tenant | `relay`, `external` | the relay's or the external mail server's, from `keycloak-smtp-credentials` | the same two, the Composition naming the password in `keycloak-smtp-credentials` |
@@ -508,8 +553,9 @@ no app-specific mail logic in the platform.
   receives at `ada@<kernelDomain>` in the mailbox of `ada@<tenant domain>`
   and may send from it; their login does not change. Without the kernel
   realm's addresses the alias would take their mail, so a failed lookup in
-  Keycloak leaves the maps as they were until the next sync. A client that does not sign in (the pod range,
-  `mynetworks`) is not asked, and a bounce (empty sender) passes.
+  Keycloak leaves the maps as they were until the next sync. A client that does not sign in is not asked: it
+  can deliver to a hosted domain and relay nowhere, whatever address it
+  connects from. A bounce (empty sender) passes.
 - **IMAP authentication does not use a shared or per-tenant credential at
   all.** Each user gets a credential per client application — the pattern
   Google and Fastmail use — because Keycloak identities are OIDC and IMAP
@@ -828,14 +874,21 @@ STARTTLS on 25 and 587 is negotiated by the client with Postfix, and 993 is TLS
 from the first byte with Dovecot. The certificate and its key are in
 `system-mail` and nowhere else.
 
+**The session's keys are agreed with the hybrid group where the peer offers
+it.** Postfix prefers `X25519MLKEM768`, the hybrid of X25519 and ML-KEM-768,
+on 25 and 587 and towards other mail servers, and agrees to a classical curve
+with a peer that does not offer it. Step D-03 offers the hybrid group alone to
+the submission port and reports whether Postfix agrees.
+
 **The client's address survives.** In front of each connection the proxy sends
 a PROXY-protocol header (version 2) naming the client. Postfix reads it on
 10025 and 10587 (`smtpd_upstream_proxy_protocol = haproxy`), Dovecot on 10993
 (`haproxy = yes`), so Postfix's client checks and limits, Dovecot's count of
 failed logins and both logs are about the client. Without it every connection
-would come from the proxy's pod — an address inside the range Postfix trusts
-(`mynetworks`) — and the cluster would relay for the internet. Two things keep
-that from happening by accident:
+would come from the proxy's pod — an address of the cluster's own
+(`mynetworks`) — and every sender on the internet would be exempt from the
+limits per client address. No address is let relay either way: that takes a
+login. Two things keep the address from being lost by accident:
 
 - the three ports that read a header **require** it: a connection without one
   gets no SMTP greeting and no TLS handshake;
@@ -868,7 +921,9 @@ STARTTLS, authenticated submission on 587 and IMAPS on 993 through the proxy,
 each logged by the server with the client's address; a relay refused to that
 same client; a removed person's address refused as an unknown recipient while
 the rest of its domain is accepted; the header ports refusing a connection
-without a header; the pods' listeners unchanged; both limits; and the load-balancer setting.
+without a header; the pods' listeners unchanged; the sending limit per login,
+across client addresses and with the policy container stopped; both limits per
+client address; and the load-balancer setting.
 
 ---
 
@@ -1142,3 +1197,12 @@ dig +short TXT <selector>._domainkey.<domain> | tr -d '" ' | sed 's/.*p=//'
 Send a message to a mailbox at a major provider and read the received headers:
 they will state `spf=pass`, `dkim=pass` and `dmarc=pass`, or exactly which one
 failed. That check is worth more than any of the individual lookups above.
+
+### Moving the role addresses into the claim
+
+A cluster that still has `mailAdminContact` or `mailAliases` in
+`clusters/<cluster>/kernel/values.yaml` keeps delivering them. To move them,
+set the same through the director (`kubectl gentian` cluster settings or the
+operations console: `mail.adminContact`, and `mail.aliases` as
+`address=target` items), then take them out of the values file at the next
+install run. Until then both are read and the claim's win.

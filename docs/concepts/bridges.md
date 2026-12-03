@@ -196,6 +196,10 @@ spec:
       protocol: mcp
       speaksAs: person
       endpoint: {service: openproject-tools, port: 8765, path: /mcp}
+      tools:
+      - {name: list-work-packages, version: 1, class: read}
+      - {name: create-work-package, version: 1, class: change}
+      - {name: delete-project, version: 1, class: irreversible}
     addonsValuesPath: activeModules
 ```
 
@@ -208,6 +212,15 @@ spec:
   name to its address inside the tenant and the app a call through it is for:
   `{"openproject-tools": {"url": "http://openproject-tools.tenant-acme.svc.cluster.local:8765/mcp", "app": "openproject"}}`.
   A bridge without an `endpoint` is installed and on no list.
+- **The tools' classes.** The way lists the tool server's tools under
+  `tools`, each with its `class`: `read` for a tool that changes nothing,
+  `change` for one whose change can be taken back, `irreversible` for one
+  whose change cannot. The server lists a tool as `<name>.v<version>` and is
+  asked for its tools, their descriptions and their inputs. The class is the
+  profile's: the list entry carries `tools` as written, and a caller takes
+  each tool's class from there, so what a tool counts as is what was
+  reviewed, not what the running server says. A tool the server offers and
+  the way does not name has no class.
 - **Whom a call is for.** The app the bridge connects, or, for a bridge that
   connects none, the bridge itself: the rights check asks `can_use` on it, and
   the token the bridge is handed is for it (scope `app-<app>`).

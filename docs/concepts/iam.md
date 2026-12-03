@@ -45,7 +45,8 @@ Every cluster has the **platform tenant** (`Tenant/platform`). It adopts the
 kernel realm instead of getting one of its own, so its people are the
 platform's administrators, and it runs the platform's own components: the
 desktop at `platform.<KERNEL_DOMAIN>`, the administration console at
-`admin.platform.<KERNEL_DOMAIN>`, and the concierge on the bare domain. What
+`admin.platform.<KERNEL_DOMAIN>` (`cluster-admin.<KERNEL_DOMAIN>` on a
+single-tenancy cluster), and the concierge on the bare domain. What
 it runs is installed with the cluster. It takes no catalog apps and no
 add-ons: the director refuses both for a tenant whose manifest names a realm
 other than its own (`spec.isolation.keycloakRealm`), with a message that says
@@ -113,6 +114,28 @@ on the Tenant; the CLI says what it opens before it asks the director). It is
 off for every other tenant, and a tenant made without it composes exactly as
 it did before the setting existed.
 
+The director writes `spec.signUp` into the tenant's manifest in two halves,
+each one signed commit that keeps the other half. What grants something --
+`enabled`, `positions`, `notify`, `nightlyRemoval` (the nightly removal on or
+off: while it is on the tenant takes no scheduled backup) and
+`accountCommissioners` (the components that make accounts in it, written into
+`spec.accountCommissioners`) -- is the cluster's administrators' (`GET`
+under `can_audit`, `PUT /v1/clusters/{c}/tenants/{t}/sign-up` under
+`can_configure`): it opens the realm to the internet and decides what
+strangers hold in it. A position that administers the tenant or an app,
+itself or through a position it includes, and a position the tenant does not
+have are refused, as is sign-up on the platform tenant. How the tenant
+receives the people who sign up -- `admission`, `seats`, `approval`, `texts`,
+`consents`, `expiry` (the removal's time of day, while the cluster's
+administrators have it on; switching it is refused here), `passwordByLink`,
+`home` -- is its own administrators'
+(`GET`/`PUT /v1/tenants/{t}/sign-up`, `can_administer`), set in the admin
+console's Sign-up section. Every value is held to what the Tenant definition
+and the operator accept before anything is written (capped admission needs
+seats, a consent's id is named once, a text is in a language such as `en` or
+`de` and at most 8000 characters); a refusal is `422`. The CLI is `kubectl
+gentian tenants sign-up <name> [--set <key>=<value> ...]`.
+
 What sign-up changes, and only in that tenant's realm:
 
 - **The realm takes registrations.** The address is the login
@@ -142,12 +165,144 @@ What sign-up changes, and only in that tenant's realm:
   holders of User, which include those of All apps, in such a tenant, not
   its realm's accounts. Making such an account a person
   of the tenant is an administrator giving it a position, as for anybody.
+- **It may tell a component of every confirmed sign-up**
+  (`spec.signUp.notify.component`). The realm's listener states the
+  answered mail (`user.confirmed`); for an account in the tenant's record of
+  sign-ups, the operator reads the address and the recorded consents once
+  and keeps them on the account's entry. Once a minute, and before the
+  nightly removal, it posts each entry not yet delivered to the component,
+  as declared in its profile (`requires.services.signUps`: Service, port,
+  path), as JSON `{"id","tenant","account","email","confirmedAt",
+  "consents":[{"id","version","at"}]}` with the same `id` on every retry.
+  The request is signed: `X-Gentian-Signature: t=<unix>,sig=<hex
+  HMAC-SHA256 over "<t>.<body>">`, keyed with `SIGN_UPS_KEY` of the Secret
+  `sign-ups-<component>` in the tenant's namespace, which the operator
+  writes. A 2xx answer is a delivery; anything else is tried again a minute
+  later. An account removed before its component answered keeps its entry,
+  marked removed, until it does. A component whose profile does not declare
+  the calls is told nothing, and the tenant's events say why.
+- **It may ask for consents** (`spec.signUp.consents`: an id, a version
+  and the text per language, at most eight). The registration form shows
+  each as a checkbox with the tenant's text in the page's language
+  (English, else any, when the tenant wrote none for it), escaped, and
+  refuses the registration unless every one is ticked. This is the
+  platform's form action `gentian-consents`, after the password and before
+  the proof-of-work check; the operator writes the consents into its
+  execution's config as JSON. The account records each as the attribute
+  `gentianConsent.<id>` = `<version>@<time>`, declared in the realm's user
+  profile for administrators alone. A changed wording is a new version:
+  accounts keep the one they agreed to. The platform carries no text of its
+  own.
+- **It may ask for the address alone** (`spec.signUp.passwordByLink`).
+  The form then has no password field: Keycloak's password step is left out
+  of the flow and the platform's `gentian-password-by-link` takes its place,
+  which gives the new account *update password* and
+  `gentian-sign-in-after-link` beside *verify email*. The realm's one mail
+  leads through all three: the link confirms the address, asks for a
+  password, and ends signed in at the application the person registered
+  from -- also in another browser than the form's, where Keycloak would
+  otherwise stop on its "account updated" page with nobody signed in.
+  `gentian-sign-in-after-link` is that difference: ordered after every
+  other action and given to no other account, it takes off the action
+  token's mark to end after the actions. A second use of the link signs
+  nobody in. The form still tells an address that has an account apart
+  from a new one, as Keycloak's registration does.
+- **It may queue or approve its sign-ups** (`spec.signUp.admission`: `open`,
+  the default; `capped` with `spec.signUp.seats`; or `approval`). The
+  operator decides when the realm says an account was made. In `capped`
+  mode an account is seated -- given the sign-up positions -- while fewer
+  than `seats` accounts of the record hold them, and otherwise queued in the
+  order the accounts were made; the nightly removal removes every seated
+  account and no waiting one, and then seats the first `seats` of the
+  queue, mailing each. Its place is counted with the seats (the first
+  queued account of a tenant with 50 seats is 51), and it gets its seat at
+  the run ⌈n / seats⌉ from now. In `approval` mode every account is pending
+  until an administrator approves (positions, a mail) or refuses (the
+  account is removed) it, and the approvers
+  (`spec.signUp.approval.notify`, else the administrator's address) are
+  mailed for each. A waiting account holds no position and stops at every
+  sign-in on the realm's required action `gentian-waiting`, which shows the
+  text the operator writes on the account (`gentianWaiting`, per language,
+  with place and date filled in) and lets nobody past; the operator takes
+  it off when the account comes in. Changing the mode carries the waiting
+  accounts along: `open` lets them in, `approval` makes the queued pending,
+  `capped` queues the pending. The texts and mails are the tenant's
+  (`spec.signUp.texts`, placeholders `{position}`, `{date}`, `{time}`,
+  `{address}`, `{link}`), the platform's own wording otherwise; the mails go
+  through the cluster's relay. The director lists and decides waiting
+  accounts for the tenant's administrators (`GET
+  /v1/tenants/{t}/sign-ups`, `POST .../sign-ups/actions/approve|refuse`,
+  `can_administer`), relayed to the operator; the CLI is
+  `kubectl gentian tenants sign-ups`.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https
   address such as a website's account page). The tenant's bare domain then
   redirects there rather than to the desktop, and the bouncer answers a
   browser the store refuses at the tenant's desktop with a redirect there
   rather than the refusal page. It grants nothing: the request reaches no
   backend, and the tenant's people still reach the desktop.
+- **Its visitors can be removed every night** (`spec.signUp.expiry.at`,
+  `HH:MM`, 03:00 when unset, in `spec.organization.timeZone` or UTC). The
+  realm does not say how an account came to be, so the operator keeps
+  what its listener says: every `user.registered` of a tenant with sign-up
+  open is noted in the Secret `tenant-<name>-sign-ups` in the operator's
+  namespace, one key per account id. At the time of day the operator
+  removes every account in that record from the realm -- its sessions end
+  with it -- and tells the departures at once, as `user.deleted` would:
+  what the person held in the rights store, what the vault keeps for
+  them and what the desktop keeps for them go with it (§1.4b). Invited
+  accounts, administrators and arrivals through an identity provider are
+  never in the record; an account an administrator has since made an
+  administrator is taken out of it and kept. The first run is at the first time of day after the operator saw
+  the expiry; each run is in the tenant's status (`status.signUp`) and
+  events (`SignUpExpiry`). Such a tenant takes no scheduled backup: an
+  export labeled with a schedule ends `Skipped` with the reason
+  `SignUpExpiry`. One a person asks for is taken as for any tenant.
+  After the removal the run puts the apps' data and the desktop's database
+  back to the tenant's saved state: the newest Ready backup taken with
+  `kubectl gentian tenants save-state <name>` (an ordinary backup labeled
+  `gentianos.io/saved-state`). It starts a TenantRestore
+  `sign-up-reset-<time>` with `dataOnly`, which leaves the realm, the
+  rights store's entries and the mailboxes as they are, and keeps the last
+  three. A saved state is encrypted to the tenant's own key (the Secret
+  `saved-state-key` in its namespace, made with the first one), not to the
+  platform's, so the nightly restore never needs the platform's backup
+  identity; that key opens this tenant's saved states and nothing else.
+  Without a saved state the tenant's events say so and nothing is
+  restored. An app installed after the state was saved is not in it and
+  keeps its data, and so does the component the tenant names to be told of
+  confirmed sign-ups: the restore names every other installed app of the
+  saved state, so the sign-ups it has not passed on are not lost.
+
+- **A component it names may make an account for an address it vouches
+  for** (`spec.accountCommissioners: [{tenant, profile}]`, at most eight),
+  so a person who confirmed the address elsewhere -- in another realm of
+  the cluster or of another cluster -- keeps an account here without
+  registering again. The component's profile declares it as well
+  (`requires.services.accounts.commission`), and the grant holds only
+  while the tenant takes sign-ups and has a realm to itself. The operator
+  gives the component the key `RIGHTS_CHECK_KEY` and the registrar's
+  address `REGISTRAR_URL` in its Secret `rights-check-<component>`, a way
+  to the registrar's port, and lists the key's hash with the tenants that
+  name it in the registrar's ConfigMap `registrar-account-commissioners`.
+  With that key, `POST /v1/tenants/<tenant>/accounts` and `{"email":
+  "<address>"}` make an account whose login is the address, recorded as
+  confirmed, without a password; it is given `spec.signUp.positions`
+  (never one that administers) and nothing else. The answer (`201`)
+  carries `link` and `expiresAt`: a link that works once and for fifteen
+  minutes, which shows the address read only, asks for a password and ends
+  signed in at the tenant (*update password* and
+  `gentian-sign-in-after-link`, a one-time action, so the link is spent
+  once its flow has finished). An address that has an account, as its
+  address or its login, gets no account and no link: the answer is `409`
+  with `"exists": true`, and the component sends the person to the
+  ordinary sign-in. Any other key, a person's token, a component the
+  tenant does not name and a tenant that takes no sign-ups are refused
+  (`401`/`403`) before the realm is asked. Each call that reaches the
+  tenant is in the registrar's record of who acted
+  (`commission-account`, `commission-account-exists`), with the component
+  as `component:<tenant>/<profile>`. Such an account is not in the
+  tenant's record of sign-ups: the nightly removal leaves it, and no
+  component is told of it.
 
 - **The administrator's account carries its login as its address,
   recorded as verified.** The realm refuses an account without an address,
@@ -288,7 +443,14 @@ written by the tenant's own administrators through the director
 (`can_administer`), from the command line
 (`kubectl gentian tenants platform-access <tenant> on|off`) or from the
 switch *Platform administrators may enter this tenant* on the tenant
-console's *Security* screen. When it is on, the tenant's realm composes the
+console's *Security* screen. The cluster's administrator turns it on at one
+time only: when creating the tenant (`platformAccess.adminsEnter` in the
+create request, `kubectl gentian tenants create <tenant> --admins-enter`).
+Beside the switch the manifest keeps who turned it on and when (`setBy`,
+`setAt`), and `setAtCreation` when it was the cluster's administrator
+creating the tenant; the director answers with them, so that the tenant's
+administrators see a choice they did not make themselves, and they turn it
+off as they would their own. When it is on, the tenant's realm composes the
 identity provider `kernel`, and the kernel realm the client `broker-to-<t>`
 it authenticates to, by the JWT the tenant's realm signs, checked against its
 published keys -- no secret crosses. The provider requires the token's
@@ -537,6 +699,32 @@ with a token of the tenant's realm only (`internal/registrar/account.go`):
 - Keycloak's own account API is not used: it takes only a token made out to
   its `account` client, and no token of the edge is.
 
+### 1.4b When an account is removed
+
+The realm's listener says when an account is gone (`user.deleted`), and the
+nightly removal of a sign-up tenant (§1.1b) tells the same at once. The
+operator then ends what the person held and what is kept for them alone, in
+every tenant whose people are in that realm:
+
+- **Their positions and roles** in the rights store (`RealmArrivals`).
+- **Their secrets in the vault**, everything under the person's part of a
+  tenant's `people/` (`PersonSecretsDepartures`).
+- **What the desktop keeps for them** -- their desktop settings, their tiles,
+  the notices they dismissed (`DesktopDepartures`). The desktop cannot ask the
+  realm who exists, so the operator tells it: it posts `{"sub": "<id>"}` to
+  the API of the tenant's desktop at `/platform/v1/departures`, a path the
+  edge does not route, signed as confirmed sign-ups are (`X-Gentian-Signature:
+  t=<unix>,sig=<hex HMAC-SHA256 over "<t>.<body>">`) with `DEPARTURES_KEY` of
+  the Secret `departures-desktop` in the tenant's namespace. The operator
+  writes that Secret for every tenant that runs a desktop, ahead of any
+  removal, and the desktop mounts it. Each departure is first written into
+  the Secret `tenant-<name>-desktop-departures` in the operator's namespace,
+  one key per account id, and goes once the desktop answered with a 2xx;
+  until then it is posted again once a minute, so an account removed while
+  the desktop is down is still told. A tenant without a desktop is not told
+  and keeps no record. The desktop deletes that person's rows and leaves
+  tenant-wide rows and every other person's as they are.
+
 ### 1.5 User attributes
 
 | Attribute | Purpose |
@@ -544,6 +732,8 @@ with a token of the tenant's realm only (`internal/registrar/account.go`):
 | `email` / `username` | Primary login id (email) |
 | `gentian.inviteEmail` | Secondary email for invite, password reset, recovery |
 | `gentianRequiresMFA` | The mark the sign-in flow reads: this account gives a second factor (§1.2). Written by the operator; administrators of the realm alone see it |
+| `gentianWaiting` | A waiting account's page (§1.1b): its text per language, as JSON. Written by the operator; administrators of the realm alone see it |
+| `gentianConsent.<id>` | A consent given at sign-up (§1.1b): `<version>@<time>`. Written by the registration form; administrators of the realm alone see it |
 
 ### 1.6 App access and what the desktop shows
 
@@ -779,6 +969,14 @@ checks an XOAUTH2 token itself, against the realm's keys, and requires `gentian-
 - Dovecot requires the scope too (`scope = mailbox` in each realm's oauth2
   settings), opens the mailbox of the token's `email` claim, and refuses a
   mail program that names another address.
+- The `email` claim is the username in every token of the realm, the token a
+  vouching component obtains by exchange included. The username is the
+  person's address and their mailbox, and only an administrator sets it; the
+  account's e-mail field is the recovery address, which the person changes
+  themselves.
+- A realm's token opens mailboxes of that realm's mail domains only: Dovecot
+  refuses a token whose issuer is not paired with the domain of the address
+  ([dovecot README](../../kernel/services/dovecot/README.md)).
 
 `gentian-dovecot` does not carry the client attribute that switches the audience
 check off for it. The kernel realm has no `mailbox` scope, so no token of the

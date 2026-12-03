@@ -42,6 +42,10 @@ ROOT_PAGES = {
     "AGENTS.md": ("contributing/agents.md", "audience: contributor\ntype: contributing"),
     "README.md": ("index.md", None),  # not copied: the docs index is the home page; links to it go there
 }
+# gentian-os pages under docs/ that the site places somewhere else: docs path -> content path, extra front matter
+MOVED_PAGES = {
+    "docs/guides/quickstart-mac-mini.md": ("quickstart-mac-mini.md", "sidebar_position: 3\nsidebar_label: \"Quickstart: Mac mini\""),
+}
 # sidebar order of the gentian-os sections
 SECTIONS = [
     ("overview", "Overview"), ("guides", "Guides"), ("reference", "Reference"), ("concepts", "Concepts"),
@@ -159,6 +163,8 @@ def collect_os(s: Source) -> None:
             s.link_only.add(src)
         else:
             s.add(src, dst, fm)
+    for src, (dst, fm) in MOVED_PAGES.items():
+        s.add(src, dst, fm)
     s.dir_copies = {"docs": ""}
     for d, _ in SECTIONS:
         s.dir_copies[f"docs/{d}"] = d
@@ -256,7 +262,7 @@ def main() -> int:
                 f"---\nsidebar_position: 0\n---\n\n# gentian-{name}\n\nThe pages of gentian-{name} are pulled in when the site is built in CI; "
                 f"see [the repository]({GITHUB}/gentian-{name}).\n")
 
-    for i, (d, label) in enumerate(SECTIONS, start=3):
+    for i, (d, label) in enumerate(SECTIONS, start=4):
         category(os.path.join(os_src.out, d), label, i)
     category(os.path.join(os_src.out, "reference", "store-api"), "Store API", 99, "reference/store-api/store-api")
     index = os.path.join(os_src.out, "index.md")

@@ -7,7 +7,8 @@
 
   externalTrafficPolicy: Local, not Cluster. Cluster forwards through any
   node and replaces the client's address with that node's -- which on several
-  CNIs is an address inside the pod range, the one range Postfix trusts. The
+  CNIs is an address inside the pod range, which Postfix exempts from its
+  limits per client address. The
   cost is that only a node running a proxy serves, so the load balancer has to
   health-check healthCheckNodePort (the annotation below asks Octavia to).
 */ -}}

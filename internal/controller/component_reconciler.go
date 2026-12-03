@@ -1365,18 +1365,22 @@ type zoneNames struct {
 	// sends the front page on to the user tenant's desktop
 	// (kernelFrontDoor).
 	apex string
+	// flat marks the platform tenant's zone on a single-tenancy cluster,
+	// whose components other than the desktop answer directly under the
+	// cluster's domain, as cluster-admin.<kernel> (addresses.Zone.Flat).
+	flat bool
 }
 
 // zoneNamesOf is where one tenant's hosts are, under this cluster's mode. The
 // rule is internal/addresses, which the director asks as well.
 func zoneNamesOf(tenant *gentianov1alpha1.Tenant, kernelDomain, tenancyMode, kernelRealm string) zoneNames {
 	zone := addresses.ZoneOf(tenant, kernelDomain, tenancyMode, kernelRealm)
-	return zoneNames{domain: zone.Domain, kernel: zone.Kernel, apex: zone.Apex}
+	return zoneNames{domain: zone.Domain, kernel: zone.Kernel, apex: zone.Apex, flat: zone.Flat}
 }
 
 // shared is the zone as internal/addresses takes it.
 func (z zoneNames) shared() addresses.Zone {
-	return addresses.Zone{Domain: z.domain, Kernel: z.kernel, Apex: z.apex}
+	return addresses.Zone{Domain: z.domain, Kernel: z.kernel, Apex: z.apex, Flat: z.flat}
 }
 
 // platformDesktopHost is where the platform administrator's desktop answers,

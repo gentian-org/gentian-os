@@ -434,6 +434,25 @@ func TestACallerOfPartnersReachesTheIdentityProvider(t *testing.T) {
 	}
 }
 
+// A component that commissions accounts reaches the registrar's one port,
+// where it asks for an account, and nothing else for it.
+func TestAnAccountCommissionerReachesTheRegistrarAlone(t *testing.T) {
+	t.Parallel()
+	cfg := netpolicy.Config{ServicesNamespace: "kernel-edge"}
+	np := netpolicy.KernelAccessNetworkPolicy("team", "tenant-team", "commerce",
+		profileRequiring(gentianov1alpha1.ServiceRequirements{
+			Accounts: &gentianov1alpha1.AccountsRequirement{Commission: true},
+		}, nil), cfg)
+	want := []string{fmt.Sprintf("%s:%d", layout.Namespace(layout.Control), netpolicy.RegistrarPort)}
+	if got := opened(t, np); !reflect.DeepEqual(got, want) {
+		t.Errorf("opened = %v, want %v", got, want)
+	}
+	if np := netpolicy.KernelAccessNetworkPolicy("team", "tenant-team", "commerce",
+		profileRequiring(gentianov1alpha1.ServiceRequirements{Accounts: &gentianov1alpha1.AccountsRequirement{}}, nil), cfg); np != nil {
+		t.Errorf("a component that commissions nothing is opened to %v", opened(t, np))
+	}
+}
+
 // An app that declares an authorization store reaches the arbiter's pods on
 // the arbiter's port, and nothing else of the arbiter's namespace: the app
 // instance of OpenFGA beside it listens on the same port number.

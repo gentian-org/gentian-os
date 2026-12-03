@@ -415,6 +415,9 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	// tenant, not a client.
 	"internal/controller/argocd_backend_tls.go": {},
 	"internal/controller/log_destination.go":    {},
+	// The operator reads the alerts that fire and the silences in force from Alertmanager.
+	"internal/applifecycle/alerts.go": {{"kernel-observability", 9093}},
+	"internal/applifecycle/silences.go": {{"kernel-observability", 9093}},
 	// The snapshot job of the transit seal, in the seal's own namespace (the
 	// vault's job reads the vault's address from the values).
 	"charts/gentian-os/templates/openbao-snapshots.yaml": {{"kernel-seal", 8200}},
@@ -444,6 +447,10 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	// A tenant's app to another app of the same tenant.
 	"internal/controller/integration_binding_controller.go": {},
 	"internal/controller/integration_reconciler.go":         {},
+	// The operator to the component a sign-up tenant names, in that tenant.
+	"internal/controller/sign_up_notify.go": {},
+	// The operator to the desktop of a tenant, in that tenant.
+	"internal/controller/desktop_departures.go": {},
 	// The mail servers', in the mail namespaces.
 	"internal/controller/keycloak_tenant_smtp.go": {},
 	"internal/controller/mail_reconciler.go":      {{"kernel-authentication", 8080}},
