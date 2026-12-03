@@ -108,8 +108,8 @@ Mail is the monitoring stack's, as for every other alert. The operator
 exports the release as metrics (`gentianos_release_info`,
 `gentianos_release_pending_info`, [metrics](../reference/metrics.md) §1),
 and the stack's alert rules turn them into alerts that Alertmanager mails to
-the subscribers: `GentianReleasePending` (warning) while a release waits,
-`GentianReleaseMoved` (info) for an hour after the pinned release changed,
+the subscribers: `ReleasePending` (warning) while a release waits,
+`ReleaseMoved` (info) for an hour after the pinned release changed,
 whoever changed it. A cluster without the monitoring stack gets the console
 notice alone. Neither the director nor the operator sends release mail.
 
