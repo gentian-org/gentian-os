@@ -2531,10 +2531,11 @@ gentian_monitoring_chart_version() {
 # _monitoring_chart_current -- of the versions on stdin, one a line, the
 # highest X.Y.Z-main, each part compared as a number.
 _monitoring_chart_current() {
-    awk -F '[.-]' '
+    awk '
         /^[0-9]+\.[0-9]+\.[0-9]+-main$/ {
-            if (!seen || $1+0 > a || ($1+0 == a && ($2+0 > b || ($2+0 == b && $3+0 > c)))) {
-                a = $1+0; b = $2+0; c = $3+0; seen = 1
+            split($0, p, /[.-]/); x = p[1]+0; y = p[2]+0; z = p[3]+0
+            if (!seen || x > a || (x == a && (y > b || (y == b && z > c)))) {
+                a = x; b = y; c = z; seen = 1
             }
         }
         END { if (seen) printf "%d.%d.%d-main\n", a, b, c }'
