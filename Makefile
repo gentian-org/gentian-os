@@ -219,7 +219,7 @@ test-cert-manager-dns01-args:
 test-lb-annotations:
 	@bash scripts/tests/test-lb-annotations.sh
 
-## The edge agrees to the hybrid key exchange group and logs the TLS version (#1586)
+## The edge and the mail server agree to the hybrid key exchange group; the edge logs the TLS version (#1586, #1587)
 test-edge-key-exchange:
 	@bash scripts/tests/test-edge-key-exchange.sh
 

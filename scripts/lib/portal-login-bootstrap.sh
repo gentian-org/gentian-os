@@ -741,6 +741,35 @@ _apply_keycloak_smtp_secret() {
     return 0
 }
 
+# verify_own_mail_key_exchange -- on a cluster with its own mail, the
+# submission port agrees to the hybrid key exchange group after STARTTLS. One
+# handshake that offers that group alone, at Postfix's Service; no login and
+# no mail. A machine whose OpenSSL does not know the group cannot ask, and
+# says so.
+verify_own_mail_key_exchange() {
+    [[ "$(gentian_mail_service_mode)" == "internal" ]] || return 0
+    [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
+    local group="${GENTIAN_EDGE_HYBRID_GROUP}"
+    if ! gentian_hybrid_group_offered; then
+        info "Mail key exchange not checked: this machine's OpenSSL does not offer ${group} (OpenSSL 3.5 and later do)."
+        return 0
+    fi
+    local ns svc="postfix-${ENV:-dev}" addr
+    ns="$(ns_system mail)" || return 1
+    addr="$(gentian_service_addr "${svc}" "${ns}" 587 smtp || true)"
+    if [[ -z "${addr}" ]]; then
+        warn "Mail key exchange not checked: ${ns}/${svc} is not reachable from this machine."
+        return 1
+    fi
+    if gentian_hybrid_handshake "${addr#smtp://}" "mail.${KERNEL_DOMAIN}" -starttls smtp; then
+        success "Mail key exchange: submission agrees to ${group}."
+    else
+        warn "Mail key exchange: submission did not agree to ${group}."
+        warn "  kubectl exec -n ${ns} ${svc}-0 -c mail -- postconf tls_eecdh_auto_curves"
+        return 1
+    fi
+}
+
 # verify_own_mail_submission -- on a cluster with its own mail, a pod where
 # Keycloak runs reaches the submission port under the name the realms and the
 # apps are given, and the certificate there is one for that name.

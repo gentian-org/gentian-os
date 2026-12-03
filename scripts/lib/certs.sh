@@ -629,20 +629,35 @@ wait_for_gateway_platform() {
     return 1
 }
 
-# The key exchange group the edge prefers (internal/controller/edge_tls.go).
+# The key exchange group the edge and the mail server prefer
+# (internal/controller/edge_tls.go, kernel/services/postfix).
 GENTIAN_EDGE_HYBRID_GROUP="X25519MLKEM768"
 
-# verify_edge_key_exchange — one handshake per edge Gateway that offers the
-# hybrid group and nothing else, so it succeeds only where the edge agrees to
-# it. The handshake goes to the data plane's Service, the way the installer
-# reaches every Service: what answers a public name may be a tunnel or a load
-# balancer with a handshake of its own.
+# gentian_hybrid_group_offered — this machine's OpenSSL can ask for the hybrid
+# group. One that cannot says nothing about the server it would have asked.
+gentian_hybrid_group_offered() {
+    openssl list -tls-groups 2>/dev/null | tr ':' '\n' | grep -qix "${GENTIAN_EDGE_HYBRID_GROUP}"
+}
+
+# gentian_hybrid_handshake <host:port> <server name> [s_client arguments] — one
+# handshake that offers the hybrid group and nothing else, so it succeeds only
+# where the server agrees to it.
+gentian_hybrid_handshake() {
+    local addr="$1" name="$2"; shift 2
+    openssl s_client -connect "${addr}" -servername "${name}" -groups "${GENTIAN_EDGE_HYBRID_GROUP}" "$@" </dev/null 2>&1 |
+        grep -q "Negotiated TLS1.3 group: ${GENTIAN_EDGE_HYBRID_GROUP}"
+}
+
+# verify_edge_key_exchange — one such handshake per edge Gateway. It goes to
+# the data plane's Service, the way the installer reaches every Service: what
+# answers a public name may be a tunnel or a load balancer with a handshake of
+# its own.
 #
 # A machine whose OpenSSL does not know the group cannot ask, and says so.
 verify_edge_key_exchange() {
     [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
     local group="${GENTIAN_EDGE_HYBRID_GROUP}"
-    if ! openssl list -tls-groups 2>/dev/null | tr ':' '\n' | grep -qix "${group}"; then
+    if ! gentian_hybrid_group_offered; then
         info "Edge key exchange not checked: this machine's OpenSSL does not offer ${group} (OpenSSL 3.5 and later do)."
         return 0
     fi
@@ -667,8 +682,7 @@ verify_edge_key_exchange() {
     # desktop on the authenticated Gateway.
     local host rc=0
     for host in "id.${KERNEL_DOMAIN}" "platform.${KERNEL_DOMAIN}"; do
-        if openssl s_client -connect "${addr}" -servername "${host}" -groups "${group}" </dev/null 2>&1 |
-            grep -q "Negotiated TLS1.3 group: ${group}"; then
+        if gentian_hybrid_handshake "${addr}" "${host}"; then
             success "Edge key exchange: ${host} agrees to ${group}."
         else
             warn "Edge key exchange: ${host} did not agree to ${group}."

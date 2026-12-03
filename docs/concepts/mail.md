@@ -874,6 +874,12 @@ STARTTLS on 25 and 587 is negotiated by the client with Postfix, and 993 is TLS
 from the first byte with Dovecot. The certificate and its key are in
 `system-mail` and nowhere else.
 
+**The session's keys are agreed with the hybrid group where the peer offers
+it.** Postfix prefers `X25519MLKEM768`, the hybrid of X25519 and ML-KEM-768,
+on 25 and 587 and towards other mail servers, and agrees to a classical curve
+with a peer that does not offer it. Step D-03 offers the hybrid group alone to
+the submission port and reports whether Postfix agrees.
+
 **The client's address survives.** In front of each connection the proxy sends
 a PROXY-protocol header (version 2) naming the client. Postfix reads it on
 10025 and 10587 (`smtpd_upstream_proxy_protocol = haproxy`), Dovecot on 10993
