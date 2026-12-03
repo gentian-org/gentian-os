@@ -89,3 +89,39 @@ func TestAlertsAreReadFromAlertmanager(t *testing.T) {
 		t.Errorf("a name that is no tenant's: %v", err)
 	}
 }
+
+// Silences in force are answered, ending soonest first; an expired one is
+// not, and a tenant's read keeps those that match its alerts alone.
+func TestSilencesAreReadFromAlertmanager(t *testing.T) {
+	am := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/silences" {
+			t.Errorf("asked %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[
+		 {"id":"a","status":{"state":"active"},"matchers":[{"name":"tenant","value":"demo","isEqual":true}],"startsAt":"2026-01-01T00:00:00Z","endsAt":"2026-01-05T00:00:00Z","createdBy":"ops","comment":"maintenance"},
+		 {"id":"b","status":{"state":"expired"},"matchers":[{"name":"tenant","value":"demo","isEqual":true}],"startsAt":"2026-01-01T00:00:00Z","endsAt":"2026-01-02T00:00:00Z"},
+		 {"id":"c","status":{"state":"pending"},"matchers":[{"name":"alertname","value":"KernelServiceDown","isEqual":true}],"startsAt":"2026-01-03T00:00:00Z","endsAt":"2026-01-04T00:00:00Z"},
+		 {"id":"d","status":{"state":"active"},"matchers":[{"name":"tenant","value":"de.*","isRegex":true,"isEqual":true}],"startsAt":"2026-01-01T00:00:00Z","endsAt":"2026-01-06T00:00:00Z"}]`))
+	}))
+	defer am.Close()
+	s := alertsService(t, am.URL, alertmanagerServiceObject())
+
+	all, err := s.Silences(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !all.Monitoring || len(all.Silences) != 3 || all.Silences[0].ID != "c" {
+		t.Fatalf("every silence: %+v", all)
+	}
+	mine, err := s.Silences(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mine.Silences) != 1 || mine.Silences[0].ID != "a" || mine.Silences[0].Comment != "maintenance" {
+		t.Fatalf("the tenant's silences: %+v", mine)
+	}
+	none, err := alertsService(t, "http://127.0.0.1:1").Silences(context.Background(), "")
+	if err != nil || none.Monitoring || none.Silences == nil {
+		t.Fatalf("without monitoring: %+v %v", none, err)
+	}
+}
