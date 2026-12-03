@@ -759,7 +759,9 @@ else
     bad "a section pinned to a build is not moved" "$(cat "$(CLAIM_OF)")"
 fi
 fresh; record STUB_TAGS="${TAGS_1}" >/dev/null
-sed -i 's/^    enabled: true$/    enabled: true\n    retention: 30d/' "$(CLAIM_OF)"
+claim_file="$(CLAIM_OF)"
+awk '{ print } $0 == "    enabled: true" { print "    retention: 30d" }' "${claim_file}" >"${claim_file}.edited" \
+    && mv "${claim_file}.edited" "${claim_file}"
 before="$(cat "$(CLAIM_OF)")"
 record STUB_TAGS="${TAGS_2}" >/dev/null
 record STUB_TAGS="${TAGS_2}" GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
