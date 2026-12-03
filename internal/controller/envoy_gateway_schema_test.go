@@ -267,6 +267,10 @@ func TestWhatIsWrittenForEnvoyGatewayIsValidForThePinnedRelease(t *testing.T) {
 		create(fmt.Sprintf("a wildcard listener's client policy (escaped slashes kept: %v)", keepEscapedSlashes), clientTrafficPolicyGVK, listener)
 	}
 
+	for _, gateway := range edgeTLSGateways {
+		create("the client policy of Gateway "+gateway, clientTrafficPolicyGVK, gatewayClientTrafficPolicySpec(gateway))
+	}
+
 	// The EnvoyProxy, as the installer renders it for each network mode.
 	for _, proxy := range []*unstructured.Unstructured{
 		edgeEnvoyProxy(t, "ClusterIP"),

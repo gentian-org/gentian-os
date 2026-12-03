@@ -90,6 +90,9 @@ func TestWildcardListenerClientTrafficPolicySpec(t *testing.T) {
 	if !reflect.DeepEqual(alpn, []interface{}{"h2", "http/1.1"}) {
 		t.Fatalf("offers %v, want h2 and http/1.1", alpn)
 	}
+	if groups := plain["tls"].(map[string]interface{})["ecdhCurves"]; !reflect.DeepEqual(groups, []interface{}{"X25519MLKEM768", "X25519", "P-256"}) {
+		t.Fatalf("agrees on keys with %v; a listener's policy stands in place of its Gateway's, so it names the edge's groups itself", groups)
+	}
 	if _, has := plain["path"]; has {
 		t.Fatal("escaped slashes are passed through on a cluster that did not ask for it")
 	}
