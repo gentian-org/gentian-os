@@ -203,12 +203,13 @@ Other options:
   --lite                answer the first run's questions about the cluster for
                         one machine behind a tunnel, for one organization:
                         networkMode tunnel, certificates through acme-dns01
-                        at Cloudflare, mail through a relay, tenancyMode
+                        at Cloudflare, no mail to start with, tenancyMode
                         single, no models, and the default for every other
-                        setting. Still asked: the domain, the relay's host,
-                        whether Secrets are encrypted at rest, and the
-                        credentials. A cluster that has its claim is not
-                        changed by it
+                        setting. Still asked: the domain, whether Secrets
+                        are encrypted at rest, and the credentials. A
+                        cluster that has its claim is not changed by it.
+                        Without GENTIAN_DEPLOYMENTS_REPO, the deployments
+                        repository is kept inside the cluster (in-cluster)
   --llm                 answer llm.enabled true on that first run, with or
                         without --lite: the cluster runs the model gateway
   --disable-api-extensions
@@ -400,6 +401,21 @@ prepare_run() {
     fi
 
     load_operator_config
+    # A repository kept inside the cluster (GENTIAN_DEPLOYMENTS_REPO=in-cluster,
+    # what --lite takes when nothing names one): its server runs before the
+    # checkout is synced, since everything below reads or writes it. The one
+    # thing before step 0 that touches the cluster, and only for this choice.
+    if [[ "${GENTIAN_LITE:-}" == "1" && -z "${GENTIAN_DEPLOYMENTS_REPO:-}" ]]; then
+        GENTIAN_DEPLOYMENTS_REPO="in-cluster"
+    fi
+    if deployments_repo_in_cluster; then
+        if [[ "${INSTALL_VALIDATE_ONLY:-0}" == "1" || "${GENTIAN_DRY_RUN:-0}" == "1" \
+              || "${GENTIAN_DIRECTION}" != "forward" ]]; then
+            ensure_in_cluster_deployments_repo check || exit 1
+        else
+            ensure_in_cluster_deployments_repo || exit 1
+        fi
+    fi
     # One run, one cluster (scripts/lib/cluster-identity.sh). First: the
     # checkout is the repository and branch the settings name -- before it is
     # synced, so the wrong repository is not even fetched into.

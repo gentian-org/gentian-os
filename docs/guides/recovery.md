@@ -173,6 +173,10 @@ object storage.
   your `PATH`, and the kit's passphrase.
 - The same `gentian-deployments` repository and cluster id as the original —
   the rebuild reproduces *that* cluster, not a new one.
+- A cluster that kept the repository inside itself (`in-cluster`) lost it
+  with the cluster. The rebuild gives the new, empty repository back the
+  checkout on the install host when there is one, and otherwise the copy
+  the recovery kit carries.
 
 ### Steps
 

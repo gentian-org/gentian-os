@@ -2983,7 +2983,7 @@ spec:
     vaultPath: gentian-os/kernel/repositories/deployments
     displayName: "Deployments repository write access"
     phase: bootstrap
-    authType: ${GENTIAN_DEPLOYMENTS_AUTH_TYPE:-basic}
+    authType: ${GENTIAN_DEPLOYMENTS_AUTH:-basic}
     validate:
       type: git-https
 EOF
