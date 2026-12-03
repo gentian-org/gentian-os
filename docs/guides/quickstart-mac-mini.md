@@ -120,17 +120,20 @@ make install-tools
 2. Choose **Create a tunnel**, then **Cloudflared**.
 3. Name it `mac-mini` and save.
 4. On the next page, choose **macOS** as the operating system. The page
-   shows install commands. Run none of them. Copy the long string that
-   starts with `eyJ`: it is the tunnel token.
-5. Leave the page that asks for hostnames or routes empty and finish.
-6. On the Mac, run this with your tunnel token between the quotes:
+   shows install commands. Run none of them.
+5. Under **Or, run tunnel (manual)**, choose the copy button next to the
+   command. The command ends with the tunnel token.
+6. In the Terminal, run this right away. It takes the token from the command
+   you copied:
 
    ```bash
    kubectl create secret generic cf-tunnel -n default \
-       --from-literal=token='<the tunnel token>'
+       --from-literal=token="$(pbpaste | awk '{print $NF}')"
    ```
 
-7. Paste this block and press Enter:
+7. Back in the browser, leave the page that asks for hostnames or routes
+   empty and finish.
+8. Paste this block and press Enter:
 
    ```bash
    kubectl apply -f - <<'EOF'
@@ -171,7 +174,7 @@ make install-tools
    EOF
    ```
 
-8. Wait a minute, then check:
+9. Wait a minute, then check:
 
    ```bash
    kubectl get pods -n default -l app=cloudflared
