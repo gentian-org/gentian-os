@@ -41,6 +41,11 @@ only a cluster-internal address. No public DNS record names it, and the
 cluster's DNS maps the name to that address. A caller needs an egress grant
 for the host, and the app checks every caller's credential.
 
+The three Gateways agree on a TLS session's keys with `X25519MLKEM768`, the
+hybrid of X25519 and ML-KEM-768, with every client that offers it, and with
+X25519 or P-256 with the others. They accept TLS 1.3 and TLS 1.2; the
+access log's `tls_version` says which one a connection used.
+
 Mail and real-time media do not pass the HTTP fleets. Each has a load
 balancer of its own and relays only to its own servers
 ([mail.md](mail.md), [networking.md §7](networking.md)).

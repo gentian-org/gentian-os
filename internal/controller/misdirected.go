@@ -51,13 +51,15 @@ const (
 // wildcardListenerClientTrafficPolicySpec is the client policy of a wildcard
 // listener of the authenticated Gateway: HTTP/2 offered by name, since Envoy
 // Gateway offers HTTP/1.1 alone on a listener whose certificate another
-// listener's overlaps unless a policy says otherwise, and escaped slashes
-// passed through where an app on the cluster needs them.
+// listener's overlaps unless a policy says otherwise, the key exchange groups
+// of the edge (edge_tls.go), which the listener would otherwise not take from
+// its Gateway's policy, and escaped slashes passed through where an app on
+// the cluster needs them.
 func wildcardListenerClientTrafficPolicySpec(keepEscapedSlashes bool) map[string]interface{} {
 	spec := map[string]interface{}{
-		"tls": map[string]interface{}{
+		"tls": edgeTLSSettings(map[string]interface{}{
 			"alpnProtocols": []interface{}{"h2", "http/1.1"},
-		},
+		}),
 	}
 	if keepEscapedSlashes {
 		for k, v := range escapedSlashesKeepUnchangedClientTrafficPolicySpec() {

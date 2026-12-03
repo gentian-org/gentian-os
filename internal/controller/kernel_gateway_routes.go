@@ -264,6 +264,13 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 			return fmt.Errorf("ensure the client policy of listener %s: %w", sectionName, err)
 		}
 	}
+	gatewayPolicies, err := r.ensureGatewayClientTrafficPolicies(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range gatewayPolicies {
+		expectedClientPolicies[name] = struct{}{}
+	}
 	return r.deleteStaleKernelRoutesAndPolicies(ctx, expected, expectedPolicies, expectedClientPolicies)
 }
 
