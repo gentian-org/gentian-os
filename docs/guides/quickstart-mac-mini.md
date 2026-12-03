@@ -35,12 +35,13 @@ them, paste them into the Terminal and press Enter.
 
 ```bash
 brew install --cask multipass
-brew install ubuntu/microk8s/microk8s
 CPU=$(( $(sysctl -n hw.ncpu) - 2 ))
 MEM=$(( $(sysctl -n hw.memsize) / 1073741824 - 4 ))
-microk8s install --channel=1.35/stable --cpu=$CPU --mem=$MEM --disk=120
-microk8s status --wait-ready
-microk8s enable dns rbac hostpath-storage
+multipass launch 24.04 --name microk8s-vm --cpus $CPU --memory ${MEM}G --disk 120G
+multipass exec microk8s-vm -- sudo snap install microk8s --classic --channel=1.35/stable
+multipass exec microk8s-vm -- sudo usermod -a -G microk8s ubuntu
+multipass exec microk8s-vm -- sudo microk8s status --wait-ready
+multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
 ```
 
 ## 4. Set up the virtual machine
@@ -87,7 +88,7 @@ microk8s enable dns rbac hostpath-storage
 ```bash
 brew install kubectl helm jq yq git gnupg python age qrencode
 mkdir -p ~/.kube && chmod 0700 ~/.kube
-microk8s config > ~/.kube/config
+multipass exec microk8s-vm -- sudo microk8s config > ~/.kube/config
 chmod 600 ~/.kube/config
 kubectl get nodes
 ```
