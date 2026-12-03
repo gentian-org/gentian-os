@@ -137,7 +137,7 @@ it yet: the platform adds the routes during the install.
 
 ## 4. Create the API token
 
-1. In the Cloudflare dashboard, open your profile (top right) → **My Profile →
+1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
    API Tokens**, choose **Create Token**, then **Create Custom Token**.
 2. Name it, for example `gentian-<cluster name>`.
 3. Under **Permissions**, add these three rows:

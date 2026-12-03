@@ -192,8 +192,8 @@ make install-tools
 
 ## 9. Create the Cloudflare API token
 
-1. In the Cloudflare dashboard, open your profile (top right) → **My Profile
-   → API Tokens**.
+1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
+   API Tokens**.
 2. Choose **Create Token**, then **Create Custom Token**.
 3. Name it `gentian-mac-mini`.
 4. Under **Permissions**, add these three rows:
