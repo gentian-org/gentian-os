@@ -28,14 +28,15 @@ spec:
       version: "1.2.3"
     alerts:
       webhook: ""          # one address every alert is posted to
+      heartbeat: ""        # where a service outside the cluster takes its heartbeat
 ```
 
 While `enabled` is true and a chart is named, the Cluster Composition
 composes one Argo CD Application of that chart into `kernel-observability`,
 and removes it when not. The chart is given the cluster as values:
 `kernelDomain`, `oidc.realm`, `namespaces` (`gitops`, `control`,
-`provisioning`), `mail` (`mode`, `host`, `port`, `starttls`) and
-`alerts.webhook`. For the rest of the platform to find what it installs, it
+`provisioning`), `mail` (`mode`, `host`, `port`, `starttls`),
+`alerts.webhook` and `alerts.heartbeat`. For the rest of the platform to find what it installs, it
 has to bring:
 
 - an Alertmanager whose Service is `monitoring-alertmanager`, which selects
@@ -51,6 +52,17 @@ has to bring:
 The chart's repository is admitted by the cluster's Argo CD project when the
 cluster is installed (step B-01 reads it from the claim); its version is a
 setting (`kubectl gentian settings set monitoring.chart.version=…`).
+
+### The heartbeat
+
+A cluster cannot report that it is down. `alerts.heartbeat` names a service
+outside the cluster that watches for it: the chart sends the stack's
+always-firing `Watchdog` there every minute, with the token the vault holds
+at `gentian-os/kernel/monitoring/heartbeat` (key `token`), and the service
+raises the alarm when it stops arriving. The address is a setting
+(`kubectl gentian settings set monitoring.alerts.heartbeat=https://…`); the
+token is put into the vault by whoever runs that service, which holds only
+its hash.
 
 ## Who is told
 

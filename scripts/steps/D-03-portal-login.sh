@@ -188,6 +188,8 @@ apply() {
     # A cluster with its own mail sends from inside or not at all: asked now,
     # where a refusal stops the install and not the first invitation.
     verify_own_mail_submission || return 1
+    # And with which keys: reported, not fatal.
+    verify_own_mail_key_exchange || warn "Mail key exchange not confirmed; continuing."
 
     # The bootstrap Applications again, with Headlamp's OIDC on: the realm,
     # the headlamp client and its Secret exist now, and the proxy that

@@ -449,9 +449,12 @@ every other — a profile reaches a cluster only at a stated digest:
 3. It writes what the director writes for an install of the same bundle, byte
    for byte: `<name>.yaml` as served (the profile and whatever travels with
    it), `<name>.bundle.yaml` carrying the same bytes and the catalog's
-   origin (`cluster/<source>`: the name the Cluster claim gives the catalog
-   at that address, else one made of the address), and both listed in
-   `kustomization.yaml`.
+   origin (`cluster/<source>`), and both listed in `kustomization.yaml`. An
+   extra service from the store's catalog records a name made of the
+   catalog's address (`cluster/catalogue-aluvian-io`), so renaming or
+   repointing a source in the Cluster claim does not change what it records.
+   Any other profile records the name the Cluster claim gives the catalog at
+   that address, else one made of the address.
 4. The digest, who stated it — the index or the pin — and the address go into
    the signed commit that carries the profile.
 
@@ -463,7 +466,8 @@ every other — a profile reaches a cluster only at a stated digest:
 | The file is at the right digest and holds what a bundle may not (another kind, a name that is not this profile's) | **stops** |
 | An entry is a local file, an `http` address, or not `<catalogue>/profiles/<name>.yaml` | **stops**, and says what to write instead |
 | The cluster's definition already holds the profile at that digest | nothing changes; the profile is not fetched |
-| It holds **another** build | it is kept and reported with both digests; nothing is fetched or replaced. Move to the new build through the director, or remove the files and run again |
+| It holds another build of an extra service the installer placed from the store's catalog, and nothing pins it | it is replaced by the build the index lists, and the run says so. The store's catalog is a recorded origin of the address's own name, the name the Cluster claim gives the store's catalog, or the name of a claim source at the store's catalog or its develop channel (`<store>/develop`) |
+| It holds **another** build, otherwise | it is kept and reported with both digests; nothing is fetched or replaced. Move to the new build through the director, or remove the files and run again |
 | It holds a copy an earlier installer wrote, with no record | the record is added if the copy hashes to the digest; otherwise the copy is replaced by the verified file, as earlier installers replaced it on every run, and the run says so |
 
 `--dry-run` says which address would be read and which digest would be

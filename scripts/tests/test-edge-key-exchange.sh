@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1091,SC2015,SC2034,SC2329 # sourced lib; settings the sourced functions read; ok/bad report, never fail the line; stand-ins called by the sourced functions
-# The installer's two questions to the edge (os #1586): does it agree to the
-# hybrid key exchange group, and does its access log have this release's
-# fields. Both against stand-ins for kubectl, openssl and the Service lookup.
+# The installer's questions to the edge (os #1586) and to the cluster's own
+# mail server (os #1587): do they agree to the hybrid key exchange group, and
+# does the edge's access log have this release's fields. All against stand-ins
+# for kubectl, openssl and the Service lookup.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fail=0
@@ -11,8 +12,12 @@ bad() { echo "  FAIL $*"; fail=1; }
 
 info() { echo "INFO $*"; }; warn() { echo "WARN $*"; }; success() { echo "OK $*"; }
 ns_kernel() { echo kernel-edge; }
+ns_system() { echo system-mail; }
+gentian_mail_service_mode() { echo "${MAIL_MODE:-internal}"; }
 # shellcheck source=../lib/certs.sh
 source "${ROOT}/scripts/lib/certs.sh"
+# shellcheck source=../lib/portal-login-bootstrap.sh
+source "${ROOT}/scripts/lib/portal-login-bootstrap.sh"
 
 # The group the installer asks for is the first the operator offers.
 grep -q "edgeKeyExchangeGroups = \[\]string{\"${GENTIAN_EDGE_HYBRID_GROUP}\"," "${ROOT}/internal/controller/edge_tls.go" &&
@@ -33,7 +38,7 @@ kubectl() {
         "get envoyproxy") [[ "$3" == "${MISSING_PROXY:-}" ]] || echo "${TLS_VERSION_FIELD}" ;;
     esac
 }
-gentian_service_addr() { [[ -n "${ADDR}" ]] && echo "${ADDR}"; }
+gentian_service_addr() { [[ -n "${ADDR}" ]] && echo "${4}://${ADDR#*://}"; }
 openssl() {
     case "$1" in
         list) [[ -n "${GROUPS_OFFERED}" ]] && echo "${GROUPS_OFFERED}" || return 1 ;;
@@ -59,6 +64,20 @@ o="$(GROUPS_OFFERED="" verify_edge_key_exchange)" && [[ "${o}" == *"not checked"
 o="$(SVC="" verify_edge_key_exchange)" && bad "no Service passes" || ok "no data plane Service fails"
 o="$(ADDR="" verify_edge_key_exchange)" && bad "unreachable Service passes" || ok "an unreachable Service fails"
 o="$(KERNEL_DOMAIN="" verify_edge_key_exchange)" && [[ -z "${o}" ]] && ok "no kernel domain, nothing asked" || bad "no domain: ${o}"
+
+# The mail server: the same question after STARTTLS, at Postfix's Service.
+grep -q "tls_eecdh_auto_curves: \"${GENTIAN_EDGE_HYBRID_GROUP} X25519 " "${ROOT}/kernel/services/postfix/manifests/templates/configmap.yaml" &&
+    ok "Postfix prefers the group the installer asks for" || bad "Postfix's curve list does not start with the hybrid group"
+: > "${ASKED}"
+o="$(verify_own_mail_key_exchange)" && [[ "${o}" == *"submission agrees"* ]] && ok "an agreeing mail server passes" || bad "agreeing mail: ${o}"
+grep -q -- "-connect 127.0.0.1:4443 -servername mail.example.test -groups ${GENTIAN_EDGE_HYBRID_GROUP} -starttls smtp\$" "${ASKED}" &&
+    ok "the mail handshake is STARTTLS with the hybrid group alone" || bad "asked: $(cat "${ASKED}")"
+o="$(REFUSING_HOST=mail.example.test verify_own_mail_key_exchange)" && bad "a refusing mail server passes" || ok "a refusing mail server fails"
+: > "${ASKED}"
+o="$(MAIL_MODE=relay verify_own_mail_key_exchange)" && [[ -z "${o}" && ! -s "${ASKED}" ]] && ok "no own mail, nothing asked" || bad "relay mode: ${o}"
+o="$(GROUPS_OFFERED="x25519" verify_own_mail_key_exchange)" && [[ "${o}" == *"not checked"* ]] && ok "mail: an OpenSSL without the group skips and says so" || bad "mail, old OpenSSL: ${o}"
+o="$(ADDR="" verify_own_mail_key_exchange)" && bad "unreachable mail passes" || ok "an unreachable mail Service fails"
+grep -q "verify_own_mail_key_exchange" "${ROOT}/scripts/steps/D-03-portal-login.sh" && ok "D-03 asks" || bad "D-03 does not ask"
 
 edge_access_log_current && ok "a log with the TLS version is current" || bad "current log not recognized"
 TLS_VERSION_FIELD="" edge_access_log_current && bad "a log without the TLS version is current" || ok "a log without the TLS version re-runs A-05"

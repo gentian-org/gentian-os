@@ -624,7 +624,8 @@ spec:
                         monitoring-alertmanager and a Grafana called
                         monitoring-grafana into the release's namespace. It
                         is given the cluster's kernelDomain, oidc.realm,
-                        namespaces, mail settings and alerts.webhook as
+                        namespaces, mail settings, alerts.webhook and
+                        alerts.heartbeat as
                         values. Its repository must be one the cluster's
                         Argo CD project admits.
                       properties:
@@ -647,6 +648,17 @@ spec:
                             One address every alert is posted to, as an HTTPS
                             URL taking Alertmanager's webhook body. Handed to
                             the chart as alerts.webhook.
+                        heartbeat:
+                          type: string
+                          description: >
+                            Where a service outside the cluster takes its
+                            heartbeat: an HTTPS URL to which the monitoring
+                            stack sends its always-firing Watchdog every
+                            minute, with the token the vault holds at
+                            gentian-os/kernel/monitoring/heartbeat (key
+                            token). The service raises the alarm when it
+                            stops arriving, which the cluster cannot do
+                            itself. Handed to the chart as alerts.heartbeat.
                 metricsServer:
                   type: object
                   description: >

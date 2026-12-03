@@ -241,6 +241,7 @@ spec:
           helm:
             valuesObject:
               alerts:
+                heartbeat: ""
                 webhook: ""
               kernelDomain: platform.example.test
               mail:

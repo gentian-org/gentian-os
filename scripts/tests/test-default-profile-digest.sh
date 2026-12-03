@@ -177,10 +177,20 @@ new_world; publish operations-console-ee 1.0.0
 printf 'spec:\n  catalogue:\n    sources:\n      - name: gentian\n        url: https://elsewhere.example.test\n      - name: second\n        url: %s/\n' \
     "${BASE}" > "${CHECKOUT}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"
 out="$(scaffold)"
-if grep -qx '    gentianos.io/catalogue-origin: cluster/second' "${DIR}/operations-console-ee.bundle.yaml" 2>/dev/null; then
-    ok "a catalog the Cluster claim declares at that address gives the origin its name"
+if grep -qx '    gentianos.io/catalogue-origin: cluster/cat-example-test' "${DIR}/operations-console-ee.bundle.yaml" 2>/dev/null; then
+    ok "an extra service from the store's catalog records the address's own name, whatever the claim names it"
 else
-    bad "a catalogue the Cluster claim declares at that address gives the origin its name" "${out}"
+    bad "an extra service from the store's catalog records the address's own name, whatever the claim names it" "${out}"
+fi
+# Any other default profile still takes the name the claim gives its catalog.
+new_world; publish in-house-tool 1.0.0
+printf 'spec:\n  catalogue:\n    sources:\n      - name: second\n        url: %s/\n' \
+    "${BASE}" > "${CHECKOUT}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"
+out="$(scaffold GENTIAN_DEFAULT_PROFILES="${BASE}/profiles/in-house-tool.yaml")"
+if grep -qx '    gentianos.io/catalogue-origin: cluster/second' "${DIR}/in-house-tool.bundle.yaml" 2>/dev/null; then
+    ok "a default profile that is not an extra service: the catalog the claim declares at that address gives the origin its name"
+else
+    bad "a default profile that is not an extra service: the catalog the claim declares at that address gives the origin its name" "${out}"
 fi
 
 # --- mismatch -------------------------------------------------------------------
@@ -335,6 +345,45 @@ if [[ "${out}" == *"rc=0"* && "${out}" == *"stays as the cluster's definition ha
 else
     bad "and with the catalogue unreachable it stays as it is" "${out}"
 fi
+
+# Recorded by an earlier run under the name a claim source gave the store's
+# catalog, or its develop channel: still the store's, and it follows.
+for case in "aluvian:${BASE}/" "aluvian:${BASE}/develop" "store:${BASE}/develop/"; do
+    source_name="${case%%:*}"; source_url="${case#*:}"
+    new_world; publish operations-console-ee 1.0.0
+    scaffold >/dev/null
+    printf 'spec:\n  catalogue:\n    sources:\n      - name: %s\n        url: %s\n' \
+        "${source_name}" "${source_url}" > "${CHECKOUT}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"
+    sed "s|gentianos.io/catalogue-origin: .*|gentianos.io/catalogue-origin: cluster/${source_name}|" "${DIR}/operations-console-ee.bundle.yaml" > "${WORLD}/bundle.tmp"
+    cat "${WORLD}/bundle.tmp" > "${DIR}/operations-console-ee.bundle.yaml"
+    publish operations-console-ee 2.0.0   # the catalog moves on
+    out="$(scaffold)"
+    if [[ "${out}" == *"rc=0"* && "${out}" == *"follows the store's catalogue"* ]] \
+        && cmp -s "${CATALOGUE}/profiles/operations-console-ee.yaml" "${DIR}/operations-console-ee.yaml" \
+        && grep -qx '    gentianos.io/catalogue-origin: cluster/cat-example-test' "${DIR}/operations-console-ee.bundle.yaml"; then
+        ok "recorded as cluster/${source_name}, a claim source at ${source_url}: follows the catalog, and is recorded under the address's name"
+    else
+        bad "recorded as cluster/${source_name}, a claim source at ${source_url}: follows the catalog, and is recorded under the address's name" "${out}"
+    fi
+done
+# A source the claim no longer has, or that points at another catalog, says
+# nothing about the store: kept.
+for claim_sources in "" "      - name: aluvian\n        url: https://elsewhere.example.test/develop\n"; do
+    new_world; publish operations-console-ee 1.0.0
+    scaffold >/dev/null
+    printf 'spec:\n  catalogue:\n    sources:\n%b' "${claim_sources:-      []\n}" > "${CHECKOUT}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"
+    sed 's|gentianos.io/catalogue-origin: .*|gentianos.io/catalogue-origin: cluster/aluvian|' "${DIR}/operations-console-ee.bundle.yaml" > "${WORLD}/bundle.tmp"
+    cat "${WORLD}/bundle.tmp" > "${DIR}/operations-console-ee.bundle.yaml"
+    publish operations-console-ee 2.0.0
+    what="a source the claim does not have"; [[ -n "${claim_sources}" ]] && what="a source at another catalog"
+    before="$(tree)"
+    out="$(scaffold)"
+    if [[ "${out}" == *"rc=0"* && "${out}" == *"kept as it is"* && "$(tree)" == "${before}" ]]; then
+        ok "recorded as cluster/aluvian, ${what}: kept"
+    else
+        bad "recorded as cluster/aluvian, ${what}: kept" "${out}"
+    fi
+done
 
 # A definition from an installer that recorded nothing.
 new_world; publish operations-console-ee 1.0.0

@@ -2294,6 +2294,7 @@ spec:
                             starttls: {{ ne (toString (dig "mail" "starttls" true $spec)) "false" }}
                           alerts:
                             webhook: {{ dig "monitoring" "alerts" "webhook" "" $spec | quote }}
+                            heartbeat: {{ dig "monitoring" "alerts" "heartbeat" "" $spec | quote }}
                     destination:
                       server: https://kubernetes.default.svc
                       namespace: {{ $obsNs }}

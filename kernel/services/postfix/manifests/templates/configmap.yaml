@@ -225,6 +225,14 @@ data:
         # smtpd_tls_security_level stays "may" so a sender without TLS still
         # delivers. This governs credentials, not mail.
         smtpd_tls_auth_only: "yes"
+        # The groups a TLS session's keys are agreed with, in the order Postfix
+        # prefers them, as a server on every listener and as a client towards
+        # other mail servers: X25519MLKEM768, the hybrid of X25519 and
+        # ML-KEM-768, with every peer that offers it, and the classical curves
+        # of Postfix's own default with the others. The list is the edge's
+        # (internal/controller/edge_tls.go) with Postfix's remaining curves
+        # after it, so no peer that connected before is turned away.
+        tls_eecdh_auto_curves: "X25519MLKEM768 X25519 X448 prime256v1 secp384r1 secp521r1"
         # What a published submission port needs that an internal one does not.
         #
         # Failed logins get slower and connections are capped per client, so a
