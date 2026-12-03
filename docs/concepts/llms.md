@@ -96,6 +96,24 @@ spec:
             maxTokens: 8192
 ```
 
+A provider says which API its endpoint speaks with `api`. The gateway writes
+its requests and reads its answers by it:
+
+| `api` | For |
+| --- | --- |
+| `openai` (the default) | An endpoint that serves the OpenAI chat format, which most providers do. |
+| `mistral` | Mistral's own API. Its reasoning models answer with a list of thinking and text parts where the OpenAI format has one text; read as `openai`, such an answer is an error at the gateway. |
+
+```yaml
+      - name: mistral
+        api: mistral
+        apiBase: https://api.mistral.ai/v1
+        apiKeyProperty: mistral_api_key
+        models:
+          - name: large
+            model: mistral-large-latest
+```
+
 Each `models` entry becomes one model of the gateway named
 `<provider>/<model.name>` — `infomaniak/gemma-4-31b` above. The prefix is
 deliberate: upstream ids collide across providers, and a tenant reading a model

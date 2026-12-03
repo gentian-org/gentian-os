@@ -111,6 +111,43 @@ def check_models():
     if info["infomaniak/bge-m3"] != {"mode": "embedding"}:
         raise Failure(f"an embedding model is described as {info['infomaniak/bge-m3']}")
 
+    # A provider is addressed by the API it says it speaks, and as OpenAI's
+    # where it does not say. One that names an API the gateway does not
+    # speak is refused, not addressed as something else.
+    spoken = """spec:
+  llm:
+    enabled: true
+    providers:
+      - name: mistral
+        api: mistral
+        apiBase: https://api.mistral.ai/v1
+        apiKeyProperty: mistral_api_key
+        models: [{name: large, model: mistral-large-latest}]
+      - name: plain
+        apiBase: https://plain.example/v1
+        apiKeyProperty: plain_api_key
+        models: [{name: any, model: any}]
+      - name: said
+        api: openai
+        apiBase: https://said.example/v1
+        apiKeyProperty: said_api_key
+        models: [{name: any, model: any}]
+"""
+    called = {m["model_name"]: (m["litellm_params"]["model"], m["litellm_params"]["api_base"])
+              for m in config(with_claim(spoken))["model_list"]}
+    want = {
+        "mistral/large": ("mistral/mistral-large-latest", "https://api.mistral.ai/v1"),
+        "plain/any": ("openai/any", "https://plain.example/v1"),
+        "said/any": ("openai/any", "https://said.example/v1"),
+    }
+    if called != want:
+        raise Failure(f"by the API each provider speaks the gateway calls {called}, want {want}")
+    try:
+        with_claim(spoken.replace("api: mistral", "api: other"))
+    except Exception:  # the chart refuses to render
+        pass
+    else:
+        raise Failure("a provider naming an API the gateway does not speak is rendered")
     # Instances are read only where the claim says the cluster has GPUs.
     no_gpu = config(render(app, "-f", CLAIM, "--set", "spec.llm.gpuAcceleration=false"))["model_list"]
     if sorted(m["model_name"] for m in no_gpu) != ["infomaniak/bge-m3", "infomaniak/gemma-4-31b"]:
