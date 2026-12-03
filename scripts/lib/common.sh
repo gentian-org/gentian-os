@@ -481,11 +481,13 @@ GENTIAN_USAGE_STATISTICS_URL="${GENTIAN_USAGE_STATISTICS_URL:-}"
 # (gentian_extra_services_enabled).
 GENTIAN_NO_EXTRA_SERVICES="${GENTIAN_NO_EXTRA_SERVICES:-}"
 # The monitoring chart that comes with the extra services: the store's, at
-# the version that follows its released branch. A cluster names it on its
-# claim (spec.monitoring.chart), where another chart can be named instead.
+# its current version on the released branch, which the installer asks the
+# registry for (gentian_monitoring_chart_version). A version set here is
+# named instead, always. A cluster names the chart on its claim
+# (spec.monitoring.chart), where another chart can be named instead.
 GENTIAN_MONITORING_CHART_REPOSITORY="${GENTIAN_MONITORING_CHART_REPOSITORY:-ghcr.io/aluvian-hq/charts}"
 GENTIAN_MONITORING_CHART_NAME="${GENTIAN_MONITORING_CHART_NAME:-monitoring}"
-GENTIAN_MONITORING_CHART_VERSION="${GENTIAN_MONITORING_CHART_VERSION:-0.1.0-main}"
+GENTIAN_MONITORING_CHART_VERSION="${GENTIAN_MONITORING_CHART_VERSION:-}"
 # Operator-managed env files (config + secrets). These are optional, but when
 # present they are sourced automatically before prompting so installs can be
 # fully declarative and non-interactive.
@@ -3615,4 +3617,42 @@ save_install_state() {
     install -m 0644 "$tmp" "${INSTALL_STATE_FILE}"
     rm -f "$tmp"
     info "Saved installer state to ${INSTALL_STATE_FILE}."
+}
+
+# ghcr_tags <repository> <variable> -- the tags of a repository on ghcr.io
+# (owner/path/name), one a line, into the variable, read anonymously the way
+# a cluster pulls, following the registry's pages. Returns 1 with the reason
+# in GHCR_TAGS_ERROR when the registry does not answer.
+GHCR_TAGS_ERROR=""
+# shellcheck disable=SC2034 # GHCR_TAGS_ERROR is read by the callers
+ghcr_tags() {
+    # Locals named so no caller's variable is hidden from printf -v below.
+    local _ghcr_repo="$1" _ghcr_out="$2" _ghcr_token _ghcr_url _ghcr_headers _ghcr_body _ghcr_tags="" _ghcr_pages=0
+    GHCR_TAGS_ERROR=""
+    _ghcr_token="$(curl -sf --max-time 20 "https://ghcr.io/token?scope=repository:${_ghcr_repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
+    if [[ -z "${_ghcr_token}" ]]; then
+        GHCR_TAGS_ERROR="could not get a pull token for ${_ghcr_repo} from ghcr.io"
+        return 1
+    fi
+    _ghcr_headers="$(mktemp)"
+    _ghcr_url="https://ghcr.io/v2/${_ghcr_repo}/tags/list?n=1000"
+    while [[ -n "${_ghcr_url}" ]]; do
+        _ghcr_pages=$((_ghcr_pages + 1))
+        if (( _ghcr_pages > 200 )); then
+            rm -f "${_ghcr_headers}"
+            GHCR_TAGS_ERROR="${_ghcr_repo} lists more than 200 pages of tags"
+            return 1
+        fi
+        if ! _ghcr_body="$(curl -sf --max-time 20 -D "${_ghcr_headers}" -H @<(printf 'Authorization: Bearer %s\n' "${_ghcr_token}") "${_ghcr_url}")"; then
+            rm -f "${_ghcr_headers}"
+            GHCR_TAGS_ERROR="the tags of ${_ghcr_repo} could not be read from ghcr.io"
+            return 1
+        fi
+        _ghcr_tags+="$(jq -r '.tags[]? // empty' <<<"${_ghcr_body}")"$'\n'
+        # The next page, when the registry names one: Link: </v2/...>; rel="next".
+        _ghcr_url="$(tr -d '\r' < "${_ghcr_headers}" | sed -nE 's/^[Ll]ink: *<([^>]+)> *; *rel="?next"?.*$/\1/p' | head -n 1)"
+        [[ "${_ghcr_url}" != /* ]] || _ghcr_url="https://ghcr.io${_ghcr_url}"
+    done
+    rm -f "${_ghcr_headers}"
+    printf -v "${_ghcr_out}" '%s' "${_ghcr_tags}"
 }

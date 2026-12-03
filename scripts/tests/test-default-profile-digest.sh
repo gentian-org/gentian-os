@@ -703,20 +703,73 @@ else
 fi
 
 # The monitoring chart, with the extra services: named on a claim that says
-# nothing about monitoring, left alone on one that does, and taken out again
-# without them unless somebody changed it.
-new_world
-printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
-run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' >/dev/null
-run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' >/dev/null
+# nothing about monitoring, at the registry's current version; moved on a
+# later run while nobody changed it; left alone on one that somebody did; and
+# taken out again without them.
+#
+# The registry, as ghcr_tags answers: the tags in STUB_TAGS, or no answer.
+# shellcheck disable=SC2016 # for the child shell to expand
+REGISTRY='ghcr_tags() { [[ -n "${STUB_TAGS:-}" ]] || { GHCR_TAGS_ERROR="registry down"; return 1; }; printf -v "$2" "%s" "${STUB_TAGS}"; }; '
+TAGS_1=$'0.1.0-main\n0.1.1-main\n0.1.1-main.2b0c33b\nsha256-abc'
+TAGS_2=$'0.1.0-main\n0.1.1-main\n0.1.10-main\n0.1.2-main\n0.1.10-main.7d33f6e'
+record() { run "${REGISTRY}"'_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' "$@"; }
+version_of() { python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["spec"]["monitoring"]["chart"]["version"])' "$(CLAIM_OF)"; }
+fresh() { printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"; }
+
+new_world; fresh
+record STUB_TAGS="${TAGS_1}" >/dev/null
+record STUB_TAGS="${TAGS_1}" >/dev/null
 if [[ "$(grep -c '^  monitoring:$' "$(CLAIM_OF)")" == "1" ]] && grep -q '^      repository: ghcr.io/aluvian-hq/charts$' "$(CLAIM_OF)" \
-    && grep -q '^      name: monitoring$' "$(CLAIM_OF)" && grep -q '^      version: "0.1.0-main"$' "$(CLAIM_OF)" \
+    && grep -q '^      name: monitoring$' "$(CLAIM_OF)" && [[ "$(version_of)" == "0.1.1-main" ]] \
     && python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); assert d["spec"]["monitoring"]["enabled"] is True' "$(CLAIM_OF)"; then
-    ok "the extra services name the store's monitoring chart on the claim, once, as valid YAML under spec"
+    ok "the extra services name the store's monitoring chart at the registry's current version, once, as valid YAML under spec"
 else
-    bad "the extra services name the store's monitoring chart on the claim, once, as valid YAML under spec" "$(cat "$(CLAIM_OF)")"
+    bad "the extra services name the store's monitoring chart at the registry's current version, once, as valid YAML under spec" "$(cat "$(CLAIM_OF)")"
 fi
-run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
+out="$(record STUB_TAGS="${TAGS_2}")"
+if [[ "$(version_of)" == "0.1.10-main" && "${out}" == *"moves from 0.1.1-main to 0.1.10-main"* ]]; then
+    ok "a later run moves the section it wrote to the current version, comparing numbers as numbers"
+else
+    bad "a later run moves the section it wrote to the current version, comparing numbers as numbers" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
+fi
+record STUB_TAGS="${TAGS_1}" >/dev/null
+if [[ "$(version_of)" == "0.1.10-main" ]]; then
+    ok "never back to an older version"
+else
+    bad "never back to an older version" "$(cat "$(CLAIM_OF)")"
+fi
+before="$(cat "$(CLAIM_OF)")"
+out="$(record)"
+if [[ "$(cat "$(CLAIM_OF)")" == "${before}" && "${out}" == *"stays at 0.1.10-main: registry down"* ]]; then
+    ok "when the registry does not answer, the claim stays as it is, with a warning"
+else
+    bad "when the registry does not answer, the claim stays as it is, with a warning" "${out}"
+fi
+record STUB_TAGS="${TAGS_1}" GENTIAN_MONITORING_CHART_VERSION=0.1.1-main.2b0c33b >/dev/null
+if [[ "$(version_of)" == "0.1.1-main.2b0c33b" ]]; then
+    ok "GENTIAN_MONITORING_CHART_VERSION names its version, an older one too"
+else
+    bad "GENTIAN_MONITORING_CHART_VERSION names its version, an older one too" "$(cat "$(CLAIM_OF)")"
+fi
+before="$(cat "$(CLAIM_OF)")"
+record STUB_TAGS="${TAGS_2}" >/dev/null
+if [[ "$(cat "$(CLAIM_OF)")" == "${before}" ]]; then
+    ok "a section pinned to a build is not moved"
+else
+    bad "a section pinned to a build is not moved" "$(cat "$(CLAIM_OF)")"
+fi
+fresh; record STUB_TAGS="${TAGS_1}" >/dev/null
+sed -i 's/^    enabled: true$/    enabled: true\n    retention: 30d/' "$(CLAIM_OF)"
+before="$(cat "$(CLAIM_OF)")"
+record STUB_TAGS="${TAGS_2}" >/dev/null
+record STUB_TAGS="${TAGS_2}" GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
+if [[ "$(cat "$(CLAIM_OF)")" == "${before}" ]]; then
+    ok "a section somebody changed is theirs: neither moved nor taken out"
+else
+    bad "a section somebody changed is theirs: neither moved nor taken out" "$(cat "$(CLAIM_OF)")"
+fi
+fresh; record STUB_TAGS="${TAGS_2}" >/dev/null
+record STUB_TAGS="${TAGS_2}" GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
 if ! grep -q 'monitoring' "$(CLAIM_OF)" && [[ "$(tail -1 "$(CLAIM_OF)")" == "    sources: []" ]]; then
     ok "--no-extra-services takes the chart out again, comment and all"
 else
@@ -724,25 +777,38 @@ else
 fi
 printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  monitoring:\n    enabled: false\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
 before="$(cat "$(CLAIM_OF)")"
-run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' >/dev/null
-run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
+record STUB_TAGS="${TAGS_2}" >/dev/null
+record STUB_TAGS="${TAGS_2}" GENTIAN_NO_EXTRA_SERVICES=1 >/dev/null
 if [[ "$(cat "$(CLAIM_OF)")" == "${before}" ]]; then
-    ok "a claim that has a monitoring section is somebody's: neither added to nor taken from"
+    ok "a claim that has a monitoring section of its own is somebody's: neither added to nor taken from"
 else
-    bad "a claim that has a monitoring section is somebody's: neither added to nor taken from" "$(cat "$(CLAIM_OF)")"
+    bad "a claim that has a monitoring section of its own is somebody's: neither added to nor taken from" "$(cat "$(CLAIM_OF)")"
 fi
-printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nspec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
-run '_claim_record_monitoring_chart "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
+fresh
+out="$(record)"
+if ! grep -q 'monitoring' "$(CLAIM_OF)" && [[ "${out}" == *"spec.monitoring.chart was not added: registry down"* ]]; then
+    ok "a new section waits for the registry: none is added without an answer, with a warning"
+else
+    bad "a new section waits for the registry: none is added without an answer, with a warning" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
+fi
+fresh; record STUB_TAGS="${TAGS_2}" GENTIAN_NO_EXTRA_SERVICES= >/dev/null
 if ! grep -q 'monitoring' "$(CLAIM_OF)"; then
     ok "without the extra services no chart is named"
 else
     bad "without the extra services no chart is named" "$(cat "$(CLAIM_OF)")"
 fi
-section="$(run '_claim_monitoring_lines' GENTIAN_MONITORING_CHART_REPOSITORY=registry.example/charts GENTIAN_MONITORING_CHART_VERSION=9.9.9)"
+section="$(run '_claim_monitoring_lines 9.9.9' GENTIAN_MONITORING_CHART_REPOSITORY=registry.example/charts)"
 if [[ "${section}" == *"repository: registry.example/charts"* && "${section}" == *'version: "9.9.9"'* ]]; then
     ok "another chart is named by GENTIAN_MONITORING_CHART_*"
 else
     bad "another chart is named by GENTIAN_MONITORING_CHART_*" "${section}"
+fi
+# shellcheck disable=SC2016 # for the child shell to expand
+out="$(run 'gentian_monitoring_chart_version v; echo "rc=$? ${GENTIAN_MONITORING_CHART_ERROR}"' GENTIAN_MONITORING_CHART_REPOSITORY=registry.example/charts)"
+if [[ "${out}" == *"rc=1 only a chart on ghcr.io"* ]]; then
+    ok "a chart elsewhere than ghcr.io is not guessed at: it needs GENTIAN_MONITORING_CHART_VERSION"
+else
+    bad "a chart elsewhere than ghcr.io is not guessed at: it needs GENTIAN_MONITORING_CHART_VERSION" "${out}"
 fi
 
 # The store's vendor as every tenant's partner, with the extra services.
