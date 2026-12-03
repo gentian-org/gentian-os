@@ -4,8 +4,8 @@
 # =============================================================================
 """Turn the rendered manifests into the files the three containers mount.
 Nothing is written by hand that a chart renders: the HAProxy configuration,
-dovecot.conf, Postfix's environment and its edge-listeners script are the
-charts' own output. What is supplied here is what the operator and
+dovecot.conf, Postfix's environment, its edge-listeners script and its
+maps-reload scripts are the charts' own output. What is supplied here is what the operator and
 cert-manager supply on a cluster: the maps, the passwd-files, a certificate."""
 import os, sys, yaml, pathlib, subprocess
 render = pathlib.Path(sys.argv[1]); out = pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
@@ -24,10 +24,20 @@ d = out/'postfix'; (d/'init').mkdir(parents=True, exist_ok=True)
 (d/'init/_enable_tls.sh').write_text(tls); os.chmod(d/'init/_enable_tls.sh', 0o755)
 (d/'init/gentian-edge-listeners.sh').write_text(cm(pf, 'postfix-dev-edge-listeners')['edge-listeners.sh'])
 os.chmod(d/'init/gentian-edge-listeners.sh', 0o644)
+# The reload when the maps change: the program it adds to supervisord, and the
+# watcher that program runs.
+reload = cm(pf, 'postfix-dev-maps-reload')
+(d/'init/gentian-maps-reload.sh').write_text(reload['maps-reload-program.sh'])
+os.chmod(d/'init/gentian-maps-reload.sh', 0o644)
+(d/'maps-reload.sh').write_text(reload['maps-reload.sh'])
 (d/'gentian').mkdir(exist_ok=True)
 for k, v in cm(pf, 'postfix-dev-internal-headers').items(): (d/'gentian'/k).write_text(v)
-# The maps, as syncPostfixVirtualMailboxMaps writes them for one tenant.
-(d/'kernel-maps').mkdir(exist_ok=True)
+# The maps, as syncPostfixVirtualMailboxMaps writes them for one tenant, laid
+# out as kubelet mounts a ConfigMap: the files in a directory of their own, a
+# ..data link to it, and a link per key through ..data -- so a change is a new
+# directory and a moved link, as on a cluster (test-mail-edge-lab.sh, b4).
+(d/'kernel-maps'/'..v1').mkdir(parents=True, exist_ok=True)
+(d/'kernel-maps'/'..data').symlink_to('..v1')
 doms = 'lab.test OK\ntenant.lab.test OK\n'
 # A removed person's address, refused in the file Postfix asks about a
 # recipient first (removedRecipients); who may send is the domains alone.
@@ -46,7 +56,8 @@ for k, v in {'virtual_mailbox_domains': doms + removed, 'sender_access': doms,
              'sender_login': '/^noreply@lab\\.test$/ noreply@lab.test,noreply@tenant.lab.test\n'
                              '/^([^@]+)@lab\\.test$/ ${1}@lab.test,${1}@tenant.lab.test\n'
                              '/^([^@]+)@tenant\\.lab\\.test$/ ${1}@tenant.lab.test,smtp-tenant\n'}.items():
-    (d/'kernel-maps'/k).write_text(v)
+    (d/'kernel-maps'/'..v1'/k).write_text(v)
+    (d/'kernel-maps'/k).symlink_to('..data/' + k)
 (d/'tenant-keys').mkdir(exist_ok=True); (d/'dkim-keys').mkdir(exist_ok=True)
 
 # Dovecot: the chart's conf, and the passwd-files in the operator's shape.
