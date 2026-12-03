@@ -1759,10 +1759,10 @@ apply_first_run_presets() {
     _preset MAIL_SERVICE_MODE relay
     _preset TENANCY_MODE single
     _preset LLM_SUPPORT false
-    # The quickstart's MicroK8s does not encrypt Secrets in etcd, and the
-    # claim says so: pre-flight warns on every run until somebody arranges it
-    # and records it.
-    _preset SECRETS_AT_REST none
+    # The quickstart's MicroK8s runs its API server with an encryption
+    # config for Secrets (docs/guides/quickstart-mac-mini.md §4), and the
+    # claim records that.
+    _preset SECRETS_AT_REST cluster
     # The App Store app and the Aluvian Center, without the enterprise
     # services: one small machine.
     _preset GENTIAN_NO_ENTERPRISE_SERVICES 1

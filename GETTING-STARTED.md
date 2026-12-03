@@ -254,7 +254,8 @@ one. Every question shows its default; Enter takes it.
 `./install.sh --lite` answers these itself for one machine behind a tunnel,
 for one organization: `networkMode: tunnel`, `acme-dns01` at Cloudflare, no
 mail to start with (`relay` with `mail.host` unset), `tenancyMode: single`, no
-models, `controlPlane.secretsAtRest: none`, no enterprise services
+models, `controlPlane.secretsAtRest: cluster` (the API server encrypts
+Secrets, as the Mac mini quickstart sets up), no enterprise services
 (`--no-enterprise-services`), and the default for every other setting. It asks
 for the domain, then for the credentials, and one Cloudflare token serves both
 DNS and the tunnel. It needs no `install.env`: the deployments repository is

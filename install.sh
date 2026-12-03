@@ -204,8 +204,9 @@ Other options:
                         one machine behind a tunnel, for one organization:
                         networkMode tunnel, certificates through acme-dns01
                         at Cloudflare, no mail to start with, tenancyMode
-                        single, no models, Secrets at rest not encrypted
-                        (secretsAtRest none), no enterprise services
+                        single, no models, Secrets encrypted at rest by the
+                        cluster (secretsAtRest cluster, as the Mac mini
+                        quickstart sets up), no enterprise services
                         (--no-enterprise-services), and the default for every
                         other setting. Still asked: the domain and the
                         credentials; one Cloudflare token serves DNS and the

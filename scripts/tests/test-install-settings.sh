@@ -304,13 +304,13 @@ interview='apply_first_run_presets; prompt_network_mode; prompt_issuer_mode; pro
 # setting unset. The relay's host is not asked, so --lite starts without mail.
 out="$(run GENTIAN_LITE=1 KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
 has "--lite asks nothing more once it has the domain, and answers the rest" "${out}" \
-    "RESULT nm=tunnel iss=acme-dns01 dns=cloudflare mail=relay host= ten=single llm=false sar=none sm=derived"
+    "RESULT nm=tunnel iss=acme-dns01 dns=cloudflare mail=relay host= ten=single llm=false sar=cluster sm=derived"
 out="$(run GENTIAN_LITE=1 KERNEL_DOMAIN=example.com -- 'apply_first_run_presets >/dev/null; echo "ent=${GENTIAN_NO_ENTERPRISE_SERVICES:-}"' </dev/null)"
 has "--lite leaves out the enterprise services" "${out}" "ent=1"
 out="$(run GENTIAN_LITE=1 GENTIAN_NO_ENTERPRISE_SERVICES=0 KERNEL_DOMAIN=example.com -- 'apply_first_run_presets >/dev/null; echo "ent=${GENTIAN_NO_ENTERPRISE_SERVICES:-}"' </dev/null)"
 has "unless --enterprise-services says otherwise" "${out}" "ent=0"
 out="$(run GENTIAN_LITE=1 GENTIAN_LLM=1 KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
-has "--lite --llm: the same, with the model gateway" "${out}" "ten=single llm=true sar=none"
+has "--lite --llm: the same, with the model gateway" "${out}" "ten=single llm=true sar=cluster"
 out="$(run GENTIAN_LITE=1 EXTERNAL_SMTP_HOST=smtp.example.net KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
 has "a relay host exported for the run is kept under --lite" "${out}" "host=smtp.example.net"
 out="$(run GENTIAN_LITE=1 TENANCY_MODE=multi KERNEL_DOMAIN=example.com -- "${interview}" </dev/null)"
