@@ -396,6 +396,35 @@ that cannot be configured so cannot use the field on MariaDB. Databases so named
 restored and purged with the app. On PostgreSQL the app's role owns what it creates and the names
 are free.
 
+**An app with a workload that is to reach only its own state** declares a schema role on its
+PostgreSQL database: a further account that owns one schema there and has no right on anything
+else in it.
+
+```yaml
+spec:
+  requires:
+    services:
+      database:
+        engine: postgresql
+        schemaRoles:
+          - name: worker            # the schema; the account is <tenant>_<profile>_worker
+  package:
+    valueMapping:
+      database:
+        hostKey: database.host
+        nameKey: database.name
+        schemaRoles:
+          - name: worker
+            userKey: worker.database.user
+            passwordKey: worker.database.password
+            schemaKey: worker.database.schema
+```
+
+Host, port and database name are the database's own. The account's `search_path` is its schema
+alone. The app's own account has no right on the schema either: what the workload keeps there is
+reached through the workload. The schema is exported, restored and purged with the database. A
+schema role taken out of the profile loses its login; its schema stays until the app is purged.
+
 **An app that calls language models** declares the model gateway
 (`spec.requires.services.llm: {}`) and receives its address and a key of its own, in the Secret
 `llm-credentials-<profile>` and, for a chart that takes them as values, through

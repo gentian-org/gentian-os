@@ -432,7 +432,7 @@ func ensurePostgresStore(ctx context.Context, c client.Client, seeder *secrets.S
 	// The role's password reaches the Job in a Secret the Job owns, handed
 	// over once the Job is there.
 	desired := makeRoleJob(tenant, tenantNamespaceName(tenant), dbName, appName, true,
-		schemaPref, allowCreateDB, connLimit)
+		schemaPref, allowCreateDB, connLimit, nil)
 	password := passwordSecretData(creds.Password)
 	// What was asked for, as a hash on the Job. The live Job cannot be
 	// compared with the desired one field by field: the API server fills in

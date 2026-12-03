@@ -551,6 +551,18 @@ the app's role owns — a role creates databases only when its profile asks
 (`allowDynamicDatabaseCreation`), owns what it creates, and the server records
 the owner.
 
+An app's database can hold further accounts, its schema roles
+(`requires.services.database.schemaRoles`): each owns one schema of the
+database and has no right on anything else in it, for a workload of the app
+that keeps state of its own. A schema role is named `<role>_<schema>`, and its
+comment on the server says whose it is and which schema it owns, so that purge
+and restore go by what there is and not by what the profile says today. The
+schema is in the database's dump and is exported with it. A restore loads every
+object as the app's own and then gives each schema role its schema back; a
+purge drops the schema roles with the app's role. A schema role the profile no
+longer declares loses its login and keeps its schema until the app is purged.
+The rule is stated once, in `internal/backup/schema_roles.go`.
+
 On MariaDB a database has no owner and one server holds every tenant's, so the
 rule is by name, and the same names are all the app's user may touch. An app's
 databases are its provisioned database `<database>` and every database named

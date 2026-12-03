@@ -1953,6 +1953,48 @@ spec:
                                   - app-schema
                                   - public
                                   type: string
+                                schemaRoles:
+                                  description: |-
+                                    SchemaRoles are further accounts on the app's database, each the owner
+                                    of one schema there and with no right on anything else in it: for a
+                                    workload of the app that keeps state of its own and is to reach none of
+                                    the app's. The platform makes each account and its schema with the
+                                    app's, and exports, restores and purges the schema with the database.
+                                    The chart is handed an account through
+                                    package.valueMapping.database.schemaRoles. PostgreSQL only.
+                                  items:
+                                    description: |-
+                                      DatabaseSchemaRole is one further account on an app's database, and the
+                                      schema it owns.
+                                    properties:
+                                      connectionLimit:
+                                        description: |-
+                                          ConnectionLimit is the most connections the account may hold at once.
+                                          Unset is DefaultDatabaseConnectionLimit.
+                                        format: int32
+                                        maximum: 100
+                                        minimum: 1
+                                        type: integer
+                                      name:
+                                        description: |-
+                                          Name is the schema's name, and what the account's name ends with. Not
+                                          the database's own name, nor public, nor one PostgreSQL keeps (pg_...).
+                                        pattern: ^[a-z][a-z0-9_]{0,23}$
+                                        type: string
+                                        x-kubernetes-validations:
+                                        - message: public, information_schema and
+                                            names beginning with pg_ are PostgreSQL's
+                                            own
+                                          rule: self != 'public' && self != 'information_schema'
+                                            && !self.startsWith('pg_')
+                                    required:
+                                    - name
+                                    type: object
+                                  maxItems: 8
+                                  type: array
+                                  x-kubernetes-list-map-keys:
+                                  - name
+                                  x-kubernetes-list-type: map
                               type: object
                             identity:
                               description: Identity specifies OIDC requirements.
@@ -3546,6 +3588,39 @@ spec:
                                   Useful for charts that expose separate read and write connection endpoints
                                   (e.g. OX App Suite's global.mysql.auth.readUser).
                                 type: string
+                              schemaRoles:
+                                description: |-
+                                  SchemaRoles hand the chart the further accounts the profile declares
+                                  (requires.services.database.schemaRoles). Host, port and database name
+                                  are the database's own, above.
+                                items:
+                                  description: SchemaRoleValueMapping maps one schema
+                                    role's values to Helm chart keys.
+                                  properties:
+                                    name:
+                                      description: Name is the schema role's name
+                                        in requires.services.database.schemaRoles.
+                                      type: string
+                                    passwordKey:
+                                      description: PasswordKey is the Helm value key
+                                        for the account's password.
+                                      type: string
+                                    schemaKey:
+                                      description: |-
+                                        SchemaKey is the Helm value key for the name of the schema the account
+                                        owns.
+                                      type: string
+                                    userKey:
+                                      description: UserKey is the Helm value key for
+                                        the account's name.
+                                      type: string
+                                  required:
+                                  - name
+                                  type: object
+                                type: array
+                                x-kubernetes-list-map-keys:
+                                - name
+                                x-kubernetes-list-type: map
                               secretNameKey:
                                 description: |-
                                   HostKey is the Helm value key for the database host.
@@ -4743,6 +4818,47 @@ spec:
                                 - app-schema
                                 - public
                                 type: string
+                              schemaRoles:
+                                description: |-
+                                  SchemaRoles are further accounts on the app's database, each the owner
+                                  of one schema there and with no right on anything else in it: for a
+                                  workload of the app that keeps state of its own and is to reach none of
+                                  the app's. The platform makes each account and its schema with the
+                                  app's, and exports, restores and purges the schema with the database.
+                                  The chart is handed an account through
+                                  package.valueMapping.database.schemaRoles. PostgreSQL only.
+                                items:
+                                  description: |-
+                                    DatabaseSchemaRole is one further account on an app's database, and the
+                                    schema it owns.
+                                  properties:
+                                    connectionLimit:
+                                      description: |-
+                                        ConnectionLimit is the most connections the account may hold at once.
+                                        Unset is DefaultDatabaseConnectionLimit.
+                                      format: int32
+                                      maximum: 100
+                                      minimum: 1
+                                      type: integer
+                                    name:
+                                      description: |-
+                                        Name is the schema's name, and what the account's name ends with. Not
+                                        the database's own name, nor public, nor one PostgreSQL keeps (pg_...).
+                                      pattern: ^[a-z][a-z0-9_]{0,23}$
+                                      type: string
+                                      x-kubernetes-validations:
+                                      - message: public, information_schema and names
+                                          beginning with pg_ are PostgreSQL's own
+                                        rule: self != 'public' && self != 'information_schema'
+                                          && !self.startsWith('pg_')
+                                  required:
+                                  - name
+                                  type: object
+                                maxItems: 8
+                                type: array
+                                x-kubernetes-list-map-keys:
+                                - name
+                                x-kubernetes-list-type: map
                             type: object
                           identity:
                             description: Identity specifies OIDC requirements.

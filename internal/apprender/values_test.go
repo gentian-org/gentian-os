@@ -248,3 +248,60 @@ func TestValuesTrustAnchorJavaOpts(t *testing.T) {
 		t.Errorf("javaOpts (-want +got):\n%s", diff)
 	}
 }
+
+// A mapped schema role is read from its own record, beside the database's,
+// and one the profile maps without declaring it is read from nowhere: its
+// record is never written, and an entry naming it would hold the release.
+func TestValuesSchemaRolesAreReadWhereDeclared(t *testing.T) {
+	in := valuesTestInput(&gentianov1alpha1.ComponentProfileSpec{
+		Package: gentianov1alpha1.PackageSpec{
+			ValueMapping: &gentianov1alpha1.ValueMapping{
+				Database: &gentianov1alpha1.DatabaseValueMapping{
+					NameKey: "db.name",
+					SchemaRoles: []gentianov1alpha1.SchemaRoleValueMapping{
+						{Name: "runner", UserKey: "runner.db.user", PasswordKey: "runner.db.password", SchemaKey: "runner.db.schema"},
+						{Name: "undeclared", UserKey: "other.user"},
+					},
+				},
+			},
+		},
+		Requires: &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
+			Database: &gentianov1alpha1.DatabaseRequirement{
+				SchemaRoles: []gentianov1alpha1.DatabaseSchemaRole{{Name: "runner"}},
+			},
+		}},
+	})
+	_, release, es := valuesTestRender(t, in)
+	set := map[string]string{}
+	sets, _, _ := unstructured.NestedSlice(release.Object, "spec", "forProvider", "set")
+	for _, s := range sets {
+		m := s.(map[string]interface{})
+		key, _, _ := unstructured.NestedString(m, "valueFrom", "secretKeyRef", "key")
+		set[m["name"].(string)] = key
+	}
+	want := map[string]string{
+		"db.name":            "db-name",
+		"runner.db.user":     "db-role-runner-user",
+		"runner.db.password": "db-role-runner-password",
+		"runner.db.schema":   "db-role-runner-schema",
+	}
+	if diff := cmp.Diff(want, set); diff != "" {
+		t.Errorf("set entries (-want +got):\n%s", diff)
+	}
+	read := map[string]string{}
+	data, _, _ := unstructured.NestedSlice(es.Object, "spec", "data")
+	for _, d := range data {
+		m := d.(map[string]interface{})
+		path, _, _ := unstructured.NestedString(m, "remoteRef", "key")
+		read[m["secretKey"].(string)] = path
+	}
+	wantRead := map[string]string{
+		"db-name":                 "gentian-os/tenants/demo/apps/demo-app/database",
+		"db-role-runner-user":     "gentian-os/tenants/demo/apps/demo-app/database-roles/runner",
+		"db-role-runner-password": "gentian-os/tenants/demo/apps/demo-app/database-roles/runner",
+		"db-role-runner-schema":   "gentian-os/tenants/demo/apps/demo-app/database-roles/runner",
+	}
+	if diff := cmp.Diff(wantRead, read); diff != "" {
+		t.Errorf("ExternalSecret reads (-want +got):\n%s", diff)
+	}
+}

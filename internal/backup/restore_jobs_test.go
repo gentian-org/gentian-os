@@ -346,3 +346,29 @@ func TestPostgresRestoreUsesTheRoleThatExists(t *testing.T) {
 		t.Errorf("an app's role is no longer derived from its name:\n%s", appScript)
 	}
 }
+
+// A restore loads every object as the app's own, so each schema role is
+// given its schema again after the load, on both ways through the script;
+// and a schema role's schema does not count as the app's one schema.
+func TestPostgresRestoreGivesSchemaRolesTheirSchemasBack(t *testing.T) {
+	job := PostgresRestoreJob(JobParams{Tenant: "demo", App: "wiki", Name: "restore"}, Decryption{}, "apps/wiki/dump.pgc", "demo_wiki")
+	script := job.Spec.Template.Spec.Containers[0].Args[0]
+	if got := strings.Count(script, "\n  reown\n") + strings.Count(script, "\nreown\n"); got != 2 {
+		t.Errorf("the schemas are handed back on %d of the script's two ways", got)
+	}
+	for _, want := range []string{"gentian:schema-role:", "ALTER SCHEMA %I OWNER TO %I", "awk -v held=/work/role-schemas"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the restore script lacks %q", want)
+		}
+	}
+}
+
+// A purge drops an app's schema roles with its role.
+func TestPostgresDestroyDropsTheSchemaRoles(t *testing.T) {
+	script := postgresDestroyScript("demo_wiki", "demo_wiki")
+	for _, want := range []string{"gentian:schema-role:", "DROP OWNED BY %I", "DROP ROLE %I"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the destroy script lacks %q", want)
+		}
+	}
+}
