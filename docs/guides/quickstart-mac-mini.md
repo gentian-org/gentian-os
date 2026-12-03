@@ -119,8 +119,9 @@ make install-tools
 1. In the Cloudflare dashboard, open **Networks → Tunnels**.
 2. Choose **Create a tunnel**, then **Cloudflared**.
 3. Name it `mac-mini` and save.
-4. The next page shows install commands. Run none of them. Copy the long
-   string that starts with `eyJ`: it is the tunnel token.
+4. On the next page, choose **macOS** as the operating system. The page
+   shows install commands. Run none of them. Copy the long string that
+   starts with `eyJ`: it is the tunnel token.
 5. Leave the page that asks for hostnames or routes empty and finish.
 6. On the Mac, run this with your tunnel token between the quotes:
 
