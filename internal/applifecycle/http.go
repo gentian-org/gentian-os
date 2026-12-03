@@ -212,7 +212,6 @@ func (h *HTTPServer) routes() *http.ServeMux {
 	h.registerPlatformRoutes(guarded)
 	h.registerNotificationRoutes(guarded)
 	h.registerAlertRoutes(guarded)
-	h.registerAdministratorNotificationRoutes(guarded)
 	h.registerTenantRoutes(guarded)
 	h.registerTenantAdmissionRoutes(guarded)
 	h.registerImportRoutes(guarded)

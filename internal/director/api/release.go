@@ -157,16 +157,14 @@ func (s *Server) runReleaseMove(ctx context.Context) bool {
 		s.notifyAdministrators(ctx,
 			fmt.Sprintf("Gentian OS: cluster %s moves to %s", s.cfg.Cluster, available),
 			fmt.Sprintf("The cluster %s was on %s and moves to %s now, by its autoUpgrade mode %s inside the maintenance window.\n\nThe operator applies the release; follow it with:\n  kubectl gentian release show\n", s.cfg.Cluster, view.Spec.Version, available, view.Spec.AutoUpgrade),
-			"", "info", applifecycle.NotifyAdministratorsRequest{
-				Event: applifecycle.EventReleaseMoved, Release: available, From: view.Spec.Version, Mode: view.Spec.AutoUpgrade,
-			})
+			"", "info")
 	}
 	return res.Changed
 }
 
-// announcePendingRelease tells the administrators once that a release
-// waits for them: the first pass that sees it, and again only when the
-// pending release changes. The memory is the director's own; a restarted
+// announcePendingRelease tells the administrators once, in the console,
+// that a release waits for them: the first pass that sees it, and again
+// only when the pending release changes. The memory is the director's own; a restarted
 // director says it once more, which is the right side to err on.
 func (s *Server) announcePendingRelease(ctx context.Context, running, pending string, status map[string]any) {
 	s.releaseNotices.Lock()
@@ -183,35 +181,24 @@ func (s *Server) announcePendingRelease(ctx context.Context, running, pending st
 	if notes != "" {
 		text += "\nRelease notes: " + notes + "\n"
 	}
-	s.notifyAdministrators(ctx, fmt.Sprintf("Gentian OS %s waits for cluster %s", pending, s.cfg.Cluster), text, notes, "warning",
-		applifecycle.NotifyAdministratorsRequest{Event: applifecycle.EventReleasePending, Release: pending, From: running})
+	s.notifyAdministrators(ctx, fmt.Sprintf("Gentian OS %s waits for cluster %s", pending, s.cfg.Cluster), text, notes, "warning")
 }
 
-// notifyAdministrators says something to the cluster's administrators in
-// both places they read: a notice in the platform tenant's console, and a
-// mail through the operator, which holds the platform's mail settings and
-// writes the mail itself from the event that mail names. A cluster without
-// mail gets the notice alone; neither failure is the mover's to stop on.
-func (s *Server) notifyAdministrators(ctx context.Context, subject, text, link, severity string, mail applifecycle.NotifyAdministratorsRequest) {
+// notifyAdministrators publishes a notice in the platform tenant's
+// console. Mail is not the director's: the operator exports the release as
+// metrics, and the monitoring stack's alert rules mail the subscribers
+// (docs/concepts/versioning.md). A notice that cannot be published is
+// logged; it is not the mover's to stop on.
+func (s *Server) notifyAdministrators(ctx context.Context, subject, text, link, severity string) {
 	if s.cfg.Lifecycle == nil {
 		return
 	}
-	log := s.cfg.Log.With("worker", "release")
 	notice := map[string]any{"title": subject, "body": text, "severity": severity}
 	if link != "" {
 		notice["linkUrl"] = link
 		notice["linkLabel"] = "Release notes"
 	}
 	if status, body, err := s.cfg.Lifecycle.Do(ctx, "/v1/tenants/"+authz.PlatformTenant+"/actions/notify", releaseMoverPrincipal, notice); err != nil || status >= 300 {
-		log.WarnContext(ctx, "the release notice could not be published in the console", "detail", upstreamFailure(status, body, err))
-	}
-	status, body, err := s.cfg.Lifecycle.Do(ctx, applifecycle.NotifyAdministratorsPath, releaseMoverPrincipal, mail)
-	switch {
-	case err == nil && status == http.StatusAccepted:
-		log.InfoContext(ctx, "the cluster's administrators were mailed", "event", mail.Event, "release", mail.Release)
-	case err == nil && status == http.StatusServiceUnavailable:
-		log.InfoContext(ctx, "no mail to the administrators: the cluster has no mail or no administrator with an address", "detail", upstreamFailure(status, body, err))
-	default:
-		log.WarnContext(ctx, "the administrators could not be mailed", "detail", upstreamFailure(status, body, err))
+		s.cfg.Log.With("worker", "release").WarnContext(ctx, "the release notice could not be published in the console", "detail", upstreamFailure(status, body, err))
 	}
 }
