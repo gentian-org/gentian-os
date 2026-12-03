@@ -2,8 +2,9 @@
 
 Outbound relay and inbound MTA for `mail.serviceMode: internal`, built on a public
 Helm chart and image. Wired to the tenant mail reconciler: the operator maintains
-the virtual-domain and mailbox maps this deployment mounts, so tenant churn needs
-no restart.
+the virtual-domain and mailbox maps this deployment mounts, and Postfix reloads
+when they change (`gentian-maps-reload` in the mail container), so tenant churn
+needs no restart.
 
 Inbound delivery to tenant mailboxes goes on to Dovecot — see
 `kernel/services/dovecot/README.md`.

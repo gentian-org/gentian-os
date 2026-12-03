@@ -221,7 +221,10 @@ When a Tenant with `mail.mode: selfhosted` is reconciled, the
    - DMARC record (`_dmarc.<domain>`)
 
 Postfix reads its maps again without a restart, except the list of signing
-domains (§10). Dovecot is restarted when its passwd-files or the set of
+domains (§10): a Postfix process reads a map once, when it opens it, so a
+watcher in the mail container (`gentian-maps-reload`) runs `postfix reload`
+within 15 seconds of kubelet swapping the mounted files, and the processes
+that follow read the new maps. Dovecot is restarted when its passwd-files or the set of
 realms change.
 
 `mail.serviceMode` — the cluster-level knob — is read from the Cluster claim via
@@ -382,8 +385,9 @@ directory is made.
   refusal is permanent for the sender, so none is made on a guess.
 - How: the operator writes one line per address into the file Postfix asks
   about a recipient first (`virtual_mailbox_domains` in
-  `postfix-kernel-virtual-mailbox-maps`), which is read at every lookup. No
-  Postfix setting changed, and no restart is needed
+  `postfix-kernel-virtual-mailbox-maps`), which Postfix reads again after the
+  reload that follows the change (§5). No Postfix setting changed, and no
+  restart is needed
   (`internal/controller/mail_removed_recipients.go`).
 - Nothing else changes: mail to an address nobody was removed from is
   accepted or refused by the recipient policy as before.
