@@ -488,6 +488,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].kernelRequirements.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `spec.extensions[].kernelRequirements.database.engine` | string |  | `Engine` selects the database engine. |
 | `spec.extensions[].kernelRequirements.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `spec.extensions[].kernelRequirements.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `spec.extensions[].kernelRequirements.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `spec.extensions[].kernelRequirements.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `spec.extensions[].kernelRequirements.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `spec.extensions[].kernelRequirements.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `spec.extensions[].kernelRequirements.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -672,6 +675,11 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.valueMapping.database.portKey` | string |  | `PortKey` is the Helm value key for the database port. |
 | `spec.package.valueMapping.database.readNameKey` | string |  | `ReadNameKey` is the Helm value key for the read-replica database name. |
 | `spec.package.valueMapping.database.readUserKey` | string |  | `ReadUserKey` is the Helm value key for the read-replica database user. |
+| `spec.package.valueMapping.database.schemaRoles` | []object |  | `SchemaRoles` hand the chart the further accounts the profile declares (requires.services.database.schemaRoles). |
+| `spec.package.valueMapping.database.schemaRoles[].name` | string | yes | `Name` is the schema role's name in requires.services.database.schemaRoles. |
+| `spec.package.valueMapping.database.schemaRoles[].passwordKey` | string |  | `PasswordKey` is the Helm value key for the account's password. |
+| `spec.package.valueMapping.database.schemaRoles[].schemaKey` | string |  | `SchemaKey` is the Helm value key for the name of the schema the account owns. |
+| `spec.package.valueMapping.database.schemaRoles[].userKey` | string |  | `UserKey` is the Helm value key for the account's name. |
 | `spec.package.valueMapping.database.secretNameKey` | string |  | HostKey is the Helm value key for the database host. |
 | `spec.package.valueMapping.database.userKey` | string |  | `UserKey` is the Helm value key for the database user. |
 | `spec.package.valueMapping.imap` | object |  | `IMAP` maps mail access values to Helm keys. |
@@ -813,6 +821,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.services.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `spec.requires.services.database.engine` | string |  | `Engine` selects the database engine. |
 | `spec.requires.services.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `spec.requires.services.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `spec.requires.services.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `spec.requires.services.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `spec.requires.services.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `spec.requires.services.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `spec.requires.services.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -1423,6 +1434,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].kernelRequirements.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `status.profileSpec.extensions[].kernelRequirements.database.engine` | string |  | `Engine` selects the database engine. |
 | `status.profileSpec.extensions[].kernelRequirements.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `status.profileSpec.extensions[].kernelRequirements.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `status.profileSpec.extensions[].kernelRequirements.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `status.profileSpec.extensions[].kernelRequirements.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `status.profileSpec.extensions[].kernelRequirements.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `status.profileSpec.extensions[].kernelRequirements.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `status.profileSpec.extensions[].kernelRequirements.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |
@@ -1607,6 +1621,11 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.valueMapping.database.portKey` | string |  | `PortKey` is the Helm value key for the database port. |
 | `status.profileSpec.package.valueMapping.database.readNameKey` | string |  | `ReadNameKey` is the Helm value key for the read-replica database name. |
 | `status.profileSpec.package.valueMapping.database.readUserKey` | string |  | `ReadUserKey` is the Helm value key for the read-replica database user. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles` | []object |  | `SchemaRoles` hand the chart the further accounts the profile declares (requires.services.database.schemaRoles). |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].name` | string | yes | `Name` is the schema role's name in requires.services.database.schemaRoles. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].passwordKey` | string |  | `PasswordKey` is the Helm value key for the account's password. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].schemaKey` | string |  | `SchemaKey` is the Helm value key for the name of the schema the account owns. |
+| `status.profileSpec.package.valueMapping.database.schemaRoles[].userKey` | string |  | `UserKey` is the Helm value key for the account's name. |
 | `status.profileSpec.package.valueMapping.database.secretNameKey` | string |  | HostKey is the Helm value key for the database host. |
 | `status.profileSpec.package.valueMapping.database.userKey` | string |  | `UserKey` is the Helm value key for the database user. |
 | `status.profileSpec.package.valueMapping.imap` | object |  | `IMAP` maps mail access values to Helm keys. |
@@ -1748,6 +1767,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.services.database.connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the app's account may hold at once on the shared server, which every tenant's apps use. |
 | `status.profileSpec.requires.services.database.engine` | string |  | `Engine` selects the database engine. |
 | `status.profileSpec.requires.services.database.schemaPreference` | string |  | `SchemaPreference` decides which schema the app's role resolves unqualified table names against first. |
+| `status.profileSpec.requires.services.database.schemaRoles` | []object |  | `SchemaRoles` are further accounts on the app's database, each the owner of one schema there and with no right on anything else in it: for a workload of the app… |
+| `status.profileSpec.requires.services.database.schemaRoles[].connectionLimit` | integer (int32) |  | `ConnectionLimit` is the most connections the account may hold at once. |
+| `status.profileSpec.requires.services.database.schemaRoles[].name` | string | yes | `Name` is the schema's name, and what the account's name ends with. |
 | `status.profileSpec.requires.services.identity` | object |  | `Identity` specifies OIDC requirements. |
 | `status.profileSpec.requires.services.identity.oidc` | object |  | `OIDC` describes the OIDC client to register in the tenant's Keycloak realm. |
 | `status.profileSpec.requires.services.identity.oidc.accessType` | string |  | `AccessType` controls whether the client requires a shared secret (CONFIDENTIAL, for server-side apps) or relies on PKCE without a secret (PUBLIC, for SPAs and… |

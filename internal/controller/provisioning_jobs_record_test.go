@@ -49,7 +49,7 @@ func TestProvisioningJobBuildersTranscript(t *testing.T) {
 		"cache user":           makeCacheACLJob(tenant, "wiki", false),
 		"cache user, password": makeCacheACLJob(tenant, "wiki", true),
 		"groups":               makeGentianGroupsJob(tenant, "demo"),
-		"postgres role":        makeRoleJob(tenant, "tenant-demo", "demo_wiki", "wiki", true, gentianov1alpha1.SchemaPreferenceAppSchema, true, 25),
+		"postgres role":        makeRoleJob(tenant, "tenant-demo", "demo_wiki", "wiki", true, gentianov1alpha1.SchemaPreferenceAppSchema, true, 25, nil),
 		"mariadb setup":        makeMariaDBSetupJob(tenant, "shop", true, true, 25),
 		"kernel job":           newKernelProvisioningJob("job", "ns", tenant, "wiki", corev1.Container{Name: "c", Image: "i"}),
 		"kernel job, no app":   newKernelProvisioningJob("job", "ns", tenant, "", corev1.Container{Name: "c", Image: "i"}),

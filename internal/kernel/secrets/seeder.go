@@ -401,6 +401,35 @@ func (s *Seeder) SeedDatabase(ctx context.Context, tenant, app string, conn Data
 	}, nil
 }
 
+// SchemaRoleCategory is where the record of an app's schema role is: beside
+// the database's own, one for each role.
+func SchemaRoleCategory(name string) string { return "database-roles/" + name }
+
+// SchemaRoleCreds is a schema role's account: its name, its password and the
+// schema it owns. Host, port and database are the app's database's own.
+type SchemaRoleCreds struct {
+	User, Password, Schema string
+}
+
+// SeedDatabaseSchemaRole derives the password of the schema role name of an
+// app's database and writes its record.
+func (s *Seeder) SeedDatabaseSchemaRole(ctx context.Context, tenant, app, name, user string) (SchemaRoleCreds, error) {
+	salt := CategoryPath(tenant, app, SchemaRoleCategory(name))
+	g, err := s.gen(ctx, salt, "password", 40)
+	if err != nil {
+		return SchemaRoleCreds{}, fmt.Errorf("seed schema role(%s/%s/%s): %w", tenant, app, name, err)
+	}
+	got, err := s.seedAndRead(ctx, salt, map[string]string{
+		"user":     user,
+		"password": g.value,
+		"schema":   name,
+	}, g.reproducible)
+	if err != nil {
+		return SchemaRoleCreds{}, fmt.Errorf("seed schema role(%s/%s/%s): %w", tenant, app, name, err)
+	}
+	return SchemaRoleCreds{User: got["user"], Password: got["password"], Schema: got["schema"]}, nil
+}
+
 // SeedMariaDB writes the MariaDB connection record under the same "database"
 // category — apps with kernelRequirements.database pick the engine and the
 // reconciler reads by category name.

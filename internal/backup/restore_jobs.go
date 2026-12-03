@@ -216,7 +216,19 @@ echo "ownership normalised to ${ROLE}"
 # dump is loaded, and its schema takes the database's name -- all in one
 # transaction, so a failure still leaves the database as it was. A dump of
 # several schemas, or of this database's own, is loaded as it is.
-schemas="$(pg_restore -l %[3]s/dump.pgc | awk '$4 == "SCHEMA" && $5 == "-" && $6 != "public" {print $6}' | sort -u)"
+#
+# A schema role's schema is not the app's one: it keeps its name in every
+# tenant, and is left out of that count. And the load puts every object back
+# as the app's own, so each schema role is given its schema again after it.
+psql -v ON_ERROR_STOP=1 -tA -v app_role="${ROLE}" -d postgres > %[3]s/role-schemas <<'PSQL'
+%[5]s
+PSQL
+reown() {
+  psql -v ON_ERROR_STOP=1 -q -v app_role="${ROLE}" -d "${DB}" >/dev/null <<'PSQL'
+%[6]s
+PSQL
+}
+schemas="$(pg_restore -l %[3]s/dump.pgc | awk '$4 == "SCHEMA" && $5 == "-" && $6 != "public" {print $6}' | sort -u | awk -v held=%[3]s/role-schemas 'BEGIN { while ((getline line < held) > 0) skip[line] = 1 } !($0 in skip)')"
 src=""
 if [ "$(printf '%%s\n' "${schemas}" | grep -c .)" = "1" ] && [ "${schemas}" != "${DB}" ]; then
   src="${schemas}"
@@ -224,6 +236,7 @@ fi
 if [ -z "${src}" ]; then
   pg_restore --role="${ROLE}" --clean --if-exists --no-owner --no-acl --single-transaction \
     --dbname="${DB}" %[3]s/dump.pgc
+  reown
   echo "restored %[4]s"
   exit 0
 fi
@@ -240,7 +253,9 @@ PSQL
 psql -v ON_ERROR_STOP=1 -v db="${DB}" -v src="${src}" -v app_role="${ROLE}" --single-transaction -q \
   -d "${DB}" -f %[3]s/before.sql -f %[3]s/restore.sql -f %[3]s/after.sql >/dev/null
 rm -f %[3]s/restore.sql
-echo "restored %[4]s; the dump's schema ${src} is its schema %[4]s"`, shellSingleQuote(p.restoreRole()), shellSingleQuote(database), workDir, database)},
+reown
+echo "restored %[4]s; the dump's schema ${src} is its schema %[4]s"`, shellSingleQuote(p.restoreRole()), shellSingleQuote(database), workDir, database,
+			SchemaRoleNamesSQL, SchemaRoleOwnershipSQL)},
 		Env:          PostgresAdminEnv(),
 		VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: workDir}},
 	}

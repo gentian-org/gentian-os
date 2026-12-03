@@ -1339,6 +1339,36 @@ type DatabaseRequirement struct {
 	// +optional
 	// +kubebuilder:validation:Enum=app-schema;public
 	SchemaPreference SchemaPreference `json:"schemaPreference,omitempty"`
+
+	// SchemaRoles are further accounts on the app's database, each the owner
+	// of one schema there and with no right on anything else in it: for a
+	// workload of the app that keeps state of its own and is to reach none of
+	// the app's. The platform makes each account and its schema with the
+	// app's, and exports, restores and purges the schema with the database.
+	// The chart is handed an account through
+	// package.valueMapping.database.schemaRoles. PostgreSQL only.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=8
+	SchemaRoles []DatabaseSchemaRole `json:"schemaRoles,omitempty"`
+}
+
+// DatabaseSchemaRole is one further account on an app's database, and the
+// schema it owns.
+type DatabaseSchemaRole struct {
+	// Name is the schema's name, and what the account's name ends with. Not
+	// the database's own name, nor public, nor one PostgreSQL keeps (pg_...).
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_]{0,23}$`
+	// +kubebuilder:validation:XValidation:rule="self != 'public' && self != 'information_schema' && !self.startsWith('pg_')",message="public, information_schema and names beginning with pg_ are PostgreSQL's own"
+	Name string `json:"name"`
+
+	// ConnectionLimit is the most connections the account may hold at once.
+	// Unset is DefaultDatabaseConnectionLimit.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	ConnectionLimit *int32 `json:"connectionLimit,omitempty"`
 }
 
 // SchemaPreference selects the search_path order for an app's PostgreSQL role.
@@ -1875,6 +1905,29 @@ type DatabaseValueMapping struct {
 	// PasswordKey is the Helm value key for the database password.
 	// +optional
 	PasswordKey string `json:"passwordKey,omitempty"`
+	// SchemaRoles hand the chart the further accounts the profile declares
+	// (requires.services.database.schemaRoles). Host, port and database name
+	// are the database's own, above.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	SchemaRoles []SchemaRoleValueMapping `json:"schemaRoles,omitempty"`
+}
+
+// SchemaRoleValueMapping maps one schema role's values to Helm chart keys.
+type SchemaRoleValueMapping struct {
+	// Name is the schema role's name in requires.services.database.schemaRoles.
+	Name string `json:"name"`
+	// UserKey is the Helm value key for the account's name.
+	// +optional
+	UserKey string `json:"userKey,omitempty"`
+	// PasswordKey is the Helm value key for the account's password.
+	// +optional
+	PasswordKey string `json:"passwordKey,omitempty"`
+	// SchemaKey is the Helm value key for the name of the schema the account
+	// owns.
+	// +optional
+	SchemaKey string `json:"schemaKey,omitempty"`
 }
 
 // S3ValueMapping maps S3 object storage values to Helm chart keys.
