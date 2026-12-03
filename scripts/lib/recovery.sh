@@ -282,6 +282,11 @@ _kit_backup_identity() {
     local existing
     existing="$(_kit_recipient)"
 
+    if [[ -n "${existing}" && "${GENTIAN_NEW_BACKUP_KEY:-0}" == "1" ]]; then
+        _kit_change_backup_key "${existing}"
+        return
+    fi
+
     if [[ -n "${existing}" ]]; then
         if [[ -n "${BACKUP_AGE_IDENTITY:-}" ]]; then
             return 0
@@ -334,6 +339,15 @@ _kit_backup_identity() {
         return 1
     fi
 
+    _kit_make_backup_key
+}
+
+# _kit_make_backup_key [identities to keep] — make the cluster's backup key
+# and put it in force: the public half in OpenBao, the private half in
+# BACKUP_AGE_IDENTITY for the kit being written, ahead of the identities given,
+# and in escrow with them where the cluster escrows.
+_kit_make_backup_key() {
+    local keep="${1:-}"
     # A directory, not mktemp's file: age-keygen -o refuses to write over a
     # path that already exists, and mktemp creates the file it names.
     local dir tmp recipient
@@ -373,7 +387,13 @@ _kit_backup_identity() {
         return 0
     fi
 
+    # The new key first: it is the one the sheet below prints, and the one a
+    # reader of the kit meets. The keys it replaces follow, each still the only
+    # thing that opens the bundles written to it.
     BACKUP_AGE_IDENTITY="$(cat "${tmp}")"
+    if [[ -n "${keep}" ]]; then
+        BACKUP_AGE_IDENTITY+=$'\n'"${keep}"
+    fi
 
     # The private half, only when the cluster definition asks for it. Written
     # after the recipient rather than before: a cluster whose escrow write fails
@@ -412,6 +432,50 @@ _kit_backup_identity() {
     warn "  Add this to clusters/<cluster>/kernel/values.yaml in gentian-deployments:"
     warn "    backupRecipients:"
     warn "      - ${recipient}"
+}
+
+# _kit_change_backup_key <recipient in force> — replace the cluster's backup key
+# by a new one (./install.sh --new-backup-key).
+#
+# The one case in which a second pair is made, and only with the first in
+# hand: the kit written by this run carries both identities, so every bundle
+# written to the old key opens with it for as long as retention keeps one. A
+# run that cannot supply the old identity changes nothing.
+_kit_change_backup_key() {
+    local existing="$1" old="${BACKUP_AGE_IDENTITY:-}"
+    if [[ -z "${old}" ]] && _kit_escrow_enabled; then
+        old="$(_kit_escrowed_identity)"
+    fi
+    if [[ -z "${old}" ]]; then
+        error "  No new backup key: the identity of the key in force is not available here."
+        error "  The new kit has to carry it, or the bundles written to it are lost."
+        error "    export BACKUP_AGE_IDENTITY=\"\$(...from the existing kit...)\""
+        return 1
+    fi
+    # The identity in hand is the one of the key in force, said by age itself.
+    local dir held
+    dir="$(mktemp -d)"
+    chmod 700 "${dir}"
+    printf '%s\n' "${old}" > "${dir}/old.txt"
+    held="$(age-keygen -y "${dir}/old.txt" 2>/dev/null || true)"
+    rm -rf "${dir}"
+    local r missing=""
+    for r in ${existing//,/ }; do
+        grep -qxF "${r}" <<<"${held}" || missing="${r}"
+    done
+    if [[ -n "${missing}" ]]; then
+        error "  No new backup key: the identity supplied does not belong to the key in force"
+        error "  (${missing:0:16}...). The new kit would not open this cluster's bundles."
+        return 1
+    fi
+    info "  Replacing the backup key ${existing:0:16}... The new kit carries its identity too."
+    _kit_make_backup_key "${old}" || return 1
+    if [[ "$(_kit_recipient)" == "${existing}" ]]; then
+        error "  The backup key was not replaced; see the lines above."
+        return 1
+    fi
+    warn "  Bundles written until now open with the old identity, the ones from now on"
+    warn "  with the new one. Keep this kit; an earlier kit opens only the old ones."
 }
 
 # _kit_gather — fill the exportable variables from whatever source has them.

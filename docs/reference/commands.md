@@ -1456,6 +1456,17 @@ private half into the kit and, unless `spec.backup.escrowIdentity` is `false`,
 to `gentian-os/kernel/backup/identity` as well. It never regenerates — a second
 pair would orphan every bundle written to the first.
 
+The key is a hybrid key, ML-KEM-768 with X25519 (`age-keygen -pq`), which age
+1.3 and newer make and open. `./install.sh --new-backup-key` replaces the key
+in force by a new one: it takes the identity of the old key from escrow or from
+`BACKUP_AGE_IDENTITY`, puts the new public half in force, and writes a kit
+that carries both identities, the new one first. Bundles written before the
+change open with the old identity and those after it with the new; `age -d -i`
+and `scripts/recovery.sh --key-file` take a file that holds both. A run that
+cannot supply the old identity, or is given another key's, changes nothing. A
+cluster whose values pin `backupRecipients` encrypts to the pinned key until
+the new one is pinned in its place.
+
 Pin the public half in git so the operator prefers a value the cluster cannot
 rewrite:
 

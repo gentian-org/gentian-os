@@ -97,7 +97,7 @@ you actually have:
 | | Use when |
 |---|---|
 | `--from-vault` | the cluster is up and escrows the key. **This is the default** if you name no key at all. |
-| `--key-file id.txt` | you have the `AGE-SECRET-KEY-…` line in a file — from the recovery kit, say. |
+| `--key-file id.txt` | you have the `AGE-SECRET-KEY-…` line in a file — from the recovery kit, say. A file with several such lines is read whole. |
 | `--qr photo.png` | you have the printed QR code. Hand it the image; it decodes it. |
 | `--passphrase` | the backup was made with a passphrase rather than a key. Prompts for it. |
 
@@ -151,7 +151,10 @@ Two different secrets, and confusing them wastes the worst hour of the year:
 - **The backup key** (`AGE-SECRET-KEY-…`) opens *bundles*. It does not rebuild
   anything. It lives in the kit, in OpenBao at
   `gentian-os/kernel/backup/identity` when the cluster escrows it (the
-  default), and on the QR code the kit export prints.
+  default), and on the QR code the kit export prints. A cluster whose key
+  was replaced (`./install.sh --new-backup-key`) has one identity per key, the
+  newest first: a bundle opens with the one it was written to, and the kit
+  written at the change holds them all.
 - **The bundle signing key** (`BUNDLE_SIGNING_SEED` in the kit) proves a
   bundle is this cluster's. Rebuilt with the kit and the same deployments
   repository, the cluster keeps it, and restores of its earlier bundles bring

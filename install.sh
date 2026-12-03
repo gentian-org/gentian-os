@@ -151,6 +151,11 @@ Recovery:
   --export-recovery-kit [PATH]  write the bootstrap material (master password,
                                 derivation salt, unseal keys, cluster identity)
                                 to an encrypted kit; default gentian-recovery-kit.age
+  --new-backup-key [PATH]       the same export, with a new backup key (a hybrid
+                                key, ML-KEM-768 with X25519) put in force on the
+                                way. The kit carries the new identity and the
+                                old, which still opens the bundles written to
+                                it; without the old identity nothing changes
   --recover PATH                load a kit before installing, so derived
                                 credentials reproduce their original values
   --rotate-break-glass-key      replace a break-glass signing key that is lost.
@@ -317,6 +322,13 @@ parse_driver_args() {
                 esac ;;
             --export-recovery-kit)
                 GENTIAN_DIRECTION="export-kit"
+                if [[ -z "${2:-}" || "${2:-}" == -* ]]; then GENTIAN_KIT_PATH=""
+                else shift; GENTIAN_KIT_PATH="$1"; fi ;;
+            --new-backup-key)
+                # The kit export, with a new backup key made on the way: the
+                # kit it writes carries the new identity and the old.
+                GENTIAN_DIRECTION="export-kit"
+                GENTIAN_NEW_BACKUP_KEY=1
                 if [[ -z "${2:-}" || "${2:-}" == -* ]]; then GENTIAN_KIT_PATH=""
                 else shift; GENTIAN_KIT_PATH="$1"; fi ;;
             --recover)
@@ -721,8 +733,10 @@ main() {
             exit $?
             ;;
         export-kit)
-            # Reads the cluster and OpenBao; changes neither. The kit names
-            # the cluster it is for, so the cluster it reads has to be that one.
+            # Reads the cluster and OpenBao and changes neither, but for the
+            # backup key: one is made where the cluster has none, and replaced
+            # under --new-backup-key. The kit names the cluster it is for, so
+            # the cluster it reads has to be that one.
             load_operator_config
             gentian_check_deployments_checkout || exit 1
             gentian_check_one_cluster || exit 1
@@ -750,6 +764,7 @@ main() {
             # message about a Service.
             resolve_openbao_access || true
             try_load_creds_from_openbao
+            export GENTIAN_NEW_BACKUP_KEY="${GENTIAN_NEW_BACKUP_KEY:-0}"
             export_recovery_kit "${GENTIAN_KIT_PATH:-}"
             ;;
         status)

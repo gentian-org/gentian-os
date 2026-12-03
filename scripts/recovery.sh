@@ -207,7 +207,9 @@ resolve_key() {
     local identity=""
     if [[ -n "${OPT_KEY_FILE}" ]]; then
         [[ -r "${OPT_KEY_FILE}" ]] || { error "Cannot read ${OPT_KEY_FILE}"; return 1; }
-        identity="$(grep -m1 'AGE-SECRET-KEY-' "${OPT_KEY_FILE}" || true)"
+        # Every identity of the file: a cluster whose backup key was replaced
+        # has one per key, and a bundle opens with the one it was written to.
+        identity="$(grep 'AGE-SECRET-KEY-' "${OPT_KEY_FILE}" || true)"
         [[ -n "${identity}" ]] || { error "No AGE-SECRET-KEY- line in ${OPT_KEY_FILE}"; return 1; }
     elif [[ -n "${OPT_QR}" ]]; then
         identity="$(decode_qr "${OPT_QR}")" || return 1
@@ -224,7 +226,10 @@ resolve_key() {
     # Say which key this is, so a wrong one is caught here rather than by a
     # restore that half-runs.
     if command -v age-keygen >/dev/null 2>&1; then
-        info "public half: $(age-keygen -y "${WORK}/identity" 2>/dev/null || echo '?')"
+        local half
+        while IFS= read -r half; do
+            info "public half: ${half:0:62}$([[ ${#half} -gt 62 ]] && echo "... (${#half} characters)")"
+        done < <(age-keygen -y "${WORK}/identity" 2>/dev/null || echo '?')
     fi
 }
 
