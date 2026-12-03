@@ -138,57 +138,57 @@ make install-tools
    unset COPIED
    ```
 
-9. Back in the browser, leave the page that asks for hostnames or routes
-   empty and finish.
-10. Paste this block and press Enter:
+9. Paste this block and press Enter:
 
-    ```bash
-    kubectl apply -f - <<'EOF'
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: cloudflared
-      namespace: default
-    spec:
-      replicas: 2
-      selector:
-        matchLabels:
-          app: cloudflared
-      template:
-        metadata:
-          labels:
-            app: cloudflared
-        spec:
-          securityContext:
-            runAsNonRoot: true
-          containers:
-            - name: cloudflared
-              image: cloudflare/cloudflared:2026.10.7
-              args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
-              env:
-                - name: TUNNEL_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: cf-tunnel
-                      key: token
-              livenessProbe:
-                httpGet:
-                  path: /ready
-                  port: 2000
-                initialDelaySeconds: 10
-                periodSeconds: 10
-                failureThreshold: 1
-    EOF
-    ```
+   ```bash
+   kubectl apply -f - <<'EOF'
+   apiVersion: apps/v1
+   kind: Deployment
+   metadata:
+     name: cloudflared
+     namespace: default
+   spec:
+     replicas: 2
+     selector:
+       matchLabels:
+         app: cloudflared
+     template:
+       metadata:
+         labels:
+           app: cloudflared
+       spec:
+         securityContext:
+           runAsNonRoot: true
+         containers:
+           - name: cloudflared
+             image: cloudflare/cloudflared:2026.10.7
+             args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+             env:
+               - name: TUNNEL_TOKEN
+                 valueFrom:
+                   secretKeyRef:
+                     name: cf-tunnel
+                     key: token
+             livenessProbe:
+               httpGet:
+                 path: /ready
+                 port: 2000
+               initialDelaySeconds: 10
+               periodSeconds: 10
+               failureThreshold: 1
+   EOF
+   ```
 
-11. Wait a minute, then check:
+10. Wait a minute, then check:
 
     ```bash
     kubectl get pods -n default -l app=cloudflared
     ```
 
-    Both pods show `Running`, and the tunnel in the dashboard shows
-    **Healthy**.
+    Both pods show `Running`.
+11. Back in the browser, the page shows the connection. Choose **Continue**.
+    If a page asks for hostnames or routes, leave it empty and finish. The
+    tunnel shows **Healthy**.
 
 ## 9. Create the Cloudflare API token
 
