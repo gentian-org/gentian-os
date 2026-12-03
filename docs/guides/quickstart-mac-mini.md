@@ -193,21 +193,19 @@ make install-tools
 ## 9. Create the Cloudflare API token
 
 1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
-   Account API Tokens**.
-2. Choose **Create Token**, then **Create Custom Token**.
-3. Name it `gentian-mac-mini`.
-4. Under **Permissions**, add these three rows:
-
-   | | | |
-   |---|---|---|
-   | Account | Cloudflare One Connector: cloudflared | Edit |
-   | Zone | Zone | Read |
-   | Zone | DNS | Edit |
-
-5. Under **Account Resources**, include your account.
-6. Under **Zone Resources**, include **Specific zone** and your domain.
-7. Choose **Continue to summary**, then **Create Token**.
-8. Copy the token into your password manager. Cloudflare shows it once.
+   Account API tokens**.
+2. Choose **Create Token**, then **Start From Scratch**.
+3. Enter the token name `gentian-mac-mini`.
+4. Under **Permission policies**, in the first dropdown choose **Specified
+   Domains**, and in the second your domain.
+5. Open **DNS & Zones**. At **DNS** tick **Edit**. At **Zone** tick **Read**.
+6. Below the list, choose **Add policy**.
+7. In the new policy, leave the dropdown at **Entire Account**.
+8. In its search field, type `cloudflared`. At **Cloudflare One Connector:
+   cloudflared** tick **Edit**.
+9. Leave **Token expiration** at **No expiration**.
+10. Choose **Review token** and create the token.
+11. Copy the token into your password manager. Cloudflare shows it once.
 
 ## 10. Create the deployments repository
 

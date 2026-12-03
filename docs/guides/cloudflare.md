@@ -138,22 +138,21 @@ it yet: the platform adds the routes during the install.
 ## 4. Create the API token
 
 1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
-   Account API Tokens**, choose **Create Token**, then **Create Custom Token**.
+   Account API tokens**, choose **Create Token**, then **Start From Scratch**.
 2. Name it, for example `gentian-<cluster name>`.
-3. Under **Permissions**, add these three rows:
+3. Under **Permission policies**, give the token two policies. **Add policy**
+   below the list adds the second one.
 
-   | | | |
-   |---|---|---|
-   | Account | Cloudflare One Connector: cloudflared | Edit |
-   | Zone | Zone | Read |
-   | Zone | DNS | Edit |
+   | Policy for | Group | Permission | |
+   |---|---|---|---|
+   | **Specified Domains**, your domain | DNS & Zones | DNS | Edit |
+   | **Specified Domains**, your domain | DNS & Zones | Zone | Read |
+   | **Entire Account** | Cloudflare One / Zero Trust | Cloudflare One Connector: cloudflared | Edit |
 
-   Older accounts show **Argo Tunnel** instead of **Cloudflare One Connector:
-   cloudflared**; it is the same permission.
-4. Under **Account Resources**, include your account. Under **Zone
-   Resources**, include **Specific zone** and your domain.
-5. Choose **Continue to summary**, then **Create Token**, and copy the token.
-   Cloudflare shows it once; keep it in a password manager.
+   A policy for a domain does not offer the third permission; it belongs to
+   the account.
+4. Choose **Review token**, create the token and copy it. Cloudflare shows it
+   once; keep it in a password manager.
 
 The installer checks every permission when you enter the token. It asks for
 it twice, once as the DNS provider credential and once as the Cloudflare
