@@ -101,15 +101,17 @@ commits the next patch of the line inside the maintenance window
 minor too, where the index says it is applied in place; the commits name
 `policy:autoUpgrade`. A release the mode does not take stays `pending`, on
 the status, in the console and in `kubectl gentian release show`, until a
-person sets it, and the cluster's administrators are told once: a notice in
-the platform tenant's console, and a mail to the cluster's administrators the Cluster claim names
-(`spec.platformAccess.roleHolders`, role `admin`) through the platform's own mail settings
-(`keycloak-smtp-credentials`), sent by the operator on the director's behalf
-(`POST /v1/actions/notify-administrators`). A move the mover made is
-announced the same way. The director names only the event and the
-releases; the operator writes the mail from its own fixed text, with the
-numbers and notes the release index lists. A cluster without mail, or
-without the index, gets the notice alone.
+person sets it. The director publishes a notice in the platform tenant's
+console once per pending release, and once for each move the mover made.
+
+Mail is the monitoring stack's, as for every other alert. The operator
+exports the release as metrics (`gentianos_release_info`,
+`gentianos_release_pending_info`, [metrics](../reference/metrics.md) §1),
+and the stack's alert rules turn them into alerts that Alertmanager mails to
+the subscribers: `ReleasePending` (warning) while a release waits,
+`ReleaseMoved` (info) for an hour after the pinned release changed,
+whoever changed it. A cluster without the monitoring stack gets the console
+notice alone. Neither the director nor the operator sends release mail.
 
 A profile declares the minimum platform it needs:
 
