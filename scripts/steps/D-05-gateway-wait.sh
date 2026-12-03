@@ -2,7 +2,7 @@
 # step: D-05-gateway-wait
 # phase: applications
 # requires: D-04-vault-oidc-config
-# provides: kernel Gateway reporting Programmed, and platform.<kernel> resolving publicly
+# provides: kernel Gateway reporting Programmed and agreeing to the hybrid key exchange group, and platform.<kernel> resolving publicly
 # check: none — a pure wait, non-fatal by design; a Gateway that is not yet Programmed does not invalidate the steps that follow
 # mutates: nothing in the cluster — waits on a condition; on this host, the kept copy of the wildcard under ~/.gentian/certs
 
@@ -25,6 +25,9 @@ apply() {
     export SERVICES_NAMESPACE
     SERVICES_NAMESPACE="$(ns_kernel edge)"
     wait_for_gateway_platform || warn "Gateway platform not ready; continuing."
+    # The handshake the edge is installed for: a client that offers the hybrid
+    # group gets it. Reported, not fatal, like the wait above.
+    verify_edge_key_exchange || warn "Edge key exchange not confirmed; continuing."
     # C-03 keeps the wildcard only if it was issued within its own wait; by
     # now it has been, and a cluster wiped without --purge keeps it too.
     save_kernel_wildcard

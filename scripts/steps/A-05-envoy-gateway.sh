@@ -45,6 +45,8 @@ check() {
         # The session filter ahead of the bouncer, which is what the operator's
         # policies and the bouncer assume.
         edge_filter_order_ok &&
+        # The access log has the fields of this release's format.
+        edge_access_log_current &&
         # The proxies' requests are those of the cluster's size.
         _a05_sizes_current &&
         [[ -n "$(kubectl get gatewayclass "${GENTIAN_GATEWAY_CLASS_NAME:-gentian-envoy}" -o jsonpath='{.spec.parametersRef.name}' 2>/dev/null)" ]]
