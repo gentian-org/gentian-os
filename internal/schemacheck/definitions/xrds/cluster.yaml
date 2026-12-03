@@ -242,18 +242,28 @@ spec:
                         supported: its own catalogues are then all there is.
                     extraServices:
                       type: boolean
-                      default: false
+                      default: true
                       description: >
                         Whether the installer places the store's extra
                         services from its catalogue: the Operations Console
                         and what comes with it (platform tenant), the App
                         Store app and the Aluvian Center (every other tenant,
-                        while the cluster offers a store). true is what
-                        --extra-services records and false what
-                        --no-extra-services does, so that a later run
-                        without a flag keeps what was said. Read by the
-                        installer; the operator places whatever profiles the
-                        cluster's catalogue holds.
+                        while the cluster offers a store). false is what
+                        --no-extra-services records and true what
+                        --extra-services does, so that a later run without a
+                        flag keeps what was said. Read by the installer; the
+                        operator places whatever profiles the cluster's
+                        catalogue holds.
+                    enterpriseServices:
+                      type: boolean
+                      default: true
+                      description: >
+                        Whether the extra services include the enterprise
+                        ones: the Operations Console and what comes with it,
+                        and the monitoring chart. false is what
+                        --no-enterprise-services (and --lite) records: the
+                        App Store app and the Aluvian Center stay. Read by
+                        the installer; without extraServices there are none.
                     updates:
                       type: object
                       description: >

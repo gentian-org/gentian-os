@@ -1646,9 +1646,9 @@ _claim_cluster_fields() {
 
     printf '\n'
     # The platform exposes metrics and brings no monitoring stack: a cluster
-    # names the chart that does. With the store's extra services it is the
-    # store's; without them, whatever MONITORING_CHART_* name, or none.
-    if [[ "$(gentian_extra_services_enabled)" == "true" && "${MONITORING_ENABLED:-}" != "false" && -z "${MONITORING_CHART_REPOSITORY:-}" ]]; then
+    # names the chart that does. With the store's enterprise services it is
+    # the store's; without them, whatever MONITORING_CHART_* name, or none.
+    if [[ "$(gentian_enterprise_services_enabled)" == "true" && "${MONITORING_ENABLED:-}" != "false" && -z "${MONITORING_CHART_REPOSITORY:-}" ]]; then
         # Without an answer from the registry the section is left out here,
         # and the claim is given it by a later run (_claim_record_monitoring_chart).
         local monitoring_version=""
@@ -2080,10 +2080,10 @@ _INITIAL_INSTALL_APPROVED_PROFILES="backup-scheduler-ee"
 _INITIAL_INSTALL_PERMITTED_ROLES="backup-scheduler-ee:tenant-exports"
 
 # _initial_install_approves -- whether this initial install places them:
-# with API extensions and the store's extra services.
+# with API extensions and the store's enterprise services.
 _initial_install_approves() {
     [[ "${GENTIAN_DISABLE_API_EXTENSIONS:-0}" != "1" ]] || return 1
-    [[ "$(gentian_extra_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml")" == "true" ]]
+    [[ "$(gentian_enterprise_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/kernel/claims/cluster.yaml")" == "true" ]]
 }
 
 # _initial_install_allowlist -- the cluster's values block that permits the
@@ -2248,12 +2248,10 @@ _claim_catalogue_section() {
         printf '    # turned off on this cluster (--no-usage-statistics).\n'
         printf '    # storeUrl: %s\n' "${GENTIAN_STORE_URL:-https://store-service.aluvian.io}"
     fi
-    # Said either way, it is recorded; a new cluster that says nothing has
-    # none and needs no line for that.
+    # Recorded either way, so a later run keeps what this one said.
+    _claim_extra_services_lines "$(gentian_extra_services_enabled)"
     if [[ "$(gentian_extra_services_enabled)" == "true" ]]; then
-        _claim_extra_services_lines true
-    elif [[ "${GENTIAN_NO_EXTRA_SERVICES:-}" == "1" || "${GENTIAN_NO_USAGE_STATISTICS:-}" == "1" ]]; then
-        _claim_extra_services_lines false
+        _claim_enterprise_services_lines "$(gentian_enterprise_services_enabled)"
     fi
     printf '    sources:\n'
     printf '      - name: gentian\n'
@@ -2452,11 +2450,60 @@ _claim_extra_services_lines() {
     fi
 }
 
-# _claim_record_extra_services <claim file> -- writes whether the cluster
-# has the extra services into a claim that has a catalog section: what the
-# run said (--extra-services, --no-extra-services), or, for a run that said
-# nothing and a claim that records nothing, that a cluster which has them
-# from an earlier installer keeps them. Otherwise the claim stays as it is.
+# _claim_enterprise_services_lines <true|false> -- the claim's record of the
+# enterprise services among the extra services, two lines under
+# spec.catalogue.
+_claim_enterprise_services_lines() {
+    if [[ "${1:-false}" == "true" ]]; then
+        printf '    # The enterprise services: the Operations Console with what comes with it,
+'
+        printf '    # and the monitoring chart.
+'
+        printf '    enterpriseServices: true
+'
+    else
+        printf '    # No Operations Console or monitoring chart from the store (--no-enterprise-services);
+'
+        printf '    # the App Store app and the Aluvian Center stay. Remove to have them again.
+'
+        printf '    enterpriseServices: false
+'
+    fi
+}
+
+# _claim_record_enterprise_services <claim file> -- writes what the run said
+# about the enterprise services (--enterprise-services,
+# --no-enterprise-services) into a claim that has a catalog section. A run
+# that said nothing leaves the claim as it is.
+_claim_record_enterprise_services() {
+    local claim="$1" tmp lines want=""
+    case "${GENTIAN_NO_ENTERPRISE_SERVICES:-}" in
+        1) want=false ;;
+        0) want=true ;;
+        *) return 0 ;;
+    esac
+    grep -qE "^    enterpriseServices: *${want} *(#.*)?\$" "${claim}" && return 0
+    grep -qE '^  catalogue: *$' "${claim}" || return 0
+    lines="$(_claim_enterprise_services_lines "${want}")"
+    tmp="$(mktemp)"
+    awk -v lines="${lines}" '
+        /^    # The enterprise services: the Operations Console with what comes with it,$/ { next }
+        /^    # and the monitoring chart\.$/ { next }
+        /^    # No Operations Console or monitoring chart from the store \(--no-enterprise-services\);$/ { next }
+        /^    # the App Store app and the Aluvian Center stay\. Remove to have them again\.$/ { next }
+        /^    enterpriseServices: *(true|false) *(#.*)?$/ { next }
+        { print }
+        !done && /^  catalogue: *$/ { print lines; done = 1 }
+    ' "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
+    rm -f "${tmp}"
+    info "claims/cluster.yaml: recorded enterpriseServices: ${want}."
+    return 0
+}
+
+# _claim_record_extra_services <claim file> -- writes what the run said
+# about the extra services (--extra-services, --no-extra-services) into a
+# claim that has a catalog section. A run that said nothing leaves the claim
+# as it is: a claim that records nothing has them.
 _claim_record_extra_services() {
     local claim="$1" tmp lines want="" said="${GENTIAN_NO_EXTRA_SERVICES:-}"
     # --no-usage-statistics says no extra services as well.
@@ -2464,11 +2511,7 @@ _claim_record_extra_services() {
     case "${said}" in
         1) want=false ;;
         0) want=true ;;
-        *)
-            grep -qE '^    extraServices: *(true|false) *(#.*)?$' "${claim}" && return 0
-            [[ "$(gentian_extra_services_enabled "${claim}")" == "true" ]] || return 0
-            want=true
-            ;;
+        *) return 0 ;;
     esac
     grep -qE "^    extraServices: *${want} *(#.*)?\$" "${claim}" && return 0
     grep -qE '^  catalogue: *$' "${claim}" || return 0
@@ -2580,19 +2623,19 @@ open(claim, 'w').write(text[:m.start()] + new + text[m.end():])
 PY
 }
 
-# _claim_record_monitoring_chart <claim file> -- with the extra services, a
-# claim that says nothing about monitoring is given the store's chart at its
+# _claim_record_monitoring_chart <claim file> -- with the enterprise services,
+# a claim that says nothing about monitoring is given the store's chart at its
 # current version, and a section this wrote, which nobody changed but its
 # version, is moved to the current one; never back. A section somebody
 # changed otherwise, or pinned to a build (X.Y.Z-main.<commit>) or to
-# another version, stays as it is. Without the extra services a section this
-# wrote is taken out again. When the registry does not answer, the claim
+# another version, stays as it is. Without the enterprise services a section
+# this wrote is taken out again. When the registry does not answer, the claim
 # stays as it is, with a warning.
 _claim_record_monitoring_chart() {
     local claim="$1" written version=""
-    if [[ "$(gentian_extra_services_enabled "${claim}")" != "true" ]]; then
+    if [[ "$(gentian_enterprise_services_enabled "${claim}")" != "true" ]]; then
         if _claim_monitoring_section "${claim}" remove; then
-            info "claims/cluster.yaml: took the store's monitoring chart out again (no extra services)."
+            info "claims/cluster.yaml: took the store's monitoring chart out again (no enterprise services)."
         fi
         return 0
     fi
@@ -2709,6 +2752,7 @@ ensure_claim_catalogue_section() {
     [[ -f "${claim}" ]] || return 0
     if yq_get '.spec.catalogue' "${claim}" >/dev/null 2>&1; then
         _claim_record_extra_services "${claim}"
+        _claim_record_enterprise_services "${claim}"
         _claim_record_partners "${claim}"
         _claim_record_monitoring_chart "${claim}"
         # A store somebody named stays named: the claim is theirs. The desktop
@@ -3719,6 +3763,8 @@ _scaffold_default_profiles() {
     fi
     if [[ "$(gentian_extra_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml")" != "true" ]]; then
         _default_extra_services_remove "${dir}"
+    elif [[ "$(gentian_enterprise_services_enabled "${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml")" != "true" ]]; then
+        _default_extra_services_remove "${dir}" "${_ENTERPRISE_SERVICE_PROFILES}" --no-enterprise-services
     fi
     list="$(_default_profiles_configured "${cluster}")"
     [[ -n "${list}" ]] || return 0

@@ -254,8 +254,13 @@ one. Every question shows its default; Enter takes it.
 `./install.sh --lite` answers these itself for one machine behind a tunnel,
 for one organization: `networkMode: tunnel`, `acme-dns01` at Cloudflare, no
 mail to start with (`relay` with `mail.host` unset), `tenancyMode: single`, no
-models, and the default for every other setting. It asks for the domain and
-`controlPlane.secretsAtRest`, then for the credentials. Without mail, an
+models, `controlPlane.secretsAtRest: cluster` (the API server encrypts
+Secrets, as the Mac mini quickstart sets up), no enterprise services
+(`--no-enterprise-services`), and the default for every other setting. It asks
+for the domain, then for the credentials, and one Cloudflare token serves both
+DNS and the tunnel. It needs no `install.env`: the deployments repository is
+kept inside the cluster, and its branch, the cluster ID and the stage take
+their defaults. Without mail, an
 invitation is shown as a link to whoever invites, to hand over; setting
 `mail.host` on the claim and supplying the relay later turns mail on. `--llm` answers
 `llm.enabled: true`, with or without `--lite`. Both answer a first run only: a
@@ -616,11 +621,14 @@ until a position they hold is given the app in the administration console
 
 The App Store app comes from the store's catalog,
 with the Aluvian Center beside it and the Operations Console in the
-platform tenant: step 0 places the profiles, the *extra services*, when
-asked with `./install.sh --extra-services` (recorded on the claim as
-`spec.catalogue.extraServices: true`). A cluster installed without the flag
-has none of them. A tenant has the App
-Store while four things hold, which an installation with the flag arranges: the
+platform tenant: step 0 places the profiles, the *extra services*, unless
+told not to. `./install.sh --no-extra-services` leaves all of them out
+(recorded on the claim as `spec.catalogue.extraServices: false`).
+`./install.sh --no-enterprise-services`, which `--lite` implies, leaves out
+only the enterprise ones -- the Operations Console with what comes with it,
+and the monitoring chart -- and keeps the App Store app and the Aluvian
+Center (`spec.catalogue.enterpriseServices: false`). A tenant has the App
+Store while four things hold, which an installation arranges by default: the
 profile is placed, the cluster reports its usage statistics, the claim names a
 store, and that store is not an address a cluster's own App Store app could
 have (`store.<a domain a cluster is installed under>`). Tenants created later
@@ -643,7 +651,7 @@ order:
 
 1. *Is the app placed?* `kubectl get component -A | grep app-store` shows
    one for the tenant. If it does not, first `kubectl get componentprofile
-   app-store-pe`: none means step 0 did not place it (installed without `--extra-services`, or
+   app-store-pe`: none means step 0 did not place it (installed with `--no-extra-services`, or
    the catalog's index did not list it yet; step 0 says which). Otherwise:
 
    ```bash

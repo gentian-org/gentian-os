@@ -570,7 +570,7 @@ fi
 
 # --- the extra services ----------------------------------------------------------
 echo ""
-echo "The extra services: placed when asked for, and not otherwise"
+echo "The extra services: placed unless asked not to; the enterprise ones on their own switch"
 CLAIM_OF() { printf '%s' "${CHECKOUT}/clusters/${CLUSTER}/kernel/claims/cluster.yaml"; }
 
 new_world; publish something-else 1.0.0
@@ -583,23 +583,40 @@ fi
 
 new_world; publish operations-console-ee 1.0.0
 out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
-if [[ "${out}" == *"rc=0"* ]] && nothing_written && [[ ! -s "${CURL_LOG}" ]]; then
-    ok "a run that says nothing, on a cluster that has none: nothing placed, the catalog not asked"
+if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]]; then
+    ok "a run that says nothing, on a new cluster: the extra services are placed"
 else
-    bad "a run that says nothing, on a cluster that has none: nothing placed, the catalogue not asked" "${out}"$'\n'"$(cat "${CURL_LOG}")"
+    bad "a run that says nothing, on a new cluster: the extra services are placed" "${out}"
 fi
 
-# A cluster an earlier installer gave them, when they came unasked: a run
-# that says nothing keeps them, and the claim is given the record.
+new_world; publish operations-console-ee 1.0.0
+out="$(scaffold GENTIAN_NO_EXTRA_SERVICES= GENTIAN_NO_ENTERPRISE_SERVICES=1)"
+list="$(run '_default_profiles_configured '"${CLUSTER}" GENTIAN_NO_EXTRA_SERVICES= GENTIAN_NO_ENTERPRISE_SERVICES=1)"
+if [[ "${out}" == *"rc=0"* ]] && nothing_written \
+    && [[ "${list}" == *app-store-pe.yaml* && "${list}" == *aluvian-center-pe.yaml* && "${list}" != *-ee.yaml* ]]; then
+    ok "--no-enterprise-services: the App Store app and the Aluvian Center, none of the enterprise services"
+else
+    bad "--no-enterprise-services: the App Store app and the Aluvian Center, none of the enterprise services" "${out}"$'\n'"${list}"
+fi
+out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
+out="$(scaffold GENTIAN_NO_EXTRA_SERVICES= GENTIAN_NO_ENTERPRISE_SERVICES=1)"
+if [[ "${out}" == *"removed operations-console-ee from the cluster's catalogue"* && ! -e "${DIR}/operations-console-ee.yaml" ]]; then
+    ok "and a later run with it takes a placed enterprise service away again"
+else
+    bad "and a later run with it takes a placed enterprise service away again" "${out}"
+fi
+
+# A cluster that has them: a run that says nothing keeps them, and a claim
+# that records nothing is left as it is.
 new_world; publish operations-console-ee 1.0.0
 scaffold >/dev/null
 printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
 out="$(scaffold GENTIAN_NO_EXTRA_SERVICES=)"
 run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
-if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]] && [[ "$(grep -c '^    extraServices: true$' "$(CLAIM_OF)")" == "1" ]]; then
-    ok "a cluster that has them from an earlier installer keeps them, and its claim records extraServices: true"
+if [[ "${out}" == *"rc=0"* && -f "${DIR}/operations-console-ee.yaml" ]] && [[ "$(cat "$(CLAIM_OF)")" == $'spec:\n  catalogue:\n    sources: []' ]]; then
+    ok "a run that says nothing keeps them, and a claim that records nothing is not written"
 else
-    bad "a cluster that has them from an earlier installer keeps them, and its claim records extraServices: true" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
+    bad "a run that says nothing keeps them, and a claim that records nothing is not written" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
 fi
 
 new_world; publish operations-console-ee 1.0.0
@@ -677,11 +694,27 @@ else
     bad "--extra-services replaces the record with extraServices: true, which a later run that says nothing follows" "$(cat "$(CLAIM_OF)")"
 fi
 printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
-run '_claim_record_extra_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES= >/dev/null
-if [[ "$(cat "$(CLAIM_OF)")" == $'spec:\n  catalogue:\n    sources: []' && "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "false" ]]; then
-    ok "a claim that records nothing, on a cluster that has none: no extra services, and nothing is written"
+if [[ "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "true" \
+    && "$(run 'gentian_enterprise_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "true" ]]; then
+    ok "a claim that records nothing has the extra services, the enterprise ones included"
 else
-    bad "a claim that records nothing, on a cluster that has none: no extra services, and nothing is written" "$(cat "$(CLAIM_OF)")"
+    bad "a claim that records nothing has the extra services, the enterprise ones included" "$(cat "$(CLAIM_OF)")"
+fi
+run '_claim_record_enterprise_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_ENTERPRISE_SERVICES=1 >/dev/null
+run '_claim_record_enterprise_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_ENTERPRISE_SERVICES=1 >/dev/null
+if [[ "$(grep -c '^    enterpriseServices: false$' "$(CLAIM_OF)")" == "1" ]] \
+    && [[ "$(run 'gentian_enterprise_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "false" ]] \
+    && [[ "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_EXTRA_SERVICES=)" == "true" ]]; then
+    ok "--no-enterprise-services is recorded on the claim, once, and a later run follows it"
+else
+    bad "--no-enterprise-services is recorded on the claim, once, and a later run follows it" "$(cat "$(CLAIM_OF)")"
+fi
+run '_claim_record_enterprise_services "'"$(CLAIM_OF)"'"' GENTIAN_NO_ENTERPRISE_SERVICES=0 >/dev/null
+if [[ "$(grep -c 'enterpriseServices' "$(CLAIM_OF)")" == "1" && "$(grep -c '^    enterpriseServices: true$' "$(CLAIM_OF)")" == "1" ]] \
+    && ! grep -q 'no-enterprise-services' "$(CLAIM_OF)"; then
+    ok "--enterprise-services replaces the record"
+else
+    bad "--enterprise-services replaces the record" "$(cat "$(CLAIM_OF)")"
 fi
 section="$(run '_claim_catalogue_section' GENTIAN_NO_EXTRA_SERVICES=1 GENTIAN_NO_USAGE_STATISTICS=0)"
 if [[ "${section}" == *$'\n    extraServices: false\n    sources:'* ]]; then
@@ -689,17 +722,17 @@ if [[ "${section}" == *$'\n    extraServices: false\n    sources:'* ]]; then
 else
     bad "a new claim's catalogue section records it" "${section}"
 fi
-section="$(run '_claim_catalogue_section' GENTIAN_NO_USAGE_STATISTICS=0)"
-if [[ "${section}" == *$'\n    extraServices: true\n    sources:'* ]]; then
-    ok "a new claim's catalog section records --extra-services"
-else
-    bad "a new claim's catalogue section records --extra-services" "${section}"
-fi
 section="$(run '_claim_catalogue_section' GENTIAN_NO_EXTRA_SERVICES= GENTIAN_NO_USAGE_STATISTICS=0)"
-if [[ "${section}" != *extraServices* ]]; then
-    ok "a new claim that says nothing has no line for it"
+if [[ "${section}" == *$'\n    extraServices: true\n'* && "${section}" == *$'\n    enterpriseServices: true\n    sources:'* ]]; then
+    ok "a new claim that says nothing records both as on"
 else
-    bad "a new claim that says nothing has no line for it" "${section}"
+    bad "a new claim that says nothing records both as on" "${section}"
+fi
+section="$(run '_claim_catalogue_section' GENTIAN_NO_EXTRA_SERVICES= GENTIAN_NO_ENTERPRISE_SERVICES=1 GENTIAN_NO_USAGE_STATISTICS=0)"
+if [[ "${section}" == *$'\n    extraServices: true\n'* && "${section}" == *$'\n    enterpriseServices: false\n    sources:'* ]]; then
+    ok "a new claim's catalog section records --no-enterprise-services"
+else
+    bad "a new claim's catalogue section records --no-enterprise-services" "${section}"
 fi
 
 # The monitoring chart, with the extra services: named on a claim that says
@@ -793,11 +826,11 @@ if ! grep -q 'monitoring' "$(CLAIM_OF)" && [[ "${out}" == *"spec.monitoring.char
 else
     bad "a new section waits for the registry: none is added without an answer, with a warning" "${out}"$'\n'"$(cat "$(CLAIM_OF)")"
 fi
-fresh; record STUB_TAGS="${TAGS_2}" GENTIAN_NO_EXTRA_SERVICES= >/dev/null
+fresh; record STUB_TAGS="${TAGS_2}" GENTIAN_NO_ENTERPRISE_SERVICES=1 >/dev/null
 if ! grep -q 'monitoring' "$(CLAIM_OF)"; then
-    ok "without the extra services no chart is named"
+    ok "without the enterprise services no chart is named"
 else
-    bad "without the extra services no chart is named" "$(cat "$(CLAIM_OF)")"
+    bad "without the enterprise services no chart is named" "$(cat "$(CLAIM_OF)")"
 fi
 section="$(run '_claim_monitoring_lines 9.9.9' GENTIAN_MONITORING_CHART_REPOSITORY=registry.example/charts)"
 if [[ "${section}" == *"repository: registry.example/charts"* && "${section}" == *'version: "9.9.9"'* ]]; then
