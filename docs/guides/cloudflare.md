@@ -61,8 +61,7 @@ name the platform publishes, a few minutes after the name appears.
 
 ## 2. Create the tunnel
 
-1. In the Cloudflare dashboard, open **Zero Trust**, then **Networks →
-   Tunnels**, and choose **Create a tunnel**.
+1. In the Cloudflare dashboard, open **Networks → Tunnels**, and choose **Create a tunnel**.
 2. Choose **Cloudflared** as the connector type and give the tunnel a name,
    for example the cluster's name.
 3. The next page shows commands to install the connector. You do not run any

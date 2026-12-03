@@ -116,7 +116,7 @@ make install-tools
 
 ## 8. Create the tunnel
 
-1. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels**.
+1. In the Cloudflare dashboard, open **Networks → Tunnels**.
 2. Choose **Create a tunnel**, then **Cloudflared**.
 3. Name it `mac-mini` and save.
 4. The next page shows install commands. Run none of them. Copy the long
