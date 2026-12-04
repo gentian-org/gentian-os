@@ -25,10 +25,10 @@ source "${REPO}/scripts/lib/versions.sh"
 # shellcheck source=scripts/lib/sizes.sh
 source "${REPO}/scripts/lib/sizes.sh"
 # Only the functions: the step files themselves need the install library.
-# shellcheck disable=SC1090
-source <(sed -n '/^_b05_runtime_configs()/,/^}/p; /^_b05_sized()/,/^}/p' "${REPO}/scripts/steps/B-05-crossplane-providers.sh")
-# shellcheck disable=SC1090
-source <(sed -n '/^_cc_select()/,/^}/p' "${REPO}/scripts/steps/C-04-credential-catalogue.sh")
+# eval, not source <(...): bash 3.2 sources nothing from a process
+# substitution.
+eval "$(sed -n '/^_b05_runtime_configs()/,/^}/p; /^_b05_sized()/,/^}/p' "${REPO}/scripts/steps/B-05-crossplane-providers.sh")"
+eval "$(sed -n '/^_cc_select()/,/^}/p' "${REPO}/scripts/steps/C-04-credential-catalogue.sh")"
 
 PROVIDERS="${REPO}/crossplane/providers/providers.yaml"
 
