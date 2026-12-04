@@ -625,6 +625,17 @@ func TestObjectStorageJobsAgainstAServer(t *testing.T) {
 		t.Errorf("a store that cannot be reached was read as nothing to delete:\n%s", out)
 	}
 
+	// ── capturing a bucket an app never made: archived empty, not a failure ─
+	np := params()
+	np.Namespace, np.Prefix, np.Name = "system-s3", "nightly-nobucket", "tx-s3-nobucket"
+	np.Encryption = Encryption{Mode: gentianov1alpha1.ExportEncryptionRecipient, Recipients: []string{recipient}}
+	if out := l.mustRun(S3ArchiveJob(np, "demo-never-written")); !strings.Contains(out, "no bucket demo-never-written") {
+		t.Errorf("capturing a bucket that is not there did not say so:\n%s", out)
+	}
+	if got := l.objects(np.Bucket + "/nightly-nobucket"); len(got) == 0 {
+		t.Error("capturing a bucket that is not there uploaded no artefact")
+	}
+
 	// ── isolation: an app's key reaches its own bucket and nothing else ─────
 	const (
 		other    = "demo-files"
