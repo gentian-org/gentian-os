@@ -31,7 +31,9 @@ warn() { printf 'warn: %s\n' "$*" >&2; }
 error() { printf 'error: %s\n' "$*" >&2; }
 # shellcheck source=scripts/lib/namespaces.sh
 source scripts/lib/namespaces.sh
-for fn in yq_get _dns_provider_names _detect_dns_provider _dns_provider_list check_dns_params _dns_param; do
+# shellcheck source=scripts/lib/yq.sh
+source scripts/lib/yq.sh
+for fn in _dns_provider_names _detect_dns_provider _dns_provider_list check_dns_params _dns_param; do
     eval "$(sed -n "/^${fn}() {/,/^}/p" scripts/lib/common.sh)"
 done
 for fn in gentian_dns_provider gentian_dns_provider_solves gentian_platforms_values gentian_set_args_from_pairs \
