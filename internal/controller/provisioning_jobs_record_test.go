@@ -55,7 +55,6 @@ func TestProvisioningJobBuildersTranscript(t *testing.T) {
 		"kernel job, no app":   newKernelProvisioningJob("job", "ns", tenant, "", corev1.Container{Name: "c", Image: "i"}),
 		"bucket":               makeS3BucketJob(tenant, "wiki", true, backup.ObjectStorageOptions{}),
 		"app instance role":    makeAppInstanceRoleJob(),
-		"tenant smtp":          makeTenantSMTPJob("demo", "demo", "mail.example", "Example"),
 		"oidc pack":            makeOIDCPackJob(tenant, "demo", pack, true),
 	}
 	var out []string

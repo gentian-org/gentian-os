@@ -247,6 +247,10 @@ _v5_render() {
         --set-string "tenantDNS01ClusterIssuer=$(gentian_dns01_cluster_issuer_name)" \
         --set-string "smtpHost=${EXTERNAL_SMTP_HOST:-}" \
         --set-string "mailServiceMode=$(gentian_mail_service_mode)" \
+        --set-string "mailMailboxes=$(gentian_mail_mailboxes)" \
+        --set-string "mailLastHop=$(gentian_mail_last_hop)" \
+        --set-string "relayPort=${EXTERNAL_SMTP_PORT:-587}" \
+        --set-string "relaySSL=${EXTERNAL_SMTP_SSL:-false}" \
         --set-string "mailEgressHost=${MAIL_EGRESS_HOST:-}" \
         --set-string "mailSubmission=${MAIL_SUBMISSION:-}" \
         --set-string "mailImaps=${MAIL_IMAPS:-}" \

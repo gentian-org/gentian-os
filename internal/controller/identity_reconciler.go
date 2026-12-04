@@ -152,25 +152,6 @@ func (r *TenantReconciler) ensureIdentityFor(ctx context.Context, tenant *gentia
 		return clientsPending()
 	}
 
-	if r.KernelRealm != "" {
-		// The portal BFF client is a Composition resource now; its readiness is
-		// reported through CrossplaneReady rather than watched here.
-
-		// The portal public client is not waited on here any more. It is a
-		// Composition resource, so its readiness belongs to CrossplaneReady
-		// rather than to a Job this loop watches.
-
-		smtpDone, err := r.ensureTenantSMTPJob(ctx, tenant)
-		if err != nil {
-			return ctrl.Result{}, fmt.Errorf("ensure tenant SMTP Job: %w", err)
-		}
-		if !smtpDone {
-			r.setCondition(tenant, conditionIdentityReady, metav1.ConditionFalse,
-				"ProvisioningTenantSMTP", "Waiting for tenant realm SMTP Job to complete")
-			return r.requeueForPendingJob(ctx, tenant.Name, tenantSMTPJobName(tenant.Name)), nil
-		}
-	}
-
 	if !allDone {
 		return clientsPending()
 	}

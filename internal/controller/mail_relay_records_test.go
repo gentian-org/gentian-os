@@ -66,76 +66,32 @@ func wantSMTP(t *testing.T, vault memVault, want map[string]string) {
 
 var emptySMTP = map[string]string{"host": "", "port": "", "user": "", "password": ""}
 
-// A cluster that relays and composes no mail function gives each app the
-// relay's address and login, and keeps the IMAP record empty.
-func TestMail_ExternalRelayFillsAppSMTPRecord(t *testing.T) {
-	ctx := context.Background()
-	tenant := mailingTenant()
-	r, _, vault := relayReconciler(t, "relay", mailingProfile(), tenant, relaySecret("relay@example.com", "s3cret"))
-
-	if err := mailPass(ctx, r, tenant); err != nil {
-		t.Fatal(err)
-	}
-	wantSMTP(t, vault, map[string]string{
-		"host": "smtp.gmail.com", "port": "587", "user": "relay@example.com", "password": "s3cret",
-	})
-	imap := vault[secrets.CategoryPath("quiet", "mailer", "imap")]
-	if imap == nil || imap["host"] != "" || imap["port"] != "" {
-		t.Errorf("imap record = %v, want present and empty", imap)
-	}
-}
-
-// Until the relay credential is supplied the record stays empty, and once a
-// record holds values an unsupplied credential does not empty it.
-func TestMail_ExternalRelayWithoutCredentialKeepsRecord(t *testing.T) {
+// The provider's login is Postfix's alone: no app record is ever given it,
+// whether the credential is supplied, changed or taken away. An app's SMTP
+// record holds its workspace's login for the cluster's Postfix, and until the
+// tenant is registered there it stays empty.
+func TestMail_AppsNeverHoldTheProvidersLogin(t *testing.T) {
 	ctx := context.Background()
 	tenant := mailingTenant()
 	r, c, vault := relayReconciler(t, "relay", mailingProfile(), tenant, relaySecret("", ""))
 
-	if err := mailPass(ctx, r, tenant); err != nil {
-		t.Fatal(err)
+	for _, sec := range []*corev1.Secret{relaySecret("", ""), relaySecret("relay@example.com", "s3cret"), relaySecret("new@example.com", "new")} {
+		if err := c.Update(ctx, sec); err != nil {
+			t.Fatal(err)
+		}
+		if err := mailPass(ctx, r, tenant); err != nil {
+			t.Fatal(err)
+		}
+		got := vault[secrets.CategoryPath("quiet", "mailer", "smtp")]
+		if got["host"] == "smtp.gmail.com" || got["user"] == string(sec.Data["smtp_user"]) && got["user"] != "" ||
+			got["password"] == string(sec.Data["smtp_password"]) && got["password"] != "" {
+			t.Errorf("an app's SMTP record holds the provider's login: %v", got)
+		}
 	}
-	wantSMTP(t, vault, emptySMTP)
-
-	sec := relaySecret("relay@example.com", "s3cret")
-	if err := c.Update(ctx, sec); err != nil {
-		t.Fatal(err)
+	imap := vault[secrets.CategoryPath("quiet", "mailer", "imap")]
+	if imap == nil || imap["host"] != "" || imap["port"] != "" {
+		t.Errorf("imap record = %v, want present and empty", imap)
 	}
-	if err := mailPass(ctx, r, tenant); err != nil {
-		t.Fatal(err)
-	}
-	filled := map[string]string{
-		"host": "smtp.gmail.com", "port": "587", "user": "relay@example.com", "password": "s3cret",
-	}
-	wantSMTP(t, vault, filled)
-
-	if err := c.Update(ctx, relaySecret("", "")); err != nil {
-		t.Fatal(err)
-	}
-	if err := mailPass(ctx, r, tenant); err != nil {
-		t.Fatal(err)
-	}
-	wantSMTP(t, vault, filled)
-}
-
-// A changed relay login reaches the records already written.
-func TestMail_ExternalRelayChangeUpdatesRecord(t *testing.T) {
-	ctx := context.Background()
-	tenant := mailingTenant()
-	r, c, vault := relayReconciler(t, "relay", mailingProfile(), tenant, relaySecret("old@example.com", "old"))
-
-	if err := mailPass(ctx, r, tenant); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Update(ctx, relaySecret("new@example.com", "new")); err != nil {
-		t.Fatal(err)
-	}
-	if err := mailPass(ctx, r, tenant); err != nil {
-		t.Fatal(err)
-	}
-	wantSMTP(t, vault, map[string]string{
-		"host": "smtp.gmail.com", "port": "587", "user": "new@example.com", "password": "new",
-	})
 }
 
 // A cluster that runs its own mail does not hand out the relay's login: with
@@ -172,8 +128,8 @@ func wantIMAP(t *testing.T, vault memVault, host, port string) {
 	}
 }
 
-// A cluster whose mail is on a server outside it gives each app that server's
-// login to send with, as a relay does, and its IMAP address to read from.
+// A cluster whose mailboxes are on a server outside it gives each app that
+// server's IMAP address to read from, and never its login to send with.
 func TestMail_ExternalServerFillsAppSMTPAndIMAPRecords(t *testing.T) {
 	ctx := context.Background()
 	tenant := mailingTenant()
@@ -184,9 +140,9 @@ func TestMail_ExternalServerFillsAppSMTPAndIMAPRecords(t *testing.T) {
 	if err := mailPass(ctx, r, tenant); err != nil {
 		t.Fatal(err)
 	}
-	wantSMTP(t, vault, map[string]string{
-		"host": "smtp.gmail.com", "port": "587", "user": "cluster@example.com", "password": "s3cret",
-	})
+	if got := vault[secrets.CategoryPath("quiet", "mailer", "smtp")]; got["user"] == "cluster@example.com" {
+		t.Errorf("an app's SMTP record holds the provider's login: %v", got)
+	}
 	wantIMAP(t, vault, "imap.example.com", "993")
 }
 

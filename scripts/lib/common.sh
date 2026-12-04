@@ -663,18 +663,18 @@ validate_config() {
         [[ -z "${_renamed}" ]] || echo "             ${_renamed}"
         (( errors++ )) || true
     else
-        echo "  [OK]       MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}  (install-time; invitation mail uses in-cluster Postfix when internal)"
+        echo "  [OK]       MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}  (mailboxes $(gentian_mail_mailboxes), last hop $(gentian_mail_last_hop); every app and realm sends through the cluster's Postfix)"
     fi
-    if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}"; then
+    if mail_mode_sends_through_login; then
         _opt_from EXTERNAL_SMTP_HOST "where mail is submitted — mail.host on the Cluster claim" "claims/cluster.yaml"
         _opt_from EXTERNAL_SMTP_PORT "its port, default 587 — mail.port on the claim" "claims/cluster.yaml"
         echo "  [OK]       SMTP relay credentials  (runtime: supplied to the custodian after install)"
     else
-        echo "  [OK]       SMTP relay  (not used for MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE})"
+        echo "  [OK]       SMTP relay  (not used: Postfix delivers directly)"
     fi
-    if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
+    if [[ "$(gentian_mail_mailboxes)" == "outside" ]]; then
         if [[ -z "${MAIL_IMAP_HOST:-}" ]]; then
-            echo "  [INVALID]  MAIL_SERVICE_MODE=external needs mail.imap.host on the Cluster claim"
+            echo "  [INVALID]  mailboxes outside the cluster need mail.imap.host on the Cluster claim"
             echo "             Where the mail server outside the cluster is read."
             echo "             A cluster that only sends through a provider is 'relay', which is what 'external' used to mean."
             (( errors++ )) || true
@@ -685,11 +685,11 @@ validate_config() {
 
     NETWORK_MODE="${NETWORK_MODE:-tunnel}"
     if ! mail_network_mode_compatible "${MAIL_SERVICE_MODE}" "${NETWORK_MODE}"; then
-        echo "  [INVALID]  MAIL_SERVICE_MODE=internal with NETWORK_MODE=tunnel"
-        echo "             A cluster running its own mail stack needs a reachable SMTP ingress; use MAIL_SERVICE_MODE=relay with an SMTP relay on tunnel clusters."
+        echo "  [INVALID]  hosted mailboxes with NETWORK_MODE=tunnel"
+        echo "             Hosting mailboxes needs a reachable SMTP ingress; use MAIL_SERVICE_MODE=relay with an SMTP relay on tunnel clusters."
         (( errors++ )) || true
-    elif [[ "${MAIL_SERVICE_MODE}" == "internal" ]]; then
-        echo "  [OK]       MAIL_SERVICE_MODE=internal with NETWORK_MODE=${NETWORK_MODE}"
+    elif [[ "$(gentian_mail_mailboxes)" == "hosted" ]]; then
+        echo "  [OK]       hosted mailboxes with NETWORK_MODE=${NETWORK_MODE}"
     fi
 
     # KERNEL_DOMAIN has exactly one authored copy — the cluster's Crossplane
@@ -1098,7 +1098,7 @@ load_deployments_cluster_settings() {
     # it, and the install.env value won anyway with nothing said.
     local v
     for v in TENANCY_MODE CLUSTER_SIZE CLUSTER_REQUESTS NETWORK_MODE NODE_IP SECRET_MODE \
-             STORAGE_CLASS MAIL_SERVICE_MODE LB_PROVIDER LB_ANNOTATIONS \
+             STORAGE_CLASS MAIL_SERVICE_MODE MAIL_MAILBOXES MAIL_LAST_HOP LB_PROVIDER LB_ANNOTATIONS \
              PLATFORM PLATFORM_PARAMS EDGE_ADDRESS_REF DNS_PROVIDER DNS_PARAMS DNS_ZONES DNS_RECORDS \
              LLM_SUPPORT LLM_CONSOLE GPU_ACCELERATION \
              LETSENCRYPT_EMAIL KV_MOUNT OPENBAO_STORAGE ACME_ENV CERT_ISSUER_MODE \
@@ -1120,6 +1120,8 @@ load_deployments_cluster_settings() {
         claim_setting NODE_IP           nodeIp           "${claim_file}"
         claim_setting STORAGE_CLASS     storageClass     "${claim_file}"
         claim_setting MAIL_SERVICE_MODE mail.serviceMode "${claim_file}"
+        claim_setting MAIL_MAILBOXES    mail.mailboxes   "${claim_file}"
+        claim_setting MAIL_LAST_HOP     mail.lastHop     "${claim_file}"
         claim_setting MAIL_SUBMISSION   mail.listeners.submission "${claim_file}"
         claim_setting MAIL_IMAPS        mail.listeners.imaps "${claim_file}"
         claim_setting SECRETS_AT_REST   controlPlane.secretsAtRest "${claim_file}"
@@ -1415,8 +1417,17 @@ prompt_mail_mode() {
         error "mail.serviceMode '${MAIL_SERVICE_MODE}' is not one of relay, external, internal."
         exit 1
     fi
-    if [[ "${MAIL_SERVICE_MODE}" == "internal" && "${NETWORK_MODE:-tunnel}" != "static-ip" ]]; then
-        error "mail.serviceMode=internal requires networkMode=static-ip; this cluster is ${NETWORK_MODE:-tunnel}."
+    case "${MAIL_MAILBOXES:-}" in
+        ""|none|hosted|outside) ;;
+        *) error "mail.mailboxes '${MAIL_MAILBOXES}' is not one of none, hosted, outside."; exit 1 ;;
+    esac
+    case "${MAIL_LAST_HOP:-}" in
+        ""|provider|direct) ;;
+        *) error "mail.lastHop '${MAIL_LAST_HOP}' is not one of provider, direct."; exit 1 ;;
+    esac
+    # Hosted mailboxes need the mail edge, and the edge a reachable port 25.
+    if [[ "$(gentian_mail_mailboxes)" == "hosted" && "${NETWORK_MODE:-tunnel}" != "static-ip" ]]; then
+        error "Hosted mailboxes (mail.serviceMode=internal or mail.mailboxes=hosted) require networkMode=static-ip; this cluster is ${NETWORK_MODE:-tunnel}."
         error "  Choose relay or external, or re-run with NETWORK_MODE=static-ip."
         exit 1
     fi
@@ -1433,7 +1444,7 @@ prompt_mail_mode() {
     # the node that carries it, publishes the A record and pins Postfix there
     # (mail_dnsendpoint.go, mail_egress_node.go), and the pre-flight refuses a
     # cluster where no node does (check_mail_egress).
-    if [[ "${MAIL_SERVICE_MODE}" == "internal" && -z "${MAIL_EGRESS_HOST:-}" ]]; then
+    if [[ "$(gentian_mail_last_hop)" == "direct" && -z "${MAIL_EGRESS_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" ]]; then
             echo ""
             info "  The name outbound mail leaves from, e.g. mail-egress.${KERNEL_DOMAIN:-example.com}."
@@ -1470,7 +1481,7 @@ prompt_mail_mode() {
     # Not blank: 'external' without mail.imap.host is what a relay used to be
     # called, and the schema refuses it so that no claim written before the
     # rename silently means something else.
-    if [[ "${MAIL_SERVICE_MODE}" == "external" && -z "${MAIL_IMAP_HOST:-}" ]]; then
+    if [[ "$(gentian_mail_mailboxes)" == "outside" && -z "${MAIL_IMAP_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
             error "mail.serviceMode=external needs mail.imap.host (MAIL_IMAP_HOST): where the mail server outside the cluster is read."
             error "  A cluster that only sends through a provider is 'relay', which is what 'external' used to mean."
@@ -1489,7 +1500,7 @@ prompt_mail_mode() {
             break
         done
     fi
-    if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
+    if [[ "$(gentian_mail_mailboxes)" == "outside" ]]; then
         export MAIL_IMAP_HOST
     fi
 
@@ -1501,7 +1512,7 @@ prompt_mail_mode() {
     #
     # --lite does not ask: it starts without mail. Invitations are then shown
     # as links to whoever invites, and a relay is set on the claim later.
-    if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}" && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
+    if mail_mode_sends_through_login && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" && "${GENTIAN_LITE:-}" != "1" ]]; then
             echo ""
             if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
@@ -2410,7 +2421,7 @@ check_prereqs() {
         # A cluster with no relay credential comes up and cannot send mail. That
         # is a reported gap, not a failed install: `make check-credentials` names
         # it, and the claim that needs it says so itself.
-        if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}"; then
+        if mail_mode_sends_through_login; then
             if [[ -n "${SMTP_RELAY_USERNAME:-}" && -n "${SMTP_RELAY_PASSWORD:-}" ]]; then
                 success "SMTP relay credentials present; they will be seeded with the rest"
             else
@@ -2419,7 +2430,7 @@ check_prereqs() {
                 info "  the custodian. 'make check-credentials' lists what is open."
             fi
         else
-            info "MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}: relay credentials not used (in-cluster Postfix)"
+            info "mail.lastHop direct: relay credentials not used (Postfix delivers directly)"
         fi
     fi
 
@@ -2550,7 +2561,7 @@ except Exception:
 }
 
 check_mail_egress() {
-    [[ "$(gentian_mail_service_mode)" == "internal" ]] || return 0
+    [[ "$(gentian_mail_last_hop)" == "direct" ]] || return 0
     local host="${MAIL_EGRESS_HOST:-}"
     if [[ -z "${host}" ]]; then
         warn "mail.egressHost is not set: outbound mail leaves from the provider's shared address,"

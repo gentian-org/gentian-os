@@ -349,8 +349,8 @@ case "${MAIL_SERVICE_MODE}" in
     ;;
 esac
 
-if [ "${MAIL_SERVICE_MODE}" != "internal" ] && [ -z "${EXTERNAL_SMTP_HOST}" ]; then
-  echo "  MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE} but EXTERNAL_SMTP_HOST is empty; SMTP delivery will be broken."
+if [ "${MAIL_SERVICE_MODE}" != "internal" ] && [ "${MAIL_LAST_HOP:-}" != "direct" ] && [ -z "${EXTERNAL_SMTP_HOST}" ]; then
+  echo "  MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE} but EXTERNAL_SMTP_HOST is empty; Postfix holds outbound mail until the claim names the provider (mail.host)."
 fi
 
 kv_put "mail/smtp" "$(jq -n \
@@ -369,14 +369,15 @@ kv_put "mail/smtp" "$(jq -n \
     "username": $username
   }')"
 
-# --- The platform's own sender, on a cluster with its own mail ---
-# gentian-system@<kernel domain> is the login the kernel realm sends with
-# (D-03, _keycloak_smtp_settings), and what else of the platform sends mail
-# logs in as: Alertmanager reads it from here. Derived, under secretMode
-# random too, because D-03 asks for the same value in the same run and both
-# must hold one. Written on every run, for the same reason: it is that value
-# or it is wrong.
-if [ "${MAIL_SERVICE_MODE}" = "internal" ] && [ -n "${KERNEL_DOMAIN:-}" ]; then
+# --- The platform's own sender ---
+# gentian-system@<kernel domain> is the login the kernel realm submits to the
+# cluster's Postfix with (D-03, _keycloak_smtp_settings), and what else of the
+# platform sends mail logs in as: Alertmanager reads it from here. On every
+# cluster: Postfix runs on every cluster, and only Postfix holds the
+# provider's login. Derived, under secretMode random too, because D-03 asks
+# for the same value in the same run and both must hold one. Written on every
+# run, for the same reason: it is that value or it is wrong.
+if [ -n "${KERNEL_DOMAIN:-}" ]; then
   kv_put "mail/system-submission" "$(jq -n \
     --arg username "gentian-system@${KERNEL_DOMAIN}" \
     --rawfile password <(printf '%s' "$(_derived smtp password)") \

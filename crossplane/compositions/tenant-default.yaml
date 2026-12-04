@@ -2555,8 +2555,8 @@ spec:
             {{- /*
             Dovecot's OIDC client, on clusters that run Dovecot.
 
-            Gated on mail.serviceMode the same way the operator gates Dovecot
-            provisioning: on a cluster without its own mail stack there is no
+            Gated on hosted mailboxes the same way the operator gates Dovecot
+            provisioning: on a cluster that hosts no mailboxes there is no
             IMAP server, and a client nothing authenticates as would sit in every
             tenant realm suggesting otherwise.
 
@@ -2571,9 +2571,15 @@ spec:
             omitted clientSecretSecretRef would have Keycloak generate a new one
             and IMAP would stop validating tokens.
             */}}
-            {{- /* "system" is what internal was called, and what the cluster's
-                 config says until its claim is moved (#1338). */}}
-            {{- if has (dig "mail.serviceMode" "" $ccData) (list "internal" "system") }}
+            {{- /* Mailboxes hosted: the cluster's config says so (mail.mailboxes),
+                 or, from a Cluster composition older than that key, its
+                 serviceMode is internal -- or "system", what internal was
+                 called, until its claim is moved (#1338). */}}
+            {{- $ccMailboxes := dig "mail.mailboxes" "" $ccData }}
+            {{- if not $ccMailboxes }}
+            {{- $ccMailboxes = ternary "hosted" "none" (has (dig "mail.serviceMode" "" $ccData) (list "internal" "system")) }}
+            {{- end }}
+            {{- if eq $ccMailboxes "hosted" }}
             ---
             apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
             kind: Client

@@ -94,14 +94,16 @@ spec:
                  in kernel-data serves Keycloak, OpenFGA and the console, and
                  exists before any claim does.
 
-                 The four are unconditional because every cluster serves
-                 tenants; the engines in two of them are not (the Releases
-                 below). system-mail and system-llm follow the claim: mail
-                 when mail.serviceMode is internal, LLM when llm.enabled.
+                 The five are unconditional because every cluster serves
+                 tenants and sends mail; the engines in two of them are not (the Releases
+                 below). system-mail is on every cluster: Postfix runs there
+                 whatever the claim says, because every cluster sends mail.
+                 system-mail-dmz follows the claim (mailboxes hosted), and
+                 system-llm too (llm.enabled).
 
                  lint-namespace-layout.sh asserts this list equals
                  kernel/namespaces.yaml's. */}}
-            {{- /* The unconditional four, then whatever the claim adds.
+            {{- /* The unconditional five, then whatever the claim adds.
                  kernel/namespaces.yaml marks the conditional ones with `when`
                  and the lint asserts both halves against this. */}}
             {{- /* The operator's set of the engines something declares, the
@@ -113,7 +115,7 @@ spec:
             {{- $seData    := dig "data" dict (index (append $seList dict) 0) }}
             {{- $alwaysFns := default list (dig "systemServices" "always" list $spec) }}
             {{- $obsEngines := default dict .observed.resources }}
-            {{- $systemFns := list "postgresql" "mariadb" "cache" "s3" }}
+            {{- $systemFns := list "postgresql" "mariadb" "cache" "s3" "mail" }}
             {{- /* "system" is what internal was called. The schema refuses it
                  on a claim written or edited now, but a composite stored
                  under it is still here until its claim is edited, and read
@@ -121,8 +123,21 @@ spec:
                  mailboxes in them, taken away in between. */}}
             {{- $mailMode := dig "mail" "serviceMode" "" $spec }}
             {{- if eq $mailMode "system" }}{{- $mailMode = "internal" }}{{- end }}
-            {{- if eq $mailMode "internal" }}
-            {{- $systemFns = concat $systemFns (list "mail" "mail-dmz") }}
+            {{- /* The two settings serviceMode is a shorthand for, each as the
+                 claim states it or else as serviceMode implies it: where
+                 mailboxes are (none, hosted, outside), and where Postfix hands
+                 mail on (provider, direct). Every decision about mail below
+                 reads these two and not serviceMode. */}}
+            {{- $mailboxes := dig "mail" "mailboxes" "" $spec }}
+            {{- if not $mailboxes }}
+            {{- $mailboxes = get (dict "internal" "hosted" "external" "outside") $mailMode | default "none" }}
+            {{- end }}
+            {{- $lastHop := dig "mail" "lastHop" "" $spec }}
+            {{- if not $lastHop }}
+            {{- $lastHop = ternary "direct" "provider" (and (eq $mailboxes "hosted") (not (dig "mail" "host" "" $spec))) }}
+            {{- end }}
+            {{- if eq $mailboxes "hosted" }}
+            {{- $systemFns = concat $systemFns (list "mail-dmz") }}
             {{- end }}
             {{- if dig "llm" "enabled" false $spec }}
             {{- $systemFns = concat $systemFns (list "llm") }}
@@ -855,7 +870,7 @@ spec:
                 name: keycloak
 
             {{- /* Dovecot's OIDC client in the kernel realm, on a cluster that
-                 runs Dovecot.
+                 runs Dovecot: one whose mailboxes are hosted.
 
                  The cluster administrator, and every tenant that adopts the
                  kernel realm, has a mailbox whose XOAUTH2 tokens this realm
@@ -877,7 +892,7 @@ spec:
                  another. Everything except LateInitialize, so that what
                  Keycloak fills in on the live client does not become this
                  object's declared intent. */}}
-            {{- if eq $mailMode "internal" }}
+            {{- if eq $mailboxes "hosted" }}
             ---
             apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
             kind: Client
@@ -1496,11 +1511,10 @@ spec:
                   "mail/dovecot"
                   "oidc/openbao"
             }}
-            {{- /* The platform's own sender, where the cluster runs its own
-                 mail: what a monitoring stack's Alertmanager logs in as. */}}
-            {{- if eq $mailMode "internal" }}
+            {{- /* The platform's own sender, on every cluster: the login
+                 Postfix knows the platform by, and what a monitoring stack's
+                 Alertmanager logs in as. */}}
             {{- $kvSeeds = append $kvSeeds "mail/system-submission" }}
-            {{- end }}
             {{- range $kvSeeds }}
             {{- $safeName := . | replace "/" "-" }}
             ---
@@ -1649,6 +1663,12 @@ spec:
                     # Composition knows the cluster's own mail as "system" only, and reads
                     # "internal" as no mail stack. The operator reads both (#1338).
                     mail.serviceMode: {{ dig "mail" "serviceMode" "" $spec | quote }}
+                    # The two settings serviceMode is a shorthand for, resolved:
+                    # where mailboxes are (none, hosted, outside) and where Postfix
+                    # hands mail on (provider, direct). The operator reads these
+                    # and falls back to serviceMode only where they are absent.
+                    mail.mailboxes: {{ $mailboxes | quote }}
+                    mail.lastHop: {{ $lastHop | quote }}
                     mail.egressHost: {{ dig "mail" "egressHost" "" $spec | quote }}
                     # Where mail is read on a cluster whose mail is on a server outside
                     # it (serviceMode external); the operator hands it to the apps that
@@ -2289,6 +2309,13 @@ spec:
                             provisioning: {{ $provisioningNs }}
                           mail:
                             mode: {{ $mailMode | quote }}
+                            {{- /* Every cluster's Postfix takes the platform's
+                                 own sender at submission.<kernelDomain>:587
+                                 (gentian-os/kernel/mail/system-submission). A
+                                 chart that reads this sends there; one that
+                                 does not still reads mode, host and port. */}}
+                            submission: platform
+                            submissionHost: {{ printf "submission.%s" $spec.kernelDomain | quote }}
                             host: {{ default "" (dig "mail" "host" "" $spec) | quote }}
                             port: {{ toString (default "587" (dig "mail" "port" "587" $spec)) | quote }}
                             starttls: {{ ne (toString (dig "mail" "starttls" true $spec)) "false" }}

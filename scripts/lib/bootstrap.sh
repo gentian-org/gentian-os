@@ -404,7 +404,7 @@ create_crossplane_secrets() {
              + (if $user != "" then {relay_username:$user} else {} end)
              + (if $pass != "" then {relay_password:$pass} else {} end)')"
 
-    # ── mail/dovecot (HMAC-derived; only active when MAIL_SERVICE_MODE=internal) ─
+    # ── mail/dovecot (HMAC-derived; used only where mailboxes are hosted) ──────
     # The Cluster XR creates a SecretV2 MR for this path and will seed OpenBao
     # on first apply. The doveadm_password shares its derivation namespace with
     # the object store's secret for cross-service derivation consistency.
@@ -414,14 +414,15 @@ create_crossplane_secrets() {
             --rawfile oidc <(printf '%s' "$(_derive dovecot oidcClientSecret)") \
             '{doveadm_password:$doveadm,oidc_client_secret:$oidc}')"
 
-    # ── mail/system-submission (the platform's own sender, on its own mail) ───
-    # gentian-system@<kernel domain>, the login the kernel realm sends with
-    # (D-03, _keycloak_smtp_settings), for what else of the platform sends
-    # mail: a monitoring stack's Alertmanager reads it from the vault. Derived
-    # under secretMode random too, as D-03 derives it: both hold one value.
-    # Seeded through the composition like the paths above, so that a cluster
-    # whose bootstrap token is gone still gets the path.
-    if [[ "$(gentian_mail_service_mode)" == "internal" && -n "${KERNEL_DOMAIN:-}" ]]; then
+    # ── mail/system-submission (the platform's own sender) ───────────────────
+    # gentian-system@<kernel domain>, the login the kernel realm submits to
+    # the cluster's Postfix with (D-03, _keycloak_smtp_settings), for what else
+    # of the platform sends mail: a monitoring stack's Alertmanager reads it
+    # from the vault. On every cluster, as Postfix is. Derived under
+    # secretMode random too, as D-03 derives it: both hold one value. Seeded
+    # through the composition like the paths above, so that a cluster whose
+    # bootstrap token is gone still gets the path.
+    if [[ -n "${KERNEL_DOMAIN:-}" ]]; then
         _kv_secret "gentian-os-kernel-mail-system-submission" \
             "$(jq -nc \
                 --arg user "gentian-system@${KERNEL_DOMAIN}" \

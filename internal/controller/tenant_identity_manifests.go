@@ -220,20 +220,8 @@ func (r *TenantReconciler) buildIdentityProvisioningJobs(ctx context.Context, te
 		// realm, in either direction, are the Compositions' (hub_projection.go).
 		// No portal clients at all: the portal is retired, and a tenant's people
 		// sign in through the edge's zone client, which tenant-default composes.
-		// The Job writes the mail server the Composition declares, password
-		// included, so it is built exactly where one is declared: a realm
-		// that is to have no mail server gets no Job that would give it one.
-		realmMail, err := r.tenantRealmMail(ctx, tenant)
-		if err != nil {
-			return nil, nil, fmt.Errorf("the realm's mail server: %w", err)
-		}
-		if realmMail != nil && r.clusterKeycloakSMTPCredentialsAvailable(ctx) {
-			mailHost := ""
-			if r.KernelDomain != "" {
-				mailHost = "mail." + r.KernelDomain
-			}
-			jobs = append(jobs, *makeTenantSMTPJob(tenant.Name, realmName, mailHost, brandName(ctx, r.Client)))
-		}
+		// No mail Job either: the realm's mail server is the Composition's
+		// alone (spec.realmMail, see tenantRealmMail).
 	}
 
 	return jobs, clientSecrets, nil

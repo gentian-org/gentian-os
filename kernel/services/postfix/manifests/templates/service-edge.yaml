@@ -11,7 +11,10 @@
   The selector has to match the upstream chart's own labels, not this chart's
   name: the chart is bokysan/mail, so its pods carry
   app.kubernetes.io/name: mail. A Service with no endpoints answers nothing.
+
+  Only where mailboxes are hosted: there is no edge anywhere else.
 */ -}}
+{{- if eq .Values.mailboxes "hosted" }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -36,3 +39,4 @@ spec:
       port: {{ .Values.edge.ports.submission }}
       targetPort: {{ .Values.edge.ports.submission }}
       protocol: TCP
+{{- end }}

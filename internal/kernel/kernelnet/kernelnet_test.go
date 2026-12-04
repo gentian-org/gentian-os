@@ -452,7 +452,6 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	// The operator to the desktop of a tenant, in that tenant.
 	"internal/controller/desktop_departures.go": {},
 	// The mail servers', in the mail namespaces.
-	"internal/controller/keycloak_tenant_smtp.go": {},
 	"internal/controller/mail_reconciler.go":      {{"kernel-authentication", 8080}},
 	// The address of the bouncer's rights check, handed to a component.
 	"internal/controller/person_secrets.go": {{"kernel-control", 9446}},

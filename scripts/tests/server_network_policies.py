@@ -121,21 +121,26 @@ def deployed(*extra, mail="internal"):
 
 
 def mail_applications(mode, *extra):
-    """The Applications of the mail ApplicationSet, which exists in one mail
-    mode only."""
+    """The Applications of the mail ApplicationSet: Postfix on every cluster,
+    Dovecot and the mail edge where the mailboxes are hosted. The generator's
+    selector picks them by what each needs."""
     out = {}
     mailset = application_set("gentian-mail", "--set-string", f"mailServiceMode={mode}", *extra)
     if mailset is None:
         return out
     spec = mailset["spec"]
     stage, apps = None, None
+    wanted = set()
+    for e in (spec["generators"][0].get("selector") or {}).get("matchExpressions") or []:
+        if e["key"] == "needs" and e["operator"] == "In":
+            wanted |= set(e["values"])
     for generator in spec["generators"][0]["matrix"]["generators"]:
         items = generator["list"]["elements"]
         if "env" in items[0]:
             stage = items[0]["env"]
         else:
             # Each chart with the namespace it is synced into.
-            apps = {i["app"]: i["namespace"] for i in items}
+            apps = {i["app"]: i["namespace"] for i in items if i.get("needs") in wanted}
     template = spec["template"]["spec"]
 
     def fill(text, name):
@@ -158,7 +163,9 @@ def render(app, *extra):
 
 
 def the_policy(server, apps, *extra):
-    found = policies_of(render(apps[server], *extra))
+    """The policy that says who may connect to the server. Postfix has a
+    second, egress-only one (postfix_egress)."""
+    found = [p for p in policies_of(render(apps[server], *extra)) if "Ingress" in p["spec"].get("policyTypes", [])]
     if len(found) != 1:
         raise Failure(f"{len(found)} NetworkPolicies rendered for {server}, want exactly one")
     return found[0]
@@ -218,6 +225,14 @@ def postfix_pod(docs):
     edge = {port for name, port in ports.items() if name.endswith("-edge")}
     if added != edge or not edge:
         raise Failure(f"the start script adds the listeners {sorted(added)}, the edge Service names {sorted(edge)}")
+    # The queue numbers, served by a program of the pod's own.
+    observe = [d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == f"{release}-observe"]
+    if len(observe) != 1:
+        raise Failure("the Postfix chart renders no observe ConfigMap")
+    served = re.findall(r'ThreadingHTTPServer\(\("0\.0\.0\.0", (\d+)\)', observe[0]["data"]["queue-metrics.py"])
+    if len(served) != 1:
+        raise Failure("the queue numbers are served on no port, or on more than one")
+    ports["metrics"] = int(served[0])
     if "smtpd_upstream_proxy_protocol=haproxy" not in script[0]["data"]["edge-listeners.sh"]:
         raise Failure("the edge listeners no longer require a PROXY header: the proxy's address is inside the range Postfix trusts")
     mounts = values.get("extraVolumeMounts") or []
@@ -325,6 +340,8 @@ def check_shape(server, apps=None, *extra):
     eng = engine(server, apps, *extra)
     if policy["metadata"].get("namespace") != apps[server]["namespace"]:
         raise Failure(f"the policy is in {policy['metadata'].get('namespace')}, the server in {apps[server]['namespace']}")
+    if server == "postfix":
+        check_postfix_egress(apps, *extra)
     if server in EGRESS:
         if policy["spec"].get("policyTypes") != ["Ingress", "Egress"]:
             raise Failure("the policy must restrict ingress and egress")
@@ -480,6 +497,52 @@ def check_edge_egress(policy, apps, *extra):
         raise Failure("the proxy may not resolve the names of the servers it sends to")
     if got != wanted:
         raise Failure(f"the proxy may reach {sorted(got)}; its configuration sends to {sorted(wanted)}")
+
+
+def postfix_egress(apps, *extra):
+    found = [p for p in policies_of(render(apps["postfix"], *extra)) if p["spec"].get("policyTypes") == ["Egress"]]
+    if len(found) != 1:
+        raise Failure(f"{len(found)} egress policies rendered for Postfix, want exactly one")
+    return found[0]
+
+
+def check_postfix_egress(apps, *extra):
+    """Postfix may resolve names, reach Dovecot on LMTP and its login service
+    where the mailboxes are hosted, and leave the cluster on one port: the
+    provider's, or 25 when it delivers directly. Nothing more."""
+    params = apps["postfix"]["params"]
+    policy = postfix_egress(apps, *extra)
+    if policy["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
+        raise Failure("the egress policy must be synced before the server (sync wave -1)")
+    hosted = params.get("mailboxes") == "hosted"
+    out_port = int(params.get("relayPort", "587")) if params.get("lastHop") == "provider" else 25
+    dns = dovecot = out = None
+    for rule in policy["spec"].get("egress") or []:
+        ports = {(p.get("protocol"), p.get("port")) for p in rule.get("ports") or []}
+        if not ports:
+            raise Failure("an egress rule with no ports opens every port")
+        if "to" not in rule:
+            if dns is not None or ports != {("UDP", 53), ("TCP", 53)}:
+                raise Failure(f"an egress rule names no destination and is not DNS alone: {sorted(ports)}")
+            dns = rule
+        elif all("ipBlock" in peer for peer in rule["to"]):
+            if out is not None or {peer["ipBlock"]["cidr"] for peer in rule["to"]} != {"0.0.0.0/0", "::/0"} \
+                    or any(peer["ipBlock"].get("except") for peer in rule["to"]):
+                raise Failure(f"Postfix leaves the cluster by more than one rule, or not to every address: {rule['to']}")
+            if ports != {("TCP", out_port)}:
+                raise Failure(f"Postfix may leave the cluster on {sorted(ports)}; its last hop needs TCP {out_port} alone")
+            out = rule
+        else:
+            if dovecot is not None or ports != {("TCP", 24), ("TCP", 12345)}:
+                raise Failure(f"Postfix may reach {rule['to']} on {sorted(ports)}")
+            labels = match_labels(rule["to"][0]["podSelector"], "Postfix's egress peer")
+            if labels.get("app.kubernetes.io/name") != "dovecot":
+                raise Failure(f"Postfix's egress names pods {labels}, not Dovecot's")
+            dovecot = rule
+    if dns is None or out is None:
+        raise Failure("Postfix may not resolve names, or may not hand mail on")
+    if hosted != (dovecot is not None):
+        raise Failure(f"mailboxes={params.get('mailboxes')}: Postfix's way to Dovecot is {'missing' if hosted else 'open'}")
 
 
 def check_clients(server):
@@ -644,7 +707,12 @@ def wiring_mail(apps, wanted, fn):
             raise Failure(f"{server} is told the mail servers are in {app['params'].get('mailNamespace')!r}")
         if app["params"].get("networkPolicy.enabled") != "true":
             raise Failure(f"{server}: the ApplicationSet passes networkPolicy.enabled={app['params'].get('networkPolicy.enabled')!r} by default")
-        by_hand = policies_of(helm("server", app["path"], "--set", f"servicesNamespace={app['namespace']}", "--set", f"env={app['stage']}"))
+        # Where the mailboxes are and the last hop are the cluster's to say,
+        # and are passed as they are.
+        mode = [a for k in ("mailboxes", "lastHop") if k in app["params"] for a in ("--set", f"{k}={app['params'][k]}")]
+        by_hand = [p for p in policies_of(helm("server", app["path"], "--set", f"servicesNamespace={app['namespace']}",
+                                               "--set", f"env={app['stage']}", *mode))
+                   if "Ingress" in p["spec"].get("policyTypes", [])]
         if [p["spec"] for p in by_hand] != [the_policy(server, apps)["spec"]]:
             raise Failure(f"{server}: the chart's own defaults render a different policy from the one the ApplicationSet's parameters do")
         for c in wanted[server]:
@@ -793,14 +861,26 @@ def check_modes():
 
 
 def modes_mail(apps):
-    # A cluster that relays its mail runs no mail server, and so no policy.
+    # Postfix runs on every cluster, with its policies; Dovecot and the mail
+    # edge only where the mailboxes are hosted.
     for mode in ("relay", "external", "none"):
-        if mail_applications(mode):
-            raise Failure(f"mail.serviceMode={mode}: the mail ApplicationSet is still rendered")
+        sending = mail_applications(mode)
+        if set(sending) != {"postfix"}:
+            raise Failure(f"mail.serviceMode={mode}: the mail ApplicationSet deploys {sorted(sending)}, want Postfix alone")
+        the_policy("postfix", sending)
+        check_postfix_egress(sending)
+        for port in (24, 10025, 10587):
+            if port in set().union(*(p for p, _ in rules(the_policy("postfix", sending), "postfix"))):
+                raise Failure(f"mail.serviceMode={mode}: Postfix without hosted mailboxes still admits {port}")
+    # Postfix hands mail on to a provider on the provider's port, and to every
+    # recipient on 25 when it delivers directly.
+    check_postfix_egress(mail_applications("relay", "--set-string", "relayHost=smtp.example.org",
+                                           "--set-string", "relayPort=465", "--set-string", "relaySSL=true"))
+    check_postfix_egress(mail_applications("internal", "--set-string", "relayHost=smtp.example.org"))
     # A cluster installed when the mode was called "system" still says so in
     # its values until its next install run, and keeps its mail servers.
-    if not mail_applications("system"):
-        raise Failure("mail.serviceMode=system, the former name of internal: the mail ApplicationSet is taken away")
+    if set(mail_applications("system")) != set(MAIL):
+        raise Failure("mail.serviceMode=system, the former name of internal: the mail servers are taken away")
     # Dovecot without a certificate serves no IMAPS, on either port, and the
     # policy lists neither.
     check_shape("dovecot", apps, "--set", "tls.secretName=")

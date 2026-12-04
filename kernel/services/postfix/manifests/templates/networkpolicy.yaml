@@ -11,7 +11,7 @@
     edge submission (10587)  submission, which the proxy took on 587: mail
                              clients outside, and the apps and Keycloak
                              realms that are handed the public name
-                             (mail_reconciler.go, keycloak_tenant_smtp.go).
+                             (mail_reconciler.go).
 
   Both read a PROXY-protocol header and believe the client address in it
   (templates/configmap.yaml, postfix-<env>-edge-listeners). Postfix cannot say
@@ -19,14 +19,16 @@
   the mail DMZ, by the namespace's name and the pods' labels. Any other pod
   that reached these ports could give itself any address.
 
-  From the pods of a tenant, with no PROXY header:
+  From the pods of a tenant, and of the three kernel namespaces that send the
+  platform's mail (values.yaml, submitters), with no PROXY header:
 
-    submission (587)   an app that uses Postfix by its Service's name. The
-                       operator hands out the public name wherever the
-                       cluster has a domain, so this is the fallback and an
-                       override (MAIL_SMTP_HOST); it is kept because it is
-                       what worked before, and what Postfix sees on it is
-                       the pod's own address.
+    submission (587)   every app and realm, at submission.<kernelDomain>,
+                       which the cluster's DNS answers with the address of
+                       Postfix's Service (coredns_hairpin.go), or by the
+                       Service's name. What Postfix sees is the pod's own
+                       address, and a login is required to relay.
+
+  From the monitoring namespace: the queue numbers (metrics.port).
 
   Closed, though Postfix listens on it:
 
@@ -35,8 +37,8 @@
 
   The DKIM signer runs inside the same container and Postfix reaches it
   there. Postfix's own calls -- LMTP and the authentication service of
-  Dovecot, the mail it sends -- are egress, and nothing is said about egress
-  here. Its probes run inside the container.
+  Dovecot, the mail it sends -- are egress, and postfix-egress below says
+  where they may go. Its probes run inside the container.
 
   The pods are built by the upstream chart the Release installs, which labels
   them with its own name and the release's; the edge Service selects on the
@@ -64,6 +66,8 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    {{- /* The mail edge runs only where the mailboxes are hosted. */}}
+    {{- if eq .Values.mailboxes "hosted" }}
     - from:
         - namespaceSelector:
             matchLabels:
@@ -77,11 +81,88 @@ spec:
           port: {{ .Values.edge.ports.smtp }}
         - protocol: TCP
           port: {{ .Values.edge.ports.submission }}
+    {{- end }}
     - from:
         - namespaceSelector:
             matchLabels:
               gentianos.io/tier: tenant
+        {{- range $fn, $ns := .Values.submitters }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ns }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ $np.ports.submission }}
+    # The queue numbers, for a monitoring stack's Prometheus.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.submitters.observability }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.metrics.port }}
+---
+{{- /*
+  Where Postfix may connect: what its last hop needs, and nothing else.
+
+    DNS            53 to any address: the chart cannot know where the
+                   cluster's resolver is.
+    Dovecot        24 (LMTP) and 12345 (logins), in this namespace, where
+                   mailboxes are hosted.
+    provider       the provider's port (relayPort) to any address outside the
+                   pod: a NetworkPolicy cannot name a host, so the port is the
+                   bound. Mail for the rest of the world goes nowhere else.
+    direct         25 to any address: every recipient's mail server.
+
+  Everything Postfix's own containers ask each other (the sending limit, the
+  login check, OpenDKIM) stays inside the pod and is no egress.
+*/ -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postfix-egress
+  namespace: {{ .Values.servicesNamespace }}
+  labels:
+    gentianos.io/tier: system
+    gentianos.io/function: mail
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mail
+      app.kubernetes.io/instance: postfix-{{ .Values.env }}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if eq .Values.mailboxes "hosted" }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dovecot
+              app.kubernetes.io/instance: dovecot-{{ .Values.env }}
+      ports:
+        - protocol: TCP
+          port: 24
+        - protocol: TCP
+          port: 12345
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+        - ipBlock:
+            cidr: ::/0
+      ports:
+        - protocol: TCP
+          {{- if eq .Values.lastHop "provider" }}
+          port: {{ .Values.relayPort | int }}
+          {{- else }}
+          port: 25
+          {{- end }}
 {{- end }}

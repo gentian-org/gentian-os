@@ -93,16 +93,15 @@ system:
     when: requires.services.turn
     holds: the TURN edge — STUNner's daemon, its load balancer, its certificate and the record of turn.<kernel domain>; it relays only to its own pods
   # `when` marks a namespace the claim decides. Without it a namespace is
-  # unconditional. A cluster that relays mail through a provider has no
-  # mailbox store and no MTA of its own, and composing empty namespaces for
-  # them would make `kubectl get ns` claim a function the cluster does not run.
+  # unconditional. Every cluster sends mail, so Postfix and its namespace are
+  # on every cluster; the mail edge only where mailboxes are hosted, since
+  # nothing else has to be reached from the internet.
   - name: system-mail
     function: mail
-    when: mail.serviceMode=internal
-    holds: Postfix (the MTA and the DKIM signer, with the per-tenant keys) and Dovecot (the mailbox store); nothing here has a load balancer
+    holds: Postfix (the MTA and the DKIM signer, with the per-tenant keys) on every cluster, and Dovecot (the mailbox store) where mailboxes are hosted; nothing here has a load balancer
   - name: system-mail-dmz
     function: mail-dmz
-    when: mail.serviceMode=internal
+    when: mail.mailboxes=hosted
     holds: the mail edge — a proxy on :25, :587 and :993 that holds no mail, no user and no key — its load balancer, and the DNS records that point at it
   - name: system-llm
     function: llm

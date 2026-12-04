@@ -280,6 +280,7 @@ platform's included:
 | `mail-egress` | the address the cluster's mail leaves from |
 | `monitoring` | the platform's metrics dashboards, where monitoring is on |
 | `platform` | the platform administrator's desktop, and the platform tenant's zone below it |
+| `submission` | the cluster's mail host for sending, inside the cluster |
 | `www` | an alias of the cluster's main address |
 <!-- reserved-names:kernel:end -->
 

@@ -433,18 +433,20 @@ const (
 
 // mailSharedPostfixHost returns the submission hostname handed to tenant apps.
 //
-// mail.<kernelDomain> when the cluster has a kernel domain, rather than the
-// in-cluster Service name. Apps that authenticate have to STARTTLS first
+// submission.<kernelDomain> when the cluster has a kernel domain, rather than
+// the in-cluster Service name. Apps that authenticate have to STARTTLS first
 // (smtpd_tls_auth_only), and a client that verifies the certificate checks it
 // against the name it dialled: the certificate is the public wildcard for the
-// kernel domain, which covers mail.<domain> and cannot cover
+// kernel domain, which covers submission.<domain> and cannot cover
 // postfix-<env>.<ns>.svc.cluster.local, because no public CA signs that name.
-// Nextcloud and Docmost both verify by default, so the Service name made
-// authenticated submission fail its TLS handshake before AUTH was ever offered.
 //
-// Written once per tenant — the credential Secret and the OpenBao record are not
-// rewritten — so this reaches tenants created from here on; existing ones keep
-// the host they were given until migrated.
+// submission.<kernelDomain> resolves inside the cluster only: the CoreDNS
+// hairpin points it at Postfix's Service on every cluster (see
+// ensureCoreDNSHairpin). mail.<kernelDomain> is not used, because on a cluster
+// that does not host mailboxes it may be the organization's own mail server.
+//
+// The credential Secret and the OpenBao record follow this name: both are
+// rewritten when the host they hold differs.
 //
 // Override with MAIL_SMTP_HOST. Without a kernel domain there is no public name
 // to use, and the Service name remains the only option.
@@ -453,31 +455,13 @@ func mailSharedPostfixHost(kernelDomain string) string {
 		return v
 	}
 	if kernelDomain != "" {
-		return "mail." + kernelDomain
+		return submissionHairpinHost(kernelDomain)
 	}
 	stage := envvar.Or("GENTIAN_STAGE", envvar.Or("ENV", "dev"))
 	// Postfix runs in the mail namespace; its DMZ holds a proxy and no Postfix.
 	return fmt.Sprintf("postfix-%s.%s.svc.cluster.local", stage, postfixNamespace)
 }
 
-// dovecotDeployed reports whether this cluster runs the IMAP server that the
-// Dovecot steps below configure.
-//
-// The operator configured it unconditionally: a Keycloak client per realm, a
-// Job per reconcile, a realm-auth Secret and a domains ConfigMap — all for an
-// IMAP server that, unless mail.serviceMode is internal, is not deployed at all.
-// Nothing failed, which is why it went unnoticed; it simply provisioned into
-// a void and left Keycloak clients behind for a service that never existed.
-//
-// Empty means not internal, the safer default: configuring an absent Dovecot is
-// silent waste, while skipping a present one breaks IMAP authentication
-// visibly and is fixed by setting the value.
-//
-// Read from the claim through gentian-cluster-config rather than from the
-// MailServiceMode field, which is a Helm value and was answering relay on a
-// cluster whose claim said internal — so Dovecot ran, unprovisioned, and the
-// ApplicationSet that would have managed it was never rendered. The field
-// remains as the fallback for a cluster whose ConfigMap cannot answer yet.
 // mailFunctionPresent reports whether the mail function's namespace exists.
 func (r *TenantReconciler) mailFunctionPresent(ctx context.Context) (bool, error) {
 	ns := &corev1.Namespace{}
@@ -491,27 +475,31 @@ func (r *TenantReconciler) mailFunctionPresent(ctx context.Context) (bool, error
 	return ns.DeletionTimestamp == nil, nil
 }
 
+// dovecotDeployed reports whether this cluster hosts mailboxes: whether the
+// IMAP server that the Dovecot steps below configure runs here.
+//
+// Postfix runs on every cluster; Dovecot and the mail edge only where the
+// Cluster claim says mail.mailboxes is hosted. Read from the claim through
+// gentian-cluster-config (mail.mailboxes, or the serviceMode shorthand), with
+// the MailServiceMode field as the fallback for a cluster whose ConfigMap
+// cannot answer yet. Unknown means not hosted: configuring an absent Dovecot
+// is silent waste, while skipping a present one fails visibly.
 func (r *TenantReconciler) dovecotDeployed(ctx context.Context) bool {
-	return clusterMailServiceMode(ctx, r.Client, r.MailServiceMode) == mailServiceModeInternal
+	return clusterMailboxes(ctx, r.Client, r.MailServiceMode) == mailboxesHosted
 }
 
 // defaultTenantMailMode — what a tenant gets when it does not say.
 //
-// selfhosted unconditionally, before: it means "register in the shared kernel
-// Postfix and Dovecot", and a cluster running mail.serviceMode relay or
-// external has no Dovecot to register in. The default therefore named a stack that did not
-// exist on every cluster that relays through a provider, which is the common
-// deployment rather than an edge case.
+// selfhosted means "register in the shared Postfix and Dovecot", and only a
+// cluster that hosts mailboxes runs Dovecot.
 //
-// transport-only is what such a cluster can actually honour: the shared Postfix
-// relay IS deployed in external mode, so the tenant's domain is registered for
-// outbound and its apps get SMTP credentials -- no mailbox, no IMAP, and no MX
-// claiming this cluster accepts inbound mail for the domain.
+// transport-only is what every other cluster honors: Postfix runs on every
+// cluster, so the tenant's domain is registered for outbound and its apps get
+// a submission login -- no mailbox, no IMAP, and no MX claiming this cluster
+// accepts inbound mail for the domain.
 //
-// Only the DEFAULT. A tenant that asks for selfhosted still gets it, because a
-// cluster administrator may be about to deploy the kernel stack and a silently
-// overridden spec is worse than one that does nothing yet. What it will not do
-// any more is publish DNS for it -- see syncTenantMailDNS.
+// Only the DEFAULT. A tenant that asks for selfhosted on a cluster without
+// mailboxes is refused with ClusterCannotHost (see ensureMail).
 func (r *TenantReconciler) defaultTenantMailMode(ctx context.Context) gentianov1alpha1.MailMode {
 	if r.dovecotDeployed(ctx) {
 		return gentianov1alpha1.MailModeSelfhosted
@@ -564,11 +552,10 @@ func (r *TenantReconciler) ensureMail(ctx context.Context, tenant *gentianov1alp
 	if mode == gentianov1alpha1.MailModeSelfhosted && !r.dovecotDeployed(ctx) {
 		r.setCondition(tenant, conditionMailReady, metav1.ConditionFalse,
 			"ClusterCannotHost",
-			"spec.mail.mode is selfhosted, and this cluster runs no kernel mail stack "+
-				"(Cluster spec.mail.serviceMode is not 'internal'), so there is no Postfix or "+
-				"Dovecot to register this tenant in. Use mode 'transport-only' for outbound "+
-				"only, 'external' with an SMTP relay secret, or ask a platform administrator "+
-				"to run the cluster's mail function.")
+			"spec.mail.mode is selfhosted, and this cluster hosts no mailboxes "+
+				"(Cluster spec.mail.mailboxes is not 'hosted'), so there is no Dovecot "+
+				"to give this tenant mailboxes in. Use mode 'transport-only' for outbound "+
+				"only, or ask a platform administrator to host mailboxes on this cluster.")
 		return ctrl.Result{}, nil
 	}
 
@@ -634,7 +621,8 @@ func (r *TenantReconciler) ensureMail(ctx context.Context, tenant *gentianov1alp
 			return resultUnlessError(ctrl.Result{RequeueAfter: mailRequeueAfter}, err)
 		}
 		r.setCondition(tenant, conditionMailReady, metav1.ConditionTrue,
-			"TransportOnly", "Tenant registered in shared Postfix relay")
+			"TransportOnly", "Tenant registered in the shared Postfix, sending only")
+
 		return ctrl.Result{}, nil
 
 	case gentianov1alpha1.MailModeDisabled:
@@ -852,13 +840,14 @@ func (r *TenantReconciler) ensureMailTransportOnly(ctx context.Context, tenant *
 		return fmt.Errorf("ensure SMTP credentials Secret: %w", err)
 	}
 
-	// A tenant people sign up to has a realm that sends mail -- the message
-	// that confirms an address -- and the realm's Composition names the
-	// submission credential this mints, which selfhosted mail mints with the
-	// app passwords and transport-only mail did not. Only where the cluster
-	// runs its own mail: that credential is verified by Dovecot, and a
-	// cluster that relays configures the realm from the relay's instead.
-	if tenant.SignUpEnabled() && r.dovecotDeployed(ctx) {
+	// The realm sends mail -- invitations, the message that confirms an
+	// address -- through Postfix with a login of its own, which selfhosted mail
+	// mints with the app passwords. Postfix checks it against the same
+	// passwd-files whether Dovecot runs here or not.
+	if own, err := r.realmHasOwnMailLogin(ctx, tenant); err != nil {
+		return err
+	} else if own {
+
 		domain := mailDomain(tenant, r.KernelDomain, r.TenancyMode)
 		seed, err := r.tenantMailSeed(ctx, tenant.Name)
 		if err != nil {
@@ -1834,7 +1823,7 @@ func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName
 // onto them), and, while the tenant has a bridge that opens mailboxes, the
 // clients of its components that vouch for people (mailboxVouchers).
 func (r *TenantReconciler) mailboxTokenClients(ctx context.Context, tenant *gentianov1alpha1.Tenant) ([]string, error) {
-	if !tenantHasTokenMailboxes(tenant, clusterMailServiceMode(ctx, r.Client, ""), r.KernelRealm) {
+	if !tenantHasTokenMailboxes(tenant, clusterMailboxes(ctx, r.Client, ""), r.KernelRealm) {
 		return nil, nil
 	}
 	var clients []string
@@ -1982,6 +1971,19 @@ func (r *TenantReconciler) ensureSmtpCredentialsSecret(ctx context.Context, tena
 	existing := &corev1.Secret{}
 	err := r.Get(ctx, types.NamespacedName{Name: secretName, Namespace: nsName}, existing)
 	if err == nil {
+		// The address follows the cluster: a Secret written when apps were
+		// handed another name for Postfix is given the current one.
+		host := mailSharedPostfixHost(r.KernelDomain)
+		if string(existing.Data["host"]) != host || string(existing.Data["port"]) != mailSharedPostfixPort {
+			if existing.Data == nil {
+				existing.Data = map[string][]byte{}
+			}
+			existing.Data["host"] = []byte(host)
+			existing.Data["port"] = []byte(mailSharedPostfixPort)
+			if err := r.Update(ctx, existing); err != nil {
+				return fmt.Errorf("update SMTP credentials Secret %s/%s: %w", nsName, secretName, err)
+			}
+		}
 		// The credential is not regenerated, but it IS re-registered: a tenant
 		// whose Secret predates SASL has a username and password its apps already
 		// send and Dovecot has never heard of, so registering only at creation
@@ -2079,11 +2081,12 @@ func (r *TenantReconciler) registerSubmissionIdentity(ctx context.Context, app, 
 // verifies a password nobody sends. Reading what is there and hashing THAT keeps
 // one source of truth, whichever side chose it.
 //
-// Kernel mode only. In external mode that Secret holds the upstream relay's
-// credentials, which belong to somebody else's server — registering them here
-// would create a local login with a third party's password.
+// Only the kernel realm's own login, gentian-system@<kernel domain>. A Secret
+// written by an older installer may still hold a provider's login, which
+// belongs to somebody else's server: registering it would create a local
+// login with a third party's password.
 func (r *TenantReconciler) syncKernelRealmSubmissionIdentity(ctx context.Context) error {
-	if !r.dovecotDeployed(ctx) {
+	if r.KernelDomain == "" {
 		return nil
 	}
 	sec := &corev1.Secret{}
@@ -2096,8 +2099,18 @@ func (r *TenantReconciler) syncKernelRealmSubmissionIdentity(ctx context.Context
 	if err != nil {
 		return err
 	}
+	if string(sec.Data["smtp_user"]) != kernelRealmSubmissionLogin(r.KernelDomain) {
+		return nil
+	}
 	return r.registerSubmissionIdentity(ctx, mailKernelRealmSubmissionApp, "kernel",
 		string(sec.Data["smtp_user"]), string(sec.Data["smtp_password"]))
+}
+
+// kernelRealmSubmissionLogin is the login the installer gives the kernel
+// realm: the platform sender. Alertmanager sends as the same login.
+func kernelRealmSubmissionLogin(kernelDomain string) string {
+	return "gentian-system@" + kernelDomain
+
 }
 
 // seedPerAppMailSecrets writes each app's SMTP/IMAP KV record into OpenBao so
@@ -2138,11 +2151,16 @@ func (r *TenantReconciler) seedPerAppMailSecrets(ctx context.Context, tenant *ge
 		// Seed SMTP credentials into OpenBao.
 		effectiveTenant := tenant.Name
 		if n.smtp {
-			if _, err := r.Seeder.SeedSMTP(ctx, effectiveTenant, appName, smtp); err != nil {
+			// Synced, not seeded once: a record written before every app
+			// submitted to the cluster's Postfix may still name another
+			// server or another login, and follows this one.
+			if err := r.Seeder.SyncSMTP(ctx, effectiveTenant, appName, smtp); err != nil {
 				return fmt.Errorf("seed smtp for %s: %w", appName, err)
 			}
 		}
-		if n.imap {
+		// IMAP only where this cluster hosts the mailboxes; where they are
+		// outside, seedPerAppExternalIMAP writes that server's address.
+		if n.imap && r.dovecotDeployed(ctx) {
 			// imap.<kernelDomain>:993, not the in-cluster Service name.
 			//
 			// The old value named a Service that does not exist — the Service is
@@ -2200,10 +2218,10 @@ func (r *TenantReconciler) appMailNeeds(ctx context.Context, tenant *gentianov1a
 
 // seedPerAppMailRecords writes the per-app mail records that need no mail
 // stack of the tenant's own: an empty SMTP and IMAP record for every app that
-// declares them, and, on a cluster that composes no mail function, the
-// login of the relay or of the mail server outside the cluster in each SMTP
-// record and that server's address in each IMAP record. ensureMail writes the real ones
-// where the tenant has mail, and they replace the empty ones.
+// declares them, and, where the mailboxes are outside the cluster, that
+// server's address in each IMAP record. ensureMail writes the SMTP records
+// where the tenant has mail, and they replace the empty ones. No app record
+// ever holds the provider's login: that is Postfix's alone.
 //
 // It runs before the tenant's apps are reconciled, not with the rest of the
 // mail in the shared-kernel stage: an app that declares mail installs only
@@ -2213,12 +2231,7 @@ func (r *TenantReconciler) seedPerAppMailRecords(ctx context.Context, tenant *ge
 	// The empty ones never replace a record that holds values.
 	err := r.seedPerAppEmptyMailSecrets(ctx, tenant)
 	if err == nil {
-		var present bool
-		if present, err = r.mailFunctionPresent(ctx); err == nil && !present {
-			if err = r.seedPerAppRelaySMTP(ctx, tenant); err == nil {
-				err = r.seedPerAppExternalIMAP(ctx, tenant)
-			}
-		}
+		err = r.seedPerAppExternalIMAP(ctx, tenant)
 	}
 	if err != nil {
 		r.setCondition(tenant, conditionMailReady, metav1.ConditionFalse, "SeedFailed", err.Error())
@@ -2254,45 +2267,9 @@ func (r *TenantReconciler) seedPerAppEmptyMailSecrets(ctx context.Context, tenan
 	return nil
 }
 
-// seedPerAppRelaySMTP fills the SMTP record of each app that declares one
-// with the address and login the cluster sends through, on a cluster that
-// composes no mail function: a relay (mail.serviceMode relay) or a mail
-// server outside the cluster (external). There is no per-tenant login to
-// give the app, so every app sends as that one login.
-//
-// The relay is read from keycloak-smtp-credentials, which the operator already
-// reads for the tenant realms' mail: the ExternalSecret that writes it is the
-// projection of the smtp-relay credential (gentian-os/kernel/mail/postfix,
-// relay_username and relay_password) with the claim's host, port and TLS
-// settings beside it. Until the credential is supplied, smtp_configure is not
-// true and the records stay as they are: empty, or the values they hold.
-// Once it is, the records follow it, a changed login included.
-func (r *TenantReconciler) seedPerAppRelaySMTP(ctx context.Context, tenant *gentianov1alpha1.Tenant) error {
-	if r.Seeder == nil || r.dovecotDeployed(ctx) {
-		return nil
-	}
-	relay, err := r.clusterRelaySMTP(ctx)
-	if err != nil || relay == nil {
-		return err
-	}
-	needs, err := r.appMailNeeds(ctx, tenant)
-	if err != nil {
-		return err
-	}
-	for appName, n := range needs {
-		if !n.smtp {
-			continue
-		}
-		if err := r.Seeder.SyncSMTP(ctx, tenant.Name, appName, *relay); err != nil {
-			return fmt.Errorf("seed relay smtp for %s: %w", appName, err)
-		}
-	}
-	return nil
-}
-
 // seedPerAppExternalIMAP fills the IMAP record of each app that declares one
 // with the address of the mail server outside the cluster, on a cluster whose
-// mail is there (mail.serviceMode external). Host and port only, as on a
+// mailboxes are there (mail.mailboxes outside). Host and port only, as on a
 // cluster with its own mail: who may open which mailbox is that server's to
 // say, and the cluster holds no login of any person there.
 //
@@ -2318,32 +2295,6 @@ func (r *TenantReconciler) seedPerAppExternalIMAP(ctx context.Context, tenant *g
 		}
 	}
 	return nil
-}
-
-// clusterRelaySMTP is the address and login the cluster sends through, a
-// relay's or an external mail server's, or nil while the credential has not
-// been supplied.
-func (r *TenantReconciler) clusterRelaySMTP(ctx context.Context) (*secrets.SMTPCreds, error) {
-	sec := &corev1.Secret{}
-	err := r.Get(ctx, types.NamespacedName{Name: keycloakSMTPCredentialsSecret, Namespace: identityNamespace}, sec)
-	if errors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s/%s: %w", identityNamespace, keycloakSMTPCredentialsSecret, err)
-	}
-	d := sec.Data
-	if !smtpCredentialsUsable(d) || len(d["smtp_host"]) == 0 || len(d["smtp_user"]) == 0 || len(d["smtp_password"]) == 0 {
-		return nil, nil
-	}
-	port := string(d["smtp_port"])
-	if port == "" {
-		port = "587"
-	}
-	return &secrets.SMTPCreds{
-		Host: string(d["smtp_host"]), Port: port,
-		User: string(d["smtp_user"]), Password: string(d["smtp_password"]),
-	}, nil
 }
 
 // deleteMail removes the tenant's registration from the shared mail infrastructure.

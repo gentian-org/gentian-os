@@ -1019,16 +1019,54 @@ servers:
         kernel/services/mail-edge/manifests/templates/configmap.yaml (backend submission),
         kernel/services/postfix/manifests/templates/configmap.yaml postfix-<env>-edge-listeners and service-edge.yaml
     - server: postfix
-      client: a tenant's app that declared mail.smtp and uses Postfix by the Service's name
+      client: a tenant's app that declared mail.smtp, dialling submission.<kernelDomain>
       namespace: *tenant
       podLabels: {gentianos.io/app: wiki}
       port: 587
       built: tenant-app-mail-smtp
+      evidence: proven
+      proof: >-
+        internal/controller/mail_reconciler.go mailSharedPostfixHost and mailSharedPostfixPort,
+        internal/controller/coredns_hairpin.go submissionHairpinHost (the name answers with Postfix's Service),
+        internal/kernel/netpolicy/kernel.go
+    - server: postfix
+      client: Keycloak, sending a realm's mail as the realm's own login
+      namespace: kernel-authentication
+      podLabels: {app.kubernetes.io/name: keycloakx, app.kubernetes.io/instance: gentian-idp-keycloak}
+      port: 587
+      built: none
+      evidence: proven
+      proof: >-
+        internal/controller/mail_apppassword.go tenantRealmMail, scripts/lib/portal-login-bootstrap.sh
+        _keycloak_smtp_settings (submission.<kernelDomain>:587); kernel/services/postfix/manifests/values.yaml submitters
+    - server: postfix
+      client: the platform's own services that send mail, in the control namespace
+      namespace: kernel-control
+      podLabels: {app.kubernetes.io/component: operator}
+      port: 587
+      built: none
       evidence: inferred
       proof: >-
-        internal/controller/mail_reconciler.go mailSharedPostfixHost (the Service's name when the cluster has no domain,
-        or MAIL_SMTP_HOST) and mailSharedPostfixPort, internal/kernel/netpolicy/kernel.go;
-        with a domain the app is handed the public name, which arrives at the mail edge instead
+        kernel/services/postfix/manifests/values.yaml submitters; the login is the platform sender's,
+        gentian-os/kernel/mail/system-submission
+    - server: postfix
+      client: a monitoring stack's Alertmanager, sending as the platform sender
+      namespace: kernel-observability
+      podLabels: {app.kubernetes.io/name: alertmanager}
+      port: 587
+      built: none
+      evidence: inferred
+      proof: >-
+        crossplane/compositions/cluster-default.yaml (monitoring values mail.submissionHost), the monitoring chart's
+        Alertmanager; kernel/services/postfix/manifests/values.yaml submitters
+    - server: postfix
+      client: a monitoring stack's Prometheus, reading the queue numbers
+      namespace: kernel-observability
+      podLabels: {app.kubernetes.io/name: prometheus}
+      port: 9154
+      built: none
+      evidence: inferred
+      proof: kernel/services/postfix/manifests/templates/configmap.yaml queue-metrics.py and values.yaml metrics.port
 
     # ── The mail edge (system-mail-dmz) ─────────────────────────────────
     # The proxy's own ports: the load balancer's 25, 587 and 993 reach the
@@ -1055,14 +1093,15 @@ servers:
       evidence: proven
       proof: kernel/services/mail-edge/manifests/templates/service.yaml (port 993)
     - server: mail-edge
-      client: a tenant's app that declared mail.smtp, dialling mail.<kernelDomain>
+      client: a tenant's app that declared mail.smtp and was configured by hand with mail.<kernelDomain>
       namespace: *tenant
       podLabels: {gentianos.io/app: wiki}
       port: 2587
       built: tenant-app-mail-edge-smtp
       evidence: inferred
       proof: >-
-        internal/controller/mail_reconciler.go mailSharedPostfixHost and mailSharedPostfixPort, internal/kernel/netpolicy/kernel.go;
+        the port is open to any source (mail clients outside); the operator hands apps submission.<kernelDomain>
+        (internal/controller/mail_reconciler.go mailSharedPostfixHost), internal/kernel/netpolicy/kernel.go;
         whether the connection still carries the pod's address when it arrives is the cluster's proxy mode, not this repository's
     - server: mail-edge
       client: a tenant's app that declared mail.imap, dialling imap.<kernelDomain>
@@ -1293,6 +1332,16 @@ servers:
       podLabels: {gentianos.io/app: wiki}
       port: 10587
     - server: postfix
+      client: a tenant's app on the queue numbers, which are the monitoring stack's
+      namespace: *tenant
+      podLabels: {gentianos.io/app: wiki}
+      port: 9154
+    - server: postfix
+      client: a kernel namespace that sends no mail, on the submission port
+      namespace: kernel-data
+      podLabels: {}
+      port: 587
+    - server: postfix
       client: a tenant's app on 25, which nothing inside the cluster is handed
       namespace: *tenant
       podLabels: {gentianos.io/app: wiki}
@@ -1339,11 +1388,6 @@ servers:
       namespace: system-mail
       podLabels: {app.kubernetes.io/name: dovecot, app.kubernetes.io/instance: dovecot-dev}
       port: 465
-    - server: postfix
-      client: Keycloak by the Service's name, which no realm is given
-      namespace: kernel-authentication
-      podLabels: {app.kubernetes.io/name: keycloakx, app.kubernetes.io/instance: gentian-idp-keycloak}
-      port: 587
     - server: postfix
       client: a pod of a namespace outside the layout on a port Postfix does not publish
       namespace: {name: default, labels: {}}

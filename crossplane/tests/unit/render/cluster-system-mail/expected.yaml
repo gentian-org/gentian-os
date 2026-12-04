@@ -135,6 +135,8 @@ spec:
         mail.egressHost: ""
         mail.imapHost: ""
         mail.imapPort: ""
+        mail.lastHop: direct
+        mail.mailboxes: hosted
         mail.sendingLimits: |
           news@acme.example.test 5000 50000
           smtp-acme 0 10000
