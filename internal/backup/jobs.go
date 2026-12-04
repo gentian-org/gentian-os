@@ -622,7 +622,8 @@ echo "uploaded %[3]s"`, local, target, artefact, bucketPreparation(p)), bundleEn
 	return newJob(p, []corev1.Container{upload}, producers, extraVolumes)
 }
 
-// BundleDeleteJob removes a bundle's objects from the backup bucket.
+// BundleDeleteJob removes a bundle's objects from the backup bucket, once
+// the bucket's locks on them have ended.
 //
 // It deletes the export's prefix, never the bucket: the bucket holds every
 // bundle the tenant has, and deleting one backup must not be able to take the
@@ -656,14 +657,44 @@ if [ -z "${listing}" ]; then
   echo "no objects under ${BUNDLE_BUCKET}/${BUNDLE_PREFIX} - nothing to delete"
   exit 0
 fi
+# A write-protected (WORM) bucket refuses to delete an object before its lock
+# ends, and that refusal is the bucket doing its job, not a failure. So the
+# objects' locks are read first: while any of them holds, nothing is deleted
+# and the Job ends saying until when, in its termination message, which the
+# operator reads to come back then. A legal hold has no end date: it is said
+# as such. A store that keeps no locks reports none, and the bundle goes.
+locks="$(rclone lsjson -R -M --files-only "bundle:${BUNDLE_BUCKET}/${BUNDLE_PREFIX}/")"
+if printf '%s' "${locks}" | jq -e 'any(.[]; .Metadata["object-lock-legal-hold-status"] == "ON")' >/dev/null; then
+  echo "bundle ${BUNDLE_BUCKET}/${BUNDLE_PREFIX} is under a legal hold - not deleted"
+  printf '%s' "`+BundleLegalHold+`" > /dev/termination-log
+  exit 0
+fi
+lock_end="$(printf '%s' "${locks}" | jq -r '[.[] | .Metadata["object-lock-retain-until-date"] // empty
+  | sub("\\.[0-9]+"; "") | fromdateiso8601 | select(. > now)] | max // empty | todate')"
+if [ -n "${lock_end}" ]; then
+  echo "bundle ${BUNDLE_BUCKET}/${BUNDLE_PREFIX} is locked until ${lock_end} - not deleted yet"
+  printf '%s %s' "`+BundleLockedUntil+`" "${lock_end}" > /dev/termination-log
+  exit 0
+fi
 # The prefix as a directory: everything below BUNDLE_PREFIX/, and nothing of
 # a bundle whose name merely begins the same way.
 rclone purge "bundle:${BUNDLE_BUCKET}/${BUNDLE_PREFIX}"
 echo "deleted bundle ${BUNDLE_BUCKET}/${BUNDLE_PREFIX}"`,
 		append(bundleEnv(p), corev1.EnvVar{Name: "BUNDLE_PREFIX", Value: p.Prefix}))
 	del.VolumeMounts = nil
+	// A failure says why in the pod's status as well, where it outlives the
+	// log's rotation; a lock says until when (BundleLockedUntil).
+	del.TerminationMessagePolicy = corev1.TerminationMessageFallbackToLogsOnError
 	return newJob(p, []corev1.Container{del}, nil, nil)
 }
+
+// What a bundle-delete container's termination message says when it deleted
+// nothing because the bucket would refuse it: "locked-until <RFC 3339>", or
+// "legal-hold".
+const (
+	BundleLockedUntil = "locked-until"
+	BundleLegalHold   = "legal-hold"
+)
 
 // nodeSelectorFor pins a Job to one node by hostname, or leaves scheduling
 // alone when no node is named.

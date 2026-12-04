@@ -1546,7 +1546,15 @@ objects from the bucket — a deleted backup is gone from storage, not merely
 from this list. Deleting a **Running** export is the abort mechanism: paused
 apps are resumed and outstanding capture Jobs are stopped first. If the
 cleanup Job itself fails, the export is released anyway and the operator log
-names the bucket and prefix left behind.
+names the bucket and prefix left behind, and what the Job said.
+
+**A write-protected (WORM) bucket is waited for.** A bucket with S3 Object
+Lock refuses to delete an object before its lock ends. The cleanup Job reads
+the locks first and, while one holds, deletes nothing: the export stays,
+being deleted, and the cleanup runs again a minute after the latest lock
+ends; the operator log says until when. A legal hold, which has no end, is
+looked at again once a day. This is how backup software treats a locked
+store: retention decides what goes, the lock decides when.
 
 **Retiring a tenant keeps its bundles; deleting it destroys them, unless it
 was told to keep them.** These resources live in the tenant's namespace, so a
