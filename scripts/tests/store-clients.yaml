@@ -1111,7 +1111,7 @@ servers:
       built: tenant-app-mail-edge-imap
       evidence: inferred
       proof: >-
-        internal/controller/mail_reconciler.go (SeedIMAP: imap.<kernelDomain>, 993), internal/kernel/netpolicy/kernel.go;
+        internal/controller/mail_credentials.go (SeedIMAP: imap.<kernelDomain>, 993), internal/kernel/netpolicy/kernel.go;
         the source it arrives from is, as for submission, the cluster's proxy mode
 
   # What must NOT get in.

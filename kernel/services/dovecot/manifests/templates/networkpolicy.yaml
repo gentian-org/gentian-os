@@ -10,7 +10,7 @@
     imaps-edge (10993)  IMAPS, which the proxy took on 993: mail clients
                         outside, and the apps that declared `mail.imap`,
                         which are handed the public name
-                        (mail_reconciler.go). The listener reads a
+                        (mail_credentials.go). The listener reads a
                         PROXY-protocol header and believes the client
                         address in it, so who may reach it is exactly who
                         may say what a client's address is: the pods of the

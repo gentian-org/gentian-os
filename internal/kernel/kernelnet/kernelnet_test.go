@@ -453,6 +453,8 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"internal/controller/desktop_departures.go": {},
 	// The mail servers', in the mail namespaces.
 	"internal/controller/mail_reconciler.go": {{"kernel-authentication", 8080}},
+	// A comment on why an app is handed the public name, not this one.
+	"internal/controller/mail_credentials.go": {},
 	// The address of the bouncer's rights check, handed to a component.
 	"internal/controller/person_secrets.go": {{"kernel-control", 9446}},
 	"internal/controller/rights_check.go":   {{"kernel-edge", 8082}},
