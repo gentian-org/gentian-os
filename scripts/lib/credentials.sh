@@ -123,7 +123,7 @@ _provider_req_path() {
 catalogue_names() {
     local phase="${1:-}" name p
     if [[ -n "${phase}" ]]; then
-        yq_get ".requirements[] | select(.phase == \" "${GENTIAN_CATALOGUE_FILE}"${phase}\") | .name"
+        yq_get ".requirements[] | select(.phase == \"${phase}\") | .name" "${GENTIAN_CATALOGUE_FILE}"
     else
         yq_get '.requirements[].name' "${GENTIAN_CATALOGUE_FILE}"
     fi
@@ -151,7 +151,7 @@ catalogue_get() {
         esac
         return 0
     fi
-    yq_get ".requirements[] | select(.name == \" "${GENTIAN_CATALOGUE_FILE}"$1\") | .$2"
+    yq_get ".requirements[] | select(.name == \"$1\") | .$2" "${GENTIAN_CATALOGUE_FILE}"
 }
 
 # catalogue_field_keys <name> — the field keys of a requirement, in order.
@@ -161,7 +161,7 @@ catalogue_field_keys() {
         yq_get "${base}.fields[].key" "${GENTIAN_PLATFORMS_FILE}" 2>/dev/null || true
         return 0
     fi
-    yq_get ".requirements[] | select(.name == \" "${GENTIAN_CATALOGUE_FILE}"$1\") | .fields[].key"
+    yq_get ".requirements[] | select(.name == \"$1\") | .fields[].key" "${GENTIAN_CATALOGUE_FILE}"
 }
 
 # catalogue_field_attr <name> <key> <attr>
@@ -172,7 +172,7 @@ catalogue_field_attr() {
             "${GENTIAN_PLATFORMS_FILE}" 2>/dev/null || true
         return 0
     fi
-    yq_get ".requirements[] | select(.name == \" "${GENTIAN_CATALOGUE_FILE}"$1\") | .fields[] | select(.key == \"$2\") | .$3"
+    yq_get ".requirements[] | select(.name == \"$1\") | .fields[] | select(.key == \"$2\") | .$3" "${GENTIAN_CATALOGUE_FILE}"
 }
 
 # =============================================================================
