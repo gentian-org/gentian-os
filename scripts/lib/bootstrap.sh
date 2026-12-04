@@ -2126,7 +2126,7 @@ _initial_install_approvals() {
     for profile in ${_INITIAL_INSTALL_APPROVED_PROFILES}; do
         placed="${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/catalogue/${profile}.yaml"
         [[ -f "${placed}" ]] || continue
-        json="$(_yaml_docs_json "${placed}" | jq -c 'select(.kind == "ComponentProfile")' | head -1)"
+        json="$(yq_json "${placed}" | jq -c 'select(.kind == "ComponentProfile")' | head -1)"
         if [[ -z "${json}" ]]; then
             error "${placed} holds no ComponentProfile to approve."
             return 1

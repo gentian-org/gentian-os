@@ -3372,28 +3372,6 @@ gentian_os_revision() {
 }
 
 # =============================================================================
-# yq_get — read a YAML field, tolerant of either yq flavor (mikefarah/yq's
-# "eval" subcommand, or kislyuk/yq's jq-style filter) since both are seen in
-# the wild as `yq`. Echoes the value and returns 0, or returns 1 (nothing
-# echoed) if the field is absent/null or the file doesn't exist.
-# -N and </dev/null: as _gentian_yq (scripts/lib/versions.sh).
-# =============================================================================
-yq_get() {
-    local filter="$1" file="$2"
-    [[ -f "${file}" ]] || return 1
-    local out
-    if out=$(yq eval -N "${filter}" "${file}" 2>/dev/null </dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        echo "${out}"
-        return 0
-    fi
-    if out=$(yq -r "${filter}" "${file}" 2>/dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        echo "${out}"
-        return 0
-    fi
-    return 1
-}
-
-# =============================================================================
 # resolve_kernel_domain_from_claim — an already-bootstrapped cluster's
 # KERNEL_DOMAIN lives solely in its Crossplane Cluster claim
 # (gentian-deployments/clusters/<cluster>/kernel/claims/cluster.yaml), not in

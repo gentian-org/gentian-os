@@ -2160,9 +2160,7 @@ install_portal_login() {
 # tenant and for every other.
 tenant_admin_requires_mfa() {
     local file="${GENTIAN_DEPLOYMENTS_PATH:-}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}/tenants/$1/tenant.yaml"
-    local v=""
-    [[ -f "${file}" ]] && v="$(yq eval '.spec.admin.requireMFA' "${file}" 2>/dev/null || true)"
-    [[ "${v}" == "false" ]] && echo false || echo true
+    [[ "$(yq_get '.spec.admin.requireMFA' "${file}" || true)" == "false" ]] && echo false || echo true
 }
 
 # platform_admin_requires_mfa — the platform administrator's.

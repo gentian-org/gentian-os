@@ -24,13 +24,13 @@ _B05_ACTIVATION_FILE="${SCRIPT_DIR}/crossplane/providers/activation.yaml"
 _B05_ACTIVATION_KIND="managedresourceactivationpolicies.apiextensions.crossplane.io"
 
 _b05_activation_names() {
-    _gentian_yq 'select(.kind == "ManagedResourceActivationPolicy") | .metadata.name' "${_B05_ACTIVATION_FILE}"
+    yq_get 'select(.kind == "ManagedResourceActivationPolicy") | .metadata.name' "${_B05_ACTIVATION_FILE}"
 }
 
 # The types the policy names that have to turn up as CRDs. A wildcard entry
 # names no single CRD and is not waited for.
 _b05_activated_types() {
-    _gentian_yq 'select(.kind == "ManagedResourceActivationPolicy") | .spec.activate[]' "${_B05_ACTIVATION_FILE}" \
+    yq_get 'select(.kind == "ManagedResourceActivationPolicy") | .spec.activate[]' "${_B05_ACTIVATION_FILE}" \
         | grep -v '[*?[]' || true
 }
 
@@ -98,7 +98,7 @@ _b05_wait_activated_types() {
 # The functions declared in crossplane/providers/providers.yaml, read from the
 # file so the wait cannot fall behind what is installed.
 _v5_function_names() {
-    _gentian_yq 'select(.kind == "Function") | .metadata.name' \
+    yq_get 'select(.kind == "Function") | .metadata.name' \
         "${SCRIPT_DIR}/crossplane/providers/providers.yaml"
 }
 
