@@ -169,8 +169,9 @@ func TestTheReviewTakesOffWhoMayNoLongerBeTold(t *testing.T) {
 var alertmanagerConfig = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1alpha1", Kind: "AlertmanagerConfig"}
 
 // A list is one labeled AlertmanagerConfig: a route for the tenant's alerts,
-// and under it one per severity somebody is told of, each person mailed
-// separately; an empty list is no object.
+// and under it one for the critical ones, each person mailed separately.
+// Warnings and info are mailed to nobody, whatever a person's minSeverity;
+// an empty list is no object.
 func TestAListIsRenderedForAlertmanager(t *testing.T) {
 	scheme := runtime.NewScheme()
 	scheme.AddKnownTypeWithName(alertmanagerConfig, &unstructured.Unstructured{})
@@ -208,11 +209,17 @@ func TestAListIsRenderedForAlertmanager(t *testing.T) {
 		}
 		told[rec["name"].(string)] = strings.Join(to, ",")
 	}
-	if told["critical"] != "ada@demo.example,bert@demo.example" || told["warning"] != "ada@demo.example" {
+	if told["critical"] != "ada@demo.example,bert@demo.example" {
 		t.Errorf("told %v", told)
 	}
-	if _, has := told["info"]; has {
-		t.Errorf("a receiver for a severity nobody is told of: %v", told)
+	for _, quiet := range []string{"warning", "info"} {
+		if _, has := told[quiet]; has {
+			t.Errorf("a receiver mails %s alerts: %v", quiet, told)
+		}
+	}
+	routes, _, _ := unstructured.NestedSlice(obj.Object, "spec", "route", "routes")
+	if len(routes) != 1 {
+		t.Errorf("routes %v, want the critical one alone", routes)
 	}
 	if got, err := store.List(ctx, "demo"); err != nil || len(got) != 2 {
 		t.Errorf("read back %+v, %v", got, err)

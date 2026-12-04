@@ -1261,12 +1261,14 @@ address mailed is the account's own.
 kubectl gentian alerts                                                  # SEVERITY ALERT TENANT SINCE SUMMARY, most urgent first
 kubectl gentian alerts --tenant acme                                    # the alerts about acme
 kubectl gentian alerts subscriptions [--tenant acme]                    # ADDRESS FROM SEVERITY NAME BY SINCE
-kubectl gentian alerts subscribe ops@<kernel-domain> --severity critical   # mailed the cluster's critical alerts
-kubectl gentian alerts subscribe it@acme.example --tenant acme          # mailed acme's alerts from warning upward
+kubectl gentian alerts subscribe ops@<kernel-domain>                   # mailed the cluster's critical alerts
+kubectl gentian alerts subscribe it@acme.example --tenant acme          # mailed acme's critical alerts
 kubectl gentian alerts unsubscribe it@acme.example --tenant acme
 ```
 
-A list has no default: nobody is mailed until somebody is subscribed. A
+Only critical alerts are mailed; `--severity` is kept and no longer widens
+mail to warnings or info. A list has no default: nobody is mailed until
+somebody is subscribed. A
 person who loses the right over what the alerts are about is taken off
 within ten minutes.
 
