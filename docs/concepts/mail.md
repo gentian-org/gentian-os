@@ -15,20 +15,29 @@ Three layers are easy to conflate:
 
 | Layer | Knob | What it controls |
 |---|---|---|
-| **Cluster** | `mail.serviceMode` on the Cluster claim (`relay` \| `external` \| `internal`) | Where the cluster's mail is: sent through a provider with no mailboxes (`relay`), on a mail server outside the cluster (`external`, §8a), or on the cluster's own Postfix and Dovecot (`internal`). A claim that says `system` or `kernel`, the former names of `internal`, is refused, and so is one that says `external` and names no `mail.imap.host`, which is what `relay` used to be called |
+| **Cluster** | `mail.mailboxes` on the Cluster claim (`none` \| `hosted` \| `outside`) | Where people's mailboxes are: none the platform knows of, on the cluster's own Dovecot, or on a mail server outside the cluster (§8a, which needs `mail.imap.host`). Dovecot and the mail edge run only for `hosted` |
+| **Cluster** | `mail.lastHop` on the Cluster claim (`provider` \| `direct`) | How Postfix hands mail on to the rest of the world: through the provider the claim names (`mail.host`, with the `smtp-relay` credential), or straight to each recipient's mail server on port 25 |
+| **Cluster** | `mail.serviceMode` on the Cluster claim (`relay` \| `external` \| `internal`) | The shorthand for the two above, where they are not stated: `relay` is no mailboxes through a provider, `external` mailboxes outside through a provider, `internal` hosted mailboxes, delivered directly unless `mail.host` names a provider. A claim that says `system` or `kernel`, the former names of `internal`, is refused, and so is one that says `external` and names no `mail.imap.host`, which is what `relay` used to be called |
 | **Per tenant** | `Tenant.spec.mail.mode` | What the operator provisions: the tenant's mail domain, its entries in the Postfix maps, and its Dovecot realm auth |
 | **Per app** | `ComponentProfile` `spec.requires.services.mail.smtp` / `.imap` | Whether the operator hands an app kernel or external mail endpoints |
 | **Cluster** | `spec.mail.adminContact` and `spec.mail.aliases` on the Cluster claim, set through the director's cluster settings (`PATCH /v1/clusters/{c}/settings`, `mail.adminContact`, `mail.aliases` as `address=target` items) | Where `abuse@` and `postmaster@` of every hosted domain, and any other listed address, are forwarded, written into Postfix's `virtual_alias` map by the operator. The contact is an address off the cluster. A listed address goes to every target given for it (the address listed once per target), each off the cluster or the address of a person who has a mailbox on it; a target on the cluster that is no person's is not written, and the operator's log says so. `abuse@` or `postmaster@` of a domain, listed, follows its own targets and not the contact. The chart's `mailAdminContact` and `mailAliases` are read beside them while a cluster still carries them; the claim's contact and the claim's target for an address win |
 
-On a cluster with its own mail (`internal`), Postfix and Dovecot run in
-`system-mail`, and the operator writes what they
-mount into that namespace: a Pod can only mount a ConfigMap or a Secret from
-its own (§5a). Neither has a load balancer. What the internet reaches is a
-proxy in `system-mail-dmz` (§9b). Services are named per stage:
+Postfix runs in `system-mail` on every cluster: it is the one place the
+cluster's mail leaves from, and the only holder of the provider's login. Every
+app and every realm submits to it, at `submission.<kernelDomain>` port 587,
+with STARTTLS and its workspace's own login. That name resolves inside the
+cluster only: the operator's CoreDNS hairpin answers it with Postfix's
+Service, and the kernel wildcard certificate covers it.
+
+Where the mailboxes are hosted, Dovecot runs beside Postfix, and the operator
+writes what both mount into that namespace: a Pod can only mount a ConfigMap
+or a Secret from its own (§5a). Neither has a load balancer. What the internet
+reaches is a proxy in `system-mail-dmz` (§9b), which exists only there.
+Services are named per stage:
 
 ```
-mail-edge-<stage>.system-mail-dmz                        # the load balancer: 25, and 587, 993 per mail.listeners
-postfix-<stage>.system-mail.svc.cluster.local:587        # submission, for pods of the cluster
+mail-edge-<stage>.system-mail-dmz                        # hosted only: the load balancer, 25, and 587, 993 per mail.listeners
+postfix-<stage>.system-mail.svc.cluster.local:587        # submission, for pods of the cluster (submission.<kernelDomain>)
 postfix-<stage>-edge.system-mail.svc.cluster.local       # 10025, 10587: the proxy only
 dovecot-<stage>.system-mail.svc.cluster.local:24         # LMTP, Postfix -> Dovecot
 dovecot-<stage>.system-mail.svc.cluster.local:143        # IMAP, for pods of the cluster
@@ -61,14 +70,14 @@ connection to Postfix or Dovecot with the client's address (§9b). Ports 587
 installer writes publishes 587 and not 993, and one that names neither
 publishes both.
 
-**Port 587 is where the cluster's own senders hand mail in.** Realms and apps
-are given `mail.<kernelDomain>`, port 587, with STARTTLS and a login: the name
-Postfix's certificate covers. That name is the mail edge's load balancer,
-inside the cluster too, so a cluster with its own mail that keeps 587 closed
-sends no invitation and no password reset. The installer sets
-`mail.listeners.submission` to `true` in such a claim, and step D-03 asks the
-port from a pod beside Keycloak (STARTTLS and the certificate's name; no login,
-no mail) and stops the install if nothing answers. Most providers refuse or bin outbound mail to external recipients until
+**Postfix's port 587 is where the cluster's own senders hand mail in.** Realms
+and apps are given `submission.<kernelDomain>`, port 587, with STARTTLS and a
+login: a name the kernel wildcard certificate covers, which the CoreDNS hairpin
+answers with Postfix's Service on every cluster. It never passes the mail edge,
+so `mail.listeners.submission` decides only whether mail clients outside the
+cluster may submit. Step D-03 asks the port from a pod beside Keycloak
+(STARTTLS and the certificate's name; no login, no mail) and stops the install
+if nothing answers. Most providers refuse or bin outbound mail to external recipients until
 the DNS records in §10 exist.
 
 ## 1. Why Mail Is an Extension, Not Core Kernel
@@ -94,16 +103,16 @@ Selected via `Tenant.spec.mail.mode`:
 | `transport-only` | Shared kernel MTA | External | App → external storage | Kernel handles SMTP relay only |
 | `disabled` | — | — | App → SMTP relay (outbound only) | Outbound notifications only |
 
-A tenant that names no mode gets `selfhosted` on a cluster whose
-`mail.serviceMode` is `internal`, and `transport-only` on one that relays
-(`relay`) or whose mail is on a server outside it (`external`): neither has
-a Dovecot to hold a mailbox. The mode is set with
+A tenant that names no mode gets `selfhosted` on a cluster whose mailboxes
+are hosted, and `transport-only` on any other: Postfix runs on every cluster,
+so the tenant's domain is registered and its apps and realm send, and there is
+no Dovecot to hold a mailbox. The mode is set with
 `kubectl gentian tenants mail-mode <name> <mode>`, one commit of the tenant's
 manifest through the director ([commands.md §3](../reference/commands.md)).
 
-A tenant's mode is acted on only where the cluster has its own mail (§8).
-Elsewhere a tenant that states `selfhosted` gets no mailbox; it is honored
-once the claim says `internal` and `./install.sh` has been re-run, which
+A tenant that states `selfhosted` on a cluster whose mailboxes are not hosted
+is refused with `ClusterCannotHost` and gets no mailbox; it is honored once
+the claim hosts mailboxes and `./install.sh` has been re-run, which
 converges.
 
 ## 3. Shared Infrastructure with Tenant-Scoped Configuration
@@ -422,45 +431,39 @@ live mailbox of that address and removes nothing.
 Keycloak sends invitations and password resets through the mail server its
 realm names (`smtpServer`), logged in:
 
-| Realm | Mail mode | Login | Written by |
-|---|---|---|---|
-| kernel | `internal` | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`, the operator registering it with the mail server from there; the Cluster Composition seeds the same login into the vault (`gentian-os/kernel/mail/system-submission`, from step `B-07`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)). The identity service is told the cluster's mode, so no ExternalSecret writes the Secret here; one a relay's ExternalSecret left is replaced by `D-03` |
-| kernel | `relay`, `external` | the relay's or the external mail server's | step `D-03`, from `keycloak-smtp-credentials`, which an ExternalSecret builds from the relay credential |
-| tenant | `internal` | `noreply@<tenant domain>`, from `mail-submission-<tenant>` | the tenant's Composition, which declares every field, and the Job `keycloak-tenant-smtp-<tenant>`, which writes the same fields with the password |
-| tenant | `relay`, `external` | the relay's or the external mail server's, from `keycloak-smtp-credentials` | the same two, the Composition naming the password in `keycloak-smtp-credentials` |
+Every realm sends through the cluster's Postfix, at
+`submission.<kernelDomain>:587` with STARTTLS, as a login of its own. The
+provider's login is Postfix's alone and reaches no realm.
+
+| Realm | Login | Written by |
+|---|---|---|
+| kernel | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`, the operator registering it with Postfix's login check from there; the Cluster Composition seeds the same login into the vault (`gentian-os/kernel/mail/system-submission`, from step `B-07`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)). No ExternalSecret writes the Secret; `D-03` removes one it finds |
+| tenant | `noreply@<tenant domain>`, from `mail-submission-<tenant>` | the tenant's Composition, which declares every field and names the password in that Secret |
 
 **What a tenant's realm is declared with is `spec.realmMail` of its XTenant,
 which the operator states** (`tenantRealmMail`): host, port, sender, login,
 the two TLS switches, and the name and key of the Secret in
 `kernel-authentication` that holds the password. The Composition renders
-`smtpServer` from it and nothing else, and the operator builds the Job for
-exactly the tenants it states it for.
+`smtpServer` from it and nothing else: it is the realm's one writer.
 
-- The cluster's mail mode decides which mail server: on a cluster with its own
-  mail a realm sends as the login minted for it or not at all, and on a
-  cluster that relays, or whose mail is on a server outside it, every realm
-  sends as the one login the cluster holds there.
-- A login is minted for a tenant registered in the cluster's own mail: mode
-  `selfhosted`, or `transport-only` where people sign up to it. Any other
-  tenant's realm on such a cluster has no mail server.
-- The relay's host and login are read from `keycloak-smtp-credentials`, the
-  one place they are; nobody states them twice. They are settings and go onto
-  the XTenant. The password does not leave the Secret.
-- It is stated only once that Secret exists and holds a password. A cluster
-  whose relay has not been supplied yet has its realms declared without a
-  mail server, and with one on the tenant's next reconcile after it has.
+- A login is minted for every tenant registered in the cluster's Postfix:
+  mode `selfhosted` or `transport-only`. A tenant with mail `disabled`, or
+  `external`, has a realm with no mail server.
+- It is stated only once `mail-submission-<tenant>` exists and holds a
+  password, and is stated on the tenant's next reconcile after it does.
 
-The operator builds the Job only when `keycloak-smtp-credentials` says
-`smtp_configure: true`, and registers the kernel realm's login with Dovecot
-from the same Secret. On an `internal` cluster the Secret is step `D-03`'s, and
-the step reports work to do while it is missing.
+The operator registers the kernel realm's login with Postfix's login check
+from `keycloak-smtp-credentials`, and only the login
+`gentian-system@<kernelDomain>`: a Secret that holds any other is not
+registered. The Secret is step `D-03`'s, and the step reports work to do while
+it is missing.
 
 `mail-submission-<tenant>` is written **before** the tenant's realm is
 declared (`ensureRealmMailCredential`), for a tenant registered in the
-cluster's own mail (§5). Both writers read it by reference and neither waits
-for it.
+cluster's Postfix (§5). The Composition reads it by reference and does not
+wait for it.
 
-Three things about Keycloak and its provider that every writer is written
+Three things about Keycloak and its provider that the writer is written
 around. None of them is reported: the write is answered 204 and the Realm
 resource is `Synced` and `Ready`. The fault shows when mail is sent, as
 `failed to connect, no password specified?`.
@@ -474,42 +477,39 @@ resource is `Synced` and `Ready`. The fault shows when mail is sent, as
 - The provider cannot read a password back, so it does not see that a realm
   lacks the one it holds. A realm written without its password is put right
   by the provider only if the same provider process is still running at its
-  next poll (ten minutes); after a restart it never is. The Job is what puts
-  it right, and it runs again when its script's version changes.
+  next poll (ten minutes); after a restart it never is. So the block is
+  declared only once the password exists, and with host and login together,
+  which makes any change of either a write that carries the password.
 
 A mail server is therefore never left undeclared where one is to exist.
 Undeclared, the field is not left alone: the provider removes a block it was
 not given, then copies the live one into the resource without a reference to
 the password, and its next write of the realm carries the login and no
-password. That is what a relay cluster's realms had until the Composition
-declared the block there too.
+password.
 
-`make test-realm-smtp-lab` holds this against the Keycloak the chart pins and
-a mail server that demands a login: the kernel realm written by the
-installer's request and a tenant realm by the Job's script, in both modes,
-each followed by Keycloak sending.
+`make test-realm-smtp-lab` holds the kernel realm's write against the Keycloak
+the chart pins and a mail server that demands a login, followed by Keycloak
+sending.
 
 ## 6. Per-App Mail Wiring
 
 For each app in the tenant that declares `requires.services.mail.smtp` and/or
-`.imap` in its `ComponentProfile`, the operator materialises, on a cluster
-with its own mail:
+`.imap` in its `ComponentProfile`, the operator materialises, once the tenant
+is registered in the cluster's Postfix:
 
-- **SMTP**: host (`mail.<kernelDomain>`; without a kernel domain, `postfix-<stage>.system-mail.svc.cluster.local`), port, user,
+- **SMTP**: host (`submission.<kernelDomain>`; without a kernel domain, `postfix-<stage>.system-mail.svc.cluster.local`), port, user,
   password — copied from the tenant's own `smtp-credentials-<tenant>` Secret into
   each app's OpenBao path. This is **one SASL identity shared by every app in the
   tenant**, not one per app; see the correction in §7.
-- **IMAP**: host (`imap.<kernelDomain>`) and port only.
-  No password travels this path — IMAP auth is per-*user*, per-client-app, and is
-  issued separately; see §7.
+- **IMAP**: host and port only: `imap.<kernelDomain>` where the mailboxes are
+  hosted, the mail server's address (`mail.imap`) where they are outside, and
+  nothing where there are none. No password travels this path — IMAP auth is
+  per-*user*, per-client-app, and is issued separately; see §7.
 
-On a cluster without a mail stack the same two records are written, so that
-an app installs either way. The SMTP record holds the address and the one
-login of the relay or of the external mail server, once the `smtp-relay`
-credential is supplied, and is empty until then. The IMAP record holds the
-external mail server's address (`mail.imap`) on an `external` cluster and is
-empty on a `relay` one. Both follow the claim and the credential: a changed
-address or login reaches the records already written.
+Before the tenant is registered the same two records are written empty, so
+that an app installs either way. The records follow the cluster: a changed
+submission name or IMAP address reaches the records already written. No app
+record ever holds the provider's login.
 
 The chart consumes these via standard `existingSecret` references —
 no app-specific mail logic in the platform.
@@ -597,15 +597,15 @@ Two different settings carry the word "external", on two different objects:
 | `mail.serviceMode` (`relay` \| `external` \| `internal`) | The cluster, from its Claim | What the cluster **deploys**, and where its mail is |
 | `Tenant.spec.mail.mode` (§2) | One tenant | Where that tenant's mail **goes** |
 
-**What the cluster setting changes.** Only `mail.serviceMode: internal`
-deploys anything: the `gentian-mail` ApplicationSet, with Postfix, Dovecot and
-the mail edge, and the two namespaces they run in. With `relay` and with
-`external` neither namespace exists, and the operator provisions nothing a
-mail stack would use: no per-realm Keycloak client for Dovecot, no domain
-registration, no DKIM key and no mail DNS record. The realms and the apps
-that declare `mail.smtp` send straight to the address the claim names
-(`mail.host`), all with the one login of the `smtp-relay` credential (§5d,
-§6).
+**What the cluster setting changes.** Every cluster runs Postfix in
+`system-mail` (the `gentian-mail` ApplicationSet), registers each tenant's
+domain there and gives each tenant's apps and realm a login for it (§5d, §6).
+Hosted mailboxes (`mail.mailboxes: hosted`, or `serviceMode: internal`) add
+Dovecot, the mail edge and `system-mail-dmz`; only then does the operator
+provision what a mailbox needs: a per-realm Keycloak client for Dovecot, the
+Dovecot domain registration and the mail DNS records. Without them Postfix
+checks logins with Dovecot's authentication service alone, run beside it in
+the same pod (§9), and hands every message on by its last hop.
 
 A cluster whose claim was stored as `system`, the former name of `internal`,
 keeps its mail stack: the operator, the Composition and the ApplicationSets
@@ -617,10 +617,10 @@ edit `system` to `internal` and a former `external` to `relay` together with
 the install run that brings the release, since an operator from before the
 rename reads `internal` as no mail stack.
 
-What differs between the two is *mailboxes*. A `relay` cluster has none that
-the platform knows of: outbound and notification mail work, and an app that
-declares `mail.imap` is handed an empty record. An `external` cluster has
-them on the mail server outside it (§8a).
+What differs between `relay` and `external` is *mailboxes*. A `relay` cluster
+has none that the platform knows of: outbound and notification mail work, and
+an app that declares `mail.imap` is handed an empty record. An `external`
+cluster has them on the mail server outside it (§8a).
 
 **What the tenant setting changes.** `Tenant.spec.mail.mode: external` does not
 deploy or skip anything. On a cluster with its own mail, the tenant supplies
@@ -632,17 +632,15 @@ reference they would use in `selfhosted` mode, so an app never knows whose
 SMTP server is on the other end. That is the point of the contract in §6: apps
 declare that they send mail, and nothing else.
 
-A tenant's mode is read only on a cluster with its own mail. On a `relay` or
-an `external` cluster there is no mail function to register a tenant in, a
-tenant's `MailReady` is true with `NoMailFunction`, and every tenant's apps
-send through the cluster's one address and login whatever mode the tenant
-states.
+A tenant's `MailReady` is true with `NoMailFunction` only while the cluster
+has not composed `system-mail` yet.
 
 ## 8a. Mail on a server outside the cluster
 
-`mail.serviceMode: external` is for a mail server that already runs elsewhere
-and holds the mailboxes: a hosted Stalwart, an Exchange, a provider's. The
-claim names two addresses and the cluster runs no mail stack:
+`mail.serviceMode: external` (or `mail.mailboxes: outside`) is for a mail
+server that already runs elsewhere and holds the mailboxes: a hosted Stalwart,
+an Exchange, a provider's. The claim names two addresses, and the cluster runs
+Postfix and no mailbox store:
 
 ```yaml
   mail:
@@ -659,14 +657,15 @@ both addresses are dialed from the cluster.
 
 **What the cluster does.**
 
-- The realms send invitations and password resets through `mail.host`, with
-  the login of the `smtp-relay` credential, supplied after the install.
-- Every app that declares `mail.smtp` is handed that address and login.
+- The realms and every app that declares `mail.smtp` submit to the cluster's
+  Postfix with their workspace's login (§5d, §6). Postfix hands the mail on to
+  `mail.host` with the login of the `smtp-relay` credential, supplied after
+  the install, which nothing else holds.
 - Every app that declares `mail.imap` is handed `mail.imap.host` and its
   port, and no login.
 
 **What is done on the mail server, by its administrator.** The cluster holds
-one login there and no right to administer it.
+one login there, Postfix's, and no right to administer it.
 
 - Each mail domain, its DKIM key, and the MX, SPF, DKIM and DMARC records.
   The operator publishes no mail DNS record in this mode.
@@ -679,9 +678,10 @@ one login there and no right to administer it.
   refuses the rest.
 
 **What the platform does not do there.** Removing a person asks nothing about
-a mailbox and touches none (§5c applies to `internal` alone); a tenant's
-backup holds no mail; and one login sends for every tenant, so a tenant's
-sending cannot be revoked apart from the others'.
+a mailbox and touches none (§5c applies to hosted mailboxes alone), and a
+tenant's backup holds no mail. One login leaves the cluster for every tenant,
+but each tenant reaches Postfix with its own, so a tenant's sending is revoked
+apart from the others' by taking its login away.
 
 ## 9. Operational View
 
@@ -700,6 +700,37 @@ kubectl get cm postfix-kernel-virtual-mailbox-maps -n system-mail -o yaml
 
 # Did a message actually land? The maildir is the ground truth, not the log.
 kubectl exec -n system-mail deploy/dovecot-<stage> -- find /var/mail -type f -name '*.M*'
+```
+
+**Postfix's own state.** Its queue lives on a volume of its own
+(`postfix-<stage>-queue`), so a message waiting for the provider survives a
+restart. While the claim names no provider for a last hop that needs one,
+mail for the rest of the world waits in the queue as deferred, and is not
+sent directly. A program in Postfix's pod serves the queue's numbers on port
+9154, `/metrics`, to the monitoring namespace alone:
+
+| Metric | Meaning |
+|---|---|
+| `postfix_queue_up` | whether the queue could be read |
+| `postfix_queue_messages{queue}` | messages per queue (`maildrop`, `incoming`, `active`, `deferred`, `hold`) |
+| `postfix_queue_oldest_seconds{queue}` | the age of the oldest message per queue |
+| `postfix_bounces_total` | bounce notices since Postfix started |
+
+A bounce is counted, not read: Postfix's notice of a returned message goes to
+an address that only counts it, so no person's mail reaches an
+administrator. A double bounce, and a fault of Postfix's own, goes to
+`postmaster@<kernelDomain>`, which `virtual_alias` forwards to the claim's
+`mail.adminContact`.
+
+Without hosted mailboxes, a container of Postfix's pod, `login-check`, runs
+Dovecot's authentication service alone, on `127.0.0.1`, reading the same
+passwd-files (`dovecot-app-passwords`) Dovecot reads where it runs. Reloader
+restarts Postfix's pod when that Secret changes, so a new login is checked
+from the next start.
+
+```bash
+kubectl -n system-mail exec postfix-<stage>-0 -c mail -- postqueue -j | head
+kubectl -n system-mail logs postfix-<stage>-0 -c login-check --tail=20
 ```
 
 **When a message is refused, read the Postfix log line rather than guessing.**
@@ -818,11 +849,12 @@ the three.
 ### When to relay instead
 
 Relay outbound through a smarthost when the sending address is shared, its
-reputation is not yours, or reverse DNS is not available. `relayHost` and
-`relayPort` on the Postfix chart exist for this, with credentials at
+reputation is not yours, or reverse DNS is not available: `mail.lastHop:
+provider` with `mail.host` on the claim, and the `smtp-relay` credential at
 `gentian-os/kernel/mail/postfix`. Inbound, storage and IMAP are unaffected —
-only the last hop changes — and the platform's own DKIM signing still applies,
-so the work is not wasted.
+only the last hop changes. Postfix requires TLS to the provider, STARTTLS or,
+with `mail.ssl`, TLS from the first byte, and may leave the cluster on the
+provider's port alone; delivering directly, on port 25 alone.
 
 ---
 

@@ -1113,16 +1113,6 @@ servers:
       proof: >-
         internal/controller/mail_reconciler.go (SeedIMAP: imap.<kernelDomain>, 993), internal/kernel/netpolicy/kernel.go;
         the source it arrives from is, as for submission, the cluster's proxy mode
-    - server: mail-edge
-      client: Keycloak, sending a realm's mail to mail.<kernelDomain>
-      namespace: kernel-authentication
-      podLabels: {app.kubernetes.io/name: keycloakx, app.kubernetes.io/instance: gentian-idp-keycloak}
-      port: 2587
-      built: none
-      evidence: inferred
-      proof: >-
-        internal/controller/keycloak_tenant_smtp.go (SMTP_HOST mail.<kernelDomain>, SMTP_PORT 587);
-        the source it arrives from is, as for an app, the cluster's proxy mode
 
   # What must NOT get in.
   denied:

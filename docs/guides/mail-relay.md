@@ -11,9 +11,10 @@ sending (SMTP submission), and `admin@<your domain>`
 
 A cluster installed with `./install.sh --lite` sends no mail: invitations are
 shown as links ([invite-people.md](invite-people.md)) and nobody can reset a
-lost password. A relay turns mail on. The cluster sends its mail through the
-relay's account and keeps no mailboxes. The design is in
-[mail.md](../concepts/mail.md).
+lost password. A relay turns mail on. The cluster's Postfix hands its mail on
+through the relay's account, and keeps no mailboxes. Workspaces and the
+platform's sign-in send to Postfix with logins of their own; only Postfix
+holds the relay's. The design is in [mail.md](../concepts/mail.md).
 
 ## 1. Get an account at a relay
 
@@ -50,14 +51,11 @@ Do this first: the credentials in §3 are checked against this host.
 3. Save. The cluster checks the login at the relay before it keeps it.
 
 Workspaces send mail through the relay from then on: invitations go out by
-mail, and people can reset a lost password.
+mail, and people can reset a lost password. Mail sent before the relay was
+named waited in Postfix's queue and goes out now.
 
 ## 4. Mail from the platform's own sign-in
 
 The platform administrator's sign-in, at `https://platform.<your domain>/`,
-is given the relay by an install step. On the machine you installed from:
-
-```bash
-cd ~/gentian-os
-./install.sh --lite --only D-03
-```
+sends through the cluster's Postfix like every workspace, and so through the
+relay once §2 and §3 are done. There is nothing more to do.

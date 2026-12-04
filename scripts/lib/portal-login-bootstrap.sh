@@ -1025,18 +1025,8 @@ EOF
     success "Keycloak realm ${kernel_realm} SMTP configured ($(gentian_mail_service_mode))."
 }
 
-# Tenant realm SMTP is the operator's. The shell function that used to live
-# here wrote the same Job — keycloak-tenant-smtp-<tenant> — as the
-# TenantReconciler, deleting whatever was there first, and it stamped no
-# version label. The operator reads that label to decide whether a Job is
-# outdated, so it saw "" != the current version, deleted the shell's Job and
-# recreated its own; the next E-02 run deleted that one. Two writers, one
-# object, each undoing the other on its own schedule.
-#
-# The reconciler is also the one that can do the whole job: it orders the SMTP
-# Job after the realm Job, gates on the cluster SMTP credentials existing, and
-# migrates realms already configured when the script changes. A step that runs
-# only when an operator invokes it cannot do the last of those.
+# Tenant realm SMTP is the tenant Composition's alone (spec.realmMail, which
+# the operator states): nothing here writes it.
 #
 # The kernel realm is a different case and stays here: configure_keycloak_realm_smtp
 # above configures the kernel realm, which has no Tenant CR to reconcile from.
