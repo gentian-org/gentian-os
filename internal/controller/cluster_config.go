@@ -46,6 +46,7 @@ const (
 	clusterConfigTokenEntrySessionsKey = "tokenEntries.tenantsMayExtendSessions"
 	clusterConfigTenancyKey            = "tenancyMode"
 	clusterConfigMailModeKey           = "mail.serviceMode"
+	clusterConfigMailMailboxesKey      = "mail.mailboxes"
 	clusterConfigMailEgressKey         = "mail.egressHost"
 	// Where mail is read on a cluster whose mail is on a server outside it
 	// (spec.mail.imap, mail.serviceMode external). No environment fallback:
@@ -168,11 +169,46 @@ func canonicalMailServiceMode(mode string) string {
 	return mode
 }
 
-// clusterExternalIMAP is where mail is read on a cluster whose mail is on a
-// server outside it: the claim's mail.imap, and only while mail.serviceMode
-// is external. Empty host: the cluster has no such server, or cannot say yet.
+// Where people's mailboxes are: the claim's mail.mailboxes, or what its
+// mail.serviceMode implies.
+const (
+	// mailboxesNone is no mailbox anywhere the cluster knows of.
+	mailboxesNone = "none"
+	// mailboxesHosted is Dovecot in system-mail, beside Postfix, and the mail
+	// edge in system-mail-dmz.
+	mailboxesHosted = "hosted"
+	// mailboxesOutside is a mail server outside the cluster, read at the
+	// claim's mail.imap.
+	mailboxesOutside = "outside"
+)
+
+// clusterMailboxes reports where this cluster's mailboxes are: none, hosted
+// or outside.
+//
+// From the claim via gentian-cluster-config, where the Cluster composition
+// writes it resolved (mail.mailboxes). A config written before that key, or
+// none at all, answers through the mail mode instead -- the config's, else
+// the fallback, the operator's MAIL_SERVICE_MODE: internal is hosted,
+// external outside, anything else none.
+func clusterMailboxes(ctx context.Context, c client.Reader, fallbackMode string) string {
+	switch v := clusterConfigValueOr(ctx, c, clusterConfigMailMailboxesKey, ""); v {
+	case mailboxesNone, mailboxesHosted, mailboxesOutside:
+		return v
+	}
+	switch clusterMailServiceMode(ctx, c, fallbackMode) {
+	case mailServiceModeInternal:
+		return mailboxesHosted
+	case mailServiceModeExternal:
+		return mailboxesOutside
+	}
+	return mailboxesNone
+}
+
+// clusterExternalIMAP is where mail is read on a cluster whose mailboxes are
+// on a server outside it: the claim's mail.imap. Empty host: the cluster has
+// no such server, or cannot say yet.
 func clusterExternalIMAP(ctx context.Context, c client.Reader) (host, port string) {
-	if clusterMailServiceMode(ctx, c, "") != mailServiceModeExternal {
+	if clusterMailboxes(ctx, c, "") != mailboxesOutside {
 		return "", ""
 	}
 	host = clusterConfigValueOr(ctx, c, clusterConfigMailIMAPHostKey, "")

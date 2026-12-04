@@ -39,17 +39,23 @@ spec:
               # step reads that variable, so the guard did not reach the
               # cluster that needs it.
               x-kubernetes-validations:
+                # Mailboxes hosted on the cluster: mail.mailboxes 'hosted', or
+                # mail.serviceMode 'internal' where mailboxes is not stated.
+                # Sending works behind a tunnel, since Postfix only goes out.
                 - rule: >-
-                    !(has(self.mail) && has(self.mail.serviceMode) &&
-                    self.mail.serviceMode == 'internal' &&
+                    !(has(self.mail) &&
+                    ((has(self.mail.mailboxes) && self.mail.mailboxes == 'hosted') ||
+                    (!has(self.mail.mailboxes) && has(self.mail.serviceMode) &&
+                    self.mail.serviceMode == 'internal')) &&
                     has(self.networkMode) && self.networkMode == 'tunnel')
                   message: >-
-                    mail.serviceMode 'internal' cannot run behind networkMode
+                    Mailboxes on the cluster (mail.mailboxes 'hosted', or
+                    mail.serviceMode 'internal') cannot run behind networkMode
                     'tunnel': a tunnel carries HTTP and HTTPS only, so the cluster
-                    can neither receive mail on port 25 nor publish submission on
-                    587. Use 'relay' with an smtp-relay credential, 'external'
-                    with a mail server outside the cluster, or switch to
-                    networkMode 'static-ip' with a reachable SMTP ingress.
+                    can neither receive mail on port 25 nor serve 587 and 993 to
+                    mail clients. Sending works behind a tunnel: use mailboxes
+                    'none' or 'outside', or switch to networkMode 'static-ip'
+                    with a reachable SMTP ingress.
                 # The same physics for TURN: a tunnel carries no UDP, so a TURN
                 # edge behind one is a load balancer nothing reaches. A
                 # component that declares TURN there waits and says why; this
@@ -1526,20 +1532,55 @@ spec:
                 mail:
                   type: object
                   description: >
-                    Where the cluster's mail is. The login at a relay or an
-                    external mail server is NOT here — it is the smtp-relay
-                    CredentialRequirement, and this carries only addresses and
-                    transport settings.
+                    Where the cluster's mail is. Postfix runs on every cluster,
+                    in system-mail, and every app and realm submits to it with
+                    its workspace's login. Two settings decide the rest: where
+                    Postfix hands mail on (lastHop) and where mailboxes are
+                    (mailboxes). serviceMode sets both at once. The login at a
+                    provider is NOT here: it is the smtp-relay
+                    CredentialRequirement, held by Postfix alone, and this
+                    carries only addresses and transport settings.
                   x-kubernetes-validations:
                     - rule: >-
-                        !(has(self.serviceMode) && self.serviceMode == 'external') ||
+                        !((has(self.mailboxes) && self.mailboxes == 'outside') ||
+                        (!has(self.mailboxes) && has(self.serviceMode) && self.serviceMode == 'external')) ||
                         (has(self.imap) && has(self.imap.host) && self.imap.host != '')
                       message: >-
-                        mail.serviceMode 'external' is a mail server outside the
-                        cluster and needs mail.imap.host, where its mail is read,
-                        beside mail.host, where mail is submitted. A cluster that
-                        only sends through a provider is 'relay'.
+                        Mailboxes outside the cluster (mail.mailboxes 'outside',
+                        or mail.serviceMode 'external') need mail.imap.host,
+                        where that mail server is read. A cluster that only
+                        sends through a provider is serviceMode 'relay'.
                   properties:
+                    lastHop:
+                      type: string
+                      description: >
+                        Where Postfix hands on mail for addresses the cluster
+                        does not host. provider: to mail.host, port mail.port,
+                        logged in with the smtp-relay credential; Postfix may
+                        reach that port and no other, and keeps mail queued
+                        while mail.host is not set. direct: to each
+                        recipient's own mail server on port 25, which needs an
+                        address with reverse DNS (mail.egressHost). Unset:
+                        direct where mailboxes are hosted and mail.host is
+                        empty, provider otherwise.
+                      enum:
+                        - provider
+                        - direct
+                    mailboxes:
+                      type: string
+                      description: >
+                        Where people's mailboxes are. none: nowhere the
+                        cluster knows of; it sends and receives nothing.
+                        hosted: Dovecot in system-mail, with the mail edge in
+                        system-mail-dmz taking 25, 587 and 993 from the
+                        internet; not behind a tunnel. outside: a mail server
+                        outside the cluster, read at mail.imap.host. Unset:
+                        what serviceMode says (relay none, external outside,
+                        internal hosted).
+                      enum:
+                        - none
+                        - hosted
+                        - outside
                     adminContact:
                       type: string
                       maxLength: 254
@@ -1570,12 +1611,13 @@ spec:
                     serviceMode:
                       type: string
                       description: >
-                        relay sends through an upstream provider and has no
-                        mailboxes. external is a mail server outside the
-                        cluster, which holds the mailboxes: the cluster sends
-                        through mail.host and hands apps mail.imap to read
-                        from, and runs no mail stack. internal runs Postfix and
-                        Dovecot in-cluster, in system-mail and system-mail-dmz.
+                        A shorthand for lastHop and mailboxes, which win where
+                        stated. relay: through a provider, no mailboxes.
+                        external: through mail.host, mailboxes on a mail
+                        server outside the cluster, read at mail.imap.
+                        internal: mailboxes in Dovecot on the cluster, sent
+                        directly, or through mail.host where it is set. Postfix
+                        runs in every mode.
 
                         There is no alias for a former name in the schema. A
                         claim that says system or kernel is refused, and so is
@@ -1607,9 +1649,11 @@ spec:
                     host:
                       type: string
                       description: >
-                        Where mail is submitted: the relay's hostname when
-                        serviceMode is relay, the external mail server's when
-                        it is external. Nothing sends until it is set.
+                        The provider Postfix hands mail on to when lastHop is
+                        provider: a relay, or the mail server outside the
+                        cluster that holds the mailboxes. Postfix keeps mail
+                        queued until it is set. Apps and realms never dial it:
+                        they submit to Postfix.
                     port:
                       type: integer
                       default: 587
@@ -1642,8 +1686,8 @@ spec:
                     listeners:
                       type: object
                       description: >
-                        Which ports the mail edge serves besides 25 when
-                        serviceMode is internal. Port 25, where other servers
+                        Which ports the mail edge serves besides 25 where
+                        mailboxes are hosted. Port 25, where other servers
                         deliver, is always served. Setting one to true approves
                         serving it; the signed commit that sets it is the
                         record. A claim the installer writes serves 587 and
@@ -1652,19 +1696,18 @@ spec:
                         submission:
                           type: boolean
                           description: >-
-                            Port 587, where mail is handed in with STARTTLS
-                            and a login. The cluster's own realms and apps
-                            send through it at mail.<kernelDomain>, so a
-                            cluster with its own mail that says false sends
-                            no mail; the installer sets such a claim to true.
+                            Port 587 from the internet, where mail clients
+                            hand mail in with STARTTLS and a login. The
+                            cluster's own realms and apps do not use it: they
+                            submit to Postfix inside the cluster, at
+                            submission.<kernelDomain>.
                         imaps:
                           type: boolean
                           description: Port 993, where mail clients read.
                     sendingLimit:
                       type: object
                       description: >
-                        How much a login may send when serviceMode is
-                        internal. Every login may send to 500 recipients in
+                        How much a login may send. Every login may send to 500 recipients in
                         an hour and 2000 in a day; a message past either is
                         deferred until the window has room. A login is what a
                         client signs in with at submission: a person's

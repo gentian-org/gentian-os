@@ -60,12 +60,14 @@ try_load_creds_from_openbao() {
         _core_ready=1
     fi
     if [[ "${_core_ready}${_repos_ready}${_providers_ready}" == "111" ]]; then
-        if mail_mode_sends_through_login "${_mail_mode}" \
+        # The provider's login is wanted only where Postfix hands mail on
+        # to a provider (mail.lastHop); _mail_mode is its shorthand.
+        if mail_last_hop_is_provider \
             && [[ -n "${SMTP_RELAY_USERNAME:-}" \
             && -n "${SMTP_RELAY_PASSWORD:-}" ]]; then
             return
         fi
-        if [[ "${_mail_mode}" == "internal" ]]; then
+        if ! mail_last_hop_is_provider; then
             return
         fi
     fi

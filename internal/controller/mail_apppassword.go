@@ -465,13 +465,14 @@ type realmMail struct {
 }
 
 // realmHasOwnMailLogin reports whether the operator mints a mail login for
-// this tenant's realm: a cluster that runs its own mail, and a tenant
-// registered in it -- with mailboxes, or outbound only where people sign up
-// to it, whose realm has to confirm their addresses. The tenant that adopts
-// the kernel realm declares no realm, and the installer gives that realm its
-// own login.
+// this tenant's realm: every tenant registered in the cluster's Postfix, with
+// mailboxes or outbound only. Postfix runs on every cluster and checks the
+// login against the same passwd-files whether Dovecot runs or not, so a realm
+// always submits to Postfix with its workspace's login; only Postfix holds the
+// provider's. The tenant that adopts the kernel realm declares no realm, and
+// the installer gives that realm its own login.
 func (r *TenantReconciler) realmHasOwnMailLogin(ctx context.Context, tenant *gentianov1alpha1.Tenant) (bool, error) {
-	if r.adoptsKernelRealm(tenant) || !r.dovecotDeployed(ctx) {
+	if r.adoptsKernelRealm(tenant) {
 		return false, nil
 	}
 	if present, err := r.mailFunctionPresent(ctx); err != nil || !present {
@@ -484,7 +485,7 @@ func (r *TenantReconciler) realmHasOwnMailLogin(ctx context.Context, tenant *gen
 	case gentianov1alpha1.MailModeSelfhosted:
 		return true, nil
 	case gentianov1alpha1.MailModeTransportOnly:
-		return tenant.SignUpEnabled(), nil
+		return true, nil
 	}
 	return false, nil
 }
@@ -519,72 +520,40 @@ func (r *TenantReconciler) ensureRealmMailCredential(ctx context.Context, tenant
 // tenantRealmMail is the mail server this tenant's realm is to have, or nil
 // when it is to have none.
 //
-// The cluster's mail mode decides. Where the cluster runs its own mail, a
-// realm the operator mints a login for sends as that login, and any other
-// realm has no mail server. Where the cluster relays, every realm sends as
-// the relay's login, from keycloak-smtp-credentials.
+// Every realm sends through the cluster's Postfix, at submission.<kernel
+// domain>, as the login the operator mints for it; a realm the operator mints
+// no login for has no mail server. The provider's login is Postfix's alone and
+// never reaches a realm.
 //
 // Nil until the Secret that holds the password exists and holds one. The
 // provider does not wait for a Secret it is pointed at: a realm declared
 // before it is written with the login and no password, and that realm cannot
-// send. So a cluster whose relay has not been supplied yet gets its realms
-// without a mail server, and the mail server on the reconcile after it has.
-//
-// The relay's host and login are read from the Secret because that is the one
-// place they are: the relay is supplied once, into the vault, and projected
-// here. They are settings, and they go onto the XTenant; the password does
-// not leave the Secret.
+// send. So the realm gets its mail server on the reconcile after the login is
+// minted.
 func (r *TenantReconciler) tenantRealmMail(ctx context.Context, tenant *gentianov1alpha1.Tenant) (*realmMail, error) {
 	if r.KernelRealm == "" || r.KernelDomain == "" || r.adoptsKernelRealm(tenant) {
 		return nil, nil
 	}
-	if r.dovecotDeployed(ctx) {
-		own, err := r.realmHasOwnMailLogin(ctx, tenant)
-		if err != nil || !own {
-			return nil, err
-		}
-		name := mailSubmissionSecretPrefix + tenant.Name
-		sec := &corev1.Secret{}
-		if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: mailSubmissionNamespace}, sec); err != nil {
-			if errors.IsNotFound(err) {
-				return nil, nil
-			}
-			return nil, err
-		}
-		if len(sec.Data["smtp_user"]) == 0 || len(sec.Data["smtp_password"]) == 0 {
-			return nil, nil
-		}
-		return &realmMail{
-			Host: "mail." + r.KernelDomain, Port: "587", StartTLS: true,
-			From:       mailSubmissionLocalPart + "@" + r.KernelDomain,
-			Username:   string(sec.Data["smtp_user"]),
-			SecretName: name, SecretKey: "smtp_password",
-		}, nil
+	own, err := r.realmHasOwnMailLogin(ctx, tenant)
+	if err != nil || !own {
+		return nil, err
 	}
+	name := mailSubmissionSecretPrefix + tenant.Name
 	sec := &corev1.Secret{}
-	if err := r.Get(ctx, types.NamespacedName{Name: keycloakSMTPCredentialsSecret, Namespace: identityNamespace}, sec); err != nil {
+	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: mailSubmissionNamespace}, sec); err != nil {
 		if errors.IsNotFound(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	d := sec.Data
-	if !smtpCredentialsUsable(d) || len(d["smtp_host"]) == 0 || len(d["smtp_user"]) == 0 || len(d["smtp_password"]) == 0 {
+	if len(sec.Data["smtp_user"]) == 0 || len(sec.Data["smtp_password"]) == 0 {
 		return nil, nil
 	}
-	port := string(d["smtp_port"])
-	if port == "" {
-		port = "587"
-	}
-	from := string(d["smtp_from"])
-	if from == "" {
-		from = mailSubmissionLocalPart + "@" + r.KernelDomain
-	}
 	return &realmMail{
-		Host: string(d["smtp_host"]), Port: port, From: from, Username: string(d["smtp_user"]),
-		// As the SMTP Job reads them: only an explicit "true" turns either on.
-		SSL: string(d["smtp_ssl"]) == "true", StartTLS: string(d["smtp_starttls"]) == "true",
-		SecretName: keycloakSMTPCredentialsSecret, SecretKey: "smtp_password",
+		Host: submissionHairpinHost(r.KernelDomain), Port: mailSharedPostfixPort, StartTLS: true,
+		From:       mailSubmissionLocalPart + "@" + r.KernelDomain,
+		Username:   string(sec.Data["smtp_user"]),
+		SecretName: name, SecretKey: "smtp_password",
 	}, nil
 }
 

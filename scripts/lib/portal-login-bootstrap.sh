@@ -452,9 +452,6 @@ print(json.dumps(s))
 #       KC_SMTP_SSL, KC_SMTP_STARTTLS, KC_SMTP_FROM
 # Returns 0 when settings are complete, 1 when SMTP cannot be configured.
 _keycloak_smtp_settings() {
-    local mode
-    mode="$(gentian_mail_service_mode)"
-    local env="${ENV:-dev}"
     local kernel_domain="${KERNEL_DOMAIN:-}"
 
     KC_SMTP_HOST=""
@@ -467,51 +464,25 @@ _keycloak_smtp_settings() {
 
     [[ -n "${kernel_domain}" ]] || return 1
 
-    case "${mode}" in
-        relay|external)
-            if [[ -z "${EXTERNAL_SMTP_HOST:-}" || -z "${SMTP_RELAY_USERNAME:-}" \
-                || -z "${SMTP_RELAY_PASSWORD:-}" ]]; then
-                return 1
-            fi
-            KC_SMTP_HOST="${EXTERNAL_SMTP_HOST}"
-            KC_SMTP_PORT="${EXTERNAL_SMTP_PORT:-587}"
-            KC_SMTP_USER="${SMTP_RELAY_USERNAME}"
-            KC_SMTP_PASSWORD="${SMTP_RELAY_PASSWORD}"
-            KC_SMTP_FROM="noreply@${kernel_domain}"
-            ;;
-        # The platform's own mail. The label is the claim's word for the mode:
-        # it read "kernel" after the mode had been renamed, no mode matched,
-        # and a cluster with its own mail stack got a kernel realm with no
-        # mail server and no keycloak-smtp-credentials -- which is also what
-        # the operator waits for before it writes a tenant realm's.
-        internal)
-            if ! declare -F _derived >/dev/null 2>&1; then
-                return 1
-            fi
-            # The PUBLIC name, with STARTTLS. Postfix offers AUTH only after
-            # STARTTLS (smtpd_tls_auth_only), so a realm that does not upgrade
-            # cannot present the credential below at all and relays only while
-            # the cluster still trusts its address. Java then checks the
-            # certificate against the name it dialed, and the certificate is the
-            # public wildcard for the kernel domain, which covers mail.<domain> and
-            # not postfix-<env>.<ns>.svc.cluster.local — the name this used before,
-            # together with STARTTLS off, when Postfix presented a self-signed
-            # certificate no client trusted.
-            KC_SMTP_HOST="mail.${kernel_domain}"
-            KC_SMTP_PORT="587"
-            KC_SMTP_USER="gentian-system@${kernel_domain}"
-            # Derived under secretMode random too: this is asked for twice
-            # in one run, by the realm bootstrap and by the Secret the mail
-            # server registers the login from, and both must hold one value.
-            KC_SMTP_PASSWORD="$(_derived smtp password)"
-            KC_SMTP_SSL="false"
-            KC_SMTP_STARTTLS="true"
-            KC_SMTP_FROM="noreply@${kernel_domain}"
-            ;;
-        *)
-            return 1
-            ;;
-    esac
+    # The cluster's Postfix, on every cluster, whatever the mode: the kernel
+    # realm submits to it with the platform sender's login, and only Postfix
+    # holds the provider's. submission.<domain> resolves inside the cluster
+    # only (the operator's CoreDNS hairpin) and is covered by the kernel
+    # wildcard certificate, which Java checks against the name it dialed.
+    # Postfix offers AUTH only after STARTTLS (smtpd_tls_auth_only).
+    if ! declare -F _derived >/dev/null 2>&1; then
+        return 1
+    fi
+    KC_SMTP_HOST="submission.${kernel_domain}"
+    KC_SMTP_PORT="587"
+    KC_SMTP_USER="gentian-system@${kernel_domain}"
+    # Derived under secretMode random too: this is asked for twice in one
+    # run, by the realm bootstrap and by the Secret the operator registers the
+    # login from, and both must hold one value.
+    KC_SMTP_PASSWORD="$(_derived smtp password)"
+    KC_SMTP_SSL="false"
+    KC_SMTP_STARTTLS="true"
+    KC_SMTP_FROM="noreply@${kernel_domain}"
     return 0
 }
 
@@ -690,34 +661,23 @@ _keycloak_admin_clients_shell() {
 EOADMINCLIENTS
 }
 
-# Apply keycloak-smtp-credentials Secret used by bootstrap / SMTP-only Jobs.
+# Apply keycloak-smtp-credentials Secret used by bootstrap / SMTP-only Jobs:
+# the kernel realm's login for the cluster's Postfix, on every cluster.
 #
-# Only where nothing else owns it. On external-mail clusters the Secret is built
-# by an ExternalSecret (kernel/services/keycloak-idp), which sources the relay
-# credential from OpenBao — so the credential reaches Keycloak whenever it is
-# supplied, including long after this script could have run. Writing it here as
-# well would be two writers on one object, each reverting the other on its own
-# schedule: ESO owns the Secret and restores it on every refresh, and this
-# function would win only until then.
-#
-# Deferring is not a downgrade. The reason to write it from here was that
-# nothing else could, and that is exactly what the ExternalSecret changed.
-# internal mode keeps this path: its submission password is derived, not stored,
-# so there is no OpenBao path for ESO to extract.
+# A cluster installed before every realm submitted to Postfix may still carry
+# the ExternalSecret that projected the provider's login into this Secret.
+# The chart no longer declares it; it is removed here so that it cannot write
+# the provider's login back over this one.
 _apply_keycloak_smtp_secret() {
     local ns
     ns="${1:-$(_pl_identity_ns)}"
     local mail_mode
     mail_mode="$(gentian_mail_service_mode)"
     if kubectl get externalsecret keycloak-smtp-credentials -n "${ns}" >/dev/null 2>&1; then
-        info "keycloak-smtp-credentials is owned by an ExternalSecret; leaving it alone."
-        info "  The relay credential reaches Keycloak from OpenBao. If realm SMTP is"
-        info "  unconfigured, supply smtp-relay — Admin Console → Credentials."
-        # Ready only if ESO has actually resolved the credential, so the caller
-        # does not run a configure Job that would exit on its own gate.
-        [[ "$(kubectl get secret keycloak-smtp-credentials -n "${ns}" \
-            -o jsonpath='{.data.smtp_configure}' 2>/dev/null | base64 -d 2>/dev/null)" == "true" ]]
-        return $?
+        info "Removing the ExternalSecret that projected the provider's login into keycloak-smtp-credentials;"
+        info "  realms now submit to the cluster's Postfix, which alone holds that login."
+        kubectl delete externalsecret keycloak-smtp-credentials -n "${ns}" --ignore-not-found=true \
+            >/dev/null 2>&1 || true
     fi
 
     if ! _keycloak_smtp_settings; then
@@ -741,13 +701,12 @@ _apply_keycloak_smtp_secret() {
     return 0
 }
 
-# verify_own_mail_key_exchange -- on a cluster with its own mail, the
+# verify_own_mail_key_exchange -- the cluster's Postfix, on every cluster: the
 # submission port agrees to the hybrid key exchange group after STARTTLS. One
 # handshake that offers that group alone, at Postfix's Service; no login and
 # no mail. A machine whose OpenSSL does not know the group cannot ask, and
 # says so.
 verify_own_mail_key_exchange() {
-    [[ "$(gentian_mail_service_mode)" == "internal" ]] || return 0
     [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
     local group="${GENTIAN_EDGE_HYBRID_GROUP}"
     if ! gentian_hybrid_group_offered; then
@@ -761,7 +720,7 @@ verify_own_mail_key_exchange() {
         warn "Mail key exchange not checked: ${ns}/${svc} is not reachable from this machine."
         return 1
     fi
-    if gentian_hybrid_handshake "${addr#smtp://}" "mail.${KERNEL_DOMAIN}" -starttls smtp; then
+    if gentian_hybrid_handshake "${addr#smtp://}" "submission.${KERNEL_DOMAIN}" -starttls smtp; then
         success "Mail key exchange: submission agrees to ${group}."
     else
         warn "Mail key exchange: submission did not agree to ${group}."
@@ -770,19 +729,19 @@ verify_own_mail_key_exchange() {
     fi
 }
 
-# verify_own_mail_submission -- on a cluster with its own mail, a pod where
-# Keycloak runs reaches the submission port under the name the realms and the
-# apps are given, and the certificate there is one for that name.
+# verify_own_mail_submission -- on every cluster, a pod where Keycloak runs
+# reaches Postfix's submission port under the name the realms and the apps are
+# given, and the certificate there is one for that name.
 #
-# Asked from inside, because that is where the senders are: the name is the
-# mail edge's load balancer, and a cluster whose claim keeps port 587 closed
-# answered every invitation and password reset with "could not connect" while
-# every step of its install passed. NOOP after STARTTLS: no login and no mail.
+# Asked from inside, because that is where the senders are: the name resolves
+# to Postfix's Service only through the operator's CoreDNS hairpin, and a
+# realm that cannot reach it answers every invitation and password reset with
+# "could not connect" while every step of its install passed. NOOP after
+# STARTTLS: no login and no mail.
 verify_own_mail_submission() {
-    [[ "$(gentian_mail_service_mode)" == "internal" ]] || return 0
     local ns host job_name="mail-submission-probe" job_image
     ns="$(_pl_identity_ns)"
-    host="mail.${KERNEL_DOMAIN:-}"
+    host="submission.${KERNEL_DOMAIN:-}"
     if [[ -z "${KERNEL_DOMAIN:-}" ]]; then
         warn "No kernel domain: the submission port is not asked for from inside."
         return 0
@@ -822,8 +781,8 @@ spec:
             - /bin/sh
             - -ec
             - |
-              # The record and the load balancer's listener take their time
-              # on a fresh cluster, and after a claim began serving the port.
+              # Postfix and the hairpin record take their time on a fresh
+              # cluster.
               tries=0
               while [ "\${tries}" -lt 40 ]; do
                 if out=\$(curl -sS --ssl-reqd --max-time 10 -o /dev/null -X NOOP "smtp://${host}:587" 2>&1); then
@@ -847,9 +806,9 @@ EOF
         error "Nothing inside this cluster reaches ${host}:587, where its realms and apps hand mail in."
         gentian_job_logs "${ns}" "${job_name}" Failed 5
         error "  No invitation and no password reset can be sent until it does. Check, in this order:"
-        error "    the claim serves the port:  mail.listeners.submission: true (claims/cluster.yaml)"
-        error "    the load balancer has it:   kubectl get svc -A | grep mail-edge"
-        error "    the name resolves to it:    dig +short ${host}"
+        error "    Postfix runs:              kubectl get pods -n $(ns_system mail)"
+        error "    the name resolves to it:   the hairpin block in kube-system/coredns names ${host}"
+        error "    the operator has run:      kubectl get svc -n $(ns_system mail) (the hairpin points at Postfix's Service)"
         return 1
     fi
     success "${host}:587 is reached from inside the cluster; realms and apps can hand mail in."
@@ -886,13 +845,7 @@ configure_keycloak_realm_smtp() {
     fi
 
     if ! _apply_keycloak_smtp_secret "${ns}"; then
-        # No relay yet is a supported start, not a fault: nothing is mailed,
-        # and invitations are shown as links.
-        if [[ "$(gentian_mail_service_mode)" != "internal" ]]; then
-            info "No SMTP relay yet: the realm sends no mail until one is supplied."
-            return 1
-        fi
-        warn "SMTP credentials incomplete — MAIL_SERVICE_MODE=internal needs its derived smtp password."
+        warn "SMTP credentials incomplete — the kernel realm's Postfix login needs its derived smtp password and a kernel domain."
         return 1
     fi
 
@@ -1072,18 +1025,8 @@ EOF
     success "Keycloak realm ${kernel_realm} SMTP configured ($(gentian_mail_service_mode))."
 }
 
-# Tenant realm SMTP is the operator's. The shell function that used to live
-# here wrote the same Job — keycloak-tenant-smtp-<tenant> — as the
-# TenantReconciler, deleting whatever was there first, and it stamped no
-# version label. The operator reads that label to decide whether a Job is
-# outdated, so it saw "" != the current version, deleted the shell's Job and
-# recreated its own; the next E-02 run deleted that one. Two writers, one
-# object, each undoing the other on its own schedule.
-#
-# The reconciler is also the one that can do the whole job: it orders the SMTP
-# Job after the realm Job, gates on the cluster SMTP credentials existing, and
-# migrates realms already configured when the script changes. A step that runs
-# only when an operator invokes it cannot do the last of those.
+# Tenant realm SMTP is the tenant Composition's alone (spec.realmMail, which
+# the operator states): nothing here writes it.
 #
 # The kernel realm is a different case and stays here: configure_keycloak_realm_smtp
 # above configures the kernel realm, which has no Tenant CR to reconcile from.

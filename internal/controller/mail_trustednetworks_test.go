@@ -168,11 +168,12 @@ func TestMailPasswdFileKeysCoverEveryApp(t *testing.T) {
 // Apps authenticate only after STARTTLS, and verify the certificate against the
 // name they dialed. The certificate is the public wildcard for the kernel
 // domain, so the Service name — which no public CA can sign — fails the
-// handshake before AUTH is offered.
+// handshake before AUTH is offered. submission.<domain> is covered by it, and
+// the CoreDNS hairpin answers it with Postfix's Service.
 func TestMailSharedPostfixHostIsCoveredByThePublicCertificate(t *testing.T) {
 	t.Setenv("MAIL_SMTP_HOST", "")
-	if got := mailSharedPostfixHost("gentian.cloud"); got != "mail.gentian.cloud" {
-		t.Fatalf("mailSharedPostfixHost() = %q, want mail.gentian.cloud", got)
+	if got := mailSharedPostfixHost("gentian.cloud"); got != "submission.gentian.cloud" {
+		t.Fatalf("mailSharedPostfixHost() = %q, want submission.gentian.cloud", got)
 	}
 	// With no kernel domain there is no public name, and the Service name is the
 	// only thing left to hand out.

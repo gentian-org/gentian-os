@@ -136,13 +136,8 @@ func markKernelPortalIdentityJobsComplete(t *testing.T, tenantName string) {
 	// No portal-public: that client and its openbao-audience mapper are
 	// Composition resources now, so no Job appears for this helper to wait on.
 	// Nor a kernel broker Job: what the kernel realm brokers is composed.
-	// SMTP realm config is only provisioned when cluster SMTP credentials exist.
-	smtpJob := "keycloak-tenant-smtp-" + tenantName
-	j := &batchv1.Job{}
-	if testClient.Get(context.Background(),
-		types.NamespacedName{Name: smtpJob, Namespace: layout.Namespace(layout.Authentication)}, j) == nil {
-		markJobComplete(t, smtpJob, layout.Namespace(layout.Authentication))
-	}
+	// Nor a realm mail Job: the realm's mail server is the Composition's.
+	_ = tenantName
 }
 
 func markGentianGroupsComplete(t *testing.T, tenantName string) {

@@ -141,10 +141,11 @@ func TestMail_Selfhosted_ProvisionsTenantInSharedInfra(t *testing.T) {
 		return testClient.Get(context.Background(),
 			types.NamespacedName{Name: "smtp-credentials-mailself", Namespace: "tenant-mailself"}, smtpSecret) == nil
 	})
-	// The public name, not the in-cluster Service: apps STARTTLS before they can
-	// authenticate, and the certificate covers mail.<kernelDomain> only.
-	if string(smtpSecret.Data["host"]) != "mail.platform.example.test" {
-		t.Errorf("expected SMTP host=mail.platform.example.test, got %q",
+	// A name the kernel certificate covers, not the in-cluster Service: apps
+	// STARTTLS before they can authenticate. The hairpin answers it with
+	// Postfix's Service.
+	if string(smtpSecret.Data["host"]) != "submission.platform.example.test" {
+		t.Errorf("expected SMTP host=submission.platform.example.test, got %q",
 			string(smtpSecret.Data["host"]))
 	}
 	if string(smtpSecret.Data["username"]) != "smtp-mailself" {
@@ -777,7 +778,7 @@ func TestMail_SelfhostedIsRefusedWhenTheClusterRunsNone(t *testing.T) {
 	}
 	// The message has to name the setting that is wrong and an answer that
 	// works, or it is just a different way of failing silently.
-	for _, want := range []string{"serviceMode", "internal", "transport-only", "external"} {
+	for _, want := range []string{"mailboxes", "hosted", "transport-only"} {
 		if !strings.Contains(cond.Message, want) {
 			t.Errorf("message does not mention %q: %s", want, cond.Message)
 		}

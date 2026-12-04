@@ -166,7 +166,7 @@ func (r *TenantReconciler) ensureAgentBridgeLists(ctx context.Context, tenant *g
 	if err != nil {
 		return err
 	}
-	mailboxes := tenantHasTokenMailboxes(tenant, clusterMailServiceMode(ctx, r.Client, ""), r.KernelRealm)
+	mailboxes := tenantHasTokenMailboxes(tenant, clusterMailboxes(ctx, r.Client, ""), r.KernelRealm)
 	list, err := agentBridgeList(in.Namespace, bridges, in.Profiles, mailboxes)
 	if err != nil {
 		return err

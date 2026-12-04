@@ -220,13 +220,9 @@ func TestTheKernelDatabaseAndMailClientsAreWhereTheirNetworkPoliciesExpectThem(t
 			}
 		}
 	}
-	// What a tenant's Keycloak job writes into a realm is the public name
-	// and the submission port, which is why no rule can name Keycloak's pods.
-	script := buildTenantSMTPConfigureScript(`"acme"`)
-	if !strings.Contains(script, `SMTP_PORT="`+mailSharedPostfixPort+`"`) || !strings.Contains(script, `SMTP_HOST="${KERNEL_MAIL_HOST}"`) {
-		t.Error("a realm's SMTP settings no longer name the kernel mail host on the submission port")
-	}
-	if host := mailSharedPostfixHost("k.example"); host != "mail.k.example" {
+	// Apps and realms submit to Postfix at a name only the hairpin resolves,
+	// which is why no rule can name Keycloak's pods.
+	if host := mailSharedPostfixHost("k.example"); host != "submission.k.example" {
 		t.Errorf("an app is handed %s to submit mail to", host)
 	}
 }

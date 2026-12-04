@@ -684,9 +684,9 @@ spec:
         - name: microsoft-graph
           hosts: [graph.microsoft.com]  # by name, through the outgoing gateway
           reason: "Reads the calendars of people who connected their account."
-        - name: smtp-relay
+        - name: ldap-directory
           rule: {...}                 # a NetworkPolicyEgressRule, by address
-          reason: "Outbound mail to the tenant's relay."
+          reason: "Reads the organization's directory."
       clusterRoles:
         - name: read-nodes
           serviceAccount: dashboard
@@ -719,7 +719,7 @@ reviews.
 ```yaml
 spec:
   privileges:
-    - privilege: egress/smtp-relay
+    - privilege: egress/ldap-directory
       approver: <keycloak subject>
       approvedAt: 2026-09-25T09:00:00Z
       reason: "In the approver's words, not the profile's."
@@ -1110,9 +1110,9 @@ spec:
         s3: {...}
     privileges:
       egress:
-        - name: smtp-relay
+        - name: ldap-directory
           rule: {...}
-          reason: "Outbound mail to the tenant's relay."
+          reason: "Reads the organization's directory."
 
   provides:
     - name: project-management
@@ -1188,10 +1188,10 @@ spec:
       owner: <keycloak subject>
       reviewAt: 2026-11-24T00:00:00Z
   privileges:
-    - privilege: egress/smtp-relay
+    - privilege: egress/ldap-directory
       approver: <keycloak subject>
       approvedAt: 2026-09-25T09:00:00Z
-      reason: "The tenant relays through its provider."
+      reason: "The tenant's people are in its own directory."
 status:
   fulfillment: dedicated
   pendingPrivileges: []

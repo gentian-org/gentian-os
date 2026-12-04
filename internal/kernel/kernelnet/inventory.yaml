@@ -605,7 +605,7 @@ namespaces:
                 evidence: [internal/controller/signin_sidecar.go:330, internal/kernel/netpolicy/kernel.go:147]
               - peer: mail
                 why: Dovecot asks the realm whether a sign-in token is good
-                evidence: [internal/controller/mail_reconciler.go:1216]
+                evidence: [internal/controller/mail_dovecot.go:138]
             also:
               - >-
                 the operator's realm, client and group Jobs and the installer's two Jobs, in this namespace

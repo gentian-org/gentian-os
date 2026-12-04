@@ -100,13 +100,11 @@ sets neither reaches the cluster's list alone, or nobody.
 
 ## The mail login
 
-A stack that mails through the cluster's mail server logs in as the platform
-does, with a login it reads from the vault:
-
-| Mail mode | Login | Vault path |
-|---|---|---|
-| `internal` | `gentian-system@<kernelDomain>`, the platform's own sender | `gentian-os/kernel/mail/system-submission`, written by the installer |
-| `relay`, `external` | the relay's or the external mail server's | `gentian-os/kernel/mail/postfix`, the `smtp-relay` credential |
+A stack that mails sends through the cluster's Postfix, at
+`submission.<kernelDomain>` port 587 with STARTTLS, and logs in as the
+platform does: `gentian-system@<kernelDomain>`, the platform's own sender,
+read from the vault at `gentian-os/kernel/mail/system-submission`, which the
+installer writes on every cluster. The provider's login is Postfix's alone.
 
 ## Where they are shown
 

@@ -27,7 +27,8 @@
 # Postfix's mynetworks is the pod network, as the operator derives it.
 #
 # Needs docker, helm and network access (images, the upstream chart, and DNS
-# for the sender domains Postfix looks up). Not part of `make verify`.
+# for the sender domains Postfix looks up). Run by CI's job Mail labs
+# (make test-mail-labs), not by `make verify`.
 #
 # Usage:
 #   scripts/tests/test-mail-edge-lab.sh          run every check, then clean up
@@ -65,7 +66,10 @@ trap cleanup EXIT
 
 # render [extra helm arguments for the edge...] — the charts, as deployed.
 render() {
+    # Mailboxes hosted here and mail handed on directly, as the mail
+    # ApplicationSet resolves mail.mailboxes and mail.lastHop for internal.
     local common=(--set env=dev --set kernelDomain=lab.test --set mailServiceMode=internal
+                  --set mailboxes=hosted --set lastHop=direct
                   --set edge.namespace=system-mail-dmz --set mailNamespace=system-mail)
     mkdir -p "${W}/render"
     helm template postfix-dev kernel/services/postfix/manifests -n system-mail \
@@ -138,7 +142,9 @@ lab_up() {
         -v "${work}/postfix/init/_enable_tls.sh:/docker-init.d/_enable_tls.sh:ro" \
         -v "${work}/postfix/init/gentian-edge-listeners.sh:/docker-init.d/gentian-edge-listeners.sh:ro" \
         -v "${work}/postfix/init/gentian-maps-reload.sh:/docker-init.d/gentian-maps-reload.sh:ro" \
+        -v "${work}/postfix/init/gentian-observe.sh:/docker-init.d/gentian-observe.sh:ro" \
         -v "${work}/postfix/maps-reload.sh:/usr/local/sbin/gentian-maps-reload:ro" \
+        -v "${work}/postfix/observe:/etc/gentian-observe:ro" \
         -v "${work}/postfix/gentian:/etc/postfix/gentian:ro" -v "${work}/postfix/kernel-maps:/etc/postfix/kernel-maps:ro" \
         -v "${work}/postfix/tenant-keys:/etc/opendkim/tenant-keys:ro" --tmpfs /etc/opendkim/keys \
         "$(cat "${work}/postfix.image")" >/dev/null

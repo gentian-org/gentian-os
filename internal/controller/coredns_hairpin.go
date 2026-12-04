@@ -26,6 +26,7 @@ import (
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/addresses"
+	"github.com/gentian-org/gentian-os/internal/envvar"
 )
 
 const (
@@ -58,6 +59,37 @@ func kernelHTTPSHairpinHosts(kernelDomain string) map[string]struct{} {
 
 func kernelMailHairpinHost(kernelDomain string) string {
 	return "mail." + kernelDomain
+}
+
+// submissionHairpinHost is the name every app and realm submits mail to:
+// Postfix's Service, under a name the kernel wildcard certificate covers.
+// It resolves inside the cluster only, on every cluster, whether it hosts
+// mailboxes or not. mail.<kernelDomain> is not used for this: where the
+// mailboxes are not hosted, it may be the organization's own mail server.
+func submissionHairpinHost(kernelDomain string) string {
+	return "submission." + kernelDomain
+}
+
+// postfixServiceName is the Service in front of the cluster's Postfix.
+func postfixServiceName() string {
+	return "postfix-" + envvar.Or("GENTIAN_STAGE", envvar.Or("ENV", "dev"))
+}
+
+// postfixClusterIP is the ClusterIP of Postfix's Service, or "" while there is
+// none: not synced yet, or no address assigned.
+func postfixClusterIP(ctx context.Context, c client.Client) (string, error) {
+	svc := &corev1.Service{}
+	err := c.Get(ctx, types.NamespacedName{Name: postfixServiceName(), Namespace: postfixNamespace}, svc)
+	if errors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get Postfix's service: %w", err)
+	}
+	if ip := svc.Spec.ClusterIP; ip != corev1.ClusterIPNone {
+		return ip, nil
+	}
+	return "", nil
 }
 
 // hairpinAddresses is every host the hairpin block names, with the address
@@ -311,9 +343,20 @@ func ensureCoreDNSHairpin(ctx context.Context, c client.Client, kernelDomain, te
 		return fmt.Errorf("get CoreDNS ConfigMap %q: %w", cmName, err)
 	}
 
+	postfixIP, err := postfixClusterIP(ctx, c)
+	if err != nil {
+		return err
+	}
+	hosts := hairpinAddresses(edgeIP, kernelDomain, tenantHosts, insideIP, insideHosts)
+	// Postfix's own address, not the edge's: submission never passes the
+	// edge, and the name has no public record.
+	if postfixIP != "" && kernelDomain != "" {
+		hosts[submissionHairpinHost(kernelDomain)] = postfixIP
+	}
+
 	corefile := cm.Data["Corefile"]
-	patched, changed := patchHairpinCorefile(corefile, kernelDomain,
-		hairpinAddresses(edgeIP, kernelDomain, tenantHosts, insideIP, insideHosts))
+	patched, changed := patchHairpinCorefile(corefile, kernelDomain, hosts)
+
 	if !changed {
 		// Distinguish "already correct" from "could not be placed". The latter
 		// used to return nil, so a Corefile the hairpin never landed in looked

@@ -33,18 +33,28 @@ storageClass: ""
 # from an unintended domain.
 kernelDomain: ""
 
-# Outbound relay host and port, supplied by the ApplicationSet from
-# EXTERNAL_SMTP_HOST / EXTERNAL_SMTP_PORT.
+# Where mailboxes are, from the claim (mail.mailboxes, or what
+# mail.serviceMode implies): none, hosted or outside. Only `hosted` has a
+# Dovecot beside Postfix: there Postfix asks it for logins and hands it the
+# mail of the cluster's own domains. Anywhere else Postfix checks logins with
+# the container loginCheck below and only sends.
+mailboxes: none
+
+# Where Postfix hands on mail for addresses the cluster does not host, from
+# the claim (mail.lastHop): provider or direct.
 #
-# Empty host means deliver directly, which is what mail.serviceMode internal wants:
-# it runs its own Postfix and needs no upstream. Because that mode leaves
-# EXTERNAL_SMTP_HOST unset, the mode needs no switch here — an unset host IS
-# direct delivery.
-#
-# Set for a smarthost, together with relay credentials in OpenBao
-# (gentian-os/kernel/mail/postfix); a relay host without credentials bounces every
-# message with 530 Authentication Required, after Keycloak has already reported the
-# invite as sent.
+#   provider  to relayHost:relayPort, logged in with the smtp-relay credential
+#             (gentian-os/kernel/mail/postfix). While relayHost is empty the
+#             mail stays in the queue, so nothing goes out directly by
+#             accident. Egress: that port and nothing else.
+#   direct    to each recipient's mail server on port 25. Egress: port 25.
+lastHop: provider
+
+# The provider, when lastHop is provider: the claim's mail.host, mail.port and
+# mail.ssl (implicit TLS, port 465 usually; otherwise STARTTLS). Either way
+# the connection is encrypted before the login is sent. A provider without
+# the credential bounces every message with 530 Authentication Required,
+# after the sender was told it was sent.
 #
 # The host is bare (no brackets) and the chart composes Postfix's "[host]:port"
 # form in externalsecret.yaml. This used to be one pre-bracketed string that only
@@ -53,6 +63,35 @@ kernelDomain: ""
 # working on the next sync.
 relayHost: ""
 relayPort: "587"
+relaySSL: "false"
+
+# The kernel namespaces whose components submit to Postfix by its name, on
+# 587: Keycloak (invitations and password resets), the operator (its notices)
+# and a monitoring stack's Alertmanager. Supplied by the ApplicationSet from
+# the layout. Tenant namespaces are admitted by their tier label.
+submitters:
+  authentication: kernel-authentication
+  control: kernel-control
+  observability: kernel-observability
+
+# Where no Dovecot runs (mailboxes not hosted), the logins are checked by
+# Dovecot's authentication service alone, in a container of Postfix's own
+# pod: no IMAP, no mail, no network listener but 127.0.0.1. It reads the same
+# passwd-files the operator writes for a Dovecot (the dovecot-app-passwords
+# Secret), so a login is one login whichever checks it.
+loginCheck:
+  image: dovecot/dovecot:2.4.5
+  port: 12345
+
+# The mail queue (templates/queue-pvc.yaml).
+queue:
+  size: 1Gi
+
+# The queue as numbers, for a monitoring stack: messages per queue (incoming,
+# active, deferred, hold) and the age of the oldest. Served by a small program
+# in the mail container that asks `postqueue -j` on every scrape.
+metrics:
+  port: 9154
 
 # The listeners the mail edge connects to.
 #
@@ -102,10 +141,6 @@ edge:
 # falls back to mail.<kernelDomain> and scheduling stays free.
 egressHost: ""
 
-# The Cluster claim's mail.serviceMode. This chart is deployed only where it
-# is internal, and the ApplicationSet passes that; any other value makes this
-# a relay: no DKIM signing, because the smarthost signs.
-mailServiceMode: relay
 # The node label the pin uses. A platform convention rather than a per-cluster
 # value — label the node holding the floating IP with it set to "true".
 egressNodeLabel: gentianos.io/mail-egress

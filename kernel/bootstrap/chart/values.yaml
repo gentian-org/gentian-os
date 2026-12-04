@@ -178,11 +178,19 @@ usageStatistics:
 # profile's, or the operator chart's default.
 tenantDNS01ClusterIssuer: ""
 
-# Which mail stack this cluster runs, from the Cluster claim
-# (spec.mail.serviceMode). `internal` deploys Postfix and Dovecot into the
-# system tier; `relay` sends through a provider and `external` through a mail
-# server outside the cluster, and both deploy neither.
+# The cluster's mail, from the Cluster claim. Postfix runs on every cluster.
+# mailMailboxes (spec.mail.mailboxes: none, hosted, outside) says where
+# people's mailboxes are; Dovecot and the mail edge run only where they are
+# hosted. mailLastHop (spec.mail.lastHop: provider, direct) says how Postfix
+# hands mail on. Empty, both follow mailServiceMode (spec.mail.serviceMode),
+# their shorthand: internal is hosted, external outside, relay none.
 mailServiceMode: relay
+mailMailboxes: ""
+mailLastHop: ""
+# The provider's port and whether it speaks TLS from the first byte
+# (spec.mail.port, spec.mail.ssl), where the last hop is a provider.
+relayPort: "587"
+relaySSL: "false"
 # The name mail leaves from, when the cluster sends from an address it owns
 # (spec.mail.egressHost). Empty means the shared egress or a smarthost.
 mailEgressHost: ""

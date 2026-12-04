@@ -135,6 +135,8 @@ spec:
         mail.egressHost: ""
         mail.imapHost: ""
         mail.imapPort: ""
+        mail.lastHop: direct
+        mail.mailboxes: hosted
         mail.sendingLimits: ""
         mail.serviceMode: system
         mail.smtpHost: ""

@@ -11,6 +11,12 @@
 #              Keycloak send through it at EXTERNAL_SMTP_HOST and read from it
 #              at MAIL_IMAP_HOST
 #   internal — deploy in-cluster Postfix + Dovecot; Keycloak uses Postfix
+#
+# serviceMode is a shorthand for two settings, which the claim may also state
+# on their own: mail.mailboxes (none, hosted, outside) and mail.lastHop
+# (provider, direct). Postfix runs on every cluster, and apps and realms
+# always submit to it with their workspace's login; only Postfix holds the
+# provider's (EXTERNAL_SMTP_HOST + SMTP_RELAY_*).
 # =============================================================================
 
 # Guard against double-sourcing.
@@ -22,13 +28,49 @@ mail_mode_valid() {
     [[ "$1" == "relay" || "$1" == "external" || "$1" == "internal" ]]
 }
 
-# mail_mode_sends_through_login [mode] — the cluster sends through a server
-# outside it, a relay or an external mail server, with a login somebody
-# supplies (the smtp-relay credential) at the address the claim names
-# (mail.host). The other mode, internal, derives its own.
+# mail_mode_sends_through_login <mode> — a cluster of this mail.serviceMode
+# hands its mail on to a provider by default: relay and external do, with a
+# login somebody supplies (the smtp-relay credential) at the address the claim
+# names (mail.host). internal delivers directly unless the claim names one.
 mail_mode_sends_through_login() {
-    local mode="${1:-$(gentian_mail_service_mode)}"
-    [[ "${mode}" == "relay" || "${mode}" == "external" ]]
+    [[ "$1" == "relay" || "$1" == "external" ]]
+}
+
+# mail_last_hop_is_provider — this cluster's Postfix hands its mail on to a
+# provider (mail.lastHop provider), and so needs the provider's login, which
+# Postfix alone holds.
+mail_last_hop_is_provider() {
+    [[ "$(gentian_mail_last_hop)" == "provider" ]]
+}
+
+# gentian_mail_mailboxes — where people's mailboxes are: the claim's
+# mail.mailboxes (MAIL_MAILBOXES), else what mail.serviceMode implies. The
+# Cluster composition resolves it the same way.
+gentian_mail_mailboxes() {
+    if [[ -n "${MAIL_MAILBOXES:-}" ]]; then
+        printf '%s' "${MAIL_MAILBOXES}"
+        return 0
+    fi
+    case "$(gentian_mail_service_mode)" in
+        internal) printf 'hosted' ;;
+        external) printf 'outside' ;;
+        *)        printf 'none' ;;
+    esac
+}
+
+# gentian_mail_last_hop — how Postfix hands mail on: the claim's mail.lastHop
+# (MAIL_LAST_HOP), else direct where the mailboxes are hosted and no provider
+# is named, else through the provider.
+gentian_mail_last_hop() {
+    if [[ -n "${MAIL_LAST_HOP:-}" ]]; then
+        printf '%s' "${MAIL_LAST_HOP}"
+        return 0
+    fi
+    if [[ "$(gentian_mail_mailboxes)" == "hosted" && -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
+        printf 'direct'
+    else
+        printf 'provider'
+    fi
 }
 
 # mail_mode_renamed_message <mode> — what to say about a value the claim no
@@ -41,10 +83,19 @@ mail_mode_renamed_message() {
     esac
 }
 
+# Only hosted mailboxes need the mail edge, and with it a reachable port 25.
 mail_network_mode_compatible() {
     local mode="${1:-$(gentian_mail_service_mode)}"
     local network="${2:-${NETWORK_MODE:-tunnel}}"
-    [[ "${mode}" != "internal" || "${network}" != "tunnel" ]]
+    local mailboxes
+    if [[ -n "${MAIL_MAILBOXES:-}" ]]; then
+        mailboxes="${MAIL_MAILBOXES}"
+    elif [[ "${mode}" == "internal" ]]; then
+        mailboxes=hosted
+    else
+        mailboxes=none
+    fi
+    [[ "${mailboxes}" != "hosted" || "${network}" != "tunnel" ]]
 }
 
 mail_network_mode_incompatibility_message() {

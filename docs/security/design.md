@@ -144,7 +144,7 @@ Closed: the metrics port (9187). Not admitted: Argo CD, Crossplane and its provi
 - **CloudNativePG's operator is not selected by this policy.** It runs in `kernel-data` beside the cluster; the namespace's own rule (§2.13) leaves its webhook port open to any source, because the API server calls it from no pod, and closes its metrics port.
 - **Switched off, this one policy is kept and admits everything** rather than being removed: the Application that syncs the chart does not prune, so a policy that merely stopped being rendered would stay in force.
 
-**Mail: Dovecot and Postfix in `system-mail`, and the proxy in front of them in `system-mail-dmz`** (`templates/networkpolicy.yaml` in `kernel/services/dovecot/manifests`, `kernel/services/postfix/manifests` and `kernel/services/mail-edge/manifests`; policies `dovecot-ingress`, `postfix-ingress` and `mail-edge`). They exist only on a cluster whose `mail.serviceMode` is `internal`; a cluster that relays its mail or uses a mail server outside the cluster (`relay`, `external`) runs none of the three and has none of the policies.
+**Mail: Dovecot and Postfix in `system-mail`, and the proxy in front of them in `system-mail-dmz`** (`templates/networkpolicy.yaml` in `kernel/services/dovecot/manifests`, `kernel/services/postfix/manifests` and `kernel/services/mail-edge/manifests`; policies `dovecot-ingress`, `postfix-ingress`, `postfix-egress` and `mail-edge`). Postfix and its two policies exist on every cluster. Dovecot, the proxy and their policies exist only where the mailboxes are hosted (`mail.mailboxes: hosted`, or `mail.serviceMode: internal`); elsewhere `postfix-ingress` has no rule for the proxy and `postfix-egress` none for Dovecot.
 
 Nothing in `system-mail` is reachable from outside the cluster: both servers' Services are ClusterIP. The one load balancer for mail is in the DMZ, in front of a proxy (HAProxy, TCP only) that takes 25, 587 and 993 and opens each connection again to the server it belongs to. What the proxy is and is not is in [mail.md §9b](../concepts/mail.md).
 
@@ -153,21 +153,25 @@ Every flow of the two namespaces. The first three rows are the only ones that be
 | From | To | Port | Held by |
 | --- | --- | --- | --- |
 | Any address: mail servers and mail clients on the internet, through the load balancer | the proxy | 25, 587, 993 (the pod's 2525, 2587, 2993) | `mail-edge`, ingress, no source named |
-| A tenant's app that declared mail, dialing `mail.<kernelDomain>` or `imap.<kernelDomain>` | the proxy | 587, 993 | the same rule; the app's side is `kernel-access-<app>` |
-| Keycloak, sending a realm's mail to `mail.<kernelDomain>` | the proxy | 587 | the same rule |
+| A tenant's app that declared mail, dialing `imap.<kernelDomain>` | the proxy | 993 | the same rule; the app's side is `kernel-access-<app>` |
 | The proxy | Postfix | 10025 (inbound mail), 10587 (submission), TCP, each connection behind a PROXY-protocol header | `mail-edge` egress; `postfix-ingress` admits the proxy's pods, by the DMZ's name and their labels, and nothing else there |
 | The proxy | Dovecot | 10993 (IMAPS), TCP, behind a PROXY-protocol header | `mail-edge` egress; `dovecot-ingress` likewise |
 | The proxy | the cluster's resolver | 53, UDP and TCP | `mail-edge` egress, no destination named |
-| A pod of a tenant namespace, by the Service's name | Postfix | 587 | `postfix-ingress`, namespaces labeled `gentianos.io/tier=tenant` |
+| A pod of a tenant namespace, at `submission.<kernelDomain>` (the CoreDNS hairpin answers it with Postfix's Service) or the Service's name | Postfix | 587 | `postfix-ingress`, namespaces labeled `gentianos.io/tier=tenant`; a login is required to relay |
+| Keycloak, sending a realm's mail; the platform's services in `kernel-control`; Alertmanager in `kernel-observability` | Postfix | 587 | `postfix-ingress`, those three namespaces by name (`submitters`) |
+| Prometheus, in `kernel-observability` | Postfix | 9154 (the queue's numbers) | `postfix-ingress`, that namespace by name |
 | A pod of a tenant namespace, by the Service's name | Dovecot | 143, 993 | `dovecot-ingress`, the same |
-| Postfix | Dovecot | 24 (LMTP), 12345 (authentication service) | `dovecot-ingress`, Postfix's pods |
+| Postfix | Dovecot | 24 (LMTP), 12345 (authentication service) | `dovecot-ingress`, Postfix's pods; `postfix-egress`, Dovecot's pods. Without hosted mailboxes Postfix asks the authentication service in its own pod, which is no egress |
 | The installer's check, in `system-mail`, labeled `gentianos.io/purpose=verify` | Dovecot | 24, 143 | `dovecot-ingress` |
-| Postfix | mail servers on the internet | 25 | no policy: egress from `system-mail` is not restricted |
-| Postfix | the relay host, where the claim names one | the relay's port (587 unless set) | no policy |
-| Postfix, Dovecot | the cluster's resolver | 53 | no policy |
+| Postfix | mail servers on the internet, where the last hop is direct | 25 | `postfix-egress`: any address, that port alone |
+| Postfix | the provider, where the last hop is a provider | the provider's port (587 unless set), with TLS required | `postfix-egress`: any address, that port alone; a NetworkPolicy cannot name a host |
+| Postfix | the cluster's resolver | 53 | `postfix-egress`, no destination named |
+| Dovecot | the cluster's resolver | 53 | no policy |
 | The kubelet, from the pod's node | the proxy's health endpoint (8404), Dovecot's 24 | | not subject to a NetworkPolicy |
 
-Closed, though something listens: Postfix's 25 (mail from outside arrives on 10025, and nothing inside the cluster is handed 25) and the proxy's health port. The proxy is the only pod of the two namespaces whose egress is restricted: it can reach the three PROXY-protocol ports and a resolver, and nothing else in any namespace or on the internet.
+Closed, though something listens: Postfix's 25 (mail from outside arrives on 10025, and nothing inside the cluster is handed 25) and the proxy's health port. The proxy and Postfix are the pods of the two namespaces whose egress is restricted: the proxy can reach the three PROXY-protocol ports and a resolver, and nothing else in any namespace or on the internet; Postfix a resolver, Dovecot where it runs, and the internet on the one port its last hop needs.
+
+The provider's login is held by Postfix alone (`postfix-sensitive-values`, from `gentian-os/kernel/mail/postfix`). Apps and realms submit to Postfix with their workspace's login and never hold it.
 
 | Control | Detail |
 | --- | --- |
@@ -924,7 +928,7 @@ the code does.
 | Tenant namespace + NetworkPolicy default-deny egress | `internal/kernel/netpolicy/` — tenant namespaces only |
 | Per-app egress to the stores a profile declares | `internal/kernel/netpolicy/kernel.go`, policy `kernel-access-<app>`; see §2.6 |
 | NetworkPolicy in the kernel namespaces | Each of the eleven kernel namespaces refuses an ingress nothing lists, from one inventory (`internal/kernel/kernelnet/inventory.yaml`) the policies are generated from; webhook ports admit any source, because no portable rule names the API server (§2.13). Applied by the installer with the namespaces. Without the switch a kernel pod is selected only by the policies its own chart delivers. The namespaces whose pods need no internet (secrets, seal, data, authorization) reach the cluster, DNS and the API server alone |
-| NetworkPolicy in system and shared namespaces | One on each shared store -- PostgreSQL, MariaDB, Valkey, SeaweedFS -- admitting tenant namespaces and the platform's named clients (§2.7). One each on Dovecot and Postfix, which do not face the internet, and one on the proxy in the mail DMZ that does -- the one pod of these whose egress is restricted too (§2.8). One on each server of the model gateway's namespace (§2.9). The kernel's own PostgreSQL and the operator keep the policies their charts deliver, beside the kernel namespaces' rules |
+| NetworkPolicy in system and shared namespaces | One on each shared store -- PostgreSQL, MariaDB, Valkey, SeaweedFS -- admitting tenant namespaces and the platform's named clients (§2.7). One each on Dovecot and Postfix, which do not face the internet, and one on the proxy in the mail DMZ that does; the proxy's and Postfix's egress is restricted too (§2.8). One on each server of the model gateway's namespace (§2.9). The kernel's own PostgreSQL and the operator keep the policies their charts deliver, beside the kernel namespaces' rules |
 | Publishing proxy: declared paths only, one reading of a path, every identity header removed, size, time and rate limits per client address | `component_perimeter_config.go`; run against the proxy itself (§2.14) |
 | Publishing proxy: passing the caller's credential to the app (`authMode: app`) | Only for an entry approved as that kind; `Cookie` and identity headers still removed; a lower rate per client address (§2.14). The platform checks no caller: accepted (AD-1) |
 | Publishing proxy: the values `basic`, `signature`, `jwt`, `bearer` | The schema refuses them on a perimeter entry, so no entry claims a check that is not made (§2.14) |
@@ -934,7 +938,7 @@ the code does.
 | A website on a bare name | §2.10: the cluster's main address for one tenant only -- the user tenant under single, or the tenant the claim names under either mode -- and each other tenant's own bare name for that tenant; two people say so, the approver acknowledges the rule. A script there can disturb sign-in on the other addresses |
 | Address names the platform keeps | `internal/hostnames`, asked by the director and the operator (§2.11) |
 | Default profiles the installer places | Written only when the file hashes to the digest its catalog's index lists, or to a pin, with its bundle and origin (§2.11). The index is not signed. The operator holds the Component it creates for a default profile to the bundle recorded with the profile; nothing apart from the profile states that digest |
-| Mail: one proxy faces the internet, the mail servers do not | `kernel/services/mail-edge`, in `system-mail-dmz`: PROXY protocol, TLS passed through, limits per client address (§2.8). Egress from `system-mail` is open |
+| Mail: one proxy faces the internet, the mail servers do not | `kernel/services/mail-edge`, in `system-mail-dmz`: PROXY protocol, TLS passed through, limits per client address (§2.8). Postfix leaves the cluster on its last hop's port alone |
 | A mailbox opened with a sign-in token | Only for a profile that declares `requires.services.mail.imap.tokenSignIn`, by the scope `mailbox`: an app at a sign-in of its own, an agent bridge with the token the vouching component obtains for one call to it (§2.16) |
 | A catalog kept as an OCI artifact | Read with the credential of a repository its owner declared, the registry held to the address rules, manifest and layer to their digests (§2.17) |
 | Sign-in sidecar | Only from a cluster catalog's bundle pinned by digest, never in the kernel realm (§2.12). It can become anybody in its app |

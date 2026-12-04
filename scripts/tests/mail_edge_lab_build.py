@@ -30,6 +30,12 @@ reload = cm(pf, 'postfix-dev-maps-reload')
 (d/'init/gentian-maps-reload.sh').write_text(reload['maps-reload-program.sh'])
 os.chmod(d/'init/gentian-maps-reload.sh', 0o644)
 (d/'maps-reload.sh').write_text(reload['maps-reload.sh'])
+# The queue metrics and the bounce counter, which transport_maps names.
+observe = cm(pf, 'postfix-dev-observe')
+(d/'observe').mkdir(exist_ok=True)
+for k, v in observe.items(): (d/'observe'/k).write_text(v)
+(d/'init/gentian-observe.sh').write_text(observe['observe-setup.sh'])
+os.chmod(d/'init/gentian-observe.sh', 0o644)
 (d/'gentian').mkdir(exist_ok=True)
 for k, v in cm(pf, 'postfix-dev-internal-headers').items(): (d/'gentian'/k).write_text(v)
 # The maps, as syncPostfixVirtualMailboxMaps writes them for one tenant, laid

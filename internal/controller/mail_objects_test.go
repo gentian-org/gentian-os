@@ -344,28 +344,11 @@ func writtenNames(t *testing.T, c client.Client, kind string) []string {
 	return out
 }
 
-// The Job that configures a realm's mail takes the submission credential
-// from its own namespace, and the Composition that declares the realm names
-// the same one. Both are beside Keycloak.
+// The Composition that declares the realm names the submission credential
+// beside Keycloak: it is the realm's one mail writer.
 func TestMailObjects_TheRealmReadsItsSubmissionCredentialBesideKeycloak(t *testing.T) {
 	t.Parallel()
 	identity := layout.Namespace(layout.Authentication)
-	job := controller.TenantSMTPJobForTest(pinTenant)
-	if job.Namespace != identity {
-		t.Fatalf("the realm's SMTP Job runs in %s, not beside Keycloak in %s", job.Namespace, identity)
-	}
-	reads := map[string]bool{}
-	for _, e := range job.Spec.Template.Spec.Containers[0].Env {
-		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
-			reads[e.ValueFrom.SecretKeyRef.Name] = true
-		}
-	}
-	for _, name := range []string{"mail-submission-" + pinTenant, "keycloak-smtp-credentials"} {
-		if !reads[name] {
-			t.Errorf("the realm's SMTP Job no longer reads %s; find where it is read now and hold that", name)
-		}
-	}
-
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "crossplane/compositions/tenant-default.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -576,6 +559,30 @@ func TestMail_RealmCredentialIsMintedBeforeTheRealm(t *testing.T) {
 		}
 	})
 
+	// Every realm registered in the cluster's Postfix gets its own login,
+	// whether the mailboxes are hosted or not: Postfix checks it against the
+	// same passwd-files either way, and only Postfix holds the provider's.
+	for _, tc := range []struct {
+		name   string
+		r      controller.TenantReconciler
+		tenant *gentianov1alpha1.Tenant
+	}{
+		{"a cluster that sends through a provider", controller.TenantReconciler{MailServiceMode: "relay", KernelDomain: "example.org"}, newTenant("team", "")},
+		{"a tenant that sends only", controller.TenantReconciler{MailServiceMode: "internal", KernelDomain: "example.org"}, newTenant("team", gentianov1alpha1.MailModeTransportOnly)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).WithObjects(mailNS()).Build()
+			r := tc.r
+			r.Client = c
+			if err := r.EnsureRealmMailCredentialForTest(ctx, tc.tenant); err != nil {
+				t.Fatalf("mint: %v", err)
+			}
+			if _, err := credential(c, tc.tenant.Name); err != nil {
+				t.Errorf("no credential was minted: %v", err)
+			}
+		})
+	}
+
 	// Nothing is minted where the mail stage would mint nothing.
 	for _, tc := range []struct {
 		name   string
@@ -583,9 +590,8 @@ func TestMail_RealmCredentialIsMintedBeforeTheRealm(t *testing.T) {
 		tenant *gentianov1alpha1.Tenant
 		mailNS bool
 	}{
-		{"a relay", controller.TenantReconciler{MailServiceMode: "relay", KernelDomain: "example.org"}, newTenant("team", ""), true},
 		{"no mail function composed", controller.TenantReconciler{MailServiceMode: "internal", KernelDomain: "example.org"}, newTenant("team", ""), false},
-		{"a tenant that is not registered in the cluster's mail", controller.TenantReconciler{MailServiceMode: "internal", KernelDomain: "example.org"}, newTenant("team", gentianov1alpha1.MailModeTransportOnly), true},
+		{"a tenant with no mail", controller.TenantReconciler{MailServiceMode: "internal", KernelDomain: "example.org"}, newTenant("team", gentianov1alpha1.MailModeDisabled), true},
 		{"the tenant that adopts the kernel realm", controller.TenantReconciler{MailServiceMode: "internal", KernelDomain: "example.org", KernelRealm: "kernel"},
 			func() *gentianov1alpha1.Tenant {
 				tn := newTenant("platform", "")
@@ -646,56 +652,30 @@ func TestMail_RealmMailIsStatedOnceItsPasswordExists(t *testing.T) {
 		"smtp_user": "relay-user", "smtp_password": "relay-secret", "smtp_from": "noreply@example.org",
 	}
 
-	t.Run("a relay, supplied: its host and login, and the password by name", func(t *testing.T) {
-		c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).WithObjects(relay(supplied)).Build()
-		r := &controller.TenantReconciler{Client: c, MailServiceMode: "relay", KernelDomain: "example.org", KernelRealm: "kernel"}
+	t.Run("a provider, its login supplied: the realm still sends as its own login, to Postfix", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).WithObjects(mailNS.DeepCopy(), relay(supplied)).Build()
+		r := &controller.TenantReconciler{Client: c, MailServiceMode: "relay", KernelDomain: "example.org", KernelRealm: "kernel", TenancyMode: "multi"}
+		if got, err := r.TenantRealmMailForTest(ctx, tenant("team", "", false)); err != nil || got != nil {
+			t.Fatalf("before the realm's login is minted: got %v, %v; want none", got, err)
+		}
+		if err := r.EnsureRealmMailCredentialForTest(ctx, tenant("team", "", false)); err != nil {
+			t.Fatal(err)
+		}
 		got, err := r.TenantRealmMailForTest(ctx, tenant("team", "", false))
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := map[string]interface{}{
-			"host": "relay.example.org", "port": "465", "from": "noreply@example.org", "username": "relay-user",
-			"ssl": true, "starttls": false,
-			"passwordSecretRef": map[string]interface{}{"name": "keycloak-smtp-credentials", "key": "smtp_password"},
+			"host": "submission.example.org", "port": "587", "from": "noreply@example.org", "username": "noreply@team.example.org",
+			"ssl": false, "starttls": true,
+			"passwordSecretRef": map[string]interface{}{"name": "mail-submission-team", "key": "smtp_password"},
 		}
 		if !reflect.DeepEqual(want, got) {
 			t.Errorf("realmMail:\n got %v\nwant %v", got, want)
 		}
 		raw, _ := json.Marshal(got)
-		if strings.Contains(string(raw), "relay-secret") {
-			t.Error("the password is on the XTenant")
-		}
-	})
-
-	t.Run("a relay not supplied yet: no mail server, and one after it is", func(t *testing.T) {
-		notYet := map[string]string{}
-		for k, v := range supplied {
-			notYet[k] = v
-		}
-		notYet["smtp_configure"], notYet["smtp_user"], notYet["smtp_password"] = "false", "", ""
-		c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).WithObjects(relay(notYet)).Build()
-		r := &controller.TenantReconciler{Client: c, MailServiceMode: "relay", KernelDomain: "example.org", KernelRealm: "kernel"}
-		if got, err := r.TenantRealmMailForTest(ctx, tenant("team", "", false)); err != nil || got != nil {
-			t.Fatalf("before the credential: got %v, %v; want none", got, err)
-		}
-		sec := &corev1.Secret{}
-		if err := c.Get(ctx, types.NamespacedName{Name: "keycloak-smtp-credentials", Namespace: idNS}, sec); err != nil {
-			t.Fatal(err)
-		}
-		sec.Data = relay(supplied).Data
-		if err := c.Update(ctx, sec); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := r.TenantRealmMailForTest(ctx, tenant("team", "", false)); err != nil || got == nil {
-			t.Fatalf("after the credential: got %v, %v; want the relay", got, err)
-		}
-	})
-
-	t.Run("no Secret at all: no mail server", func(t *testing.T) {
-		c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).Build()
-		r := &controller.TenantReconciler{Client: c, MailServiceMode: "relay", KernelDomain: "example.org", KernelRealm: "kernel"}
-		if got, err := r.TenantRealmMailForTest(ctx, tenant("team", "", false)); err != nil || got != nil {
-			t.Fatalf("got %v, %v; want none", got, err)
+		if strings.Contains(string(raw), "relay") {
+			t.Error("the provider's host or login reached the realm")
 		}
 	})
 
@@ -715,7 +695,7 @@ func TestMail_RealmMailIsStatedOnceItsPasswordExists(t *testing.T) {
 		{"own mail, a tenant with mailboxes, minted", tenant("team", "", false), true, "noreply@team.example.org"},
 		{"own mail, the same tenant before the login is minted", tenant("team", "", false), false, ""},
 		{"own mail, a tenant people sign up to (outbound only)", tenant("team", gentianov1alpha1.MailModeTransportOnly, true), true, "noreply@team.example.org"},
-		{"own mail, outbound only and no sign-up: no login is minted", tenant("team", gentianov1alpha1.MailModeTransportOnly, false), true, ""},
+		{"own mail, outbound only and no sign-up", tenant("team", gentianov1alpha1.MailModeTransportOnly, false), true, "noreply@team.example.org"},
 		{"own mail, mail disabled", tenant("team", gentianov1alpha1.MailModeDisabled, false), true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -737,7 +717,7 @@ func TestMail_RealmMailIsStatedOnceItsPasswordExists(t *testing.T) {
 				return
 			}
 			want := map[string]interface{}{
-				"host": "mail.example.org", "port": "587", "from": "noreply@example.org", "username": tc.want,
+				"host": "submission.example.org", "port": "587", "from": "noreply@example.org", "username": tc.want,
 				"ssl": false, "starttls": true,
 				"passwordSecretRef": map[string]interface{}{"name": "mail-submission-team", "key": "smtp_password"},
 			}
@@ -766,14 +746,14 @@ func TestMail_RealmMailKeysAreInTheXTenantSchema(t *testing.T) {
 	if !found {
 		t.Fatal("the XTenant schema has no spec.realmMail")
 	}
-	c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).WithObjects(&corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "keycloak-smtp-credentials", Namespace: layout.Namespace(layout.Authentication)},
-		Data: map[string][]byte{"smtp_configure": []byte("true"), "smtp_host": []byte("relay.example.org"),
-			"smtp_user": []byte("relay-user"), "smtp_password": []byte("x")},
-	}).Build()
-	r := &controller.TenantReconciler{Client: c, MailServiceMode: "relay", KernelDomain: "example.org", KernelRealm: "kernel"}
-	got, err := r.TenantRealmMailForTest(context.Background(),
-		&gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "team", Namespace: "default"}})
+	c := fake.NewClientBuilder().WithScheme(controller.SchemeForTest(t)).WithObjects(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: layout.System("mail")}}).Build()
+	r := &controller.TenantReconciler{Client: c, MailServiceMode: "relay", KernelDomain: "example.org", KernelRealm: "kernel", TenancyMode: "multi"}
+	team := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "team", Namespace: "default"}}
+	if err := r.EnsureRealmMailCredentialForTest(context.Background(), team); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.TenantRealmMailForTest(context.Background(), team)
 	if err != nil || got == nil {
 		t.Fatalf("got %v, %v", got, err)
 	}

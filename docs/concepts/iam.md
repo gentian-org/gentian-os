@@ -860,12 +860,11 @@ advancing. The zone's sign-in client (`gentian-edge-<zone>`), its scopes and
 mappers are not Jobs: the Composition declares them. The platform tenant
 adopts the kernel realm and gets only the `keycloak-gentian-groups` Job.
 
-The mail-server Job (`keycloak-tenant-smtp-<tenant>`) writes the realm's
-`smtpServer` with its password. The Composition declares the same block from
-`spec.realmMail`, which the operator states once the Secret holding the
-password exists; a tenant it states none for has neither the block nor the
-Job. Which login a realm uses in each mail mode, and what Keycloak does with
-a mail server written without its password, is in [mail.md §5d](mail.md).
+A realm's mail server (`smtpServer`) has one writer, the Composition, which
+declares it from `spec.realmMail`; the operator states that once the Secret
+holding the password exists, and a tenant it states none for has no mail
+server. Which login a realm uses, and what Keycloak does with a mail server
+written without its password, is in [mail.md §5d](mail.md).
 
 A tenant realm states `loginWithEmailAllowed` in both cases: `false`, and
 `true` where people sign up with their address as the login.
@@ -888,7 +887,8 @@ What is declared and what is a Job:
 | The token-exchange client (`gentian-edge-exchange`), the user profile, realm events | `keycloak-gentian-groups-{tenant}`: the realm's email claim, read from the username |
 | The sign-in flow that asks a marked account for a second factor | `keycloak-admin-{tenant}`: the tenant administrator's account, without a password |
 | The realm's required actions | OIDC client Jobs, for an app whose client has an OIDC pack (§1.7); SAML client Jobs |
-| `gentian-dovecot` and the `mailbox` scope, where the cluster has its own mail server | `keycloak-tenant-smtp-{tenant}`: the realm's mail-server settings, where the cluster has SMTP credentials |
+| `gentian-dovecot` and the `mailbox` scope, where the cluster hosts mailboxes | |
+| The realm's mail server (`spec.realmMail`): the cluster's Postfix, as the realm's own login | |
 | The realm itself, adopted by name | |
 | For a tenant people sign up to (`spec.signUp.enabled`): the realm's registration settings, its registration flow with the platform's proof-of-work check, and the binding of the realm to that flow | |
 | For a tenant that lets the platform's administrators enter (`spec.platformAccess.adminsEnter`): the identity provider `kernel` (§1.1c) | |

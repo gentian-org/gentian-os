@@ -45,10 +45,10 @@ apply() {
     OPENBAO_NAMESPACE="$(ns_kernel secrets)"
     # Composed from the Cluster claim, and delivered by C-02 before this runs.
     # Missing here, the copy would be skipped and check() satisfied, with
-    # Postfix and Dovecot held on a Secret nothing is going to write.
-    if [[ "$(gentian_mail_service_mode)" == "internal" ]] &&
-        ! kubectl get namespace "$(ns_system mail)" >/dev/null 2>&1; then
-        error "mail.serviceMode is internal and the namespace $(ns_system mail) does not exist."
+    # Postfix (and Dovecot, where mailboxes are hosted) held on a Secret
+    # nothing is going to write. Postfix runs on every cluster.
+    if ! kubectl get namespace "$(ns_system mail)" >/dev/null 2>&1; then
+        error "The namespace $(ns_system mail) does not exist; Postfix runs there on every cluster."
         error "  The Cluster claim composes it; C-02 waits for it. Re-run once it is there."
         return 1
     fi

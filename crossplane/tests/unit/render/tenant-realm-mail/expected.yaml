@@ -1160,15 +1160,15 @@ spec:
     - auth:
       - passwordSecretRef:
           key: smtp_password
-          name: keycloak-smtp-credentials
+          name: mail-submission-user
           namespace: kernel-authentication
-        username: relay-user
+        username: noreply@user.platform.example.test
       from: noreply@platform.example.test
       fromDisplayName: Acme Cloud
-      host: relay.example.test
-      port: "465"
-      ssl: true
-      starttls: false
+      host: submission.platform.example.test
+      port: "587"
+      ssl: false
+      starttls: true
     ssoSessionIdleTimeout: 12h0m0s
     ssoSessionMaxLifespan: 12h0m0s
   providerConfigRef:

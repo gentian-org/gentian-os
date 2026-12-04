@@ -344,9 +344,9 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 		}
 	}
 	// The scope that opens mailboxes, where the tenant's realm has it.
-	mailMode := clusterMailServiceMode(ctx, r.Client, "")
+	mailboxes := clusterMailboxes(ctx, r.Client, "")
 	for tenant, profiles := range installed {
-		if !tenantHasTokenMailboxes(byName[tenant], mailMode, r.KernelRealm) {
+		if !tenantHasTokenMailboxes(byName[tenant], mailboxes, r.KernelRealm) {
 			continue
 		}
 		for _, name := range mailboxVouchers(profiles) {

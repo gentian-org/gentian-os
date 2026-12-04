@@ -508,10 +508,10 @@ _requirement_applies() {
             [[ "$(_repo_credential_mode "$1")" != "none" ]]
             ;;
         smtp-relay)
-            # A login only where mail leaves through a server outside the
-            # cluster: a relay, or an external mail server. Under internal
-            # mail the cluster runs its own MTA and derives its password.
-            mail_mode_sends_through_login
+            # The provider's login, held by Postfix alone, wanted only where
+            # Postfix hands mail on to a provider (mail.lastHop provider).
+            # Where it delivers directly there is no provider to log in to.
+            mail_last_hop_is_provider
             ;;
         argocd-github-webhook)
             # Nothing configures Argo CD's webhook from this credential yet, so
