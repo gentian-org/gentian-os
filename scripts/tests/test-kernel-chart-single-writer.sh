@@ -59,7 +59,10 @@ def ids(path):
 print("\n".join(sorted(ids(sys.argv[1]) & ids(sys.argv[2]))))
 PY
 )"
-check "no object is rendered by both the bootstrap chart and the operator's chart" '[[ -z "${both}" ]]' \
-    "$(sed 's/^/        /' <<< "${both}")"
+if [[ -z "${both}" ]]; then
+    ok "no object is rendered by both the bootstrap chart and the operator's chart"
+else
+    bad "no object is rendered by both the bootstrap chart and the operator's chart" "${both}"
+fi
 
 finish
