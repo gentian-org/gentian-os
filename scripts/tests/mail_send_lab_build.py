@@ -66,6 +66,11 @@ pol = container('sending-limit')
 lc = container('login-check')
 (out/'login-check.image').write_text(lc['image'])
 (out/'login-check.args').write_text(' '.join(lc['command'] + lc['args']) + '\n')
+# Its capabilities as the chart states them: none stated is the runtime's
+# default set, as in Kubernetes.
+caps = lc.get('securityContext', {}).get('capabilities', {})
+(out/'login-check.caps').write_text(' '.join(
+    [f'--cap-drop {c}' for c in caps.get('drop', [])] + [f'--cap-add {c}' for c in caps.get('add', [])]) + '\n')
 d = out/'login-check'; (d/'config').mkdir(parents=True, exist_ok=True); (d/'apppw').mkdir(exist_ok=True)
 for k, v in cm(pf, 'postfix-dev-login-check').items(): (d/'config'/k).write_text(v)
 def passwd(app, tenant, user, pw):

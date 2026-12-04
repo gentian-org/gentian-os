@@ -311,7 +311,7 @@ check "an address the change did not give it is still refused" "${got}" "^refuse
 echo "(c) IMAPS on the proxy's port 993"
 got="$(out imaps "${EDGE_OUT}" 2993 ada@tenant.lab.test imap-secret)"
 check "an app password logs in, TLS ending at Dovecot" "${got}" '^login: OK$'
-check "and finds the message delivered above" "${got}" '^inbox messages: 1$'
+check "and finds the message delivered in (a)" "${got}" '^message from: someone@gmail\.com$'
 got="$(out imaps "${EDGE_OUT}" 2993 ada@tenant.lab.test nope)"
 check "a wrong password is refused" "${got}" 'AUTHENTICATIONFAILED'
 sleep 3
