@@ -492,8 +492,7 @@ expect "${CUSTODIAN_TOKEN}" "DENIED minting tokens" \
     "auth/token/create" "deny"
 
 # ── operator-write ───────────────────────────────────────────────────────────
-# Not from the golden render: this one is a kernel service manifest rather than
-# something the composition emits.
+# The operator's own identity, as the Cluster composition renders it.
 #
 # It used to grant the operator the per-tenant OIDC auth mounts, which existed
 # so that a tenant administrator's token could be exchanged at the vault. The
@@ -502,34 +501,31 @@ expect "${CUSTODIAN_TOKEN}" "DENIED minting tokens" \
 # beside the allow side that must still hold. A policy that grants nothing is
 # as broken as one that grants everything; it just fails somewhere less
 # alarming.
-OPERATOR_POLICY_FILE="kernel/services/openbao-config/manifests/templates/policy-operator-write.yaml"
-if [[ -f "${OPERATOR_POLICY_FILE}" ]]; then
-    policy_body "${OPERATOR_POLICY_FILE}" operator-write > "${WORKDIR}/operator-write.hcl" 2>/dev/null || true
-    if [[ -s "${WORKDIR}/operator-write.hcl" ]]; then
-        bao policy write operator-write "${WORKDIR}/operator-write.hcl" >/dev/null 2>&1
-        OPERATOR_TOKEN="$(bao token create -policy=operator-write -field=token 2>/dev/null)"
-
-        echo ""
-        echo "  operator-write ${DIM}(the operator's own identity)${NC}"
-        expect "${OPERATOR_TOKEN}" "DENIED creating an auth mount for a tenant" \
-            "sys/auth/oidc-acme" "deny"
-        expect "${OPERATOR_TOKEN}" "DENIED configuring one" \
-            "auth/oidc-acme/config" "deny"
-        expect "${OPERATOR_TOKEN}" "DENIED managing roles on one" \
-            "auth/oidc-acme/role/tenant" "deny"
-        expect "${OPERATOR_TOKEN}" "DENIED the Kubernetes auth mount it authenticates with" \
-            "auth/kubernetes/config" "deny"
-        expect "${OPERATOR_TOKEN}" "DENIED enabling a non-OIDC auth backend" \
-            "sys/auth/kubernetes" "deny"
-        expect "${OPERATOR_TOKEN}" "DENIED the kernel's own OIDC mount" \
-            "auth/oidc/config" "deny"
-        expect "${OPERATOR_TOKEN}" "allowed its own secret tree" \
-            "secret/data/gentian-os/kernel/dns/cloudflare" "create,read,update,patch,delete"
-    else
-        echo "    ${YELLOW}SKIP${NC} — could not read operator-write from ${OPERATOR_POLICY_FILE}"
-    fi
+body="$(policy_from_golden operator-write)"
+if [[ -z "${body}" || "${body}" == "null" ]]; then
+    echo "  ${RED}✗${NC} operator-write — not present in ${GOLDEN}"
+    fail=$((fail + 1))
 else
-    echo "    ${YELLOW}SKIP${NC} — ${OPERATOR_POLICY_FILE} not found"
+    printf '%s\n' "${body}" > "${WORKDIR}/operator-write.hcl"
+    bao policy write operator-write "${WORKDIR}/operator-write.hcl" >/dev/null 2>&1
+    OPERATOR_TOKEN="$(bao token create -policy=operator-write -field=token 2>/dev/null)"
+
+    echo ""
+    echo "  operator-write ${DIM}(the operator's own identity)${NC}"
+    expect "${OPERATOR_TOKEN}" "DENIED creating an auth mount for a tenant" \
+        "sys/auth/oidc-acme" "deny"
+    expect "${OPERATOR_TOKEN}" "DENIED configuring one" \
+        "auth/oidc-acme/config" "deny"
+    expect "${OPERATOR_TOKEN}" "DENIED managing roles on one" \
+        "auth/oidc-acme/role/tenant" "deny"
+    expect "${OPERATOR_TOKEN}" "DENIED the Kubernetes auth mount it authenticates with" \
+        "auth/kubernetes/config" "deny"
+    expect "${OPERATOR_TOKEN}" "DENIED enabling a non-OIDC auth backend" \
+        "sys/auth/kubernetes" "deny"
+    expect "${OPERATOR_TOKEN}" "DENIED the kernel's own OIDC mount" \
+        "auth/oidc/config" "deny"
+    expect "${OPERATOR_TOKEN}" "allowed its own secret tree" \
+        "secret/data/gentian-os/kernel/dns/cloudflare" "create,read,update,patch,delete"
 fi
 
 # ── openbao-snapshot ─────────────────────────────────────────────────────────
