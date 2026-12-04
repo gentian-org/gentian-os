@@ -186,6 +186,27 @@ func TestS3CaptureStagesSoItCanBeEncrypted(t *testing.T) {
 	}
 }
 
+// An app that never wrote may have no bucket at all. Its capture archives an
+// empty directory, as for an empty bucket; failing it halted every move of the
+// app, since a move exports first. Only "not there" is read that way: any
+// other failure to list the bucket still fails the capture.
+func TestS3CaptureOfABucketNeverMadeArchivesItEmpty(t *testing.T) {
+	script := initContainerScript(S3ArchiveJob(params(), "demo-docmost-ce"))
+	for _, want := range []string{
+		`rclone lsf --max-depth 1 "platform:demo-docmost-ce"`,
+		`if [ "${status}" -eq 3 ]; then`,
+		"no bucket demo-docmost-ce - archiving it empty",
+		`if [ "${status}" -ne 0 ]; then`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("bucket capture missing %q:\n%s", want, script)
+		}
+	}
+	if strings.Index(script, "-eq 3") > strings.Index(script, `rclone copy "platform:demo-docmost-ce"`) {
+		t.Errorf("the bucket is copied before it is known to be there:\n%s", script)
+	}
+}
+
 // Keycloak's partial-export carries no users, so a realm capture that only
 // called it would restore an empty workspace.
 func TestRealmExportCapturesUsersAndMemberships(t *testing.T) {

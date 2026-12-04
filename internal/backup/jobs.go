@@ -429,6 +429,19 @@ func S3ArchiveJob(p JobParams, sourceBucket string) *batchv1.Job {
 mkdir -p %[1]s/bucket
 # An empty bucket is normal (an app may never have written), so copy into a
 # directory that already exists and let the pack step archive it empty too.
+# A bucket that was never made is the same case: an app that has not written
+# yet may not have one at all. rclone says a bucket is not there by its exit
+# status, 3; any other failure to list it fails the capture.
+status=0
+rclone lsf --max-depth 1 "%[3]s:%[2]s" >/dev/null 2>/tmp/lsf.err || status=$?
+if [ "${status}" -eq 3 ]; then
+  echo "no bucket %[2]s - archiving it empty"
+  exit 0
+fi
+if [ "${status}" -ne 0 ]; then
+  echo "ERROR: could not list bucket %[2]s: $(cat /tmp/lsf.err)" >&2
+  exit 1
+fi
 # Each object's modification time comes with it, as a file's.
 rclone copy "%[3]s:%[2]s" %[1]s/bucket
 echo "fetched bucket %[2]s"`, workDir, sourceBucket, platformRemote), PlatformStorageEnv())
