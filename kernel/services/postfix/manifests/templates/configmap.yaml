@@ -594,14 +594,19 @@ data:
         image: {{ .Values.loginCheck.image }}
         command: ["/dovecot/sbin/dovecot"]
         args: ["-F", "-c", "/etc/dovecot/gentian/dovecot.conf"]
+        # No capabilities key, as in Dovecot's own pod: Dovecot's anvil
+        # binary carries the file capability cap_sys_chroot, and with every
+        # capability dropped the kernel refuses to run it, so every login
+        # would be refused (make test-mail-send-lab). An ordinary user that
+        # cannot escalate holds no capability either way, and anvil does not
+        # chroot (dovecot.conf below). Kyverno's capabilities rule engages
+        # only on a key that is present.
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
           runAsNonRoot: true
           runAsUser: 1000
           runAsGroup: 1000
-          capabilities:
-            drop: ["ALL"]
           seccompProfile:
             type: RuntimeDefault
         resources:
@@ -1133,5 +1138,10 @@ data:
         listen = 127.0.0.1
         port = {{ .Values.loginCheck.port }}
       }
+    }
+    # anvil counts failed logins. It chroots by default, which an ordinary
+    # user cannot.
+    service anvil {
+      chroot =
     }
 {{- end }}

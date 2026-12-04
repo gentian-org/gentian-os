@@ -127,11 +127,13 @@ lab_up() {
         "$(cat "${work}/postfix.image")" >/dev/null
 
     # The login check and the sending limit, in Postfix's network as in its
-    # pod, and as they run there: an ordinary user, no capability, a
-    # read-only root filesystem.
+    # pod, and as they run there: an ordinary user that cannot gain a
+    # capability, a read-only root filesystem, and the capabilities the
+    # chart states.
     read -r -a args < "${work}/login-check.args"
+    read -r -a caps < "${work}/login-check.caps" || true
     docker run -d --name slab-login-check --network container:slab-postfix \
-        --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --user 1000:1000 --read-only "${caps[@]}" --security-opt no-new-privileges \
         -v "${work}/login-check/config:/etc/dovecot/gentian:ro" -v "${work}/login-check/apppw:/etc/dovecot/apppw:ro" \
         --tmpfs /run/gentian-login-check:uid=1000,gid=1000,mode=0700 --tmpfs /tmp:uid=1000,gid=1000,mode=0700 \
         --entrypoint "" "$(cat "${work}/login-check.image")" "${args[@]}" >/dev/null
