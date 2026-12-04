@@ -317,6 +317,11 @@ jobs:
           # driver's own logic.
           /bin/bash ./install.sh --explain
 
+      # The stock awk refuses a -v value that holds a newline: the installer
+      # hands multi-line values over through the environment.
+      - name: multi-line values reach the stock awk
+        run: /bin/bash scripts/tests/test-awk-environ.sh
+
   # The image is built beside the checks and not after them, so a run takes as
   # long as its slowest job and not as long as two of them end to end. What
   # waits for the checks is the NAME: see the publish job below.

@@ -78,8 +78,8 @@ _cc_wanted() {
 # _cc_select <names> — the rendered catalog, reduced to these requirements
 # and their probes. A probe is named credreq-<requirement>.
 _cc_select() {
-    # shellcheck disable=SC2016 # awk's own fields
     # Through the environment: macOS awk refuses a -v value with a newline.
+    # shellcheck disable=SC2016 # awk's own fields
     CC_KEEP="$1" awk '
         BEGIN { keep = ENVIRON["CC_KEEP"]; n = split(keep, k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") want[k[i]] = 1 }
         function flush() {
