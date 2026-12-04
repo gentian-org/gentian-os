@@ -731,6 +731,23 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
 
+  # The mail servers in local containers, as the charts render them: the
+  # mail edge in front of Postfix and Dovecot, Postfix and its login check in
+  # front of a provider, the realms' mail in Keycloak, and an agent bridge's
+  # token in Dovecot. docker, helm, jq and openssl are on the runner; the labs
+  # pull their images and the upstream chart.
+  mail-labs:
+    name: Mail labs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Run the mail labs
+        run: make test-mail-labs
+
   crossplane-unit:
     name: Crossplane — unit tests (render + functions + schema)
     runs-on: ubuntu-latest

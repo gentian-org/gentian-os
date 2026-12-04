@@ -10,12 +10,15 @@
 # invited, as "failed to connect, no password specified?". So this starts the
 # Keycloak the chart pins beside a mail server that refuses anyone who has not
 # logged in over STARTTLS, writes the realm's mail server the way the platform
-# does -- the installer's request for the kernel realm, the operator's Job
-# script for a tenant realm, each with the cluster's own mail and with a relay
-# -- and has Keycloak send. What counts is the message arriving and the login
-# the mail server saw, not what the realm reads back.
+# does -- the installer's request for the kernel realm, whatever the mail
+# mode, and for a tenant realm every field the Composition declares, as the
+# Keycloak provider writes them -- and has Keycloak send. Every realm submits
+# to the cluster's Postfix at submission.<kernel domain> with a login of its
+# own; the provider's login is Postfix's alone. What counts is the message
+# arriving and the login the mail server saw, not what the realm reads back.
 #
-# Needs docker, go, curl and jq. Not part of CI: it pulls and boots Keycloak.
+# Needs docker, curl, jq and openssl; pulls and boots Keycloak. Run by CI's
+# job Mail labs (make test-mail-labs), not by `make verify`.
 # =============================================================================
 # The installer's two functions are taken out of their library and evaluated,
 # so what they read and call is set and defined here without a visible use.
@@ -26,16 +29,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 # shellcheck source=scripts/tests/lib/harness.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
 
-for tool in docker go curl jq openssl; do
+for tool in docker curl jq openssl; do
     command -v "${tool}" >/dev/null 2>&1 || { echo "SKIP: ${tool} is not installed"; exit 0; }
 done
-
-# The Job script is built by the operator's package, whose tests start a local
-# API server: say where its binaries are when the machine has them elsewhere.
-if [[ -z "${KUBEBUILDER_ASSETS:-}" && ! -d /tmp/envtest-bins/k8s/1.32.0-linux-amd64 ]] && command -v setup-envtest >/dev/null 2>&1; then
-    KUBEBUILDER_ASSETS="$(setup-envtest use 1.32.0 -p path 2>/dev/null || true)"
-    export KUBEBUILDER_ASSETS
-fi
 
 # The Keycloak the chart deploys: keycloakx.image.tag.
 KC_VERSION="$(awk '/^keycloakx:/{kc=1; next} kc && /^[^ #]/{kc=0} kc && /^  image:/{img=1; next} img && /^  [^ ]/{img=0} img && /^    tag:/{gsub(/"/, "", $2); print $2; exit}' kernel/services/keycloak-idp/manifests/values.yaml)"
@@ -68,7 +64,7 @@ chmod -R a+rX "${W}"
 
 docker network create rsl >/dev/null
 docker run -d --name rsl-mail --network rsl \
-    --network-alias mail.example.org --network-alias relay.example.org \
+    --network-alias submission.example.org \
     -v "${W}:/lab:ro" -p "127.0.0.1:${MAIL_PORT}:8025" axllent/mailpit:v1.31.4 \
     --smtp 0.0.0.0:587 --smtp-auth-file /lab/logins --smtp-require-starttls \
     --smtp-tls-cert /lab/tls.crt --smtp-tls-key /lab/tls.key >/dev/null
@@ -133,45 +129,39 @@ installer_smtp() ( # <realm> <mode>
     export SMTP_SSL="${KC_SMTP_SSL}" SMTP_STARTTLS="${KC_SMTP_STARTTLS}" SMTP_FROM="${KC_SMTP_FROM}"
     _keycloak_smtp_configure_shell | sh -eu >/dev/null
 )
-new_realm kernel-own;   installer_smtp kernel-own internal
-expect_login "kernel realm, the cluster's own mail" kernel-own "gentian-system@example.org"
-new_realm kernel-relay; installer_smtp kernel-relay relay
-expect_login "kernel realm, a relay" kernel-relay "relay-user"
+# Whatever the mode, the kernel realm logs in to Postfix as the platform's
+# sender: the provider's login, which the relay's settings still name, is
+# never the realm's.
+for mode in internal relay external; do
+    new_realm "kernel-${mode}"; installer_smtp "kernel-${mode}" "${mode}"
+    expect_login "kernel realm, mode ${mode}" "kernel-${mode}" "gentian-system@example.org"
+done
 
-# ── a tenant realm: the operator's Job script, with the Job's environment ──
-job_smtp() ( # <realm> <mode>
-    export REALM_SMTP_LAB_REALM="$1" MAIL_SERVICE_MODE="$2" KEYCLOAK_URL="${KC}"
-    export KEYCLOAK_CLIENT_ID=gentian-operator KEYCLOAK_CLIENT_SECRET="${ADMIN_PW}"
-    export SMTP_CONFIGURE=true SMTP_PORT=587 SMTP_SSL=false SMTP_STARTTLS=true SMTP_FROM=noreply@example.org SMTP_FROM_NAME="Example Cloud"
-    if [[ "$2" == "internal" ]]; then
-        # keycloak-smtp-credentials holds the kernel realm's login here, and
-        # mail-submission-<tenant> the tenant realm's own.
-        export SMTP_HOST=mail.example.org SMTP_USER=gentian-system@example.org SMTP_PASSWORD="${KERNEL_PW}"
-        export KERNEL_MAIL_HOST=mail.example.org KERNEL_SMTP_USER=noreply@team.example.org KERNEL_SMTP_PASSWORD="${TENANT_PW}"
-    else
-        export SMTP_HOST=relay.example.org SMTP_USER=relay-user SMTP_PASSWORD="${RELAY_PW}"
-    fi
-    go test ./internal/controller/ -run 'TestTenantSMTPScriptAgainstKeycloak$' -count=1 >"${W}/job.log" 2>&1 || { cat "${W}/job.log" >&2; exit 1; }
-)
-new_realm tenant-own;   job_smtp tenant-own internal
-expect_login "tenant realm, the cluster's own mail" tenant-own "noreply@team.example.org"
-new_realm tenant-relay; job_smtp tenant-relay relay
-expect_login "tenant realm, a relay" tenant-relay "relay-user"
+# ── a tenant realm: every field the Composition declares, as the provider ──
+# writes them: the realm's mail server from spec.realmMail
+# (tenantRealmMail), the password from the realm's own Secret.
+composition_smtp() { # <realm>
+    set_smtp "$1" "$(jq -nc --arg pw "${TENANT_PW}" '{host: "submission.example.org", port: "587",
+        from: "noreply@example.org", fromDisplayName: "Example Cloud", ssl: "false", starttls: "true",
+        auth: "true", user: "noreply@team.example.org", password: $pw}')"
+}
+new_realm tenant; composition_smtp tenant
+expect_login "tenant realm, its own login" tenant "noreply@team.example.org"
 
 # ── what Keycloak does with a write that leaves the password out ───────────
 # These are Keycloak's, not the platform's, and are held here because every
 # writer of a realm's mail server has to be written around them: both are
 # answered 204 and neither is visible until mail is sent.
 smtp_of() { curl -s -H "Authorization: Bearer $(token)" "${KC}/admin/realms/$1" | jq -c "$2"; }
-set_smtp tenant-own "$(smtp_of tenant-own '.smtpServer | .fromDisplayName = "Renamed"')"
-expect_login "the mask written back with the login unchanged keeps the password" tenant-own "noreply@team.example.org"
-set_smtp tenant-own "$(smtp_of tenant-own '.smtpServer | del(.password)')"
-if [[ -z "$(sends tenant-own)" ]]; then ok "a mail server written without its password loses it: nothing is sent"
-else bad "a mail server written without its password still sends: the writers no longer need to carry it"; fi
-job_smtp tenant-own internal
-expect_login "the Job run again puts the password back" tenant-own "noreply@team.example.org"
-set_smtp tenant-own "$(smtp_of tenant-own '.smtpServer | .user = "relay-user"')"
-if [[ -z "$(sends tenant-own)" ]]; then ok "the mask beside a changed login drops the password: nothing is sent"
+set_smtp tenant "$(smtp_of tenant '.smtpServer | .fromDisplayName = "Renamed"')"
+expect_login "the mask written back with the login unchanged keeps the password" tenant "noreply@team.example.org"
+set_smtp tenant "$(smtp_of tenant '.smtpServer | del(.password)')"
+if [[ -z "$(sends tenant)" ]]; then ok "a mail server written without its password loses it: nothing is sent"
+else bad "a mail server written without its password still sends: the writer no longer needs to carry it"; fi
+composition_smtp tenant
+expect_login "the declared write, password included, puts it back" tenant "noreply@team.example.org"
+set_smtp tenant "$(smtp_of tenant '.smtpServer | .user = "gentian-system@example.org"')"
+if [[ -z "$(sends tenant)" ]]; then ok "the mask beside a changed login drops the password: nothing is sent"
 else bad "the mask beside a changed login still sends"; fi
 
 finish
