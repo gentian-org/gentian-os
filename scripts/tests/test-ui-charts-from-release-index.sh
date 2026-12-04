@@ -29,7 +29,9 @@ releases:
       adminConsole: 0.1.1-v0.5.2
 EOF
 
-for fn in yq_get cluster_claim_path claim_release_ref; do
+# shellcheck source=scripts/lib/yq.sh
+source "${ROOT}/scripts/lib/yq.sh"
+for fn in cluster_claim_path claim_release_ref; do
     eval "$(sed -n "/^${fn}() {/,/^}/p" "${ROOT}/scripts/lib/common.sh")"
 done
 step="${ROOT}/scripts/steps/D-03-portal-login.sh"
