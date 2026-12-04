@@ -2486,7 +2486,9 @@ _claim_record_enterprise_services() {
     grep -qE '^  catalogue: *$' "${claim}" || return 0
     lines="$(_claim_enterprise_services_lines "${want}")"
     tmp="$(mktemp)"
-    awk -v lines="${lines}" '
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    CLAIM_LINES="${lines}" awk '
+        BEGIN { lines = ENVIRON["CLAIM_LINES"] }
         /^    # The enterprise services: the Operations Console with what comes with it,$/ { next }
         /^    # and the monitoring chart\.$/ { next }
         /^    # No Operations Console or monitoring chart from the store \(--no-enterprise-services\);$/ { next }
@@ -2517,7 +2519,9 @@ _claim_record_extra_services() {
     grep -qE '^  catalogue: *$' "${claim}" || return 0
     lines="$(_claim_extra_services_lines "${want}")"
     tmp="$(mktemp)"
-    awk -v lines="${lines}" '
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    CLAIM_LINES="${lines}" awk '
+        BEGIN { lines = ENVIRON["CLAIM_LINES"] }
         /^    # No Operations Console, App Store app or (Aluvian|Subscription) Center from the$/ { next }
         /^    # store.s catalogue \(--no-extra-services\)\. Remove to have them again\.$/ { next }
         /^    # The store.s extra services from its catalogue: the Operations Console$/ { next }
@@ -2720,7 +2724,9 @@ _claim_record_partners() {
     # The block as this wrote it, and only that: the whole file read as one
     # string, so a section somebody changed does not match.
     tmp="$(mktemp)"
-    if ! awk -v block="${section}" '
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    if ! CLAIM_BLOCK="${section}" awk '
+        BEGIN { block = ENVIRON["CLAIM_BLOCK"] }
         { s = s $0 "\n" }
         END {
             i = index(s, block "\n")

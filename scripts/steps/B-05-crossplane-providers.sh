@@ -127,8 +127,9 @@ _b05_sized() {
         memory="$(gentian_size "provider-${name}" memory)" || return 1
         sizes+="${name} ${cpu} ${memory}"$'\n'
     done < <(_b05_runtime_configs "${file}")
-    awk -v sizes="${sizes}" '
-        BEGIN { n = split(sizes, row, "\n"); for (i = 1; i <= n; i++) { split(row[i], f, " "); if (f[1] != "") { cpu[f[1]] = f[2]; mem[f[1]] = f[3] } } }
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    B05_SIZES="${sizes}" awk '
+        BEGIN { sizes = ENVIRON["B05_SIZES"]; n = split(sizes, row, "\n"); for (i = 1; i <= n; i++) { split(row[i], f, " "); if (f[1] != "") { cpu[f[1]] = f[2]; mem[f[1]] = f[3] } } }
         /^---/ { config = ""; kind = ""; in_requests = 0 }
         /^kind: / { kind = $2 }
         kind == "DeploymentRuntimeConfig" && config == "" && /^  name: .*-config$/ { config = $2; sub(/-config$/, "", config) }

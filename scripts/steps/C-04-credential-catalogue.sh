@@ -79,8 +79,9 @@ _cc_wanted() {
 # and their probes. A probe is named credreq-<requirement>.
 _cc_select() {
     # shellcheck disable=SC2016 # awk's own fields
-    awk -v keep="$1" '
-        BEGIN { n = split(keep, k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") want[k[i]] = 1 }
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    CC_KEEP="$1" awk '
+        BEGIN { keep = ENVIRON["CC_KEEP"]; n = split(keep, k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") want[k[i]] = 1 }
         function flush() {
             if (doc != "" && (name in want)) printf "---\n%s", doc
             doc = ""; name = ""; meta = 0
