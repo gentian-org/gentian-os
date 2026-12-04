@@ -99,10 +99,15 @@ The last command shows one node with the status `Ready`.
 
 ```bash
 cd ~
-git clone https://github.com/gentian-org/gentian-os.git
+RELEASE="$(curl -fsSL https://api.github.com/repos/gentian-org/gentian-os/releases/latest | jq -r .tag_name)"
+echo "${RELEASE}"
+git -c advice.detachedHead=false clone --branch "${RELEASE}" https://github.com/gentian-org/gentian-os.git
 cd gentian-os
 make install-tools
 ```
+
+The second command prints the latest release, for example `v0.5.5`; the
+clone is that release.
 
 ## 7. Get a domain at Cloudflare
 
