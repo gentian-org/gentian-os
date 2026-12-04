@@ -2298,6 +2298,12 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// (tenant_country.go).
 		Watches(&gentianov1alpha1.Tenant{}, componentsToldTheCountry(mgr.GetClient()),
 			builder.WithPredicates(countryChanged())).
+		// A tenant's size, and the cluster's default for tenants that name
+		// none, which every component is rendered at (tenant_size_watch.go).
+		Watches(&gentianov1alpha1.Tenant{}, componentsOfResizedTenant(mgr.GetClient()),
+			builder.WithPredicates(sizeChanged())).
+		Watches(&corev1.ConfigMap{}, componentsFollowingTheDefaultSize(mgr.GetClient()),
+			builder.WithPredicates(defaultSizeChanged())).
 		// Which desktops may frame a tenant's apps turns on the sign-ins the
 		// tenant takes part in, declared on both tenants (signin_framers.go).
 		// The tenants that name a component as one that gives their positions

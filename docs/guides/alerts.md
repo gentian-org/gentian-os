@@ -84,8 +84,10 @@ and one for the cluster (`alerts-cluster`), from its actions, which
 | `…/actions/unsubscribe-alerts` with `{"person": "<account id>"}` | as above | |
 | `GET …/alert-subscriptions` | as above | |
 
-A person is told of the severity named and of every more urgent one, at the
-address of their account. The cluster's list is told of every tenant's
+Only critical alerts are mailed, to the address of each person's account.
+Warnings and info are not mailed, whatever severity a person was put on the
+list with: they are read where alerts are listed (`kubectl gentian alerts`,
+Grafana), and mail that repeats them teaches people to ignore mail. The cluster's list is told of every tenant's
 alerts as well. Whoever loses the right, or the account, is taken off within
 ten minutes. Do not edit the objects by hand: the registrar renders them
 from the list it keeps on each, again at every look. A tenant's list is part
