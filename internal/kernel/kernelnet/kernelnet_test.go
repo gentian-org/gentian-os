@@ -407,8 +407,6 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"charts/gentian-os/templates/usher.yaml":      {{"kernel-authentication", 8080}, {"kernel-authorization", 8080}, {"kernel-control", 8082}},
 	// The registrar's database: kernel-postgres, by its own policy.
 	"charts/gentian-os/templates/externalsecret-registrar-database.yaml": {{"kernel-data", 5432}},
-	// Addresses handed on to compositions, not dialed from here.
-	"charts/gentian-os/templates/kernel-services-configmap.yaml": {},
 	// The webhook's certificate names, not a client.
 	"charts/gentian-os/templates/webhook-cert-manager.yaml": {},
 	// The log destination's certificate names, a Service of the platform
@@ -416,7 +414,7 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"internal/controller/argocd_backend_tls.go": {},
 	"internal/controller/log_destination.go":    {},
 	// The operator reads the alerts that fire and the silences in force from Alertmanager.
-	"internal/applifecycle/alerts.go": {{"kernel-observability", 9093}},
+	"internal/applifecycle/alerts.go":   {{"kernel-observability", 9093}},
 	"internal/applifecycle/silences.go": {{"kernel-observability", 9093}},
 	// The snapshot job of the transit seal, in the seal's own namespace (the
 	// vault's job reads the vault's address from the values).
