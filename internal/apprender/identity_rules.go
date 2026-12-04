@@ -23,22 +23,25 @@ import (
 
 // What a client puts in its tokens is held here to what the definition holds
 // it to, so that nothing rests on that alone; the operator holds what needs
-// the cluster's other profiles (internal/controller/token_audiences.go). The
-// three lists are that file's, and have to stay equal to them. A declaration
-// that fails is not rendered at all.
+// the cluster's other profiles (internal/controller/token_audiences.go) and
+// reads the three lists below. A declaration that fails is not rendered at
+// all.
 
-// identityReservedAudiences are names no profile's tokens may carry.
-var identityReservedAudiences = []string{
+// ReservedAudiences are names no profile's tokens may carry: the clients
+// Keycloak makes in every realm, the platform's services that check an
+// audience, and every kernel service (kernel/services). The prefix "gentian"
+// is refused besides.
+var ReservedAudiences = []string{
 	"account", "account-console", "admin-cli", "broker", "realm-management",
 	"security-admin-console", "director", "keycloak", "openbao", "vault",
-	"dovecot", "infra-cache", "infra-mariadb", "infra-seaweedfs",
+	"dovecot", "gitserver", "infra-cache", "infra-mariadb", "infra-seaweedfs",
 	"keycloak-config", "keycloak-idp", "llm", "mail-edge", "openbao-config",
 	"openfga", "postfix",
 }
 
-// identityProtocolParameters are the authorization-request parameters of
+// ProtocolParameters are the authorization-request parameters of
 // OAuth, OpenID Connect and Keycloak, which no request parameter may be.
-var identityProtocolParameters = []string{
+var ProtocolParameters = []string{
 	"acr_values", "authorization_details", "claims", "client_id",
 	"code_challenge", "code_challenge_method", "display", "dpop_jkt",
 	"id_token_hint", "kc_action", "kc_idp_hint", "login_hint", "max_age",
@@ -47,8 +50,8 @@ var identityProtocolParameters = []string{
 	"state", "ui_locales",
 }
 
-// identityReservedClaims are claims Keycloak or JWT already gives a meaning.
-var identityReservedClaims = []string{
+// ReservedClaims are claims Keycloak or JWT already gives a meaning.
+var ReservedClaims = []string{
 	"acr", "address", "allowed-origins", "amr", "at_hash", "aud", "auth_time",
 	"azp", "c_hash", "client_id", "cnf", "email", "email_verified", "exp",
 	"family_name", "given_name", "groups", "iat", "iss", "jti", "name", "nbf",
@@ -76,7 +79,7 @@ func identityAudiences(profileName string, declared []gentianov1alpha1.TokenAudi
 			len(aud) > len(profileName)+1 &&
 			identityDNSLabel.MatchString(aud) &&
 			!strings.HasPrefix(aud, "gentian") &&
-			!slices.Contains(identityReservedAudiences, aud) {
+			!slices.Contains(ReservedAudiences, aud) {
 			out = append(out, aud)
 		}
 	}
@@ -91,12 +94,12 @@ func identityRequestBound(rp *gentianov1alpha1.OIDCRequestParameterSpec) bool {
 		return false
 	}
 	return identityParameterName.MatchString(rp.Name) &&
-		!slices.Contains(identityProtocolParameters, rp.Name) &&
+		!slices.Contains(ProtocolParameters, rp.Name) &&
 		rp.Pattern != "" && len(rp.Pattern) <= 512 &&
 		len(rp.RedirectURI) <= 512 &&
 		identityBoundRedirect.MatchString(rp.RedirectURI) &&
 		(rp.Claim == "" || (identityParameterName.MatchString(rp.Claim) &&
-			!slices.Contains(identityReservedClaims, rp.Claim)))
+			!slices.Contains(ReservedClaims, rp.Claim)))
 }
 
 // identityRedirectNarrowed says whether the realm has the rule that narrows
