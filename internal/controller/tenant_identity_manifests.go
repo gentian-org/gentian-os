@@ -215,15 +215,12 @@ func (r *TenantReconciler) buildIdentityProvisioningJobs(ctx context.Context, te
 		jobs = append(jobs, *makeSAMLClientJob(tenant, realmName, cfg.profileName, cfg.entityID, cfg.acsURL))
 	}
 
-	if r.KernelRealm != "" && r.KernelDomain != "" && !adopted {
-		// No broker Jobs. The bridges between a tenant realm and the kernel
-		// realm, in either direction, are the Compositions' (hub_projection.go).
-		// No portal clients at all: the portal is retired, and a tenant's people
-		// sign in through the edge's zone client, which tenant-default composes.
-		// No mail Job either: the realm's mail server is the Composition's
-		// alone (spec.realmMail, see tenantRealmMail).
-	}
-
+	// No broker Jobs. The bridges between a tenant realm and the kernel realm,
+	// in either direction, are the Compositions' (hub_projection.go). No portal
+	// clients at all: the portal is retired, and a tenant's people sign in
+	// through the edge's zone client, which tenant-default composes. No mail
+	// Job either: the realm's mail server is the Composition's alone
+	// (spec.realmMail, see tenantRealmMail).
 	return jobs, clientSecrets, nil
 }
 
