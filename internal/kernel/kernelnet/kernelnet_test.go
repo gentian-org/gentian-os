@@ -416,7 +416,7 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"internal/controller/argocd_backend_tls.go": {},
 	"internal/controller/log_destination.go":    {},
 	// The operator reads the alerts that fire and the silences in force from Alertmanager.
-	"internal/applifecycle/alerts.go": {{"kernel-observability", 9093}},
+	"internal/applifecycle/alerts.go":   {{"kernel-observability", 9093}},
 	"internal/applifecycle/silences.go": {{"kernel-observability", 9093}},
 	// The snapshot job of the transit seal, in the seal's own namespace (the
 	// vault's job reads the vault's address from the values).
@@ -452,7 +452,7 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	// The operator to the desktop of a tenant, in that tenant.
 	"internal/controller/desktop_departures.go": {},
 	// The mail servers', in the mail namespaces.
-	"internal/controller/mail_reconciler.go":      {{"kernel-authentication", 8080}},
+	"internal/controller/mail_reconciler.go": {{"kernel-authentication", 8080}},
 	// The address of the bouncer's rights check, handed to a component.
 	"internal/controller/person_secrets.go": {{"kernel-control", 9446}},
 	"internal/controller/rights_check.go":   {{"kernel-edge", 8082}},
