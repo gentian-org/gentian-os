@@ -239,7 +239,7 @@ realms change.
 `mail.serviceMode` — the cluster-level knob — is read from the Cluster claim via
 `gentian-cluster-config` rather than from Helm values (see §0). Everything in
 this list is plain Go rather than a Composition: the tenant is
-provisioned by `internal/controller/mail_reconciler.go`, not by Crossplane.
+provisioned by the operator's `internal/controller/mail_*.go`, not by Crossplane.
 
 ## 5a. Where each object lives
 
@@ -707,7 +707,8 @@ kubectl exec -n system-mail deploy/dovecot-<stage> -- find /var/mail -type f -na
 restart. While the claim names no provider for a last hop that needs one,
 mail for the rest of the world waits in the queue as deferred, and is not
 sent directly. A program in Postfix's pod serves the queue's numbers on port
-9154, `/metrics`, to the monitoring namespace alone:
+9154, `/metrics`, to the monitoring namespace alone, through the Service
+`postfix-<stage>-metrics` (port `metrics`):
 
 | Metric | Meaning |
 |---|---|

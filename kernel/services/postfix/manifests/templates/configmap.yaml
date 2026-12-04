@@ -620,14 +620,23 @@ data:
             readOnly: true
           - name: login-check-run
             mountPath: /run/gentian-login-check
+          # doveconf writes the configuration it compiled to /tmp before
+          # Dovecot starts, and on a read-only root filesystem it cannot
+          # (make test-mail-send-lab).
+          - name: login-check-tmp
+            mountPath: /tmp
       {{- end }}
     extraVolumes:
       # The queue numbers and the bounce counter -- see
       # postfix-{{ .Values.env }}-observe below.
+      # The default mode, not executable: the image sources an executable
+      # script in /docker-init.d into its own start script, where this one's
+      # set -u stopped the start (make test-mail-send-lab); one that is not
+      # executable it runs with bash. The two programs are called through
+      # their interpreters.
       - name: observe
         configMap:
           name: postfix-{{ .Values.env }}-observe
-          defaultMode: 0755
       {{- if not $hosted }}
       - name: login-check-config
         configMap:
@@ -643,6 +652,10 @@ data:
           # user (1000) and is the only process of its container. Hashes.
           defaultMode: 0444
       - name: login-check-run
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+      - name: login-check-tmp
         emptyDir:
           medium: Memory
           sizeLimit: 16Mi
@@ -975,7 +988,7 @@ data:
     # Run by the image's start script, before supervisord starts.
     set -euo pipefail
     install -d -m 1777 /tmp/gentian-observe
-    postconf -M "gentian-bounce-count/unix=gentian-bounce-count unix - n n - 1 pipe flags=q user=nobody argv=/etc/gentian-observe/count-bounce.sh"
+    postconf -M "gentian-bounce-count/unix=gentian-bounce-count unix - n n - 1 pipe flags=q user=nobody argv=/bin/bash /etc/gentian-observe/count-bounce.sh"
     conf=/etc/supervisord.conf
     grep -q '^\[program:gentian-queue-metrics\]' "${conf}" || cat >> "${conf}" <<'PROGRAM'
 

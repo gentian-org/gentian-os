@@ -1,0 +1,32 @@
+{{- /*
+  The Service a monitoring stack reads Postfix's queue numbers by
+  (postfix-<env>-observe in templates/configmap.yaml): one port, named
+  metrics, on every cluster.
+
+  Its own Service because the upstream chart's pod names no port for the
+  numbers, and its Service carries 587 alone. The selector matches the
+  upstream chart's labels, as the edge Service's does. The labels are what a
+  ServiceMonitor selects. postfix-ingress admits the monitoring namespace to
+  this port and nothing else to it.
+*/ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: postfix-{{ .Values.env }}-metrics
+  namespace: {{ .Values.servicesNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "9"
+  labels:
+    app.kubernetes.io/name: postfix
+    app.kubernetes.io/component: metrics
+    gentianos.io/component: kernel-mail
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mail
+    app.kubernetes.io/instance: postfix-{{ .Values.env }}
+  ports:
+    - name: metrics
+      port: {{ .Values.metrics.port }}
+      targetPort: {{ .Values.metrics.port }}
+      protocol: TCP

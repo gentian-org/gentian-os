@@ -5,13 +5,12 @@
   the cluster reaches any of them directly: its Services are ClusterIP, and
   the load balancer for mail is in front of the proxy in the mail DMZ.
 
-  From the mail DMZ's proxy, and from nothing else:
+  From the mail DMZ's proxy, and from nothing else, where mailboxes are
+  hosted (no proxy runs elsewhere):
 
     edge smtp (10025)        inbound mail, which the proxy took on 25.
     edge submission (10587)  submission, which the proxy took on 587: mail
-                             clients outside, and the apps and Keycloak
-                             realms that are handed the public name
-                             (mail_reconciler.go).
+                             clients outside.
 
   Both read a PROXY-protocol header and believe the client address in it
   (templates/configmap.yaml, postfix-<env>-edge-listeners). Postfix cannot say

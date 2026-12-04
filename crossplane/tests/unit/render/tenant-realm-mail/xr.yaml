@@ -1,7 +1,8 @@
-# A tenant on a cluster that relays its mail: the operator states the relay's
-# host and login from keycloak-smtp-credentials, and the realm is declared
-# with them and with the password by reference to that Secret. Left
-# undeclared, the provider rewrote the mail server without its password.
+# A tenant whose realm sends mail: the operator states the cluster's Postfix
+# at submission.<kernel domain> and the login it minted for the realm, and the
+# realm is declared with them and with the password by reference to the
+# realm's own Secret. Left undeclared, the provider rewrote the mail server
+# without its password.
 apiVersion: gentianos.io/v1alpha1
 kind: XTenant
 metadata:
@@ -19,14 +20,14 @@ spec:
     s3Prefix: user-
   deletionPolicy: Retain
   realmMail:
-    host: relay.example.test
-    port: "465"
+    host: submission.platform.example.test
+    port: "587"
     from: noreply@platform.example.test
-    username: relay-user
-    ssl: true
-    starttls: false
+    username: noreply@user.platform.example.test
+    ssl: false
+    starttls: true
     passwordSecretRef:
-      name: keycloak-smtp-credentials
+      name: mail-submission-user
       key: smtp_password
   quotas:
     requestsCpu: "4"
