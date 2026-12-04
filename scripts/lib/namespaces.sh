@@ -187,7 +187,8 @@ ns_kernel_policies_wanted() {
 # cluster. A CNI without enforcement accepts the objects and ignores them, so
 # only a connection that should be refused can tell. A throwaway namespace
 # with a default-deny rule and a listening pod; a client that gets through
-# means the rules are decoration.
+# means the rules are decoration. The pods meet the platform's baseline
+# admission policies, which an installed cluster applies to this namespace.
 ns_cni_enforces_policy() {
     local ns="gentian-cni-probe" ip rc=0
     kubectl create namespace "${ns}" >/dev/null 2>&1 || true
@@ -207,11 +208,21 @@ metadata:
 spec:
   restartPolicy: Never
   terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: server
       image: busybox:1.36
       imagePullPolicy: IfNotPresent
       command: ["sh", "-c", "while true; do nc -l -p 8080; done"]
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
 ---
 apiVersion: v1
 kind: Pod
@@ -220,11 +231,21 @@ metadata:
 spec:
   restartPolicy: Never
   terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: client
       image: busybox:1.36
       imagePullPolicy: IfNotPresent
       command: ["sh", "-c", "sleep 300"]
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
 EOF
     if (( rc == 0 )) && kubectl wait -n "${ns}" --for=condition=Ready pod/server pod/client --timeout=90s >/dev/null 2>&1; then
         ip="$(kubectl get pod server -n "${ns}" -o jsonpath='{.status.podIP}')"
