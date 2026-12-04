@@ -98,7 +98,7 @@ system:
   # nothing else has to be reached from the internet.
   - name: system-mail
     function: mail
-    holds: Postfix (the MTA and the DKIM signer, with the per-tenant keys) on every cluster, and Dovecot (the mailbox store) where mailboxes are hosted; nothing here has a load balancer
+    holds: Postfix (the MTA and DKIM signer) on every cluster; Dovecot (the mailbox store) where mailboxes are hosted; nothing here has a load balancer
   - name: system-mail-dmz
     function: mail-dmz
     when: mail.mailboxes=hosted

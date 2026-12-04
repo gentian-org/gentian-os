@@ -28,15 +28,18 @@ mail_mode_valid() {
     [[ "$1" == "relay" || "$1" == "external" || "$1" == "internal" ]]
 }
 
-# mail_mode_sends_through_login [mode] — the cluster sends through a server
-# outside it, a relay or an external mail server, with a login somebody
-# supplies (the smtp-relay credential) at the address the claim names
-# (mail.host). The other mode, internal, derives its own.
+# mail_mode_sends_through_login <mode> — a cluster of this mail.serviceMode
+# hands its mail on to a provider by default: relay and external do, with a
+# login somebody supplies (the smtp-relay credential) at the address the claim
+# names (mail.host). internal delivers directly unless the claim names one.
 mail_mode_sends_through_login() {
-    if [[ -n "${1:-}" ]]; then
-        [[ "$1" == "relay" || "$1" == "external" ]]
-        return
-    fi
+    [[ "$1" == "relay" || "$1" == "external" ]]
+}
+
+# mail_last_hop_is_provider — this cluster's Postfix hands its mail on to a
+# provider (mail.lastHop provider), and so needs the provider's login, which
+# Postfix alone holds.
+mail_last_hop_is_provider() {
     [[ "$(gentian_mail_last_hop)" == "provider" ]]
 }
 

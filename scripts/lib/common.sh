@@ -665,7 +665,7 @@ validate_config() {
     else
         echo "  [OK]       MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}  (mailboxes $(gentian_mail_mailboxes), last hop $(gentian_mail_last_hop); every app and realm sends through the cluster's Postfix)"
     fi
-    if mail_mode_sends_through_login; then
+    if mail_last_hop_is_provider; then
         _opt_from EXTERNAL_SMTP_HOST "where mail is submitted — mail.host on the Cluster claim" "claims/cluster.yaml"
         _opt_from EXTERNAL_SMTP_PORT "its port, default 587 — mail.port on the claim" "claims/cluster.yaml"
         echo "  [OK]       SMTP relay credentials  (runtime: supplied to the custodian after install)"
@@ -1512,7 +1512,7 @@ prompt_mail_mode() {
     #
     # --lite does not ask: it starts without mail. Invitations are then shown
     # as links to whoever invites, and a relay is set on the claim later.
-    if mail_mode_sends_through_login && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
+    if mail_last_hop_is_provider && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" && "${GENTIAN_LITE:-}" != "1" ]]; then
             echo ""
             if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
@@ -2421,7 +2421,7 @@ check_prereqs() {
         # A cluster with no relay credential comes up and cannot send mail. That
         # is a reported gap, not a failed install: `make check-credentials` names
         # it, and the claim that needs it says so itself.
-        if mail_mode_sends_through_login; then
+        if mail_last_hop_is_provider; then
             if [[ -n "${SMTP_RELAY_USERNAME:-}" && -n "${SMTP_RELAY_PASSWORD:-}" ]]; then
                 success "SMTP relay credentials present; they will be seeded with the rest"
             else

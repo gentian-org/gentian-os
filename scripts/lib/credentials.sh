@@ -511,7 +511,7 @@ _requirement_applies() {
             # The provider's login, held by Postfix alone, wanted only where
             # Postfix hands mail on to a provider (mail.lastHop provider).
             # Where it delivers directly there is no provider to log in to.
-            mail_mode_sends_through_login
+            mail_last_hop_is_provider
             ;;
         argocd-github-webhook)
             # Nothing configures Argo CD's webhook from this credential yet, so
