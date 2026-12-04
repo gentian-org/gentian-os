@@ -59,12 +59,8 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-_yq() {
-    local out
-    if out=$(yq eval "$1" "$2" 2>/dev/null) && [[ "${out}" != "null" ]]; then echo "${out}"; return 0; fi
-    if out=$(yq -r "$1" "$2" 2>/dev/null) && [[ "${out}" != "null" ]]; then echo "${out}"; return 0; fi
-    return 1
-}
+# shellcheck source=scripts/lib/yq.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 
 SATISFIED=0; MISSING=0; SKIPPED=0
 declare -a UNSATISFIED_REQUIRED=()
@@ -96,8 +92,8 @@ check_via_vault() {
     local name path optional
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
-        path="$(_yq ".requirements[] | select(.name == \"${name}\") | .vaultPath" "${CATALOGUE}")"
-        optional="$(_yq ".requirements[] | select(.name == \"${name}\") | .optional" "${CATALOGUE}" || echo false)"
+        path="$(yq_get ".requirements[] | select(.name == \"${name}\") | .vaultPath" "${CATALOGUE}")"
+        optional="$(yq_get ".requirements[] | select(.name == \"${name}\") | .optional" "${CATALOGUE}" || echo false)"
         # Metadata read only — never `bao kv get`, which returns the value.
         if bao kv metadata get -mount=secret "${path}" >/dev/null 2>&1; then
             _report "${name}" satisfied "${path}"
@@ -147,7 +143,7 @@ check_via_cluster() {
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
         es="credreq-${name}"
-        optional="$(_yq ".requirements[] | select(.name == \"${name}\") | .optional" "${CATALOGUE}" || echo false)"
+        optional="$(yq_get ".requirements[] | select(.name == \"${name}\") | .optional" "${CATALOGUE}" || echo false)"
 
         if ! kubectl get externalsecret "${es}" -n "${ns}" >/dev/null 2>&1; then
             _report "${name}" missing "no probe ExternalSecret ${es} in ${ns} — is the catalogue applied?"
@@ -176,11 +172,11 @@ check_via_git() {
     local f name path optional found=0
     while IFS= read -r f; do
         [[ -n "${f}" ]] || continue
-        [[ "$(_yq '.kind' "${f}" || true)" == "Repository" ]] || continue
+        [[ "$(yq_get '.kind' "${f}" || true)" == "Repository" ]] || continue
         found=1
-        name="$(_yq '.metadata.name' "${f}")"
-        path="$(_yq '.spec.credential.vaultPath' "${f}" || true)"
-        optional="$(_yq '.spec.credential.optional' "${f}" || echo false)"
+        name="$(yq_get '.metadata.name' "${f}")"
+        path="$(yq_get '.spec.credential.vaultPath' "${f}" || true)"
+        optional="$(yq_get '.spec.credential.optional' "${f}" || echo false)"
 
         if [[ -z "${path}" ]]; then
             _report "${name}" missing "claim declares no credential.vaultPath"
@@ -200,9 +196,9 @@ check_via_git() {
 
 _list_names() {
     if [[ -n "${PHASE_FILTER}" ]]; then
-        _yq ".requirements[] | select(.phase == \"${PHASE_FILTER}\") | .name" "${CATALOGUE}"
+        yq_get ".requirements[] | select(.phase == \"${PHASE_FILTER}\") | .name" "${CATALOGUE}"
     else
-        _yq '.requirements[].name' "${CATALOGUE}"
+        yq_get '.requirements[].name' "${CATALOGUE}"
     fi
 }
 

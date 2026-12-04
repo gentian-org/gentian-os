@@ -108,30 +108,10 @@ echo "  ${DIM}dev server on ${BAO_ADDR}, KV v2 at secret/${NC}"
 
 # ── the policies, as the composition renders them ────────────────────────────
 # policy_body <file> <name> — the policy body for one Policy MR in a YAML file.
-#
-# Tolerant of either yq, because the repository already is: `yq eval`/`eval-all`
-# is mikefarah v4, while python-yq (3.x, a jq wrapper) parses those as a filter
-# named "eval" and prints its usage instead. Both call sites here assumed v4.
-#
-# The golden-render caller read the resulting empty output as "this policy is not
-# in the fixture" and said so — a claim about the composition rather than about
-# the tooling, which sent a reader looking for a fixture that had stopped
-# covering eso-read. It had not: eso-read is in the render, and the only thing
-# missing was mikefarah yq. The operator-write caller reported SKIP for the same
-# reason, so that policy's allow and deny assertions had never once run.
+# shellcheck source=scripts/lib/yq.sh
+source scripts/lib/yq.sh
 policy_body() {
-    local file="$1" name="$2" out
-    if out=$(yq eval-all \
-        "select(.kind == \"Policy\" and .spec.forProvider.name == \"${name}\") | .spec.forProvider.policy" \
-        "${file}" 2>/dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        printf '%s\n' "${out}"; return 0
-    fi
-    if out=$(yq -r \
-        "select(.kind == \"Policy\" and .spec.forProvider.name == \"${name}\") | .spec.forProvider.policy" \
-        "${file}" 2>/dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        printf '%s\n' "${out}"; return 0
-    fi
-    return 1
+    yq_get "select(.kind == \"Policy\" and .spec.forProvider.name == \"$2\") | .spec.forProvider.policy" "$1"
 }
 
 policy_from_golden() {

@@ -89,19 +89,6 @@ _PROFILE_BUNDLE_MAX_BYTES=184320
 # these names is refused by the director (gitops.PlatformProfile), and here.
 _PLATFORM_PROFILE_NAMES="admin-console concierge desktop"
 
-# _yaml_docs_json <file> -- every YAML document of the file as one line of
-# JSON, with either flavor of yq.
-_yaml_docs_json() {
-    local out
-    if out="$(yq eval -o=json -I=0 '.' "$1" 2>/dev/null)" && [[ -n "${out}" ]]; then
-        printf '%s\n' "${out}"; return 0
-    fi
-    if out="$(yq -c '.' "$1" 2>/dev/null)" && [[ -n "${out}" ]]; then
-        printf '%s\n' "${out}"; return 0
-    fi
-    return 1
-}
-
 # _catalogue_fetch <https address> <file> -- one GET, into the file.
 #
 #   0  served (200)
@@ -128,7 +115,7 @@ _catalogue_fetch() {
 # for an entry, as sha256:<lowercase hex>, or nothing.
 _catalogue_index_digest() {
     local digest
-    digest="$(_yaml_docs_json "$1" 2>/dev/null | jq -r --arg n "$2" \
+    digest="$(yq_json "$1" 2>/dev/null | jq -r --arg n "$2" \
         '(.entries // [])[]? | select((.name // "") == $n) | .digest // empty' 2>/dev/null | head -1 || true)"
     digest="$(printf '%s' "${digest}" | tr 'A-F' 'a-f' | tr -d '[:space:]')"
     [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || return 0
@@ -147,7 +134,7 @@ _catalogue_index_digest() {
 # companion's body are the director's and the operator's to check.
 _profile_bundle_refusal() {
     local docs
-    if ! docs="$(_yaml_docs_json "$1")"; then
+    if ! docs="$(yq_json "$1")"; then
         printf 'it does not parse as YAML'
         return 0
     fi
@@ -199,7 +186,7 @@ _profile_bundle_refusal() {
 _profile_bundle_recorded() {
     local file="$1/$2.bundle.yaml" json encoded origin tmp digest
     [[ -f "${file}" ]] || return 0
-    json="$(_yaml_docs_json "${file}" 2>/dev/null | head -1 || true)"
+    json="$(yq_json "${file}" 2>/dev/null | head -1 || true)"
     encoded="$(printf '%s' "${json}" | jq -r '.metadata.annotations["gentianos.io/profile-bundle"] // empty' 2>/dev/null || true)"
     origin="$(printf '%s' "${json}" | jq -r '.metadata.annotations["gentianos.io/catalogue-origin"] // empty' 2>/dev/null || true)"
     digest=""
@@ -264,7 +251,7 @@ _kustomization_list() {
 # and the bundle; nothing here fetches or decides.
 gentian_materialise_profile() {
     local dir="$1" name="$2" body="$3" origin="$4" head api ns tmp digest build
-    head="$(_yaml_docs_json "${body}" | jq -cs 'map(select(. != null)) | .[0]')" || return 1
+    head="$(yq_json "${body}" | jq -cs 'map(select(. != null)) | .[0]')" || return 1
     api="$(printf '%s' "${head}" | jq -r '.apiVersion // empty')"
     ns="$(printf '%s' "${head}" | jq -r '.metadata.namespace // empty')"
     [[ -n "${api}" ]] || { error "${name} states no apiVersion."; return 1; }
@@ -333,7 +320,7 @@ _default_profile_origin() {
     local base="${1%/}" cluster="$2" claim name=""
     claim="${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml"
     if [[ -f "${claim}" ]]; then
-        name="$(_yaml_docs_json "${claim}" 2>/dev/null | jq -r --arg u "${base}" \
+        name="$(yq_json "${claim}" 2>/dev/null | jq -r --arg u "${base}" \
             'select(. != null) | (.spec.catalogue.sources // [])[]? | select(((.url // "") | rtrimstr("/")) == $u) | .name // empty' \
             2>/dev/null | head -1 || true)"
     fi
@@ -444,7 +431,7 @@ _is_store_catalogue_origin() {
     named="${origin#cluster/}"
     claim="${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/kernel/claims/cluster.yaml"
     [[ -f "${claim}" ]] || return 1
-    url="$(_yaml_docs_json "${claim}" 2>/dev/null | jq -r --arg n "${named}" \
+    url="$(yq_json "${claim}" 2>/dev/null | jq -r --arg n "${named}" \
         'select(. != null) | (.spec.catalogue.sources // [])[]? | select(.name == $n) | .url // empty' \
         2>/dev/null | head -1 || true)"
     url="$(printf '%s' "${url}" | sed 's:/*$::')"
@@ -816,7 +803,7 @@ _store_catalogue_url_ok() {
 # _claim_sources_tsv <claim file> -- "<name>\t<url>\t<oci artifact>\t<addedBy>"
 # for every source the claim lists, as written.
 _claim_sources_tsv() {
-    _yaml_docs_json "$1" 2>/dev/null | jq -r '
+    yq_json "$1" 2>/dev/null | jq -r '
         select(type == "object") | (.spec.catalogue.sources // []) | .[]? | select(type == "object")
         | [(.name // "" | tostring), (.url // "" | tostring), (.oci.artifact // "" | tostring), (.addedBy // "" | tostring)]
         | @tsv' 2>/dev/null || true
@@ -829,7 +816,7 @@ _tenant_catalogue_holders() {
     [[ -d "${dir}" ]] || return 0
     for file in "${dir}"/*/tenant.yaml; do
         [[ -f "${file}" ]] || continue
-        if _yaml_docs_json "${file}" 2>/dev/null | jq -e --arg n "${name}" \
+        if yq_json "${file}" 2>/dev/null | jq -e --arg n "${name}" \
             'select(type == "object") | (.spec.catalogue.sources // []) | any(.[]?; (.name // "") == $n)' >/dev/null 2>&1; then
             out+="${out:+, }$(basename "$(dirname "${file}")")"
         fi

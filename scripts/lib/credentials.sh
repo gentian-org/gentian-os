@@ -28,18 +28,6 @@ GENTIAN_CREDENTIALS_LOADED=1
 
 GENTIAN_CATALOGUE_FILE="${GENTIAN_CATALOGUE_FILE:-${SCRIPT_DIR}/credentials.yaml}"
 
-# _cat_yq <filter> — read the catalog, tolerant of either yq flavor.
-_cat_yq() {
-    local out
-    if out=$(yq eval "$1" "${GENTIAN_CATALOGUE_FILE}" 2>/dev/null) && [[ "${out}" != "null" ]]; then
-        echo "${out}"; return 0
-    fi
-    if out=$(yq -r "$1" "${GENTIAN_CATALOGUE_FILE}" 2>/dev/null) && [[ "${out}" != "null" ]]; then
-        echo "${out}"; return 0
-    fi
-    return 1
-}
-
 # =============================================================================
 # The DNS provider's credential, read from kernel/platforms.yaml
 #
@@ -135,9 +123,9 @@ _provider_req_path() {
 catalogue_names() {
     local phase="${1:-}" name p
     if [[ -n "${phase}" ]]; then
-        _cat_yq ".requirements[] | select(.phase == \"${phase}\") | .name"
+        yq_get ".requirements[] | select(.phase == \" "${GENTIAN_CATALOGUE_FILE}"${phase}\") | .name"
     else
-        _cat_yq '.requirements[].name'
+        yq_get '.requirements[].name' "${GENTIAN_CATALOGUE_FILE}"
     fi
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
@@ -163,7 +151,7 @@ catalogue_get() {
         esac
         return 0
     fi
-    _cat_yq ".requirements[] | select(.name == \"$1\") | .$2"
+    yq_get ".requirements[] | select(.name == \" "${GENTIAN_CATALOGUE_FILE}"$1\") | .$2"
 }
 
 # catalogue_field_keys <name> — the field keys of a requirement, in order.
@@ -173,7 +161,7 @@ catalogue_field_keys() {
         yq_get "${base}.fields[].key" "${GENTIAN_PLATFORMS_FILE}" 2>/dev/null || true
         return 0
     fi
-    _cat_yq ".requirements[] | select(.name == \"$1\") | .fields[].key"
+    yq_get ".requirements[] | select(.name == \" "${GENTIAN_CATALOGUE_FILE}"$1\") | .fields[].key"
 }
 
 # catalogue_field_attr <name> <key> <attr>
@@ -184,7 +172,7 @@ catalogue_field_attr() {
             "${GENTIAN_PLATFORMS_FILE}" 2>/dev/null || true
         return 0
     fi
-    _cat_yq ".requirements[] | select(.name == \"$1\") | .fields[] | select(.key == \"$2\") | .$3"
+    yq_get ".requirements[] | select(.name == \" "${GENTIAN_CATALOGUE_FILE}"$1\") | .fields[] | select(.key == \"$2\") | .$3"
 }
 
 # =============================================================================
