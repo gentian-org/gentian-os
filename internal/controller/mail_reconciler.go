@@ -229,7 +229,7 @@ func domainRecipients(domain string, users []string) (lines string, owners int) 
 		// a realm is not required to keep them all in one domain. Anything
 		// outside this domain belongs to a different map and is skipped rather
 		// than written here, where it would widen the wrong domain.
-		if strings.HasSuffix(strings.ToLower(u), suffix) {
+		if addressInDomain(u, domain) {
 			emit(u)
 			owners++
 		}
@@ -238,6 +238,19 @@ func domainRecipients(domain string, users []string) (lines string, owners int) 
 		emit(lp + suffix)
 	}
 	return b.String(), owners
+}
+
+// addressInDomain says whether an address belongs to a mail domain: the part
+// after its last @ is that domain, in any case. Exact, never a suffix: a
+// subdomain is a domain of its own, with a map entry of its own, and a domain
+// that merely ends in the same letters is somebody else's.
+//
+// The one rule for which addresses a tenant's domain holds, both for who may
+// receive in it (domainRecipients) and for who is given a mail password in it
+// (syncMailAppPasswords).
+func addressInDomain(address, domain string) bool {
+	at := strings.LastIndex(address, "@")
+	return at >= 0 && domain != "" && strings.EqualFold(address[at+1:], domain)
 }
 
 func resolveRoleAliasTarget(contact string, hosted map[string]bool) (target, reject string) {

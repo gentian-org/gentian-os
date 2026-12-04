@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // Per-app mail passwords.
@@ -339,6 +340,16 @@ func (r *TenantReconciler) syncMailAppPasswords(ctx context.Context, tenant *gen
 		addr := u
 		if !strings.Contains(addr, "@") {
 			addr = u + "@" + domain
+		}
+		// A tenant's file holds addresses in the tenant's own mail domain
+		// only (addressInDomain). A username is whatever the realm was
+		// given, so it is checked here rather than trusted; one outside the
+		// domain gets no line and no copy, and the next write of both drops
+		// any that were there.
+		if !addressInDomain(addr, domain) {
+			log.FromContext(ctx).Info("no mail password for a login outside the tenant's mail domain",
+				"tenant", name, "login", u, "domain", domain)
+			continue
 		}
 		pw := deriveMailPassword(seed, mailAppPasswordApp, addr)
 		line := existing[addr]
