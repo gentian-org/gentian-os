@@ -3,7 +3,9 @@
 # KERNEL_DOMAIN and KEYCLOAK_INTERNAL_URL from it). Every address here follows
 # from the layout and the claim, so it is rendered from them rather than
 # written by a step.
-# One copy per namespace that has a reader.
+# One copy per namespace that has a reader. This chart is the only writer:
+# scripts/tests/test-kernel-chart-single-writer.sh keeps the operator's chart
+# from rendering an object of the same name.
 {{- $auth := include "ns" (list . "authentication") }}
 {{- range $ns := list $auth (include "ns" (list . "control")) }}
 apiVersion: v1

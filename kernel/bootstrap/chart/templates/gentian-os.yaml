@@ -117,7 +117,6 @@ spec:
         # writes the egress policy of the gateway's PostgreSQL by it. On
         # unless "false", as the charts read it.
         storeNetworkPolicies: {{ ternary "false" "true" (eq (toString .Values.storeNetworkPolicies) "false") | quote }}
-        infraNamespace: {{ include "ns" (list . "authentication") }}
         authzBridge:
           # Where OpenFGA answers, which the operator and the director read.
           openfgaURL: {{ printf "http://gentian-openfga.%s.svc.cluster.local:8080" (include "ns" (list . "authorization")) | quote }}
