@@ -532,6 +532,12 @@ prepare_run() {
     # is there and commits an edit the operator made by hand -- or, under
     # --dry-run, says which edits an install would commit and leaves them.
     require_cluster_deployment
+    # Step 0 may have written to the claim -- the monitoring chart, the
+    # release, the store's catalog -- after it was read above. Read it again,
+    # or B-01 renders from the claim as it was before this run: the gentian
+    # project then never admits a chart named on this run. claim_setting
+    # only fills what is still unset, so an exported value still wins.
+    load_deployments_cluster_settings
 
     resolve_kernel_domain_from_claim   # already-bootstrapped cluster reads its Claim
     prompt_kernel_domain

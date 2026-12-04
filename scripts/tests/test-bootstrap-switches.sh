@@ -166,6 +166,29 @@ check "console: a cluster that serves no models is told nothing about it" \
     "$(has "${no_models}" '^LLM_CONSOLE=false$' && [[ "$(said "${no_models}")" == 0 ]] && echo 1 || echo 0)"
 check "console: no run reads an unset variable" "$(has "${unstated}${stated_on}${no_models}" 'unbound variable' && echo 0 || echo 1)"
 
+# Step 0 can name the monitoring chart in the claim after the claim was read
+# (#1734): the reload after it picks the repository up, so B-01 admits it to
+# the gentian project on the same run.
+monitoring_after_step0() { # prints MONITORING_CHART_REPOSITORY=<value>
+    local dir="${TMP}/deployments-monitoring" claims
+    claims="${dir}/clusters/c1/kernel/claims"
+    rm -rf "${dir}"; mkdir -p "${claims}" "${TMP}/home"
+    printf 'apiVersion: gentianos.io/v1alpha1\nkind: Cluster\nmetadata:\n  name: c1\nspec:\n  kernelDomain: k.example\n' \
+        > "${claims}/cluster.yaml"
+    # shellcheck disable=SC2016
+    env -i HOME="${TMP}/home" PATH="${PATH}" SCRIPT_DIR="$(pwd)" CLAIM="${claims}/cluster.yaml" \
+        GENTIAN_DEPLOYMENTS_PATH="${dir}" GENTIAN_DEPLOYMENTS_CLUSTER_ID=c1 KERNEL_DOMAIN=k.example \
+        bash -c 'set -u; source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; set +e
+                 load_deployments_cluster_settings
+                 printf "  monitoring:\n    enabled: true\n    chart:\n      repository: ghcr.io/example/charts\n      name: monitoring\n      version: \"1.0.0-main\"\n" >> "${CLAIM}"
+                 load_deployments_cluster_settings
+                 echo "MONITORING_CHART_REPOSITORY=${MONITORING_CHART_REPOSITORY:-unset}"' 2>&1
+}
+check "monitoring: a chart step 0 names is read by the reload after it" \
+    "$(has "$(monitoring_after_step0)" '^MONITORING_CHART_REPOSITORY=ghcr.io/example/charts$' && echo 1 || echo 0)"
+check "monitoring: install.sh reads the claim again after step 0" \
+    "$(awk '/^    require_cluster_deployment$/ { s = 1; next } s && /^    load_deployments_cluster_settings$/ { print 1; exit } s && /^    resolve_kernel_domain_from_claim/ { print 0; exit }' install.sh)"
+
 # The claim's certificates.dnsZones reaches the installer as one comma-joined
 # value, DNS_ZONES, which B-01 turns back into the chart's list; a claim that
 # lists none leaves it unset. The library's own reader over a throwaway claim.
