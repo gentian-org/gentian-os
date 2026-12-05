@@ -18,8 +18,8 @@
 
 # The files hold several documents (the XRD and the ClusterRoles it needs);
 # name only the XRDs and Compositions.
-_v5_xrd_names()         { _gentian_yq 'select(.kind == "CompositeResourceDefinition") | .metadata.name' "$1"; }
-_v5_composition_names() { _gentian_yq 'select(.kind == "Composition") | .metadata.name' "$1"; }
+_v5_xrd_names()         { yq_get 'select(.kind == "CompositeResourceDefinition") | .metadata.name' "$1"; }
+_v5_composition_names() { yq_get 'select(.kind == "Composition") | .metadata.name' "$1"; }
 _v5_sha()               { sha256sum "$1" | cut -c1-16; }
 
 # Existence is not enough: a Composition edited in the checkout and not

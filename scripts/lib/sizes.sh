@@ -12,7 +12,7 @@
 #   CLUSTER_SIZE=large bash scripts/lib/sizes.sh row
 #
 # The size is the cluster's: CLUSTER_SIZE, which the installer reads from the
-# claim's spec.size. Needs _gentian_yq (scripts/lib/versions.sh).
+# claim's spec.size. Needs yq_get (scripts/lib/yq.sh, which versions.sh loads).
 # =============================================================================
 
 [[ -n "${GENTIAN_SIZES_LOADED:-}" ]] && return 0 2>/dev/null
@@ -35,7 +35,7 @@ GENTIAN_SIZES="small medium large"
 # the one place that decides it.
 gentian_cluster_size() {
     local size="${CLUSTER_SIZE:-}"
-    [[ -n "${size}" ]] || size="$(_gentian_yq '.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.size.default' \
+    [[ -n "${size}" ]] || size="$(yq_get '.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.size.default' \
         "$(dirname "${GENTIAN_SIZES_FILE}")/../crossplane/xrds/cluster.yaml")" || true
     case " ${GENTIAN_SIZES} " in
         *" ${size} "*) printf '%s' "${size}" ;;
@@ -64,7 +64,7 @@ gentian_size_overrides_valid() {
         [[ -n "${pair}" ]] || continue
         name="${pair%%=*}"
         if [[ "${name##*.}" != "cpu" && "${name##*.}" != "memory" && "${name##*.}" != "memoryLimit" ]] ||
-            ! _gentian_yq ".cluster.${size}.\"${name%.*}\".${name##*.}" "${GENTIAN_SIZES_FILE}" >/dev/null; then
+            ! yq_get ".cluster.${size}.\"${name%.*}\".${name##*.}" "${GENTIAN_SIZES_FILE}" >/dev/null; then
             echo "sizes: spec.requests names '${name}', which is no cpu, memory or memoryLimit of a component in ${GENTIAN_SIZES_FILE}" >&2
             return 1
         fi
@@ -82,7 +82,7 @@ gentian_size() {
     if value="$(_gentian_size_override "${component}" "${key}")"; then
         printf '%s' "${value}"; return 0
     fi
-    if ! value="$(_gentian_yq ".cluster.${size}.\"${component}\".${key}" "${GENTIAN_SIZES_FILE}")"; then
+    if ! value="$(yq_get ".cluster.${size}.\"${component}\".${key}" "${GENTIAN_SIZES_FILE}")"; then
         echo "sizes: ${GENTIAN_SIZES_FILE} has no ${key} for ${component} at size ${size}" >&2
         return 1
     fi
