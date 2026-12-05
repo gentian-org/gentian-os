@@ -93,7 +93,7 @@ server:
   resources:
     requests:
       cpu: 200m
-      memory: 896Mi
+      memory: 768Mi
 
   volumes:
     - name: tls

@@ -66,20 +66,20 @@ check "table: one row per size of the XRD's enum, the same components in each, a
 # --- lib ---------------------------------------------------------------------
 check "lib: unset, the size is the XRD's default" '[[ "$(unset CLUSTER_SIZE; gentian_cluster_size)" == "small" ]]'
 check "lib: a request comes from the row the size names" \
-    '[[ "$(CLUSTER_SIZE=large gentian_size provider-helm memory)" == "256Mi" && "$(CLUSTER_SIZE=small gentian_size provider-helm memory)" == "128Mi" ]]'
+    '[[ "$(CLUSTER_SIZE=large gentian_size provider-helm memory)" == "768Mi" && "$(CLUSTER_SIZE=small gentian_size provider-helm memory)" == "256Mi" ]]'
 check "lib: both requests, as kubectl set resources takes them" \
-    '[[ "$(CLUSTER_SIZE=small gentian_size_requests argocd-repo-server)" == "cpu=50m,memory=256Mi" ]]'
+    '[[ "$(CLUSTER_SIZE=small gentian_size_requests argocd-repo-server)" == "cpu=50m,memory=512Mi" ]]'
 check "lib: a word that is no size fails" '! CLUSTER_SIZE=huge gentian_size provider-helm cpu >/dev/null 2>&1'
 check "lib: a component the table does not know fails" '! gentian_size no-such-component cpu >/dev/null 2>&1'
 
 # --- override ----------------------------------------------------------------
 # The claim's spec.requests, as the installer flattens it (CLUSTER_REQUESTS).
 check "override: what the claim says for a component wins over its row, and only for what it names" \
-    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size keycloak memory)" == "1Gi" &&
-        "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size keycloak cpu)" == "200m" &&
-        "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi,openbao.cpu=1" gentian_size openfga memory)" == "128Mi" ]]'
+    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=2Gi,openbao.cpu=1" gentian_size keycloak memory)" == "2Gi" &&
+        "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=2Gi,openbao.cpu=1" gentian_size keycloak cpu)" == "200m" &&
+        "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=2Gi,openbao.cpu=1" gentian_size openfga memory)" == "128Mi" ]]'
 check "override: it is in the row the charts are rendered with" \
-    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=1Gi" gentian_size_row | grep "^  keycloak:")" == "  keycloak: {cpu: \"200m\", memory: \"1Gi\", memoryLimit: \"1536Mi\"}" ]]'
+    '[[ "$(CLUSTER_SIZE=small CLUSTER_REQUESTS="keycloak.memory=2Gi" gentian_size_row | grep "^  keycloak:")" == "  keycloak: {cpu: \"200m\", memory: \"2Gi\", memoryLimit: \"1536Mi\"}" ]]'
 check "override: a component the table does not know fails, naming it" \
     '[[ "$(CLUSTER_REQUESTS="keyclok.memory=1Gi" gentian_size keycloak memory 2>&1)" == *"keyclok.memory"* ]] && ! CLUSTER_REQUESTS="keyclok.memory=1Gi" gentian_size_row >/dev/null 2>&1'
 check "override: a memory limit is taken for a component the table gives one, and refused for one it gives none" \
@@ -104,7 +104,7 @@ for d in yaml.safe_load_all(sys.stdin):
         r = d["spec"]["deploymentTemplate"]["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]
         print(d["metadata"]["name"], r["cpu"], r["memory"])' | sort | tr '\n' ';')"
 check "B-05: at another size every runtime config carries that row's requests, and nothing else changes" \
-    '[[ "${out}" == "helm-config 100m 256Mi;keycloak-config 200m 1Gi;kubernetes-config 100m 192Mi;vault-config 500m 768Mi;" ]] &&
+    '[[ "${out}" == "helm-config 100m 768Mi;keycloak-config 200m 1Gi;kubernetes-config 100m 192Mi;vault-config 500m 1Gi;" ]] &&
      [[ "$(diff <(CLUSTER_SIZE=large _b05_sized "${PROVIDERS}") "${PROVIDERS}" | grep -c "^[<>]")" == "16" ]]' "${out}"
 check "B-05: a file without runtime configs passes through unchanged" \
     'diff <(CLUSTER_SIZE=large _b05_sized "${REPO}/crossplane/providers/provider-configs.yaml") "${REPO}/crossplane/providers/provider-configs.yaml" >/dev/null'

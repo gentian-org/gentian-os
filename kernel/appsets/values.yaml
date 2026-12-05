@@ -57,9 +57,9 @@ storeNetworkPolicies: "true"
 # in. The figures here are those of size small, for a cluster whose bootstrap
 # chart was rendered before it passed any.
 sizes:
-  keycloak: {cpu: 200m, memory: 768Mi, memoryLimit: 1536Mi}
+  keycloak: {cpu: 200m, memory: 1Gi, memoryLimit: 1536Mi}
   openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
   tenant-postgres: {cpu: 100m, memory: 512Mi}
   infra-mariadb: {cpu: 100m, memory: 192Mi}
   infra-cache: {cpu: 100m, memory: 32Mi}
-  infra-seaweedfs: {cpu: 250m, memory: 256Mi}
+  infra-seaweedfs: {cpu: 250m, memory: 512Mi}

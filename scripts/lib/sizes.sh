@@ -4,7 +4,7 @@
 # =============================================================================
 #   source scripts/lib/sizes.sh
 #   gentian_size argocd-application-controller memory   # 768Mi
-#   gentian_size_requests argocd-repo-server            # cpu=50m,memory=256Mi
+#   gentian_size_requests argocd-repo-server            # cpu=50m,memory=512Mi
 #
 # or execute it for the row as a values document, which is what a test that
 # renders a chart does:

@@ -83,7 +83,7 @@ case "${verb}:${kind}" in
             # The requests check() compares with the step's own: an installed
             # Argo CD carrying them.
             *GOMEMLIMIT*) printf 'requests.memory' ;;
-            *requests*memory*) [[ "${kind}" == "statefulset" ]] && printf '768Mi' || printf '256Mi' ;;
+            *requests*memory*) [[ "${kind}" == "statefulset" ]] && printf '768Mi' || printf '512Mi' ;;
             *server*insecure*) printf 'false' ;;
             *diff*server*side*) printf 'true' ;;
             *hard*reconciliation*) printf '15m' ;;

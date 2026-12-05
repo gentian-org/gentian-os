@@ -124,7 +124,7 @@ spec:
               resources:
                 requests:
                   cpu: 50m
-                  memory: 384Mi
+                  memory: 512Mi
               env:
                 # The memory target: see the note above keycloak-config.
                 - name: GOMEMLIMIT
@@ -198,7 +198,7 @@ spec:
               resources:
                 requests:
                   cpu: 20m
-                  memory: 128Mi
+                  memory: 256Mi
               env:
                 # The memory target: see the note above keycloak-config.
                 - name: GOMEMLIMIT
@@ -247,7 +247,7 @@ spec:
               resources:
                 requests:
                   cpu: 200m
-                  memory: 384Mi
+                  memory: 512Mi
               env:
                 # The memory target: see the note above keycloak-config.
                 - name: GOMEMLIMIT
