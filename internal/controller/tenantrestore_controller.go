@@ -717,7 +717,7 @@ func (r *TenantRestoreReconciler) restoreUnits(
 			p = mariaParams
 			p.Name = name("myr")
 			units = append(units, captureUnit{Kind: a.Kind, Name: a.Target, JobName: p.Name,
-				Job: backup.MariaDBRestoreJob(p, mariaD, a.Path, a.Target)})
+				Job: backup.MariaDBRestoreJob(p, mariaD, a.Path, a.Target, backup.MariaDBUser(tenant.Name, appName))})
 		case bundle.ArtefactMariaDBOwned:
 			// a.Name is the provisioned database the archive's names begin
 			// with; here they begin with a.Target.

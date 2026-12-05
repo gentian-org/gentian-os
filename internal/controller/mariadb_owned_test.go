@@ -140,7 +140,7 @@ func TestMariaDBExportRestoreAndTeardownCoverEveryDatabaseOfTheApp(t *testing.T)
 	if len(back) != 2 || back[1].Kind != bundle.ArtefactMariaDBOwned || back[0].JobName == back[1].JobName {
 		t.Fatalf("restore units = %+v", back)
 	}
-	owned := scriptOf(back[1].Job, "mariadb-restore-owned")
+	owned := scriptOf(back[1].Job, "mariadb-restore-owned-prepare") + scriptOf(back[1].Job, "mariadb-restore-owned-finish")
 	for _, want := range []string{"SRC='old_shop'", "DB='demo_shop'", question} {
 		if !strings.Contains(owned, want) {
 			t.Errorf("the restore of the app's other databases lacks %q:\n%s", want, owned)

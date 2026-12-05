@@ -74,6 +74,7 @@ What it does not cover:
 - **Connections are the only resource limit.** The account holds at most `requires.services.database.connectionLimit` connections at once (`MAX_USER_CONNECTIONS`; 25 when the profile names none, at most 100), so one app cannot take every connection of the shared server. An app's PostgreSQL role is held to the same number (`CONNECTION LIMIT`). Its queries are not limited: one app's load still slows the others.
 - **The network keeps an app to the server it declared, and no further.** A tenant's namespace denies egress by default. An app's `kernel-access` policy opens the server of the engine its profile declares, on that engine's port: `system-mariadb` on 3306 for a MariaDB app, `system-postgresql` on 5432 for a PostgreSQL one, and nothing of the other. So an app in a tenant's namespace that declared no MariaDB database cannot reach the MariaDB server at all. The server's side keeps out the rest: its own policy admits tenant namespaces and the platform's named clients, and no other pod of the cluster (§2.7). Among the apps that do reach the server, the account's rights above are the only boundary between tenants.
 - **The admin credential** (`mariadb-admin`, root) is held by the operator's Jobs in `system-mariadb` and is not an app's.
+- **A restore loads a dump as the app's account.** Its load step holds no admin credential: for the load, the account is given a second password, random and held by the restore's Job alone, and the step after the load gives the account back the one it had. The client reads the dump as SQL only (`--binary-mode`), and a dump's definers become the account that loads it.
 
 ### 2.6 What a declared store opens
 
@@ -101,7 +102,7 @@ Each of the four shared stores carries one NetworkPolicy, `store-ingress`, on it
 
 | Server | Port | Admitted |
 | --- | --- | --- |
-| PostgreSQL, `system-postgresql` | 5432 | tenant namespaces; pods of `system-postgresql` itself (the role and destroy Jobs, the cluster's own replicas); the operator's pods in `kernel-control` (a tenant's usage history and notices). The dump and load of a backup and a restore run in `system-postgresql` itself, where the administrator's Secret is |
+| PostgreSQL, `system-postgresql` | 5432 | tenant namespaces; pods of `system-postgresql` itself (the role and destroy Jobs, the cluster's own replicas); the operator's pods in `kernel-control` (a tenant's usage history and notices). The dump and load of a backup and a restore run in `system-postgresql` itself, where the administrator's Secret is; a restore's load step does not hold it, and signs in with a login of the restore's own that has the app's role's rights and no others |
 | | 8000 | CloudNativePG's operator in `kernel-data`, which asks each instance for its state |
 | MariaDB, `system-mariadb` | 3306 | tenant namespaces; pods of `system-mariadb` itself (the setup and destroy Jobs, and the dump and load of a backup and a restore) |
 | Valkey, `system-cache` | 6379 | tenant namespaces; pods of `system-cache` itself (the ACL and destroy Jobs) |

@@ -74,9 +74,9 @@ func mariadbScripts(db, user string) map[string]string {
 		"provisioning, dynamic": MariaDBSetupScript(db, user, true, 25),
 		"purge":                 mariadbDestroyScript(db, user),
 		"export":                containerByName(MariaDBOwnedDumpJob(p, user, db), "mariadb-dump-owned").Args[0],
-		"restore":               containerByName(MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("old_crm"), "old_crm", db, user), "mariadb-restore-owned").Args[0],
+		"restore":               restoreSteps(MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("old_crm"), "old_crm", db, user)),
 		"export, provisioned":   containerByName(MariaDBDumpJob(p, db), "mariadb-dump").Args[0],
-		"restore, provisioned":  containerByName(MariaDBRestoreJob(p, d, MariaDBArtefact(db), db), "mariadb-restore").Args[0],
+		"restore, provisioned":  restoreSteps(MariaDBRestoreJob(p, d, MariaDBArtefact(db), db, user)),
 	}
 }
 
