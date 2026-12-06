@@ -29,6 +29,7 @@ releases:
       adminConsole: 0.1.1-v0.5.2
 EOF
 
+source "${ROOT}/scripts/lib/compat.sh"   # curl_retry, which calls the curl stand-in below
 for fn in yq_get cluster_claim_path claim_release_ref; do
     eval "$(sed -n "/^${fn}() {/,/^}/p" "${ROOT}/scripts/lib/common.sh")"
 done
