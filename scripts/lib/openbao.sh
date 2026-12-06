@@ -807,6 +807,32 @@ _openbao_custodian() {
         -o name 2>/dev/null | head -1 || true
 }
 
+# openbao_custodian_trust — (3): record which CA the custodian trusts, and
+# restart it when that is no longer the vault's.
+#
+# Called by B-01, and by D-01 once the release carrying the custodian is out:
+# on a fresh install B-01 runs before the custodian exists. A custodian with
+# no record was created after the CA was there, so it read the current one at
+# start and is recorded without a restart; one whose record names another CA
+# is restarted.
+openbao_custodian_trust() {
+    local dep ca sha have
+    dep="$(_openbao_custodian)"
+    [[ -n "${dep}" ]] || return 0
+    ca="$(_openbao_tls_field openbao-tls ca.crt)"
+    [[ -n "${ca}" ]] || return 0
+    sha="$(_openbao_tls_sha "${ca}")"
+    have="$(kubectl get "${dep}" -n "$(ns_kernel control)" \
+        -o jsonpath='{.metadata.annotations.gentianos\.io/openbao-ca-sha256}' 2>/dev/null || true)"
+    [[ "${have}" == "${sha}" ]] && return 0
+    if [[ -n "${have}" ]]; then
+        kubectl rollout restart "${dep}" -n "$(ns_kernel control)" >/dev/null || return 1
+        info "The custodian restarted to trust the vault's CA."
+    fi
+    kubectl annotate "${dep}" -n "$(ns_kernel control)" --overwrite \
+        "gentianos.io/openbao-ca-sha256=${sha}" >/dev/null
+}
+
 # openbao_tls_settled — (1)-(3) above are done for the certificates there now.
 openbao_tls_settled() {
     openbao_tls_from_ca || return 1
@@ -895,15 +921,7 @@ YAML
         fi
     done
 
-    dep="$(_openbao_custodian)"
-    sha="$(_openbao_tls_sha "${ca}")"
-    if [[ -n "${dep}" && "$(kubectl get "${dep}" -n "$(ns_kernel control)" \
-        -o jsonpath='{.metadata.annotations.gentianos\.io/openbao-ca-sha256}' 2>/dev/null)" != "${sha}" ]]; then
-        kubectl rollout restart "${dep}" -n "$(ns_kernel control)" >/dev/null &&
-            kubectl annotate "${dep}" -n "$(ns_kernel control)" --overwrite \
-                "gentianos.io/openbao-ca-sha256=${sha}" >/dev/null &&
-            info "The custodian restarted to trust the vault's CA."
-    fi
+    openbao_custodian_trust
     success "The vault's TLS is signed by openbao-ca, and its clients trust that CA."
 }
 
