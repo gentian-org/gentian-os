@@ -59,7 +59,7 @@ _d03_release_index() {
     local file="$1" ref
     ref="$(claim_release_ref || true)"
     [[ "${ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
-    curl -sfL --retry 3 --max-time 20 "${GENTIAN_RELEASE_FEED_URL:-${_D03_RELEASE_FEED_DEFAULT}}" -o "${file}" \
+    curl_retry -sfL --max-time 20 "${GENTIAN_RELEASE_FEED_URL:-${_D03_RELEASE_FEED_DEFAULT}}" -o "${file}" \
         || { error "could not read the release index ${GENTIAN_RELEASE_FEED_URL:-${_D03_RELEASE_FEED_DEFAULT}}"; return 1; }
 }
 

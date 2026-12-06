@@ -73,6 +73,7 @@ printf '%s  %s\n' "$(sha256_of "${RELEASE}/${ASSET}")" "${ASSET}" > "${RELEASE}/
 cat > "${BIN}/curl" <<'STUB'
 #!/usr/bin/env bash
 # Serves ${RELEASE}/<last path segment of the URL> to the file after -o.
+echo "$*" >> "${CURL_LOG}.args"
 url=""; out=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -116,6 +117,36 @@ if [[ "${out}" == *"rc=0"* && -x "${SANDBOX}/home1/.local/bin/bao" ]] \
     ok "a matching archive is installed, from the release's own addresses"
 else
     bad "a matching archive is installed, from the release's own addresses" "${out}"
+fi
+
+if grep -q -- '--retry 3 --retry-delay 2 --retry-all-errors' "${SANDBOX}/curl.log.args" \
+    && [[ "$(grep -c -- '--retry-all-errors' "${SANDBOX}/curl.log.args")" == "$(wc -l < "${SANDBOX}/curl.log.args" | tr -d ' ')" ]]; then
+    ok "both downloads are retried on a network error (#1751)"
+else
+    bad "both downloads are retried on a network error (#1751)" "$(cat "${SANDBOX}/curl.log.args")"
+fi
+
+# A bao an earlier run installed, on a PATH without ~/.local/bin: used, not
+# downloaded again.
+: > "${SANDBOX}/curl.log"
+# shellcheck disable=SC2016 # the inner script is for the child shell to expand
+out="$(env -i HOME="${SANDBOX}/home1" PATH="${BIN}:/usr/bin:/bin" REPO="${REPO}" OPENBAO_CLI_VERSION="${VERSION}" \
+    CURL_LOG="${SANDBOX}/curl.log" RELEASE="${RELEASE}" bash -c '
+        set -uo pipefail
+        source "${REPO}/scripts/lib/compat.sh"
+        info() { echo "$*"; }; success() { echo "$*"; }; error() { echo "$*" >&2; }
+        # Only a bao on PATH under HOME counts: this host may have its own.
+        command() {
+            if [[ "${2:-}" == bao ]]; then [[ ":${PATH}:" == *":${HOME}/.local/bin:"* ]]; return; fi
+            builtin command "$@"
+        }
+        eval "$(sed -n "/^_ensure_bao() {/,/^}/p" "${REPO}/install.sh")"
+        _ensure_bao; echo "rc=$?"; echo "PATH=${PATH}"
+    ' 2>&1)"
+if [[ "${out}" == *"rc=0"* && "${out}" == *"PATH=${SANDBOX}/home1/.local/bin:"* && ! -s "${SANDBOX}/curl.log" ]]; then
+    ok "a bao already in ~/.local/bin is put on PATH, not downloaded again"
+else
+    bad "a bao already in ~/.local/bin is put on PATH, not downloaded again" "${out}"
 fi
 
 # The same archive under a checksum list that says something else.

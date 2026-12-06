@@ -643,6 +643,11 @@ _ensure_bao() {
     if command -v bao >/dev/null 2>&1; then
         return 0
     fi
+    # Installed by an earlier run, on a shell whose PATH lacks ~/.local/bin.
+    if [[ -x "${HOME}/.local/bin/bao" ]]; then
+        export PATH="${HOME}/.local/bin:${PATH}"
+        return 0
+    fi
     local _asset _sums _base _tmp _install_dir _want _have
     # Downloading a binary into ~/.local/bin is a change to this host.
     if gentian_read_only; then
@@ -659,8 +664,8 @@ _ensure_bao() {
     _install_dir="${HOME}/.local/bin"
     _tmp="$(mktemp -d)"
     info "Installing the OpenBao CLI ${OPENBAO_CLI_VERSION} to ${_install_dir}..."
-    if ! curl -fsSL --connect-timeout 30 --max-time 300 "${_base}/${_asset}" -o "${_tmp}/${_asset}" \
-        || ! curl -fsSL --connect-timeout 30 --max-time 60 "${_base}/${_sums}" -o "${_tmp}/${_sums}"; then
+    if ! curl_retry -fsSL --connect-timeout 30 --max-time 300 "${_base}/${_asset}" -o "${_tmp}/${_asset}" \
+        || ! curl_retry -fsSL --connect-timeout 30 --max-time 60 "${_base}/${_sums}" -o "${_tmp}/${_sums}"; then
         error "Could not download ${_base}/${_asset} and its checksums (${_sums})."
         rm -rf "${_tmp}"
         return 1

@@ -3691,7 +3691,7 @@ ghcr_tags() {
     # Locals named so no caller's variable is hidden from printf -v below.
     local _ghcr_repo="$1" _ghcr_out="$2" _ghcr_token _ghcr_url _ghcr_headers _ghcr_body _ghcr_tags="" _ghcr_pages=0
     GHCR_TAGS_ERROR=""
-    _ghcr_token="$(curl -sf --max-time 20 "https://ghcr.io/token?scope=repository:${_ghcr_repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
+    _ghcr_token="$(curl_retry -sf --max-time 20 "https://ghcr.io/token?scope=repository:${_ghcr_repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
     if [[ -z "${_ghcr_token}" ]]; then
         GHCR_TAGS_ERROR="could not get a pull token for ${_ghcr_repo} from ghcr.io"
         return 1
