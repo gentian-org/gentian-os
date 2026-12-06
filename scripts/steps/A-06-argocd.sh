@@ -133,7 +133,7 @@ _a06_install() {
     # bindings' subjects ("namespace: argocd"); -n does not reach those, and a
     # controller in another namespace is then bound to nobody. Rewritten to
     # the layout's namespace before applying — the one edit the manifest needs.
-    curl -fsSL "https://raw.githubusercontent.com/argoproj/argo-cd/${version}/manifests/install.yaml" \
+    curl_retry -fsSL "https://raw.githubusercontent.com/argoproj/argo-cd/${version}/manifests/install.yaml" \
         | sed "s/^\([[:space:]]*\)namespace: argocd$/\1namespace: ${ns}/" \
         | kubectl apply --server-side --force-conflicts -n "${ns}" -f -
     local d
@@ -281,7 +281,7 @@ destroy() {
             --ignore-not-found >/dev/null 2>&1 || true
     done
     helm uninstall argocd-image-updater -n "${ns}" >/dev/null 2>&1 || true
-    curl -fsSL "https://raw.githubusercontent.com/argoproj/argo-cd/$(gentian_pin argocd manifest)/manifests/install.yaml" 2>/dev/null \
+    curl_retry -fsSL "https://raw.githubusercontent.com/argoproj/argo-cd/$(gentian_pin argocd manifest)/manifests/install.yaml" 2>/dev/null \
         | sed "s/^\([[:space:]]*\)namespace: argocd$/\1namespace: ${ns}/" \
         | kubectl delete -n "${ns}" -f - --ignore-not-found --timeout=180s >/dev/null 2>&1 \
         || warn "  Argo CD's manifest did not delete within 3 minutes; the purge continues."
