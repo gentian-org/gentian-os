@@ -343,7 +343,7 @@ func TestExportRestoreAndPurgeAgreeOnWhichDatabasesAreAnApps(t *testing.T) {
 	scripts := map[string]string{
 		"purge":   PostgresDestroyJob(tenant, "wiki", DestroyWithinARequest).Spec.Template.Spec.Containers[0].Command[2],
 		"export":  containerByName(PostgresOwnedDumpJob(p, role, db), "pg-dump-owned").Args[0],
-		"restore": containerByName(PostgresOwnedRestoreJob(p, d, PostgresOwnedArtefact(db), db, db), "pg-restore-owned").Args[0],
+		"restore": ownedRestoreScripts(PostgresOwnedRestoreJob(p, d, PostgresOwnedArtefact(db), db, db)),
 	}
 	for act, script := range scripts {
 		if !strings.Contains(script, postgresOwnedSQL) {
@@ -387,6 +387,16 @@ func TestExportRestoreAndPurgeAgreeOnWhichDatabasesAreAnApps(t *testing.T) {
 		t.Error("a restore does not create a database the archive holds and the server lacks")
 	}
 
+}
+
+// ownedRestoreScripts is what an owned restore's database steps run,
+// prepare, load and finish, one after the other.
+func ownedRestoreScripts(job *batchv1.Job) string {
+	var steps []string
+	for _, name := range []string{"pg-restore-owned-prepare", "pg-restore-owned", "pg-restore-owned-finish"} {
+		steps = append(steps, containerByName(job, name).Args[0])
+	}
+	return strings.Join(steps, "\n")
 }
 
 // A restore of a bucket makes the bucket's user and policy first, with the

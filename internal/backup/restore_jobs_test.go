@@ -69,7 +69,7 @@ func TestRestoreRefusesWithoutKeyMaterial(t *testing.T) {
 func TestRestoreVerifiesChecksumBeforeLoading(t *testing.T) {
 	jobs := map[string]*batchv1.Job{
 		"postgres": PostgresRestoreJob(params(), recipientDecryption(), PostgresArtefact("demo_app"), "demo_app"),
-		"mariadb":  MariaDBRestoreJob(params(), recipientDecryption(), MariaDBArtefact("demo_app"), "demo_app"),
+		"mariadb":  MariaDBRestoreJob(params(), recipientDecryption(), MariaDBArtefact("demo_app"), "demo_app", "demo_app"),
 		"s3":       S3RestoreJob(params(), recipientDecryption(), S3Artefact("demo-app"), "demo-app", ObjectStorageProvisionContainer("provision-bucket", "demo-app", "key-secret")),
 		"volume":   VolumeRestoreJob(params(), recipientDecryption(), VolumeArtefact("data"), "data"),
 		"realm":    RealmImportJob(params(), recipientDecryption(), IdentityArtefact, "demo", RealmSource{}),
@@ -118,23 +118,21 @@ func TestRestoreDecryptionUsesTheRightMechanism(t *testing.T) {
 // Restores replace rather than merge. Anything the bundle does not contain has
 // no business surviving a restore that claims to return the app to that point.
 func TestDatabaseRestoresReplaceRatherThanMerge(t *testing.T) {
-	pg := strings.Join(containerByName(
-		PostgresRestoreJob(params(), recipientDecryption(), PostgresArtefact("demo_app"), "demo_app"), "pg-restore").Args, "\n")
+	pg := restoreSteps(PostgresRestoreJob(params(), recipientDecryption(), PostgresArtefact("demo_app"), "demo_app"))
 	for _, want := range []string{"--clean", "--if-exists", "--single-transaction"} {
 		if !strings.Contains(pg, want) {
 			t.Errorf("pg_restore missing %s:\n%s", want, pg)
 		}
 	}
 
-	maria := strings.Join(containerByName(
-		MariaDBRestoreJob(params(), recipientDecryption(), MariaDBArtefact("demo_app"), "demo_app"), "mariadb-restore").Args, "\n")
+	maria := restoreSteps(MariaDBRestoreJob(params(), recipientDecryption(), MariaDBArtefact("demo_app"), "demo_app", "demo_app"))
 	if !strings.Contains(maria, "DROP DATABASE IF EXISTS") || !strings.Contains(maria, "CREATE DATABASE") {
 		t.Errorf("mariadb restore does not recreate the database:\n%s", maria)
 	}
-	// The database name is interpolated into SQL, so the script asserts its
-	// shape rather than trusting the caller.
-	if !strings.Contains(maria, "grep -qE '^[A-Za-z0-9_]+$'") {
-		t.Errorf("mariadb restore does not validate the database name:\n%s", maria)
+	// The database name is interpolated into SQL, so its shape is checked
+	// rather than trusted: an unsafe one makes every step a refusal.
+	if unsafe := restoreSteps(MariaDBRestoreJob(params(), recipientDecryption(), MariaDBArtefact("demo_app"), "demo_app; x", "demo_app")); !strings.Contains(unsafe, "invalid MariaDB database name") || strings.Contains(unsafe, "DROP DATABASE") {
+		t.Errorf("mariadb restore does not refuse an unsafe database name:\n%s", unsafe)
 	}
 
 	s3 := strings.Join(containerByName(
@@ -220,7 +218,7 @@ func TestRestoreFetchesNothingButTheArtefact(t *testing.T) {
 // hand-written psql gets it back. So the restore normalizes ownership first.
 func TestPostgresRestoreNormalisesOwnershipBeforeLoading(t *testing.T) {
 	job := PostgresRestoreJob(params(), recipientDecryption(), PostgresArtefact("demo_nextcloud_base_ce"), "demo_nextcloud_base_ce")
-	script := job.Spec.Template.Spec.Containers[0].Args[0]
+	script := restoreSteps(job)
 
 	// Go's fmt leaves %!verb(...) markers behind when a format string escapes
 	// its own percent signs wrongly — and SQL is full of them.
@@ -328,8 +326,8 @@ func TestPostgresRestoreUsesTheRoleThatExists(t *testing.T) {
 		App:       "gentian-tenant", // the label, deliberately
 		Role:      PostgresRole("corp", "shell"),
 	}
-	script := PostgresRestoreJob(shell, Decryption{Mode: "recipient", SecretName: "k", SecretKey: "identity"},
-		PostgresArtefact("corp_shell"), "corp_shell").Spec.Template.Spec.Containers[0].Args[0]
+	script := restoreSteps(PostgresRestoreJob(shell, Decryption{Mode: "recipient", SecretName: "k", SecretKey: "identity"},
+		PostgresArtefact("corp_shell"), "corp_shell"))
 
 	if !strings.Contains(script, "'corp_shell'") {
 		t.Errorf("restore does not name the shell role:\n%s", script)
@@ -340,27 +338,81 @@ func TestPostgresRestoreUsesTheRoleThatExists(t *testing.T) {
 
 	// An app names one thing, so leaving Role empty must keep working.
 	app := JobParams{Namespace: "system-postgresql", Name: "tx-r-pgr", Tenant: "corp", App: "docmost-ce"}
-	appScript := PostgresRestoreJob(app, Decryption{Mode: "recipient", SecretName: "k", SecretKey: "identity"},
-		PostgresArtefact("corp_docmost_ce"), "corp_docmost_ce").Spec.Template.Spec.Containers[0].Args[0]
+	appScript := restoreSteps(PostgresRestoreJob(app, Decryption{Mode: "recipient", SecretName: "k", SecretKey: "identity"},
+		PostgresArtefact("corp_docmost_ce"), "corp_docmost_ce"))
 	if !strings.Contains(appScript, "'corp_docmost-ce'") {
 		t.Errorf("an app's role is no longer derived from its name:\n%s", appScript)
 	}
 }
 
 // A restore loads every object as the app's own, so each schema role is
-// given its schema again after the load, on both ways through the script;
-// and a schema role's schema does not count as the app's one schema.
+// given its schema again after the load, whichever way the load went: by
+// the finish step, after both. And a schema role's schema does not count as
+// the app's one schema.
 func TestPostgresRestoreGivesSchemaRolesTheirSchemasBack(t *testing.T) {
 	job := PostgresRestoreJob(JobParams{Tenant: "demo", App: "wiki", Name: "restore"}, Decryption{}, "apps/wiki/dump.pgc", "demo_wiki")
-	script := job.Spec.Template.Spec.Containers[0].Args[0]
-	if got := strings.Count(script, "\n  reown\n") + strings.Count(script, "\nreown\n"); got != 2 {
-		t.Errorf("the schemas are handed back on %d of the script's two ways", got)
+	finish := containerByName(job, "pg-restore-finish").Args[0]
+	if !strings.Contains(finish, SchemaRoleOwnershipSQL) || strings.Index(finish, SchemaRoleOwnershipSQL) < strings.Index(finish, restoreLoadFailed) {
+		t.Errorf("the finish step does not give the schemas back after a load that succeeded:\n%s", finish)
 	}
 	for _, want := range []string{"gentian:schema-role:", "ALTER SCHEMA %I OWNER TO %I", "awk -v held=/work/role-schemas"} {
-		if !strings.Contains(script, want) {
-			t.Errorf("the restore script lacks %q", want)
+		if !strings.Contains(restoreSteps(job), want) {
+			t.Errorf("the restore lacks %q", want)
 		}
 	}
+}
+
+// The bundle's SQL is loaded with the app's rights and no more: the step
+// that loads it holds no credential of the server's administrator, for
+// either server, and the steps that do run nothing of the bundle's.
+func TestTheLoadOfARestoreHoldsNoAdministratorsCredential(t *testing.T) {
+	p, d := params(), recipientDecryption()
+	for name, c := range map[string]struct {
+		job  *batchv1.Job
+		load string
+	}{
+		"postgres":       {PostgresRestoreJob(p, d, PostgresArtefact("demo_wiki"), "demo_wiki"), "pg-restore"},
+		"postgres owned": {PostgresOwnedRestoreJob(p, d, PostgresOwnedArtefact("demo_wiki"), "demo_wiki", "demo_wiki"), "pg-restore-owned"},
+		"mariadb":        {MariaDBRestoreJob(p, d, MariaDBArtefact("demo_shop"), "demo_shop", "demo_shop"), "mariadb-restore"},
+		"mariadb owned":  {MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("demo_shop"), "demo_shop", "demo_shop", "demo_shop"), "mariadb-restore-owned"},
+	} {
+		all := append(append([]corev1.Container{}, c.job.Spec.Template.Spec.InitContainers...), c.job.Spec.Template.Spec.Containers...)
+		for _, step := range all {
+			loads := strings.Contains(step.Args[0], "pg_restore -") && !strings.Contains(step.Args[0], "pg_restore -l") ||
+				strings.Contains(step.Args[0], `"${LOADER[@]}"`) || strings.Contains(step.Args[0], "psql -v ON_ERROR_STOP=1 --single-transaction")
+			for _, e := range step.Env {
+				if e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil {
+					continue
+				}
+				secret := e.ValueFrom.SecretKeyRef
+				admin := (secret.Name == PostgresAdminSecret || secret.Name == MariaDBAdminSecret) && secret.Key != "host" && secret.Key != "port"
+				if admin && (step.Name == c.load || loads) {
+					t.Errorf("%s: %s loads the bundle and holds the administrator's %s", name, step.Name, secret.Key)
+				}
+			}
+		}
+		load := containerByName(c.job, c.load)
+		if load == nil {
+			t.Errorf("%s: no step %s", name, c.load)
+			continue
+		}
+		if !strings.Contains(load.Args[0], restoreLoginFile) {
+			t.Errorf("%s: the load does not sign in with the restore's own login:\n%s", name, load.Args[0])
+		}
+	}
+}
+
+// restoreSteps is what a restore's database steps run, in order: every
+// step but fetching and unpacking the bundle's artifact.
+func restoreSteps(job *batchv1.Job) string {
+	var steps []string
+	for _, c := range append(append([]corev1.Container{}, job.Spec.Template.Spec.InitContainers...), job.Spec.Template.Spec.Containers...) {
+		if c.Name == "fetch" || strings.HasPrefix(c.Name, "unpack") {
+			continue
+		}
+		steps = append(steps, c.Args[0])
+	}
+	return strings.Join(steps, "\n")
 }
 
 // A purge drops an app's schema roles with its role.
