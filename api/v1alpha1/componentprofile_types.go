@@ -309,6 +309,18 @@ type ComponentProfileSpec struct {
 	// +optional
 	Provides []ContractRef `json:"provides,omitempty"`
 
+	// Needs are contracts another component of the tenant has to provide for
+	// this one to be worth keeping. Unlike an integration, whose absent peer
+	// is normal, a need is a reason to be there: once no installed component
+	// of the tenant provides a need's contract, the director uninstalls this
+	// component, whatever installed it. A bridge needs the app it connects
+	// besides (spec.bridge.app), which is not written here.
+	// +optional
+	// +listType=map
+	// +listMapKey=contract
+	// +kubebuilder:validation:MaxItems=8
+	Needs []ComponentNeed `json:"needs,omitempty"`
+
 	// Bridge is what a bridge connects and the ways its calls go. Present
 	// exactly when the class is bridge.
 	// +optional

@@ -21,7 +21,8 @@ A bridge is a component of class `bridge`. It is a class of its own: nobody
 opens it, it exposes, provides and integrates nothing of its own, it never
 vouches for people, and it is never placed. A tenant's administrator installs
 it beside the app it connects. What the platform opens for it is read from its
-**ways**, and nothing else is opened for it.
+**ways**, and nothing else is opened for it. It needs that app: once the app is
+uninstalled, the bridge is uninstalled too ([app-catalog.md §14.4](app-catalog.md#144-needs-what-a-component-is-kept-for)).
 
 ## 2. Ways
 

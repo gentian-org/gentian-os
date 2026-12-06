@@ -34,7 +34,8 @@ import (
 // a pass beside the platform's mover does it for every installed app, so
 // that a tenant already at a build has what the build comes with. The pass
 // also uninstalls what came with an app and the build it has arrived at no
-// longer names.
+// longer names, and then what needs something no longer installed
+// (needs.go).
 
 // comesWithWait bounds the writes of an install that brings other apps: the
 // profile of each, their entries and the app's own. They are made whether or
@@ -210,6 +211,7 @@ func (s *Server) runComesWith(ctx context.Context) (installed int) {
 	for _, tenant := range tenants {
 		installed += s.bringToTenant(ctx, c, tenant)
 		s.letGo(ctx, c, tenant, rollouts)
+		s.dropUnneeded(ctx, tenant)
 	}
 	return installed
 }
