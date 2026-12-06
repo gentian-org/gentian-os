@@ -154,7 +154,7 @@ kv_put() {
         --data-binary @<(printf '{"data": %s}' "${json_data}") \
         "${BAO_ADDR}/v1/${full_path}")
     http_code=$(echo "$result" | tail -1)
-    body=$(echo "$result" | head -n -1)
+    body=$(echo "$result" | sed '$d')
     if [[ "$http_code" -lt 200 || "$http_code" -ge 300 ]]; then
         echo "    ERROR (HTTP $http_code): $body" >&2
         return 1
@@ -460,7 +460,7 @@ if [ "${SECRET_MODE}" = "random" ]; then
         "${BAO_ADDR}/v1/secret/data/gentian-os/kernel/llm" 2>/dev/null || true)
     _llm_code=$(echo "${_llm_read}" | tail -1)
     case "${_llm_code}" in
-        200) _llm_have=$(echo "${_llm_read}" | head -n -1 | jq -c '.data.data // {}') ;;
+        200) _llm_have=$(echo "${_llm_read}" | sed '$d' | jq -c '.data.data // {}') ;;
         404) _llm_have='{}' ;;
         *)
             echo "Error: gentian-os/kernel/llm could not be read (HTTP ${_llm_code:-none})." >&2
