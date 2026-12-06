@@ -3,7 +3,7 @@
 # phase: applications
 # requires: C-02-appsets
 # provides: the gentian-os operator AND the director in the control namespace, the CRDs and webhook, and the kernel Gateway the operator reconciles in the edge namespace
-# mutates: the gentian-os Application in the gitops namespace; the operator's and the director's Deployments, RBAC and webhook; the Gateway and its routes
+# mutates: the gentian-os Application in the gitops namespace; the operator's and the director's Deployments, RBAC and webhook; the Gateway and its routes; the custodian's openbao-ca-sha256 annotation
 
 # One Application, one chart, two workloads.
 #
@@ -81,6 +81,9 @@ apply() {
         kubectl rollout status "deployment/${d}" -n "$(ns_kernel control)" --timeout=300s >/dev/null ||
             { error "${d} has not finished rolling out to ${GENTIAN_OS_IMAGE_TAG:-its build} after 5m."; return 1; }
     done
+    # The custodian came with this release, after B-01 made the vault's CA:
+    # record the CA it started with, so B-01's check sees it (#1749).
+    openbao_custodian_trust || warn "Could not record the vault's CA on the custodian; the next run does."
     success "the operator is running in $(ns_kernel control)$([[ -n "${GENTIAN_OS_IMAGE_TAG:-}" ]] && echo ", build ${GENTIAN_OS_IMAGE_TAG}")"
     # The gentianos.io CRDs exist from here on. The catalog and the tenants
     # tried to sync at C-02 and failed for want of them; ask again now, so

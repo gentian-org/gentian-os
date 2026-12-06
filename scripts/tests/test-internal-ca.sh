@@ -269,6 +269,7 @@ check "and settling waits for the CA's, then gives up rather than copy the wrong
     '[[ "${out}" == *"rc=1"* && "$(calls)" != *"openbao-ca-bundle"* && "$(calls)" != *"sighup"* ]]' "${out}"
 
 tls_state openbao-ca "${ca_b64}"
+jp deployment.apps kernel-control gentian-os-custodian '{.metadata.annotations.gentianos\.io/openbao-ca-sha256}' "sha-of-an-older-ca"
 out="$(run "" 'openbao_tls_settle; echo "rc=$?"')"
 check "the CA's certificate, and no key, is copied to cert-manager's, the operator's and Crossplane's namespaces" \
     '[[ "$(calls)" == *"apply kernel-edge - "*"name: openbao-ca-bundle"*"ca.crt: ${ca_b64}"* && "$(calls)" == *"apply kernel-control - "*"name: openbao-ca-bundle"* && "$(calls)" == *"apply kernel-provisioning - "*"name: openbao-ca-bundle"* && "$(calls)" != *"tls.key"* ]]' "${out}"
@@ -294,6 +295,25 @@ check "a renewed serving certificate the vault was not told about is not settled
 out="$(run "" 'openbao_tls_settle')"
 check "the vault is told about it; the custodian, whose CA is the same, is left alone" \
     '[[ "$(calls)" == *"sighup openbao-0"* && "$(calls)" != *"rollout"* ]]' "$(calls)"
+
+# A fresh install: B-01 makes the CA before D-01 brings the custodian, which
+# reads the CA at start. It is recorded, not restarted (#1749).
+tls_state openbao-ca "${ca_b64}"
+: > "${STATE}/deploys"
+out="$(run "" 'openbao_tls_settle; echo "rc=$?"')"
+check "no custodian yet: nothing restarted, nothing recorded" \
+    '[[ "${out}" == *"rc=0"* && "$(calls)" != *"gentian-os-custodian"* ]]' "$(calls)"
+echo deployment.apps/gentian-os-custodian > "${STATE}/deploys"
+: > "${STATE}/calls.log"
+out="$(run "" 'openbao_custodian_trust; echo "rc=$?"')"
+check "the custodian that came later is recorded without a restart" \
+    '[[ "${out}" == *"rc=0"* && "$(calls)" == *"annotate deployment.apps/gentian-os-custodian gentianos.io/openbao-ca-sha256"* && "$(calls)" != *"rollout"* ]]' "$(calls)"
+for cns in kernel-edge kernel-control kernel-provisioning; do
+    jp secret "${cns}" openbao-ca-bundle '{.data.ca\.crt}' "${ca_b64}"
+done
+jp pod kernel-secrets openbao-0 '{.metadata.annotations.gentianos\.io/tls-crt-sha256}' "$(run "" '_openbao_tls_sha "'"${crt_a}"'"')"
+out="$(run "" 'openbao_tls_settled; echo "rc=$?"')"
+check "and B-01 is settled afterwards" '[[ "${out}" == *"rc=0"* ]]' "${out}"
 
 echo ""
 echo "The installer verifies the vault against openbao-ca"
