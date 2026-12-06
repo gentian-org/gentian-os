@@ -135,13 +135,18 @@ spec:
             {{- toYaml .Values.envoy.resources.edge | nindent 12 }}
         pod:
           topologySpreadConstraints:
-            # ScheduleAnyway: a hard constraint on a one-node or cordoned
-            # cluster leaves the second replica Pending and availability no
-            # better than with one. Spreading is the preference, running is the
-            # requirement.
+            # Hard: the Service is externalTrafficPolicy: Local, so only a
+            # node running a proxy serves, and two proxies on one node make
+            # that node -- and its membership in the load balancer -- the
+            # whole edge. A one-node cluster is one domain, so both still run
+            # there; a cordoned or tainted node is not counted
+            # (nodeTaintsPolicy: Honor). On a full node the second proxy waits
+            # rather than joining the first, and a rolling update keeps the
+            # old one serving meanwhile.
             - maxSkew: 1
               topologyKey: kubernetes.io/hostname
-              whenUnsatisfiable: ScheduleAnyway
+              whenUnsatisfiable: DoNotSchedule
+              nodeTaintsPolicy: Honor
               labelSelector:
                 matchLabels:
                   app.kubernetes.io/name: envoy
