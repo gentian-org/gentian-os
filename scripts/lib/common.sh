@@ -2674,6 +2674,17 @@ gentian_report_abort() {
     local exit_code=$?
     local cmd="${BASH_COMMAND:-<unknown>}"
 
+    # Inside a subshell -- a $(...) above all -- say nothing: the shell that
+    # runs it decides whether the failure is handled. bash 3.2, macOS's
+    # /bin/bash, fires an inherited ERR trap inside a substitution that is
+    # part of a condition, where bash 5 does not, and every check reading a
+    # resource that did not exist yet printed an ABORT and went on (#1727).
+    # An unhandled one fails the command that holds the substitution, and
+    # that shell's own trap reports it, once.
+    if (( BASH_SUBSHELL > 0 )); then
+        return "${exit_code}"
+    fi
+
     # ERR fires again at every enclosing frame as the failure unwinds, so one
     # failed command printed the banner once per nesting level — three times for
     # a failure three functions deep, each with a shorter stack, which reads like

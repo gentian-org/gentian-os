@@ -322,6 +322,11 @@ jobs:
       - name: multi-line values reach the stock awk
         run: /bin/bash scripts/tests/test-awk-environ.sh
 
+      # bash 3.2 fires an inherited ERR trap inside a substitution that is part
+      # of a condition: the abort report stays silent in a subshell.
+      - name: no abort report for a handled failure on stock bash 3.2
+        run: /bin/bash scripts/tests/test-abort-report-subshell.sh
+
   # The image is built beside the checks and not after them, so a run takes as
   # long as its slowest job and not as long as two of them end to end. What
   # waits for the checks is the NAME: see the publish job below.
