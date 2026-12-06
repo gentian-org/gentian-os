@@ -661,6 +661,24 @@ the pair (§8); what a consumer may use is the tenant administrator's
 `AppGrant` ([multi-tenancy.md §4](multi-tenancy.md)). The scope of `provides`
 follows the class (§13.4).
 
+### 14.4 `needs`: what a component is kept for
+
+An integration's absent peer is normal; a **need** is a reason to be there.
+A component that is only of use beside another says so, and is uninstalled
+once that other is gone:
+
+- **A bridge needs the app it connects** (`spec.bridge.app.profile`, [bridges.md](bridges.md)). Nothing more is written for it.
+- **A component needs a contract** it lists under `spec.needs` (`- contract: <name>`, at most eight). The need is met while another installed component of the tenant lists that contract under `provides`; any provider will do, and a component never meets its own need.
+
+The director's periodic pass, after the work of `comesWith`, uninstalls each
+component of a tenant whose needs are gone, by the path an uninstall takes
+(what came with it goes with it), and repeats until nothing more goes, so a
+chain unwinds. It acts on what git holds, whatever installed or uninstalled
+it. A component the platform placed, or one that came with another app, is
+left to whoever put it there; nothing goes for a missing contract while a
+profile installed in the tenant cannot be read, since it might provide it.
+Data stays, as after any uninstall.
+
 ---
 
 ## 15. Privileges: asking, and being granted
