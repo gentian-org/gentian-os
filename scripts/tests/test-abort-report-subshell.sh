@@ -51,8 +51,7 @@ check "nor does a function returning non-zero inside one" \
     '[[ "${out}" != *"[ABORT]"* && "${out}" != *"[ERROR]"* && "${out}" == *"handled"* ]]' "${out}"
 
 out="$(run '
-    f() { local x; x="$(false)"; echo "not reached"; }
-    f
+    f() { local x; x="$(false)"; echo "not reached"; }; f
 ')"
 check "an unhandled failure is still reported, once, and stops the run" \
     '[[ "$(grep -c "\[ABORT\]" <<<"${out}")" == "1" && "${out}" != *"not reached"* && "${out}" != *"rc=0"* ]]' "${out}"
