@@ -2505,6 +2505,17 @@ type VolumeValueMapping struct {
 	VolumeMountsPath string `json:"volumeMountsPath,omitempty"`
 }
 
+// ComponentNeed is a contract a component needs another component of its
+// tenant to provide (ComponentProfile spec.needs).
+type ComponentNeed struct {
+	// Contract is the contract's name, as its providers list it under
+	// spec.provides.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9-]+$`
+	Contract string `json:"contract"`
+}
+
 // ContractRef identifies an integration contract this app provides.
 // +kubebuilder:validation:XValidation:rule="!has(self.files) || self.name == 'file-store'",message="files is for the contract file-store"
 type ContractRef struct {

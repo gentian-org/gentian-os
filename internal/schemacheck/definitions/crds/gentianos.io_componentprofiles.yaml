@@ -3142,6 +3142,35 @@ spec:
                 - from
                 - none
                 type: string
+              needs:
+                description: |-
+                  Needs are contracts another component of the tenant has to provide for
+                  this one to be worth keeping. Unlike an integration, whose absent peer
+                  is normal, a need is a reason to be there: once no installed component
+                  of the tenant provides a need's contract, the director uninstalls this
+                  component, whatever installed it. A bridge needs the app it connects
+                  besides (spec.bridge.app), which is not written here.
+                items:
+                  description: |-
+                    ComponentNeed is a contract a component needs another component of its
+                    tenant to provide (ComponentProfile spec.needs).
+                  properties:
+                    contract:
+                      description: |-
+                        Contract is the contract's name, as its providers list it under
+                        spec.provides.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9-]+$
+                      type: string
+                  required:
+                  - contract
+                  type: object
+                maxItems: 8
+                type: array
+                x-kubernetes-list-map-keys:
+                - contract
+                x-kubernetes-list-type: map
               package:
                 description: Package is how the component is deployed.
                 properties:

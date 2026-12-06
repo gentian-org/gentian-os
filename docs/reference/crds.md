@@ -629,6 +629,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.integrations[].dialog` | []string |  | `Dialog` says the app's pages ask the platform's file dialog (the porter) for files, and what for: pick, open, save. |
 | `spec.integrations[].provider` | string |  | `Provider` is the expected provider app by profile name. |
 | `spec.launch` | string | yes | `Launch` is how a person reaches this component. |
+| `spec.needs` | []object |  | `Needs` are contracts another component of the tenant has to provide for this one to be worth keeping. |
+| `spec.needs[].contract` | string | yes | `Contract` is the contract's name, as its providers list it under spec.provides. |
 | `spec.package` | object | yes | `Package` is how the component is deployed. |
 | `spec.package.addon` | object |  | `Addon` describes a component the platform does not deploy at all: it flips a switch inside another component's own addon system. |
 | `spec.package.addon.id` | string | yes | `ID` is what the hosting component's own addon system calls this addon: an Odoo module name, a Nextcloud app id, an XWiki extension. |
@@ -1575,6 +1577,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.integrations[].dialog` | []string |  | `Dialog` says the app's pages ask the platform's file dialog (the porter) for files, and what for: pick, open, save. |
 | `status.profileSpec.integrations[].provider` | string |  | `Provider` is the expected provider app by profile name. |
 | `status.profileSpec.launch` | string | yes | `Launch` is how a person reaches this component. |
+| `status.profileSpec.needs` | []object |  | `Needs` are contracts another component of the tenant has to provide for this one to be worth keeping. |
+| `status.profileSpec.needs[].contract` | string | yes | `Contract` is the contract's name, as its providers list it under spec.provides. |
 | `status.profileSpec.package` | object | yes | `Package` is how the component is deployed. |
 | `status.profileSpec.package.addon` | object |  | `Addon` describes a component the platform does not deploy at all: it flips a switch inside another component's own addon system. |
 | `status.profileSpec.package.addon.id` | string | yes | `ID` is what the hosting component's own addon system calls this addon: an Odoo module name, a Nextcloud app id, an XWiki extension. |
