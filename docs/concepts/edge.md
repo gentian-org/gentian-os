@@ -176,3 +176,13 @@ A tenant's pod sends DNS to the cluster's DNS and to no other address
 | The outgoing fleet | no tenant component reaches a granted host outside; apps, sign-in, calls inside the cluster and the kernel's own fetches continue; the installer restores the fleet |
 | Envoy Gateway's controller | the fleets keep serving what they were last told; new routes and new grants wait |
 | The mail edge or the TURN edge | that protocol alone |
+
+The inbound fleet's Service is `externalTrafficPolicy: Local`: a node serves
+only while a proxy runs on it and the load balancer has it as a member. So
+the two proxies never share a node (a hard spread rule, which leaves cordoned
+and tainted nodes out), and the operator stamps every LoadBalancer Service
+with a digest of the nodes and their addresses
+(`gentianos.io/load-balancer-nodes`). A node that joins, leaves or gets its
+address changes the stamp, and the cloud controller then ensures the load
+balancer again. A node added before it had an address would otherwise stay
+out of the pool until the Service changed.

@@ -700,6 +700,12 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "BundleFetch")
 		os.Exit(1)
 	}
+	// A node that joins or gets its address is told to every load balancer
+	// again (internal/controller/load_balancer_nodes.go).
+	if err := (&controller.LoadBalancerNodes{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "LoadBalancerNodes")
+		os.Exit(1)
+	}
 
 	// The authorization graph's structure: which tenants this cluster has and
 	// which group holds which role over it.
