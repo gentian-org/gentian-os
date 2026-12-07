@@ -3,23 +3,23 @@ entries:
   cache:
   - apiVersion: v2
     appVersion: 8.1.11
-    created: "2026-11-12T11:12:07.045316252+01:00"
+    created: "2026-12-07T12:14:54.71213648+01:00"
     description: The shared kernel cache, Valkey by default
-    digest: 1fa15753d462d9956c13b087513c8d37a2b8873ac40596dc96d6c4329b2741c8
+    digest: 8d37ed1b35da272900a72f9262613323db4449cabbd235e21ffa6a54319fdaf3
     home: https://valkey.io
     name: cache
     sources:
     - https://github.com/valkey-io/valkey-container
     type: application
     urls:
-    - cache-1.0.0.tgz
-    version: 1.0.0
+    - cache-1.0.1.tgz
+    version: 1.0.1
   mariadb:
   - annotations:
       category: Database
       licenses: Apache-2.0
     apiVersion: v2
-    created: "2026-11-01T16:14:02.895058178+01:00"
+    created: "2026-12-07T12:14:54.714669206+01:00"
     dependencies:
     - name: common
       repository: https://charts.bitnami.com/bitnami
@@ -46,7 +46,7 @@ entries:
         url: https://openfga.github.io/helm-charts/pgp-public-key.asc
     apiVersion: v2
     appVersion: v1.18.1
-    created: "2026-11-01T16:14:02.89661509+01:00"
+    created: "2026-12-07T12:14:54.718759753+01:00"
     dependencies:
     - name: common
       repository: oci://registry-1.docker.io/bitnamicharts
@@ -65,11 +65,11 @@ entries:
   seaweedfs:
   - apiVersion: v1
     appVersion: "4.48"
-    created: "2026-11-01T16:14:02.90047192+01:00"
+    created: "2026-12-07T12:14:54.724373254+01:00"
     description: SeaweedFS
     digest: 40b4c119d3837af1ea44243ef56fa4c5805cae2745ea297c4222856277cc039b
     name: seaweedfs
     urls:
     - seaweedfs-4.48.0-gentian.1.tgz
     version: 4.48.0-gentian.1
-generated: "2026-11-01T16:14:02.893450667+01:00"
+generated: "2026-12-07T12:14:54.711694107+01:00"
