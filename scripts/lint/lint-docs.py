@@ -261,7 +261,8 @@ def check_paths(path: str, tops: set[str], tree: tuple[set[str], set[str]]) -> N
             p = m.group(1).rstrip("/").rstrip(".")
             if any(c in p for c in "<{*$…") or re.search(r"\bv?X\.Y\b", p) or "/" not in p or os.path.dirname(p) not in dirs:
                 continue  # a placeholder, or a tree this repository does not have
-            if p not in files and p not in dirs and not ignored(p):
+            # As written: a trailing slash tells .gitignore it is a directory.
+            if p not in files and p not in dirs and not ignored(m.group(1)):
                 fail(f"{path}:{n}: `{m.group(1)}` does not exist")
 
 
