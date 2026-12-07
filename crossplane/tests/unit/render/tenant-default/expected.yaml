@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: eso-secret-store, keycloak-browser-config-admin-is,
-      keycloak-browser-config-other-is-not, and 70 more'
+      keycloak-browser-config-other-is-not, and 74 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -1338,9 +1338,119 @@ spec:
   deletionPolicy: Orphan
   forProvider:
     alias: gentian-door-devices
-    description: A device password at the tenant's door, and nothing else
+    description: A device password at the tenant's door, and nothing else; never for
+      a service identity
     providerId: basic-flow
     realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-door-devices-service
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-door-devices-service
+    parentFlowAlias: gentian-door-devices
+    priority: 20
+    providerId: basic-flow
+    realmId: render-fixture
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service-config
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-door-devices-service-config
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-door-devices-service-is
+    config:
+      attribute_expected_value: service
+      attribute_name: gentianAccount
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: render-fixture-door-devices-service-is
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service-deny
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-door-devices-service-deny
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: deny-access-authenticator
+    parentFlowAlias: gentian-door-devices-service
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-door-devices-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-door-devices-service
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
   providerConfigRef:
     name: keycloak
 ---

@@ -1874,7 +1874,7 @@ spec:
               forProvider:
                 realmId: {{ $realm }}
                 alias: gentian-door-devices
-                description: A device password at the tenant's door, and nothing else
+                description: A device password at the tenant's door, and nothing else; never for a service identity
                 providerId: basic-flow
               providerConfigRef:
                 name: keycloak
@@ -1893,6 +1893,71 @@ spec:
                 authenticator: gentian-device-password
                 requirement: REQUIRED
                 priority: 10
+              providerConfigRef:
+                name: keycloak
+            {{- /* Then the refusal the browser and password grant flows
+                 have: an account marked gentianAccount: service is denied,
+                 even holding a device password. The registrar refuses to
+                 give it one; this is the realm's own refusal besides. */}}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Subflow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-door-devices-service
+              name: {{ $tenant }}-door-devices-service
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: gentian-door-devices
+                alias: gentian-door-devices-service
+                providerId: basic-flow
+                requirement: CONDITIONAL
+                priority: 20
+              providerConfigRef:
+                name: keycloak
+            {{- range $e := (list
+                  (dict "id" "is" "authenticator" "conditional-user-attribute" "priority" 10)
+                  (dict "id" "deny" "authenticator" "deny-access-authenticator" "priority" 20)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Execution
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-door-devices-service-{{ $e.id }}
+              name: {{ $tenant }}-door-devices-service-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: gentian-door-devices-service
+                authenticator: {{ $e.authenticator }}
+                requirement: REQUIRED
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-door-devices-service-config
+              name: {{ $tenant }}-door-devices-service-config
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-door-devices-service-is
+                alias: gentian-door-devices-service-is
+                config:
+                  attribute_name: gentianAccount
+                  attribute_expected_value: service
+                  include_group_attributes: "false"
+                  not: "false"
               providerConfigRef:
                 name: keycloak
             {{- /* Confidential, the direct grant on and bound to the flow

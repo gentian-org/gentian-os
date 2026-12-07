@@ -618,8 +618,9 @@ component's to decide:
   address, second factor or device password, and the registrar refuses every write that would
   give it one: a credential, an activation or mailed link, an address, a link to an identity
   provider people sign in with. The registrar also refuses any write that marks a person's
-  account, or takes the mark off a service identity. The tenant realm's browser and password grant
-  flows deny access to an account with the mark besides, even one that somehow holds a password. Its tokens come
+  account, or takes the mark off a service identity. The tenant realm's browser, password grant and
+  device door flows deny access to an account with the mark besides, even one that somehow holds a
+  password or a device password. Its tokens come
   only from the components it is linked to.
 
 So the people a component can speak for are the people who said so, for as long as nobody took it

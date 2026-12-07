@@ -395,11 +395,12 @@ test-mail-labs:
 test-admin-api-scope-lab:
 	@bash scripts/tests/test-admin-api-scope-lab.sh
 
-## Nobody signs in as a service identity: the tenant realm's browser and
-## password grant flows, as the composition renders them, built in the
-## Keycloak the chart pins, deny an account marked gentianAccount: service even
-## with the right password. Needs
-## docker and the network, so it is its own target and not part of verify.
+## Nobody signs in as a service identity: the tenant realm's browser,
+## password grant and device door flows, as the composition renders them,
+## built in the Keycloak the chart pins with the platform's extension, deny an
+## account marked gentianAccount: service even with the right password or a
+## device password. Needs docker and the network, so it is its own target and
+## not part of verify.
 test-service-identity-signin-lab:
 	@bash scripts/tests/test-service-identity-signin-lab.sh
 

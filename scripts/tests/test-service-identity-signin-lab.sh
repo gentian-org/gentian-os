@@ -4,14 +4,17 @@
 # =============================================================================
 # Nobody signs in as a service identity, even one that has been given a
 # password: the tenant realm's browser flow denies access to an account
-# marked gentianAccount: service once the form has named it, and its password
-# grant flow once the username has.
+# marked gentianAccount: service once the form has named it, its password
+# grant flow once the username has, and the door's device password flow once
+# the device password has.
 #
 # The flows are built in a real Keycloak, the version the chart pins, from
 # what the composition renders for a tenant (the tenant-default render
-# fixture): every Subflow, Execution and ExecutionConfig of gentian-browser
-# and gentian-direct-grant, in their priorities. So this tests the flows that
-# ship, not a copy of them.
+# fixture): every Subflow, Execution and ExecutionConfig of gentian-browser,
+# gentian-direct-grant and gentian-door-devices, in their priorities. So this
+# tests the flows that ship, not a copy of them. The door's flow needs the
+# platform's Keycloak extension, which is built here from its source, with
+# the Maven image its Dockerfile names, and given to Keycloak as a provider.
 #
 # The registrar never lets a service identity hold a password; the lab gives
 # one anyway, since the flows' refusal is what is under test. Beside it a
@@ -19,7 +22,7 @@
 # taken off signs in too, so a refusal is the mark's and nothing else's.
 #
 # Needs docker, curl, jq and python3 with PyYAML. Not part of verify: it pulls
-# and boots Keycloak.
+# Maven and Keycloak, builds the extension and boots Keycloak.
 # =============================================================================
 # The checks are handed to eval as text, and cleanup runs from the trap, so
 # what they read is set here without a visible use.
@@ -43,7 +46,10 @@ KC="http://127.0.0.1:${PORT}/auth"
 REALM="lab"
 ADMIN="${KC}/admin/realms/${REALM}"
 CALLBACK="http://127.0.0.1/callback"
-FLOWS=(gentian-browser gentian-direct-grant)
+FLOWS=(gentian-browser gentian-direct-grant gentian-door-devices)
+EXTENSION="kernel/extensions/keycloak-event-listener"
+MAVEN="$(awk '/^FROM .*maven:/{print $3; exit}' "${EXTENSION}/Dockerfile")"
+[[ -n "${MAVEN}" ]] || { echo "No Maven image in ${EXTENSION}/Dockerfile" >&2; exit 1; }
 ADMIN_PW="$(openssl rand -hex 12)"
 PERSON_PW="$(openssl rand -hex 12)"
 SERVICE_PW="$(openssl rand -hex 12)"
@@ -99,7 +105,24 @@ for flow in "${FLOWS[@]}"; do
         "$(cat "${WORK}/plan-${flow}")"
 done
 
+# The extension, built as its Dockerfile builds it.
+mkdir -p "${WORK}/providers"
+docker run --rm -v "${PWD}/${EXTENSION}:/src:ro" -v "${WORK}/providers:/out" -w /tmp "${MAVEN}" \
+    sh -c 'cp -r /src/pom.xml /src/src /tmp/ && mvn -q -B package && cp target/gentian-keycloak-event-listener.jar /out/' >/dev/null 2>&1
+check "the platform's Keycloak extension builds" '[[ -s "${WORK}/providers/gentian-keycloak-event-listener.jar" ]]'
+# The extension's event listener will not start without a director to post
+# to and a key to sign with. The lab realm sends it nothing: a key made here
+# for this run and an address nothing listens on.
+openssl genpkey -algorithm ed25519 -out "${WORK}/providers/director.pem" 2>/dev/null ||
+    { bad "could not make the listener's key"; finish; }
+chmod -R a+rX "${WORK}"
+
 docker run -d --name sis-keycloak -p "127.0.0.1:${PORT}:8080" \
+    -v "${WORK}/providers/gentian-keycloak-event-listener.jar:/opt/keycloak/providers/gentian-keycloak-event-listener.jar:ro" \
+    -v "${WORK}/providers/director.pem:/opt/keycloak/director.pem:ro" \
+    -e KC_SPI_EVENTS_LISTENER_GENTIAN_DIRECTOR_DIRECTOR_URL=http://127.0.0.1:9/events \
+    -e KC_SPI_EVENTS_LISTENER_GENTIAN_DIRECTOR_KEY_ID=lab \
+    -e KC_SPI_EVENTS_LISTENER_GENTIAN_DIRECTOR_PRIVATE_KEY_FILE=/opt/keycloak/director.pem \
     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e "KC_BOOTSTRAP_ADMIN_PASSWORD=${ADMIN_PW}" \
     "quay.io/keycloak/keycloak:${VERSION}" \
     start-dev --http-relative-path=/auth --cache=local >/dev/null
@@ -160,12 +183,38 @@ for flow in "${FLOWS[@]}"; do
 done
 api PUT "" '{"browserFlow":"gentian-browser","directGrantFlow":"gentian-direct-grant"}' >/dev/null ||
     bad "could not make the two flows the realm's"
+# The door's client: a password grant bound to the door's flow, as the
+# composition binds it.
+door_flow="$(api GET /authentication/flows | jq -r '.[] | select(.alias == "gentian-door-devices") | .id')"
+api POST /clients "{\"clientId\":\"lab-door\",\"publicClient\":true,\"standardFlowEnabled\":false,\"directAccessGrantsEnabled\":true,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${door_flow}\"}}" >/dev/null ||
+    bad "could not make the door's client"
 
 user() { # <username> <password> <attributes json>
     api POST /users "{\"username\":\"$1\",\"enabled\":true,\"email\":\"$1@example.org\",\"emailVerified\":true,\"firstName\":\"Lab\",\"lastName\":\"$1\",\"attributes\":$3,\"credentials\":[{\"type\":\"password\",\"value\":\"$2\",\"temporary\":false}]}" >/dev/null
 }
 user anna "${PERSON_PW}" '{}' || bad "could not make the person"
 user service-judge "${SERVICE_PW}" '{"gentianAccount":["service"]}' || bad "could not make the service identity"
+
+# Device passwords, made as the registrar makes them: by someone who manages
+# the realm's people, at the extension's endpoint.
+KEEPER_PW="$(openssl rand -hex 12)"
+user keeper "${KEEPER_PW}" '{}' || bad "could not make the keeper"
+keeper="$(api GET "/users?username=keeper&exact=true" | jq -r '.[0].id')"
+rm_client="$(api GET "/clients?clientId=realm-management" | jq -r '.[0].id')"
+api POST "/users/${keeper}/role-mappings/clients/${rm_client}" "$(api GET "/clients/${rm_client}/roles/manage-users" | jq -c '[.]')" >/dev/null ||
+    bad "could not let the keeper manage people"
+keeper_token="$(curl -s -X POST "${KC}/realms/${REALM}/protocol/openid-connect/token" -d client_id=lab-app \
+    -d grant_type=password -d username=keeper --data-urlencode "password=${KEEPER_PW}" | jq -r '.access_token // empty')"
+device_password() { # <username> — a new device password of theirs
+    local id
+    id="$(api GET "/users?username=$1&exact=true" | jq -r '.[0].id')"
+    curl -s -X POST -H "Authorization: Bearer ${keeper_token}" -H 'Content-Type: application/json' \
+        "${KC}/realms/${REALM}/gentian-device-passwords/users/${id}" --data '{"name":"lab phone","ways":["mail"]}' |
+        jq -r '.password // empty'
+}
+PERSON_DEVICE="$(device_password anna)"
+SERVICE_DEVICE="$(device_password service-judge)"
+check "device passwords are made for both" '[[ -n "${PERSON_DEVICE}" && -n "${SERVICE_DEVICE}" ]]' "  keeper token: ${keeper_token:+yes}"
 
 # sign_in <username> <password> — what the browser ends on: "code" when the
 # app is handed one, else the page's text.
@@ -189,10 +238,10 @@ sign_in() {
 
 # grant <username> <password> — what the password grant answers: "token"
 # when it hands one, else its error.
-grant() {
+grant() { # <username> <password> [client]
     local status
     status="$(curl -s -o "${WORK}/grant-$1" -w '%{http_code}' -X POST \
-        "${KC}/realms/${REALM}/protocol/openid-connect/token" -d client_id=lab-app \
+        "${KC}/realms/${REALM}/protocol/openid-connect/token" -d "client_id=${3:-lab-app}" \
         -d grant_type=password --data-urlencode "username=$1" --data-urlencode "password=$2")"
     if jq -e .access_token "${WORK}/grant-$1" >/dev/null 2>&1; then
         echo token
@@ -223,6 +272,15 @@ check "a service identity with the right password is not" '[[ "${said}" != token
 check "and is told access is denied" 'grep -qiE "access.denied" <<<"${said}"' "  ${said}"
 
 echo ""
+echo "A device password at the door, through gentian-door-devices"
+echo ""
+said="$(grant anna "${PERSON_DEVICE}" lab-door)"
+check "a person is granted a token for their device password" '[[ "${said}" == token ]]' "  ${said}"
+said="$(grant service-judge "${SERVICE_DEVICE}" lab-door)"
+check "a service identity with a device password is not" '[[ "${said}" != token ]]' "  ${said}"
+check "and is told access is denied" 'grep -qiE "access.denied" <<<"${said}"' "  ${said}"
+
+echo ""
 echo "The same account without the mark"
 echo ""
 id="$(api GET "/users?username=service-judge&exact=true" | jq -r '.[0].id')"
@@ -232,5 +290,7 @@ said="$(sign_in service-judge "${SERVICE_PW}")"
 check "signs in: the browser's refusal is the mark's" '[[ "${said}" == code ]]' "  ${said}"
 said="$(grant service-judge "${SERVICE_PW}")"
 check "and is granted a token: the password grant's refusal is the mark's" '[[ "${said}" == token ]]' "  ${said}"
+said="$(grant service-judge "${SERVICE_DEVICE}" lab-door)"
+check "and at the door: the door's refusal is the mark's" '[[ "${said}" == token ]]' "  ${said}"
 
 finish
