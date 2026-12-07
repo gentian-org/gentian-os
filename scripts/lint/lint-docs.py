@@ -232,7 +232,25 @@ def check_citations(md: list[str]) -> None:
                     fail(f"{src}:{n}: cites {page} §{sec}: {target} has no section {sec}")
 
 
-def check_paths(path: str, tops: set[str]) -> None:
+def tracked_tree() -> tuple[set[str], set[str]]:
+    """The tracked files and the directories that hold them: what the lint
+    sees must not depend on what a build left in the working tree."""
+    files = set(subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split())
+    dirs = {os.path.dirname(f) for f in files}
+    for d in list(dirs):
+        while d:
+            d = os.path.dirname(d)
+            dirs.add(d)
+    return files, dirs
+
+
+def ignored(path: str) -> bool:
+    """A path .gitignore names, such as a generator's output, is described, not committed."""
+    return subprocess.run(["git", "check-ignore", "-q", "--no-index", path]).returncode == 0
+
+
+def check_paths(path: str, tops: set[str], tree: tuple[set[str], set[str]]) -> None:
+    files, dirs = tree
     if path.endswith("UPSTREAM.md") or "/testdata/" in path:
         return
     path_re = re.compile(r"`((?:%s)/[\w./@-]*)`" % "|".join(sorted(map(re.escape, tops))))
@@ -241,9 +259,9 @@ def check_paths(path: str, tops: set[str]) -> None:
             continue
         for m in path_re.finditer(line):
             p = m.group(1).rstrip("/").rstrip(".")
-            if any(c in p for c in "<{*$…") or re.search(r"\bv?X\.Y\b", p) or "/" not in p or not os.path.isdir(os.path.dirname(p)):
+            if any(c in p for c in "<{*$…") or re.search(r"\bv?X\.Y\b", p) or "/" not in p or os.path.dirname(p) not in dirs:
                 continue  # a placeholder, or a tree this repository does not have
-            if not os.path.exists(p):
+            if p not in files and p not in dirs and not ignored(p):
                 fail(f"{path}:{n}: `{m.group(1)}` does not exist")
 
 
@@ -306,8 +324,9 @@ def main() -> int:
     check_citations(files)
     tops = {p.split("/")[0] for p in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split() if "/" in p}
     schemas = crd_schemas()
+    tree = tracked_tree()
     for f in files:
-        check_paths(f, tops)
+        check_paths(f, tops, tree)
         check_examples(f, schemas)
     if failures:
         print("\n".join(failures))
