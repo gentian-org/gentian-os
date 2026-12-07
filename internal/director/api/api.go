@@ -961,6 +961,14 @@ func (s *Server) routes() {
 		// can_administer: it is not a statement about how the cluster should
 		// be, it happens once, and nothing reconciles it.
 		s.action("POST /v1/tenants/{t}/actions/notify", "can_administer", tenantObject, s.publishNotification)
+		// A test alert, sent through Alertmanager to whoever is told of the
+		// tenant's alerts (test_alert.go): whoever administers the tenant,
+		// who keeps that list. The cluster's, to whoever is told of the
+		// cluster's, is whoever configures the cluster, who keeps that one.
+		s.action("POST /v1/tenants/{t}/actions/send-test-alert", "can_administer", tenantObject, s.sendTenantTestAlert)
+		if s.cfg.Cluster != "" {
+			s.action("POST /v1/clusters/{c}/actions/send-test-alert", "can_configure", s.clusterObject, s.sendTestAlert)
+		}
 
 		// What changed, who changed it, and what allowed them to. The
 		// audit evidence the platform already had: every change to declared

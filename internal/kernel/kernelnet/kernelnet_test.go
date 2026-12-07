@@ -415,9 +415,8 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	// tenant, not a client.
 	"internal/controller/argocd_backend_tls.go": {},
 	"internal/controller/log_destination.go":    {},
-	// The operator reads the alerts that fire and the silences in force from Alertmanager.
-	"internal/applifecycle/alerts.go":   {{"kernel-observability", 9093}},
-	"internal/applifecycle/silences.go": {{"kernel-observability", 9093}},
+	// The operator reads the alerts that fire and the silences in force from Alertmanager, and posts a test alert to it.
+	"internal/applifecycle/alerts.go": {{"kernel-observability", 9093}},
 	// The snapshot job of the transit seal, in the seal's own namespace (the
 	// vault's job reads the vault's address from the values).
 	"charts/gentian-os/templates/openbao-snapshots.yaml": {{"kernel-seal", 8200}},

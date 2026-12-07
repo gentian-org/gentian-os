@@ -672,6 +672,7 @@ two kinds of route ([internal/applifecycle](../../internal/applifecycle/)).
 | `bundle-fetches`, `bundle-sources/…/retire` | Fetches a bundle from storage outside the cluster that the cluster declared as a source; retires a source. |
 | `restore` | Creates the request to restore a tenant from a bundle. |
 | `notify` | Publishes one notice to a tenant's people. |
+| `send-test-alert` | Posts one synthetic critical alert, `TestAlert`, to Alertmanager: the cluster's, or labeled with the tenant for a tenant's. It names the person who asked and resolves on its own after five minutes ([test_alert.go](../../internal/applifecycle/test_alert.go)). |
 | `purge-app` | Destroys what an uninstalled app left behind: database, object storage, cache user, files, stored credentials, and what the rights store still holds on it. |
 | `request-privilege`, `decline-privilege` | Records, on the Component that waits, that the tenant's administrator asked the security officer for a pod-security waiver or a cluster role an app declares, or declined it. A request decides nothing; the grant is a commit. |
 | `remove-orphan` | Deletes a Tenant object that git no longer describes and no Argo CD Application owns; asked when a retire finds nothing in git. |
