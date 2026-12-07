@@ -38,9 +38,9 @@ type TenantAdmin struct {
 	// own: no account is made in its realm and nobody is given the position
 	// Tenant administrator at creation. Its administrators are the
 	// cluster's, who enter through spec.platformAccess.adminsEnter, until
-	// they give the position to a person of the tenant. Written by the
-	// installer for the user tenant of a single-tenancy cluster. Defaults
-	// to true.
+	// they give the position to a person of the tenant. Written for the
+	// user tenant of a single-tenancy cluster, by the installer and by the
+	// director alike. Defaults to true.
 	// +optional
 	Account *bool `json:"account,omitempty"`
 }

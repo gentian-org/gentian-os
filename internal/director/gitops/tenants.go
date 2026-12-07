@@ -83,14 +83,20 @@ var ErrSingleRefused = errors.New("tenancyMode cannot be set to single")
 // exists already is the caller's next question -- and every other is the
 // second user tenant, and is refused.
 func (g *GitOps) refuseInSingleTenancy(ctx context.Context, name string) error {
-	settings, err := g.ClusterSettingValues(ctx)
-	if err != nil && !errors.Is(err, ErrNoClusterClaim) {
+	single, err := g.singleTenancy(ctx)
+	if err != nil || !single {
 		return err
 	}
-	if gentianov1alpha1.NormalizeTenancyMode(settings["tenancyMode"]) != gentianov1alpha1.TenancyModeSingle {
-		return nil
-	}
 	return tenancy.SingleRefusal(name)
+}
+
+// singleTenancy reports whether the cluster's claim says tenancyMode single.
+func (g *GitOps) singleTenancy(ctx context.Context) (bool, error) {
+	settings, err := g.ClusterSettingValues(ctx)
+	if err != nil && !errors.Is(err, ErrNoClusterClaim) {
+		return false, err
+	}
+	return gentianov1alpha1.NormalizeTenancyMode(settings["tenancyMode"]) == gentianov1alpha1.TenancyModeSingle, nil
 }
 
 // ErrPlatformTenant is an app or an add-on asked for in the platform tenant.
@@ -466,9 +472,25 @@ func (g *GitOps) CreateTenant(ctx context.Context, req NewTenant, meta Meta) (Re
 	if err != nil {
 		return Result{}, err
 	}
-	return g.createTenant(ctx, req.Name, func() ([]byte, error) {
+	// The user tenant of a single-tenancy cluster is made as the installer
+	// makes it: no administrator account of its own, the cluster's
+	// administrators entering it instead (#1744, #1785). Whoever asks for it
+	// again -- the CLI, after it was removed -- gets the same tenant.
+	single, err := g.singleTenancy(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if single {
+		req.PlatformAccess = &NewTenantPlatformAccess{AdminsEnter: true}
+	}
+	res, err := g.createTenant(ctx, req.Name, func() ([]byte, error) {
 		text := tenantManifest(req.Name, display, requireMFA, req.SignUp)
 		var err error
+		if single {
+			if text, err = withoutOwnAdminAccount(text); err != nil {
+				return nil, err
+			}
+		}
 		if country != "" {
 			if text, err = setTenantCountry(text, country); err != nil {
 				return nil, err
@@ -494,6 +516,24 @@ func (g *GitOps) CreateTenant(ctx context.Context, req NewTenant, meta Meta) (Re
 		}
 		return []byte(text), nil
 	}, nil, req.ReuseName, fmt.Sprintf("Add tenant %s", req.Name), "created", meta)
+	res.NoAdminAccount = single
+	return res, err
+}
+
+// ownAdminComment is what tenantManifest says above its admin block.
+const ownAdminComment = `  # The administrator account has no password until its holder sets one,
+  # through a single-use link the director issues (activate-admin).
+`
+
+// withoutOwnAdminAccount turns a manifest of tenantManifest into one whose
+// tenant has no administrator account of its own (spec.admin.account false).
+func withoutOwnAdminAccount(text string) (string, error) {
+	if !strings.Contains(text, ownAdminComment) {
+		return "", errors.New("the tenant manifest has no administrator block to replace")
+	}
+	text = strings.Replace(text, ownAdminComment,
+		"  # No account of its own: its administrators are the cluster's.\n", 1)
+	return setSpecBlock(text, []string{"admin"}, []string{"  admin:", "    account: false"})
 }
 
 // createTenant is how a tenant comes into being in git, for every way there
