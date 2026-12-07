@@ -9,6 +9,10 @@ metadata:
     crossplane.io/external-name: postfix-{{ .Values.env }}
     argocd.argoproj.io/sync-wave: "9"
 spec:
+  # Without a limit provider-helm counts a failed release as done and never
+  # tries it again, so a wait that ran out, as for a certificate that came
+  # late, stays failed for good, and no later value reaches Postfix.
+  rollbackLimit: 3
   forProvider:
     chart:
       name: mail
