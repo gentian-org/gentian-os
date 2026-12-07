@@ -457,6 +457,15 @@ fresh; reply POST /v1/clusters/c1/tenants 202 '{"status":"created","commit":"012
 gentian tenants create globex
 is "create names no switch unless one is given" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/tenants{"name":"globex","displayName":"","requireMFA":true}'
 
+has "... and says how its administrator account is handed over" "${OUT}" "tenants activate-admin globex"
+
+# The user tenant of a single-tenancy cluster: the director makes it without
+# an account of its own and says so; no activation link is promised (#1785).
+fresh; reply POST /v1/clusters/c1/tenants 202 '{"status":"created","commit":"0123456789abcdef","adminsEnter":true,"adminAccount":false}'
+gentian tenants create user
+has "create of a tenant without an account of its own says who administers it" "${OUT}" "Sign in as the administrator"
+lacks "... and promises no activation link" "${OUT}" "activate-admin"
+
 fresh
 gentian tenants create a2345678901234567890123456789012345678x9
 refused "create refuses a tenant name longer than 38"

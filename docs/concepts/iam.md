@@ -75,7 +75,8 @@ On a single-tenancy cluster the user tenant has no domain of its own: its base
 domain is the cluster's. Two things follow.
 
 - **One administrator.** The user tenant has no administrator account of its
-  own (`spec.admin.account: false`, written by the installer). It lets the
+  own (`spec.admin.account: false`, written by the installer, and by the
+  director when the tenant is created again). It lets the
   platform's administrators enter (`spec.platformAccess.adminsEnter`, set at
   creation, §1.1c), and its realm's sign-in page shows the identity provider
   `kernel` as the button *Sign in as the administrator*. The platform admin
