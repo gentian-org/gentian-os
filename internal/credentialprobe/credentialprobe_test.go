@@ -67,6 +67,12 @@ func TestTheSuppliedCredentialsNotSetAreTheOnesAwaited(t *testing.T) {
 			t.Errorf("%q does not say %q", text, want)
 		}
 	}
+	// One the app goes without is never awaited.
+	profile.Spec.Secrets.Supplied[0].Optional = true
+	profile.Spec.Secrets.Supplied[2].Optional = true
+	if got := AwaitedSupplied(context.Background(), c, "demo", "shop", profile); len(got) != 0 {
+		t.Fatalf("awaited = %+v, want none", got)
+	}
 	if AwaitedSupplied(context.Background(), c, "demo", "shop", nil) != nil || Text(nil) != "" {
 		t.Error("an app without a profile is said to wait")
 	}

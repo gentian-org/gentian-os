@@ -936,6 +936,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].fields[].public` | boolean |  | `Public` marks a value that is not secret -- a publishable key, an account id -- which the form then shows as typed. |
 | `spec.secrets.supplied[].fields[].valuePath` | string | yes | `ValuePath` is the Helm value key that receives the value, as for a generated secret. |
 | `spec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
+| `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `spec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
@@ -1884,6 +1885,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].fields[].public` | boolean |  | `Public` marks a value that is not secret -- a publishable key, an account id -- which the form then shows as typed. |
 | `status.profileSpec.secrets.supplied[].fields[].valuePath` | string | yes | `ValuePath` is the Helm value key that receives the value, as for a generated secret. |
 | `status.profileSpec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
+| `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `status.profileSpec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |

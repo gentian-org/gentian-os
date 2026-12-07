@@ -55,6 +55,10 @@ func AwaitedSupplied(ctx context.Context, c client.Reader, tenant, app string, p
 	}
 	var out []Awaited
 	for _, s := range profile.SuppliedSecrets() {
+		if s.Optional {
+			// The app goes without it; nothing waits for it.
+			continue
+		}
 		name := secrets.SuppliedRequirementName(tenant, app, s.Name)
 		if Satisfied(ctx, c, name) {
 			continue
