@@ -9,9 +9,12 @@
 # read as a name stops the install at "functions.pkg.crossplane.io "---" not
 # found".
 #
-#   - _gentian_yq and yq_get answer the names and nothing else, with the yq
-#     that is installed here;
-#   - the functions B-05 waits for are names, every one.
+#   - yq_get answers the names and nothing else, with the yq that is
+#     installed here;
+#   - the functions B-05 waits for are names, every one;
+#   - a tenant's requireMFA: false is read as false, with the yq that is
+#     installed here (a direct `yq eval` read it as true under kislyuk's);
+#   - no script calls yq except through scripts/lib/yq.sh.
 #
 # No cluster, no network.
 # =============================================================================
@@ -22,8 +25,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 source "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
 # shellcheck source=scripts/lib/versions.sh
 source scripts/lib/versions.sh
-# yq_get alone, without the rest of the installer's library.
-eval "$(sed -n '/^yq_get() {$/,/^}$/p' scripts/lib/common.sh)"
+# tenant_admin_requires_mfa alone, without the rest of the installer's library.
+eval "$(sed -n '/^tenant_admin_requires_mfa() {$/,/^}$/p' scripts/lib/portal-login-bootstrap.sh)"
 
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf "${SANDBOX}"' EXIT
@@ -48,12 +51,34 @@ names() {
     got="$("$2" "${filter}" "${SANDBOX}/several.yaml" | tr '\n' ' ')"
     if [[ "${got% }" == "${want}" ]]; then ok "$1"; else bad "$1" "    got: ${got}"; fi
 }
-names "_gentian_yq answers the names of several documents and no separator" _gentian_yq
 names "yq_get answers the names of several documents and no separator" yq_get
 
-declared="$(_gentian_yq "${filter}" crossplane/providers/providers.yaml)"
+declared="$(yq_get "${filter}" crossplane/providers/providers.yaml)"
 if [[ -n "${declared}" ]]; then ok "the providers file declares functions"; else bad "the providers file declares functions"; fi
 odd="$(grep -vE '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' <<<"${declared}" || true)"
 if [[ -z "${odd}" ]]; then ok "every function B-05 waits for is a name"; else bad "every function B-05 waits for is a name" "    not a name: ${odd}"; fi
+
+# The administrator's second factor, as each tenant's manifest asks for it.
+export GENTIAN_DEPLOYMENTS_PATH="${SANDBOX}" GENTIAN_DEPLOYMENTS_CLUSTER_ID=c
+mkdir -p "${SANDBOX}/clusters/c/tenants/"{off,on,unsaid}
+printf 'kind: Tenant\nspec:\n  admin:\n    requireMFA: false\n' > "${SANDBOX}/clusters/c/tenants/off/tenant.yaml"
+printf 'kind: Tenant\nspec:\n  admin:\n    requireMFA: true\n' > "${SANDBOX}/clusters/c/tenants/on/tenant.yaml"
+printf 'kind: Tenant\nspec: {}\n' > "${SANDBOX}/clusters/c/tenants/unsaid/tenant.yaml"
+for tenant_want in "off false requireMFA: false" "on true requireMFA: true" \
+    "unsaid true no requireMFA" "missing true no manifest"; do
+    read -r tenant want what <<<"${tenant_want}"
+    got="$(tenant_admin_requires_mfa "${tenant}")"
+    if [[ "${got}" == "${want}" ]]; then ok "${what} is read as ${want}"; else bad "${what} is read as ${want}" "    got: ${got}"; fi
+done
+
+# Every read goes through yq_get. A call only one yq understands fails on a
+# machine with the other, and its caller hears nothing.
+direct="$(grep -rnE '(^|[^_[:alnum:]-])yq +(eval|eval-all|e|-r|-c|-i|-o)( |$)' install.sh scripts --include='*.sh' \
+    | grep -vE '^scripts/lib/yq\.sh:|^scripts/tests/|^[^:]+:[0-9]+:[[:space:]]*#' || true)"
+if [[ -z "${direct}" ]]; then
+    ok "no script calls yq except through scripts/lib/yq.sh"
+else
+    bad "no script calls yq except through scripts/lib/yq.sh" "${direct}"
+fi
 
 finish

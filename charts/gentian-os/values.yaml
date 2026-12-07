@@ -181,15 +181,9 @@ platformSecurityPolicy:
   # - profile: <app-profile-name>
   #   role: <one of the roles in templates/profile-cluster-roles.yaml>
 
-# These three are set by the bootstrap chart from kernel/namespaces.yaml on
+# These two are set by the bootstrap chart from kernel/namespaces.yaml on
 # every install (kernel/bootstrap/chart/templates/gentian-os.yaml). The
-# defaults below matter only where somebody installs this chart by hand, and
-# they name namespaces this layout has -- they used to name the previous
-# layout's, which is a stale namespace sitting in a ConfigMap waiting for its
-# first reader.
-
-# infraNamespace: where the kernel's own identity data plane answers.
-infraNamespace: "kernel-authentication"
+# defaults below matter only where somebody installs this chart by hand.
 
 # openbaoNamespace hosts the vault; tenant app init Jobs authenticate here.
 openbaoNamespace: "kernel-secrets"
@@ -494,38 +488,12 @@ usher:
     limits:
       memory: 128Mi
 
-# kernelServices exposes cluster-wide infrastructure endpoints. Published as a
-# `gentian-kernel-services` ConfigMap in the authentication namespace, where
-# keycloak-idp reads it. The component reconciler reads the ConfigMap of the
-# same name in kernel-control, which the bootstrap chart writes, when it
-# renders an app (internal/apprender).
-# No endpoint is substituted into a profile's extraValues any more. ${S3_ENDPOINT},
-# ${MYSQL_HOST}, ${REDIS_HOST}, ${SMTP_HOST} and ${TURN_*} were, and each handed
-# an app a hostname with nothing to authenticate with — an app declares
-# requires.services and maps its own chart keys instead (P9 in
-# docs/guides/app-customization.md). The values below are still read by the operator
-# and by compositions; they are simply no longer expanded into app values.
-#   KEYCLOAK_INTERNAL_URL — In-cluster Keycloak base (no path), for apps whose
-#                           server-side OIDC calls (token/userinfo/JWKS) must not
-#                           leave the cluster while the browser keeps https://id.*
+# kernelServices.smtpHost: the in-cluster Postfix submission host for shared
+# mail mode, handed to the operator as MAIL_SMTP_HOST. The ConfigMap
+# `gentian-kernel-services` is not this chart's: the bootstrap chart writes it
+# (kernel/bootstrap/chart/templates/kernel-services.yaml).
 kernelServices:
-  s3Endpoint: ""
-  mysqlHost: ""
-  cacheHost: ""
-  # Empty → http://gentian-idp-keycloak-keycloakx-http.<authentication namespace>.svc.cluster.local:8080
-  keycloakInternalURL: ""
-  # In-cluster Postfix submission host for shared mail mode (operator MAIL_SMTP_HOST).
   smtpHost: ""
-  # extra publishes additional cluster-supplied key/value pairs into the
-  # ConfigMap verbatim, so a cluster can hand a value to an app profile without
-  # gentian-os growing a field named after that app. Keys are used as-is: a
-  # profile whose extraValues reference ${FOO} just needs `extra.FOO` set here,
-  # in the cluster's own gentian-deployments values (or via a
-  # GENTIAN_KERNEL_SERVICE_FOO env var at install time).
-  # This is a plain ConfigMap, readable by anything with get access to
-  # the namespaces it is mirrored into — put only values you are willing to expose
-  # at that blast radius here. Credentials belong in OpenBao + ExternalSecret.
-  extra: {}
 
 image:
   repository: ghcr.io/gentian-org/gentian-os

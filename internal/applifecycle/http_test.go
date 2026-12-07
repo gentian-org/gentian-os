@@ -370,6 +370,8 @@ func TestTheRoutesOpenToTheReaderAreTheUshersReads(t *testing.T) {
 		{"GET", "/v1/tenants/demo/backups/b1/download"},
 		{"POST", "/v1/tenants/demo/actions/restore"},
 		{"POST", "/v1/tenants/demo/actions/notify"},
+		{"POST", "/v1/tenants/demo/actions/send-test-alert"},
+		{"POST", "/v1/actions/send-test-alert"},
 		{"POST", "/v1/tenants/demo/actions/purge-app"},
 		{"POST", "/v1/bundles"},
 		{"POST", "/v1/bundles/inspect"},

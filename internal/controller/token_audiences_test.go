@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/apprender"
 )
 
 func clientProfile(name string, oidc gentianov1alpha1.OIDCClientSpec) gentianov1alpha1.ComponentProfile {
@@ -191,7 +192,7 @@ func TestTheRendererHoldsTheSameNames(t *testing.T) {
 	if !audienceRendered("demo-app", "demo-app-api") {
 		t.Fatal("the fixture's own audience is not rendered; the checks below would prove nothing")
 	}
-	for _, aud := range reservedAudiences {
+	for _, aud := range apprender.ReservedAudiences {
 		// A reserved name is refused for the profile it would otherwise
 		// belong to: the part before its last dash.
 		i := strings.LastIndex(aud, "-")
@@ -225,12 +226,12 @@ func TestTheRendererHoldsTheSameNames(t *testing.T) {
 	if !requestBound(func(*gentianov1alpha1.OIDCRequestParameterSpec) {}) {
 		t.Fatal("the fixture's own request parameter is not bound; the checks below would prove nothing")
 	}
-	for _, name := range protocolParameters {
+	for _, name := range apprender.ProtocolParameters {
 		if requestBound(func(rp *gentianov1alpha1.OIDCRequestParameterSpec) { rp.Name = name }) {
 			t.Errorf("the renderer binds the protocol parameter %s", name)
 		}
 	}
-	for _, claim := range reservedClaims {
+	for _, claim := range apprender.ReservedClaims {
 		if requestBound(func(rp *gentianov1alpha1.OIDCRequestParameterSpec) { rp.Claim = claim }) {
 			t.Errorf("the renderer puts a request parameter in the reserved claim %s", claim)
 		}
@@ -241,7 +242,7 @@ func TestTheRendererHoldsTheSameNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), "_") && !slices.Contains(reservedAudiences, e.Name()) {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), "_") && !slices.Contains(apprender.ReservedAudiences, e.Name()) {
 			t.Errorf("kernel service %s is not among the reserved audiences", e.Name())
 		}
 	}

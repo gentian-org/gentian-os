@@ -300,7 +300,7 @@ _v5_bootstrap_apps_current() {
     command -v python3 >/dev/null 2>&1 || { warn "python3 is not on this host: bootstrap Applications are not compared with their templates."; return 0; }
     tmp="$(mktemp -d)"
     if ! _v5_render > "${tmp}/rendered.yaml" 2>/dev/null; then rm -rf "${tmp}"; return 0; fi
-    if ! _yaml_docs_json "${tmp}/rendered.yaml" > "${tmp}/rendered.jsonl" 2>/dev/null; then
+    if ! yq_json "${tmp}/rendered.yaml" > "${tmp}/rendered.jsonl" 2>/dev/null; then
         if [[ -z "${_V5_DRIFT_WARNED:-}" ]]; then
             _V5_DRIFT_WARNED=1
             warn "bootstrap Applications could not be compared with their templates (yq could not read the render); run with --force to re-apply them."

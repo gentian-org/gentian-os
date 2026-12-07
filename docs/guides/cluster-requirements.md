@@ -24,7 +24,10 @@ to add one.
   add-ons `dns`, `rbac` and `hostpath-storage` (or a StorageClass of your own,
   named at the `storageClass` question in step 4 of GETTING-STARTED). The
   installer raises MicroK8s's limit of 110 pods per node to 220 itself, which
-  restarts MicroK8s once and asks for `sudo`.
+  restarts MicroK8s once and asks for `sudo`. The installer copies the
+  default class as `gentian-scratch`, with `reclaimPolicy: Delete`, for app
+  volumes that go with their pod; without a default class it creates none and
+  warns, and an app volume that names it stays `Pending`.
 - **An older MicroK8s is upgraded one minor version at a time**, never across
   several — Kubernetes supports no other way. From 1.31, for example, wait for
   the node to be `Ready` after each of:

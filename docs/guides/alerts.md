@@ -98,6 +98,28 @@ An alert that is about one tenant carries the label `tenant`, and one with a
 `severity` of `critical`, `warning` or `info` is routed by it: a rule that
 sets neither reaches the cluster's list alone, or nobody.
 
+## A test alert
+
+Whoever keeps a list can check that its people are told, and see what an
+alert mail looks like, by sending a test alert at the director:
+
+| Request | Who may ask | Who is told |
+|---|---|---|
+| `POST /v1/clusters/{c}/actions/send-test-alert` | `can_configure` on the cluster | the cluster's list |
+| `POST /v1/tenants/{t}/actions/send-test-alert` | `can_administer` on the tenant | the tenant's list, and the cluster's |
+
+The operator posts one alert to Alertmanager's API, where Prometheus posts
+its own, so it takes the routes, the mail template and the channels a real
+critical alert takes. Its labels are `alertname="TestAlert"` and
+`severity="critical"`, and for a tenant's test `tenant="<t>"` as well; its
+`summary` is "Test alert" and its `description` names the person who sent
+it. It fires for five minutes from when it was
+sent and then resolves on its own; a mail follows the route's grouping, so
+it arrives within a few minutes. Until it resolves it is listed with the
+alerts that fire, and a silence that matches it keeps it from being sent.
+The answer is `202` with the alert as it was posted, and `409` on a cluster
+that runs no monitoring.
+
 ## The mail login
 
 A stack that mails sends through the cluster's Postfix, at

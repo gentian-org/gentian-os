@@ -250,9 +250,14 @@ var llmSchema = sync.OnceValues(func() (validation.SchemaValidator, error) {
 // ValidateModelSettings holds the settings to the claim's schema, and to what
 // the schema cannot say: a name or an address is one line of printable text,
 // a model id is not empty, and no two entries give the gateway one name.
+//
+// What is wrong is said the way the console shows the settings -- "model 1
+// of this cluster: the instance name is empty" -- and once per field: an
+// empty field is reported as empty, not also as not matching its pattern.
 func ValidateModelSettings(m ModelSettings) error {
 	m = m.normalised()
-	var problems []string
+	var problems []modelProblem
+	add := func(path, says string) { problems = append(problems, modelProblem{path, says}) }
 	sv, err := llmSchema()
 	if err != nil {
 		return err
@@ -266,22 +271,22 @@ func ValidateModelSettings(m ModelSettings) error {
 		return err
 	}
 	for _, e := range validation.ValidateCustomResource(field.NewPath("spec", "llm"), obj, sv) {
-		problems = append(problems, e.Error())
+		add(e.Field, schemaSays(e))
 	}
 
 	line := func(path, v string, required bool) {
 		if required && strings.TrimSpace(v) == "" {
-			problems = append(problems, path+" is empty")
+			add(path, modelFieldEmpty)
 		}
 		if v != strings.TrimSpace(v) || strings.ContainsFunc(v, func(r rune) bool { return unicode.IsControl(r) || !unicode.IsPrint(r) }) {
-			problems = append(problems, path+" must be one line of printable text with no space at either end")
+			add(path, "must be one line of printable text with no space at either end")
 		}
 	}
 	seen := map[string]string{}
 	once := func(kind, name, path string) {
 		key := kind + "\x00" + name
 		if first, dup := seen[key]; dup {
-			problems = append(problems, fmt.Sprintf("%s repeats the %s %q of %s", path, kind, name, first))
+			add(path, fmt.Sprintf("gives the %s %q, which %s already has", kind, name, m.entryOf(first)))
 			return
 		}
 		seen[key] = path
@@ -291,9 +296,9 @@ func ValidateModelSettings(m ModelSettings) error {
 		once("instance name", in.Name, at+".name")
 		line(at+".modelId", in.ModelID, true)
 		if strings.ContainsAny(in.ModelID, " \t") {
-			problems = append(problems, at+".modelId must not contain a space")
+			add(at+".modelId", "must not contain a space")
 		}
-		once("gateway model", instanceModelName(in.ModelID), at+".modelId")
+		once("gateway model name", instanceModelName(in.ModelID), at+".modelId")
 		line(at+".gpuMemoryUtilization", in.GPUMemoryUtilization, false)
 		line(at+".maxModelLen", in.MaxModelLen, false)
 		line(at+".modelCacheSize", in.ModelCacheSize, false)
@@ -306,30 +311,179 @@ func ValidateModelSettings(m ModelSettings) error {
 		once("provider name", p.Name, at+".name")
 		line(at+".displayName", p.DisplayName, false)
 		if !slices.Contains(ProviderAPIs, p.API) {
-			problems = append(problems, fmt.Sprintf(
-				"%s.api must be one of %s", at, strings.Join(ProviderAPIs[1:], ", ")))
+			add(at+".api", "must be one of "+strings.Join(ProviderAPIs[1:], ", "))
 		}
 		line(at+".apiBase", p.APIBase, true)
 		if err := catalogue.CheckAddress(p.APIBase); err != nil {
-			problems = append(problems, at+".apiBase is refused: "+AddressRefusal(err))
+			add(at+".apiBase", "is refused: "+AddressRefusal(err))
 		}
 		if own := ProviderKeyProperty(p.Name); p.APIKeyProperty != own {
-			problems = append(problems, fmt.Sprintf(
-				"%s.apiKeyProperty must be %s: a provider reads its own token and no other provider's", at, own))
+			add(at+".apiKeyProperty", "must be "+own+": a provider reads its own token and no other provider's")
 		}
 		for j, pm := range p.Models {
 			mat := fmt.Sprintf("%s.models[%d]", at, j)
 			line(mat+".model", pm.Model, true)
-			once("gateway model", p.Name+"/"+pm.Name, mat+".name")
+			once("gateway model name", p.Name+"/"+pm.Name, mat+".name")
 			if pm.MaxTokens != nil && *pm.MaxTokens < 1 {
-				problems = append(problems, mat+".maxTokens must be at least 1")
+				add(mat+".maxTokens", "must be at least 1")
 			}
 		}
 	}
-	if len(problems) > 0 {
-		return fmt.Errorf("%w: %s", ErrInvalidModels, strings.Join(problems, "; "))
+	if said := m.say(problems); said != "" {
+		return fmt.Errorf("%w: %s", ErrInvalidModels, said)
 	}
 	return nil
+}
+
+// ProviderAddressRefused is the refusal of provider i's address, said the
+// way ValidateModelSettings says its own.
+func ProviderAddressRefused(m ModelSettings, i int, err error) error {
+	return fmt.Errorf("%w: %s", ErrInvalidModels, m.say([]modelProblem{{
+		fmt.Sprintf("spec.llm.providers[%d].apiBase", i), "is refused: " + AddressRefusal(err),
+	}}))
+}
+
+// modelProblem is one thing wrong with one field of spec.llm: the field's
+// path in the claim and what is wrong with it, said after the field's name.
+type modelProblem struct{ path, says string }
+
+const modelFieldEmpty = "is empty"
+
+// say is the problems as one sentence each, one field at a time in the order
+// first found: an empty field only as empty, any other field by what was
+// found first.
+func (m ModelSettings) say(problems []modelProblem) string {
+	first := map[string]string{}
+	var order []string
+	for _, p := range problems {
+		had, ok := first[p.path]
+		switch {
+		case !ok:
+			order = append(order, p.path)
+			first[p.path] = p.says
+		case p.says == modelFieldEmpty && had != modelFieldEmpty:
+			first[p.path] = p.says
+		}
+	}
+	out := make([]string, 0, len(order))
+	for _, path := range order {
+		out = append(out, m.fieldOf(path)+" "+first[path])
+	}
+	return strings.Join(out, "; ")
+}
+
+var modelFieldPath = regexp.MustCompile(`^spec\.llm\.(instances|providers)\[(\d+)\](?:\.models\[(\d+)\])?(?:\.(\w+))?$`)
+
+// The names the console gives the fields of an instance, of a provider and
+// of a provider's model.
+var (
+	instanceFieldNames = map[string]string{
+		"name": "instance name", "modelId": "model id", "gpuMemoryUtilization": "GPU memory share",
+		"maxModelLen": "maximum model length", "modelCacheSize": "model cache size",
+		"memoryLimit": "memory limit", "imageTag": "image tag", "toolCallParser": "tool call parser",
+	}
+	providerFieldNames = map[string]string{
+		"name": "provider name", "displayName": "display name", "api": "API", "apiBase": "address",
+		"apiKeyProperty": "token property", "models": "models",
+	}
+	providerModelFieldNames = map[string]string{
+		"name": "model name", "model": "model id at the provider", "maxTokens": "context window", "mode": "mode",
+	}
+)
+
+// entryOf names the entry a path is in, counted from 1 as the console shows
+// it, with its name when it has one: "model 1 of this cluster (qwen)",
+// "provider 2 (mistral), model 1".
+func (m ModelSettings) entryOf(path string) string {
+	entry, _ := m.entryAndField(path)
+	return entry
+}
+
+// fieldOf names the field a path is: "model 1 of this cluster: the instance
+// name". A path of no entry is given as it is.
+func (m ModelSettings) fieldOf(path string) string {
+	entry, name := m.entryAndField(path)
+	if name == "" {
+		return entry
+	}
+	return entry + ": the " + name
+}
+
+func (m ModelSettings) entryAndField(path string) (entry, name string) {
+	g := modelFieldPath.FindStringSubmatch(path)
+	if g == nil {
+		return path, ""
+	}
+	i, _ := strconv.Atoi(g[2])
+	named := func(s string) string {
+		if strings.TrimSpace(s) == "" {
+			return ""
+		}
+		return fmt.Sprintf(" (%s)", s)
+	}
+	field := g[4]
+	if g[1] == "instances" {
+		entry = fmt.Sprintf("model %d of this cluster", i+1)
+		if i < len(m.Instances) {
+			entry += named(m.Instances[i].Name)
+		}
+		return entry, fieldName(instanceFieldNames, field)
+	}
+	entry = fmt.Sprintf("provider %d", i+1)
+	if i < len(m.Providers) {
+		entry += named(m.Providers[i].Name)
+	}
+	if g[3] == "" {
+		return entry, fieldName(providerFieldNames, field)
+	}
+	j, _ := strconv.Atoi(g[3])
+	entry += fmt.Sprintf(", model %d", j+1)
+	if i < len(m.Providers) && j < len(m.Providers[i].Models) {
+		entry += named(m.Providers[i].Models[j].Name)
+	}
+	return entry, fieldName(providerModelFieldNames, field)
+}
+
+func fieldName(names map[string]string, field string) string {
+	if n, ok := names[field]; ok {
+		return n
+	}
+	return field
+}
+
+// What the claim's patterns ask, in words.
+var patternWords = map[string]string{
+	`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`:  "may hold only lowercase letters, digits and dashes, and starts and ends with a letter or digit",
+	`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`: "may hold only lowercase letters, digits, dashes and dots, and starts and ends with a letter or digit",
+	`^https://.+`:                      "must start with https://",
+	`^[a-z0-9_]+$`:                     "may hold only lowercase letters, digits and underscores",
+}
+
+var schemaPattern = regexp.MustCompile(`should match '(.*)'$`)
+
+// schemaSays is a schema error in words, said after the field's name: an
+// empty value as empty, a pattern as what it asks, and anything else as the
+// schema says it without the path it repeats.
+func schemaSays(e *field.Error) string {
+	if s, ok := e.BadValue.(string); (ok && strings.TrimSpace(s) == "") || e.Type == field.ErrorTypeRequired {
+		return modelFieldEmpty
+	}
+	if g := schemaPattern.FindStringSubmatch(e.Detail); g != nil {
+		if words, ok := patternWords[g[1]]; ok {
+			return words
+		}
+		return "must match " + g[1]
+	}
+	switch e.Type {
+	case field.ErrorTypeNotSupported:
+		return "must be one of " + strings.ReplaceAll(strings.TrimPrefix(e.Detail, "supported values: "), `"`, "")
+	case field.ErrorTypeTooLong:
+		return "is too long: " + e.Detail
+	}
+	if _, after, ok := strings.Cut(e.Detail, " in body "); ok {
+		return after
+	}
+	return e.Detail
 }
 
 // AddressRefusal is why an address was refused, without the words that say
