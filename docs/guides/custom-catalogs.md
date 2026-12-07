@@ -1444,7 +1444,7 @@ artifact was read with a credential earns its bytes nothing.
 - **A profile's own types are installed only once break-glass granted them.** An entry under
   `requires.privileges.apiExtensions` writes out the definitions; the chart's own are never
   installed. They must be new, namespaced types of the profile's own group, without a conversion
-  webhook ([security/design.md §3.4b](../security/design.md)).
+  webhook ([security/design.md §3.4](../security/design.md#3b-api-extensions--a-components-own-types-approved-by-break-glass), step 3b).
 - **Nothing here is a license check.** Whether an app arrives is decided where its chart and images
   are pulled.
 

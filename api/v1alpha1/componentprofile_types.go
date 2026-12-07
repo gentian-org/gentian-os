@@ -1268,7 +1268,7 @@ const (
 // Three cases need the second form and only one of them is new: an addon has
 // no Service of its own and its tile points into its base; a shared-app
 // binding routes into shared-<app>, which is required today and is implied by
-// fulfilment rather than declared; and everything else routes to itself.
+// fulfillment rather than declared; and everything else routes to itself.
 type BackendRef struct {
 	// Component names another component whose Service this entry routes to.
 	// Empty means this component's own. Admission bounds it to a component

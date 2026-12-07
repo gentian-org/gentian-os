@@ -258,7 +258,7 @@ Component is an installed instance of a ComponentProfile.
 | `spec.exposures[].signInCookies` | object |  | `SignInCookies` are the cookies and paths of the app's own sign-in that were approved with the entry, copied from the Tenant's entry. |
 | `spec.exposures[].signInCookies.names` | []string | yes | `Names` are the cookies passed to the app, by exact name. |
 | `spec.exposures[].signInCookies.paths` | []string | yes | `Paths` are the path prefixes, by whole segments, where the cookies pass: the app's sign-in and its return from the identity provider. |
-| `spec.fulfilment` | string |  | `Fulfilment` pins how a tenant install is backed. |
+| `spec.fulfillment` | string |  | `Fulfillment` pins how a tenant install is backed. |
 | `spec.movedAt` | string |  | `MovedAt` and MovedBy are the request behind the current pin, as the tenant's manifest records them (TenantApp.MovedAt, MovedBy): when the pin was last moved… |
 | `spec.movedBy` | string |  |  |
 | `spec.privileges` | []object |  | `Privileges` are the profile's privilege requests that a person granted. |
@@ -280,7 +280,7 @@ Component is an installed instance of a ComponentProfile.
 | `status.conditions[].reason` | string | yes | `reason` contains a programmatic identifier indicating the reason for the condition's last transition. |
 | `status.conditions[].status` | string | yes | `status` of the condition, one of True, False, Unknown. |
 | `status.conditions[].type` | string | yes | `type` of condition in CamelCase or in foo.example.com/CamelCase. |
-| `status.fulfilment` | string |  | `Fulfilment` is "dedicated" or "shared". |
+| `status.fulfillment` | string |  | `Fulfillment` is "dedicated" or "shared". |
 | `status.outgoingHosts` | []string |  | `OutgoingHosts` are the hosts outside the cluster this component was granted, each a name with its port where it is not 443. |
 | `status.pendingPrivileges` | []string |  | `PendingPrivileges` are requests of the profile that nobody has granted yet, as \<kind>/\<name>. |
 | `status.rollout` | object |  | `Rollout` is which build this instance actually runs, and how the last move to the pinned build went. |

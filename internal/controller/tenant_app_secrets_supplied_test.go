@@ -17,7 +17,7 @@ import (
 )
 
 // A credential a person supplied for an app is not in a bundle: the issuer
-// has it, and a restore asks for it again (security.md §6.4). The generated
+// has it, and a restore asks for it again (docs/security/design.md §6.4). The generated
 // secret beside it is, as before.
 func TestASuppliedCredentialIsNotAmongTheSecretsABundleHolds(t *testing.T) {
 	profile := &gentianov1alpha1.ComponentProfile{}
