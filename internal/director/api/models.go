@@ -12,7 +12,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -104,8 +103,7 @@ func (s *Server) providerAddressesResolvePublicly(w http.ResponseWriter, r *http
 		}
 		if err := s.cfg.Catalogue.Vet(r.Context(), p.APIBase); err != nil {
 			if errors.Is(err, catalogue.ErrAddressRefused) {
-				s.fail(w, r, http.StatusUnprocessableEntity, fmt.Sprintf("%s: spec.llm.providers[%d].apiBase is refused: %s",
-					gitops.ErrInvalidModels, i, gitops.AddressRefusal(err)))
+				s.fail(w, r, http.StatusUnprocessableEntity, gitops.ProviderAddressRefused(want, i, err).Error())
 				return false
 			}
 			s.repoError(w, r, err)
