@@ -41,6 +41,9 @@ func (r *valuesRender) suppliedCredentials() ([]*unstructured.Unstructured, erro
 	var objs []*unstructured.Unstructured
 	for _, sc := range supplied {
 		waits := fmt.Sprintf("The app %s waits for it until it is set here.", r.in.App)
+		if sc.Optional {
+			waits = fmt.Sprintf("The app %s goes without it until it is set here.", r.in.App)
+		}
 		objs = append(objs, SuppliedRequirement(r.tenant, r.in.App, kernelNs, r.in.Consumer, sc, waits)...)
 	}
 	return objs, nil

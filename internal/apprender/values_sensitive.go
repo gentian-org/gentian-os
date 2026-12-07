@@ -164,8 +164,12 @@ func (r *valuesRender) sensitiveValues() *valuesSensitive {
 	}
 	// A supplied credential is read from where the custodian stores what a
 	// person typed in; the Secret is not made until every field is there,
-	// so the release waits for the person.
+	// so the release waits for the person. An optional one is read by an
+	// ExternalSecret of its own (optionalSupplied), and nothing waits.
 	for _, sc := range r.supplied() {
+		if sc.Optional {
+			continue
+		}
 		for _, f := range sc.Fields {
 			if f.Key != "" && f.ValuePath != "" {
 				v.read("supplied-"+sc.Name+"-"+f.Key, r.appPath("supplied/"+sc.Name), f.Key)
@@ -240,6 +244,9 @@ func (r *valuesRender) sensitiveValues() *valuesSensitive {
 		}
 	}
 	for _, sc := range r.supplied() {
+		if sc.Optional {
+			continue
+		}
 		for _, f := range sc.Fields {
 			if f.Key != "" && f.ValuePath != "" {
 				set(f.ValuePath, "supplied-"+sc.Name+"-"+f.Key)
@@ -257,6 +264,22 @@ func (v *valuesSensitive) optional(secret, ns, valuePath, secretKey string, raw 
 	if valuePath == "" {
 		return
 	}
+	docKey := "values-" + secretKey
+	v.documents[docKey] = valuesDocument(valuePath, secretKey, raw)
+	v.valuesFrom = append(v.valuesFrom, optionalValuesFrom(secret, ns, docKey))
+}
+
+// optionalValuesFrom is a release's read of one values document of a
+// Secret that may not be there yet.
+func optionalValuesFrom(secret, ns, docKey string) map[string]interface{} {
+	return map[string]interface{}{
+		"secretKeyRef": map[string]interface{}{"name": secret, "namespace": ns, "key": docKey, "optional": true},
+	}
+}
+
+// valuesDocument is a values document that sets valuePath to the Secret's
+// key secretKey, templated by ESO, and is empty when the key is.
+func valuesDocument(valuePath, secretKey string, raw bool) string {
 	var head, tail strings.Builder
 	for _, part := range strings.Split(valuePath, ".") {
 		quoted, _ := json.Marshal(part)
@@ -267,11 +290,49 @@ func (v *valuesSensitive) optional(secret, ns, valuePath, secretKey string, raw 
 	if raw {
 		value = " . "
 	}
-	docKey := "values-" + secretKey
-	v.documents[docKey] = fmt.Sprintf("{{ with index . %q }}%s{{%s}}%s{{ end }}", secretKey, head.String(), value, tail.String())
-	v.valuesFrom = append(v.valuesFrom, map[string]interface{}{
-		"secretKeyRef": map[string]interface{}{"name": secret, "namespace": ns, "key": docKey, "optional": true},
-	})
+	return fmt.Sprintf("{{ with index . %q }}%s{{%s}}%s{{ end }}", secretKey, head.String(), value, tail.String())
+}
+
+// optionalSupplied are the ExternalSecrets of the supplied credentials the
+// app goes without until they are set, one each, so that one that is not
+// set keeps no other value from the release. Each makes a Secret whose
+// keys are values documents, which the release reads as optional
+// valuesFrom: the chart goes without them until the person sets them, and
+// takes them on its next reconcile once they are.
+func (r *valuesRender) optionalSupplied(v *valuesSensitive) []*unstructured.Unstructured {
+	var out []*unstructured.Unstructured
+	for _, sc := range r.supplied() {
+		if !sc.Optional {
+			continue
+		}
+		name := r.in.App + "-supplied-" + sc.Name
+		documents := map[string]interface{}{}
+		var data []interface{}
+		for _, f := range sc.Fields {
+			if f.Key == "" || f.ValuePath == "" {
+				continue
+			}
+			data = append(data, secrets.RemoteRef(f.Key, r.appPath("supplied/"+sc.Name), f.Key))
+			docKey := "values-" + f.Key
+			documents[docKey] = valuesDocument(f.ValuePath, f.Key, false)
+			v.valuesFrom = append(v.valuesFrom, optionalValuesFrom(name, r.ns, docKey))
+		}
+		if len(data) == 0 {
+			continue
+		}
+		target := map[string]interface{}{
+			"name":           name,
+			"creationPolicy": "Owner",
+			"deletionPolicy": "Retain",
+			"template": map[string]interface{}{
+				"engineVersion": "v2",
+				"mergePolicy":   "Replace",
+				"data":          documents,
+			},
+		}
+		out = append(out, secrets.ExternalSecret(name, r.ns, secrets.TenantStore(r.tenant), target, data))
+	}
+	return out
 }
 
 // sensitiveSecret is the ExternalSecret that fills the app's Secret from
