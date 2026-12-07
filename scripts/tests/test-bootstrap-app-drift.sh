@@ -116,7 +116,7 @@ check "dns-records rendered and not on the cluster: drift" '[[ "${out}" == "rc=1
 
 # The script as the installer hands it the render: JSON, one document a
 # line. -S: without site-packages, so no PyYAML either (#1758).
-bash -c 'source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; _yaml_docs_json "$1"' _ "${SB}/rendered.yaml" >"${SB}/rendered.jsonl"
+bash -c 'source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; yq_json "$1"' _ "${SB}/rendered.yaml" >"${SB}/rendered.jsonl"
 out="$(python3 -S scripts/lib/bootstrap-app-drift.py --names "${SB}/rendered.jsonl" | tr '\n' ' ')"
 check "--names lists the rendered Applications only" '[[ "${out}" == "external-dns dns-records " ]]' "${out}"
 

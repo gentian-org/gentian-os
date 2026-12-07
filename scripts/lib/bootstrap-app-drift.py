@@ -30,7 +30,7 @@
 # Usage: bootstrap-app-drift.py <rendered.jsonl> <live.json> [name]
 #        bootstrap-app-drift.py --names <rendered.jsonl>
 #   <rendered.jsonl> is the chart's output as rendered, one document a line
-#   as JSON (_yaml_docs_json, with yq): only the standard library reads it,
+#   as JSON (yq_json, scripts/lib/yq.sh): only the standard library reads it,
 #   and macOS's python3 has no PyYAML. Not passed through
 #   `kubectl apply --dry-run=client`: for an object that already exists, that
 #   merges in the live values, and a changed value then compares as unchanged.
