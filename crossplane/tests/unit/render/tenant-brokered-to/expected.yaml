@@ -1900,6 +1900,14 @@ spec:
         - admin
         view:
         - admin
+    - displayName: Account kind
+      multiValued: false
+      name: gentianAccount
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
     group:
     - displayDescription: Attributes, which refer to user metadata
       displayHeader: User metadata

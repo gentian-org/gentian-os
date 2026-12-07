@@ -426,6 +426,17 @@ the claim names -- their names, address, whether they may sign in, removal,
 second factor, mailed password links, activation and vouching links. The
 cluster's administrator cannot take over the security officer's account.
 
+**A service identity is an account nobody signs in as.** An agent that acts
+for the tenant itself, with nobody present, acts as a service identity: an
+account of the tenant's realm that whoever manages the tenant's people makes,
+gives positions and links to the component that vouches for it, in one call
+([custom-catalogs.md](../guides/custom-catalogs.md)). It carries the realm
+attribute `gentianAccount: service` and has no password, address, second
+factor or device password. The registrar's guard refuses every write that
+would give it one, or a link to an identity provider people sign in with,
+and every write that would mark a person's account or unmark a service
+identity's. Its tokens come only from the components it is linked to.
+
 **The cluster's own tools read the roles from the token.** The vault, the
 Kubernetes API's proxy, Argo CD and Grafana cannot ask the rights store, so
 the kernel realm's tokens for them carry `gentian_cluster_roles`: the

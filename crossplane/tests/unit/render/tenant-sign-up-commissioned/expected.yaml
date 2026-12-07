@@ -2091,6 +2091,14 @@ spec:
         - admin
         view:
         - admin
+    - displayName: Account kind
+      multiValued: false
+      name: gentianAccount
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
     - displayName: Consent contact
       multiValued: false
       name: gentianConsent.contact

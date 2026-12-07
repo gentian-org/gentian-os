@@ -2118,6 +2118,14 @@ spec:
         - admin
         view:
         - admin
+    - displayName: Account kind
+      multiValued: false
+      name: gentianAccount
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
     - displayName: Waiting page
       multiValued: false
       name: gentianWaiting

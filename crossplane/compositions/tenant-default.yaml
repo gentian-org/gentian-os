@@ -2971,6 +2971,16 @@ spec:
                     permissions:
                       - view: [admin]
                         edit: [admin]
+                  {{- /* The account's kind: "service" marks a service identity,
+                       an account that is nobody's and cannot sign in. The
+                       registrar writes it when it makes one and never again
+                       (internal/registrar/identity/services.go). */}}
+                  - name: gentianAccount
+                    displayName: Account kind
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
                   {{- /* A consent given at sign-up (spec.signUp.consents):
                        version and time, written by the registration flow.
                        Administrators alone see and change it. */}}

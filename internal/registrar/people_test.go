@@ -58,6 +58,9 @@ type fakeIdentity struct {
 	// "<realm>/<profile>/<person>".
 	issuers map[string]bool
 	links   map[string]bool
+	// services are the service identities made, per realm
+	// (service_identities_test.go).
+	services map[string][]identity.ServiceIdentity
 	// lastCommission is what the last commissioned account asked for, and
 	// commissioned the addresses made, as "<realm>/<address>"
 	// (accounts_test.go).

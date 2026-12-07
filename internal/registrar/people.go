@@ -168,6 +168,8 @@ func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error
 			"request_id", guard.ID(r.Context()), "tenant", r.PathValue("t"), "error", err.Error())
 		s.fail(w, r, http.StatusServiceUnavailable,
 			"this tenant shares its realm, and who its people are could not be read, so nothing was answered or changed")
+	case errors.Is(err, identity.ErrServiceSignIn):
+		s.fail(w, r, http.StatusForbidden, "refused: "+err.Error())
 	case errors.Is(err, identity.ErrUnguarded):
 		s.cfg.Log.ErrorContext(r.Context(), "a write the registrar has no rule for was refused",
 			"request_id", guard.ID(r.Context()), "error", err.Error())

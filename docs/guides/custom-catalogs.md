@@ -598,6 +598,25 @@ component's to decide:
   (`RIGHTS_CHECK_KEY`, which a vouching component is given as well) as the bearer. A component
   removes the links to its own issuer and no other.
 
+- **A service identity is linked by whoever manages the tenant's people.** A service identity is
+  an account of the tenant's realm that is nobody's: an agent that acts for the tenant itself, with
+  nobody present, acts as it. `POST /v1/tenants/<t>/vouching/<profile>/service-identities` with
+  `{"name": "<label>", "displayName": "...", "positions": [...]}` makes the account
+  (`service-<label>`), gives it `user` and the positions named, and links it to the component, in
+  one call; `201` answers `{"serviceIdentity", "positions", "linked"}`. It takes the token of
+  someone who may manage the tenant's people, or the token the front door hands the component's
+  named consent page, when that token's person manages them. A component that vouches for nobody
+  here gets `404`, and the account and its positions are taken away again. A person is never
+  linked this way. `GET /v1/tenants/<t>/service-identities` lists them for whoever manages the
+  tenant's people; one is removed, and unlinked, like anybody's account.
+- **A service identity cannot sign in.** It carries the realm attribute `gentianAccount: service`,
+  which the registrar writes when it makes the account and never afterwards. It has no password,
+  address, second factor or device password, and the registrar refuses every write that would
+  give it one: a credential, an activation or mailed link, an address, a link to an identity
+  provider people sign in with. The registrar also refuses any write that marks a person's
+  account, or takes the mark off a service identity. Its tokens come only from the components it
+  is linked to.
+
 So the people a component can speak for are the people who said so, for as long as nobody took it
 back.
 
