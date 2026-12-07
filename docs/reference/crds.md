@@ -1941,6 +1941,7 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.accountCommissioners[].profile` | string | yes | `Profile` is the profile it runs. |
 | `spec.accountCommissioners[].tenant` | string | yes | `Tenant` is the tenant the component runs in. |
 | `spec.admin` | object |  | `Admin` is how the tenant's administrator account is handed over. |
+| `spec.admin.account` | boolean |  | `Account` false says the tenant has no administrator account of its own: no account is made in its realm and nobody is given the position Tenant administrator… |
 | `spec.admin.requireMFA` | boolean |  | `RequireMFA` makes enrolling a second factor part of activating the account. |
 | `spec.apps` | []object |  | `Apps` lists the applications to install for this tenant. |
 | `spec.apps[].addonGrants` | []object |  | `AddonGrants` is accepted and has no effect, as defaultGrant has none. |

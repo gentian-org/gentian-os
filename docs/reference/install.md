@@ -547,24 +547,26 @@ is in both and is never counted.
 |---|---|---|
 | Tenants for users | any number, created after the install by the platform admin | exactly one, named `user`, created by the install after the handover; any other is refused |
 | **Platform admin** — in charge of the platform | `https://platform.<kernel-domain>/` as `admin@<kernel-domain>`, kernel realm; admin console `admin.platform.<kernel-domain>` | the same, with the admin console at `cluster-admin.<kernel-domain>` |
-| In charge of a tenant and its users | a **tenant admin** per tenant: `https://desktop.<tenant>.<kernel-domain>/` as `admin@<tenant>.<kernel-domain>`, the tenant's realm | the **user admin**: `https://desktop.<kernel-domain>/` as `user-admin@<kernel-domain>`, realm `user` |
+| In charge of a tenant and its users | a **tenant admin** per tenant: `https://desktop.<tenant>.<kernel-domain>/` as `admin@<tenant>.<kernel-domain>`, the tenant's realm | the platform admin: `https://<kernel-domain>/`, **Sign in as the administrator** (the provider `kernel` of realm `user`); the tenant has no administrator account of its own |
 | A tenant's admin console and apps | `admin.<tenant>.<kernel-domain>`, `<app>.<tenant>.<kernel-domain>` | `admin.<kernel-domain>`, `<app>.<kernel-domain>` |
 | `https://<kernel-domain>/`, `www.` | the page that asks for an e-mail address | the user tenant's desktop |
 | `desktop.<kernel-domain>` | redirects to the bare domain | the user tenant's desktop |
 | Identity provider | `id.<kernel-domain>` | the same |
-| Account handed over by | platform admin: the handover's activation link, `./install.sh --activate-admin` for a new one. Tenant admin: the admin console, or `kubectl gentian tenants activate-admin <tenant>` | platform admin: the same. User admin: `E-04`'s activation link, `kubectl gentian tenants activate-admin user` for a new one |
+| Account handed over by | platform admin: the handover's activation link, `./install.sh --activate-admin` for a new one. Tenant admin: the admin console, or `kubectl gentian tenants activate-admin <tenant>` | platform admin: the same; the only account an install hands over |
 
 **How the user tenant of a single-tenancy cluster comes to exist.** Step 0
 scaffolds `clusters/<cluster-id>/tenants/user` beside the platform tenant's
-and commits both, signed. The manifest is the one the director writes for any
-new tenant. Nothing in it admits the tenant early. The cluster refuses it
+and commits both, signed. The manifest is the one the director writes for a new
+tenant created with `--admins-enter`, plus `spec.admin.account: false`: no
+administrator account of its own. Nothing in it admits the tenant early. The cluster refuses it
 until the platform admin has signed in once (the handover gate), so through
 the whole install the Argo CD Application `tenant-user` fails and, after ten
 retries over about a quarter of an hour, stops retrying. `E-03` ends the
 handover as on any cluster. `E-04-user-tenant` then asks Argo CD for a new
-sync, waits for `Tenant/user` to be Ready, and issues the user admin's
-activation link. It uses the kubeconfig and the `keycloak-admin` Secret, as
-`--activate-admin` does, and nothing the handover revoked.
+sync and waits for `Tenant/user` to be Ready. It uses the kubeconfig and
+nothing the handover revoked. The install closes by telling the platform
+admin to open `https://<kernel-domain>/`, choose **Sign in as the
+administrator**, invite people and install apps.
 
 Step 0 writes no user tenant when the definition already holds one, when it
 holds another tenant for users (a single-tenancy cluster carries exactly one,
@@ -603,13 +605,14 @@ claim ([routing.md §5](../concepts/routing.md#5-redirects-and-url-control)).
 
 Who approves in the user tenant, its public addresses and its egress: the
 platform admin, and whoever the platform admin names its perimeter approver
-on the Cluster claim -- the user admin, or a person of the platform tenant.
+on the Cluster claim -- a person of the user tenant who holds Tenant
+administrator, or a person of the platform tenant.
 Adding catalogs is off here as everywhere. Both are the platform admin's
 to change after the handover:
 
 ```bash
-kubectl gentian platform-roles holders add perimeterApprover user user-admin@<kernel-domain> --reason <why>
-kubectl gentian tenants set user --admins-add-catalogues=true             # the user admin adds catalogues
+kubectl gentian platform-roles holders add perimeterApprover user <their address> --reason <why>
+kubectl gentian tenants set user --admins-add-catalogues=true             # its administrators add catalogs
 kubectl gentian tenants show user
 ```
 

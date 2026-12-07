@@ -66,9 +66,11 @@ func (r *TenantReconciler) keycloakAccountID(ctx context.Context, realm, usernam
 // ensureFirstAdministrator gives the tenant's first administrator the
 // position Tenant administrator, once. A tenant that adopts the kernel
 // realm has no account of its own made for it: the cluster's administrators
-// administer it, through the tenant's consent.
+// administer it, through the tenant's consent. Nor does one that says it has
+// no administrator account (spec.admin.account false): its administrators are
+// the cluster's, who enter it.
 func (r *TenantReconciler) ensureFirstAdministrator(ctx context.Context, tenant *gentianov1alpha1.Tenant) (ctrl.Result, error) {
-	if r.Rights == nil || r.adoptsKernelRealm(tenant) {
+	if r.Rights == nil || r.adoptsKernelRealm(tenant) || !tenant.HasAdminAccount() {
 		return ctrl.Result{}, nil
 	}
 	if tenant.Annotations[firstAdministratorAnnotation] != "" {

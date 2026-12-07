@@ -685,6 +685,8 @@ func (s *Server) activateAdmin(w http.ResponseWriter, r *http.Request, c call) {
 			s.tenantError(w, r, unread.err)
 		case errors.As(err, &waiting):
 			s.fail(w, r, waiting.status, waiting.msg)
+		case errors.Is(err, errNoAdminAccount):
+			s.fail(w, r, http.StatusConflict, err.Error())
 		case isAddressError(err):
 			s.fail(w, r, http.StatusBadRequest, "that is not an address")
 		default:
@@ -716,6 +718,13 @@ type tenantUnread struct{ err error }
 func (e *tenantUnread) Error() string { return e.err.Error() }
 func (e *tenantUnread) Unwrap() error { return e.err }
 
+// errNoAdminAccount is a tenant with no administrator account of its own
+// (spec.admin.account false): there is nothing to activate, for whoever asks
+// and however often.
+var errNoAdminAccount = errors.New("this tenant has no administrator account of its own: " +
+	"the cluster's administrators enter it, with the administrator button on its sign-in page, " +
+	"and give the position Tenant administrator to a person of the tenant from there")
+
 // notReady is a tenant whose administrator cannot be handed over yet: what a
 // caller is told, and what a caller who can wait waits for.
 type notReady struct {
@@ -736,6 +745,9 @@ func (s *Server) handOverAdmin(ctx context.Context, name, email string) (handedO
 		return out, &tenantUnread{err}
 	}
 	out.tenant = tenant
+	if tenant.NoAdminAccount {
+		return out, errNoAdminAccount
+	}
 	realm, err := s.cfg.Identity.Realm(tenant.Realm)
 	if err != nil {
 		return out, &notReady{http.StatusServiceUnavailable,

@@ -186,7 +186,9 @@ func (r *TenantReconciler) buildIdentityProvisioningJobs(ctx context.Context, te
 
 	jobs = append(jobs, *makeGentianGroupsJob(tenant, realmName))
 
-	if !adopted {
+	// A tenant with no administrator account of its own (spec.admin.account
+	// false) is administered by the cluster's administrators, who enter it.
+	if !adopted && tenant.HasAdminAccount() {
 		jobs = append(jobs, *makeAdminJob(tenant, realmName, r.tenantAdminUsername(tenant)))
 	}
 

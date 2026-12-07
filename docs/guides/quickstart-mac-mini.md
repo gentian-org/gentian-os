@@ -239,18 +239,18 @@ clone is that release.
    the account to your authenticator app.
 6. Sign in at `https://platform.<your domain>/` as `admin@<your domain>`.
 7. Open the **Credentials** tab. Fill in nothing.
-8. Go back to the Terminal and wait. The installer prints `Install Complete`,
-   sets up the workspace for your team, and prints a second activation link,
-   for `user-admin@<your domain>`.
-9. Open the second link and set a password.
-10. Sign in at `https://desktop.<your domain>/` as `user-admin@<your domain>`.
+8. Go back to the Terminal and wait until the installer prints
+   `Install Complete`. It sets up the workspace for your team on the way.
+9. Open `https://<your domain>/` and choose **Sign in as the administrator**.
+   Sign in with the account from step 5.
+10. You are on your workspace's desktop. Invite your team
+    ([invite-people.md](invite-people.md)) and install apps from the App
+    Store ([install-apps.md](install-apps.md)).
 
-Your workspace is running. You have two accounts:
-
-| Account | Signs in at | Is in charge of |
-|---|---|---|
-| `admin@<your domain>` | `https://platform.<your domain>/` | the platform |
-| `user-admin@<your domain>` | `https://desktop.<your domain>/` | your team and its apps |
+Your workspace is running, with one account: `admin@<your domain>`. It is in
+charge of the platform and of your team's workspace. You sign in at
+`https://<your domain>/`, with **Sign in as the administrator**. You need
+`https://platform.<your domain>/` only for work on the platform itself.
 
 ## If something goes wrong
 

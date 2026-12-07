@@ -4472,8 +4472,12 @@ spec:
 
                  Hidden on the sign-in page: the way in is the platform
                  console's "Enter tenant", which is the desktop's address with
-                 kc_idp_hint=kernel. Delete and not Orphan: a switch turned off
-                 ends the way in. */}}
+                 kc_idp_hint=kernel. On a single-tenancy cluster it is shown, as
+                 the button "Sign in as the administrator": there the cluster's
+                 administrator is who administers the one user tenant, and
+                 signs in on its page. Delete and not Orphan: a switch turned
+                 off ends the way in. */}}
+            {{- $kernelIdPShown := eq (lower (trim (dig "tenancyMode" "" $ccData))) "single" }}
             ---
             apiVersion: kubernetes.crossplane.io/v1alpha2
             kind: Object
@@ -4511,12 +4515,12 @@ spec:
               forProvider:
                 realm: {{ $realm }}
                 alias: kernel
-                displayName: {{ printf "%s administrators" $brandName | quote }}
+                displayName: {{ ternary "Sign in as the administrator" (printf "%s administrators" $brandName) $kernelIdPShown | quote }}
                 providerId: oidc
                 enabled: true
                 trustEmail: true
                 storeToken: false
-                hideOnLoginPage: true
+                hideOnLoginPage: {{ not $kernelIdPShown }}
                 linkOnly: false
                 authenticateByDefault: false
                 addReadTokenRoleOnCreate: false

@@ -1587,7 +1587,7 @@ cluster runs in one of two modes, chosen at install:
 | Its admin console | `admin.<tenant>.<domain>` | `admin.<domain>` |
 | The platform admin's console | `admin.platform.<domain>` | `cluster-admin.<domain>` |
 | Its apps | `<app>.<tenant>.<domain>` | `<app>.<domain>` |
-| Who administers it | the tenant admin | the user admin |
+| Who administers it | the tenant admin | the platform admin, who enters it |
 | The bare domain `<domain>` | the concierge's page | leads to the user tenant's desktop |
 
 The same in both modes:
@@ -1616,7 +1616,7 @@ separates tenants.
 | --- | --- |
 | Director, operator, custodian, registrar, usher, bouncer, arbiter, dispatcher, confidant, concierge | The ten programs; §2. |
 | Platform admin | A person who administers the cluster. Lives in the kernel realm. |
-| Tenant admin, user admin | A person who administers one tenant. Called tenant admin on a multi-tenancy cluster and user admin on a single-tenancy one. |
+| Tenant admin | A person who administers one tenant. On a single-tenancy cluster the platform admin, who enters the user tenant, until they give the position to a person of the tenant. |
 | Tenant | One organization's separate part of the cluster: its own people, namespaces, data and addresses. |
 | Platform tenant, user tenant | The tenant that holds the platform admins and the platform's own pages; any other tenant. |
 | Realm | A separate set of people in Keycloak. One per tenant, plus the kernel realm. |

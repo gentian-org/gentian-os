@@ -63,7 +63,7 @@ its own. How many there may be, and where their hosts are, is the cluster's
 | A user tenant's desktop | `desktop.<tenant>.<KERNEL_DOMAIN>` | `desktop.<KERNEL_DOMAIN>` |
 | Its admin console, its apps | `admin.<tenant>.<KERNEL_DOMAIN>`, `<app>.<tenant>.<KERNEL_DOMAIN>` | `admin.<KERNEL_DOMAIN>`, `<app>.<KERNEL_DOMAIN>` |
 | Its realm | `<tenant>` | `user` |
-| Its administrator | the **tenant admin**, `admin@<tenant>.<KERNEL_DOMAIN>` | the **user admin**, `user-admin@<KERNEL_DOMAIN>` |
+| Its administrator | the **tenant admin**, `admin@<tenant>.<KERNEL_DOMAIN>` | the platform admin, who enters it (§1.1c): no account of its own |
 | The bare domain, `www` | the concierge's address form | the user tenant's desktop; or its public website, if it put one there ([routing.md §5](routing.md#5-redirects-and-url-control)) -- `<KERNEL_DOMAIN>/sign-in` then still leads to the desktop |
 | `desktop.<KERNEL_DOMAIN>` | sent to the bare domain, like `www` | the user tenant's desktop |
 | The platform admin | `admin@<KERNEL_DOMAIN>`, kernel realm, at `platform.<KERNEL_DOMAIN>` | the same |
@@ -74,15 +74,21 @@ No app may take the label `console`: people may type it, so it is kept free
 On a single-tenancy cluster the user tenant has no domain of its own: its base
 domain is the cluster's. Two things follow.
 
+- **One administrator.** The user tenant has no administrator account of its
+  own (`spec.admin.account: false`, written by the installer). It lets the
+  platform's administrators enter (`spec.platformAccess.adminsEnter`, set at
+  creation, §1.1c), and its realm's sign-in page shows the identity provider
+  `kernel` as the button *Sign in as the administrator*. The platform admin
+  signs in there with the kernel account, holds the position Tenant
+  administrator in the tenant, invites its people and installs its apps.
+  `platform.<KERNEL_DOMAIN>` is needed only for work on the platform itself.
+  The platform admin may give the position Tenant administrator to a person
+  of the tenant at any time.
 - **Two realms share one address space.** The platform's people (kernel
   realm) and the user tenant's (realm `user`) both have `@<KERNEL_DOMAIN>`
-  addresses. The platform admin is `admin@<KERNEL_DOMAIN>` and stays so -- the
-  installer creates the account under that name and looks it up by it when it
-  issues an activation link (§1.4) -- so the user tenant's first administrator
-  is `user-admin@<KERNEL_DOMAIN>`. Nothing stops an
-  administrator of either realm from creating a person whose address exists in
-  the other; the two accounts are separate, and they share a mailbox
-  ([multi-tenancy.md §3](multi-tenancy.md)).
+  addresses. Nothing stops an administrator of either realm from creating a
+  person whose address exists in the other; the two accounts are separate,
+  and they share a mailbox ([multi-tenancy.md §3](multi-tenancy.md)).
 - **Some names are the kernel's.** `id`, `platform`, `www`, `argocd`,
   `headlamp`, `llm`, `mail`, `imap` and `mail-egress` directly under
   the cluster's domain are the kernel's or the platform tenant's. A component
@@ -464,10 +470,15 @@ a partner says such a person is a cluster administrator
 ([partners.md §2](partners.md)). The person arrives as
 a new account of the tenant's realm, under Keycloak's own first-broker-login
 flow; an address the realm already has is linked only once its owner confirms
-it. The provider is hidden on the tenant's sign-in page: the way in is the
-*Enter tenant* action in the platform console, which is
-`https://desktop.<tenant domain>/?kc_idp_hint=kernel`. The tenant realm's
-login events record each entry as a sign-in through `kernel`. This switch is
+it. On a multi-tenancy cluster the provider is hidden on the tenant's
+sign-in page: the way in is the *Enter tenant* action in the platform
+console, which is `https://desktop.<tenant domain>/?kc_idp_hint=kernel`. On a
+single-tenancy cluster it is shown there, as the button *Sign in as the
+administrator*: the user tenant has no administrator account of its own
+(`spec.admin.account: false`, §1.1a), and the platform admin signs in on its
+page. Turning the switch off on that tenant before a person of its own holds
+the position Tenant administrator leaves it with no administrator. The
+tenant realm's login events record each entry as a sign-in through `kernel`. This switch is
 not the tenant's `operated_by` consent ([authorization.md §3](authorization.md)): that one
 lets the cluster's administrators act on the tenant through the director,
 this one lets them sign in to it, and each is set and withdrawn on its own.
@@ -587,7 +598,7 @@ People are invited and given positions in the [administration console](admin-con
 | Principal | Login email | Password source |
 |---|---|---|
 | Platform admin | `admin@<KERNEL_DOMAIN>`, in the kernel realm | Set by its holder through a single-use activation link, which the installer issues (`./install.sh --activate-admin` for a new one). Never stored or printed |
-| Tenant admin | The address on the tenant's `status.adminEmail`: `admin@<tenant-domain>`, both the username and the address; `user-admin@<KERNEL_DOMAIN>` for the user tenant of a single-tenancy cluster | The same, issued by the registrar: `kubectl gentian tenants activate-admin <tenant>` |
+| Tenant admin | The address on the tenant's `status.adminEmail`: `admin@<tenant-domain>`, both the username and the address. The user tenant of a single-tenancy cluster has none (`spec.admin.account: false`): the platform admin enters it (§1.1c), and `activate-admin` is refused for it | The same, issued by the registrar: `kubectl gentian tenants activate-admin <tenant>` |
 
 The link is mailed to a recovery address or shown once (see [commands.md](../reference/commands.md)).
 

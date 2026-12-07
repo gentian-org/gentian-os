@@ -34,6 +34,15 @@ type TenantAdmin struct {
 	// +optional
 	// +kubebuilder:default=true
 	RequireMFA *bool `json:"requireMFA,omitempty"`
+	// Account false says the tenant has no administrator account of its
+	// own: no account is made in its realm and nobody is given the position
+	// Tenant administrator at creation. Its administrators are the
+	// cluster's, who enter through spec.platformAccess.adminsEnter, until
+	// they give the position to a person of the tenant. Written by the
+	// installer for the user tenant of a single-tenancy cluster. Defaults
+	// to true.
+	// +optional
+	Account *bool `json:"account,omitempty"`
 }
 
 // TenantSignUp is whether people make their own accounts in the tenant's
@@ -644,6 +653,12 @@ type TenantDeletion struct {
 // KeepsBundles reports whether a Delete spares the backup bucket.
 func (t *Tenant) KeepsBundles() bool {
 	return t.Spec.Deletion != nil && t.Spec.Deletion.KeepBundles
+}
+
+// HasAdminAccount reports whether the tenant gets an administrator account
+// of its own; true unless spec.admin.account says false.
+func (t *Tenant) HasAdminAccount() bool {
+	return t.Spec.Admin == nil || t.Spec.Admin.Account == nil || *t.Spec.Admin.Account
 }
 
 // AdminRequiresMFA reports whether the administrator must enrol a second

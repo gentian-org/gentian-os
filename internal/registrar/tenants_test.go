@@ -206,6 +206,21 @@ func TestActivatingTheAdministratorOfATenantThatFailedSaysSo(t *testing.T) {
 	}
 }
 
+// A tenant with no administrator account of its own (spec.admin.account
+// false) has nothing to activate: refused, saying who administers it.
+func TestActivatingTheAdministratorOfATenantWithoutAnAccountIsRefused(t *testing.T) {
+	no := false
+	reader := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(
+		tenant("user", func(t *gentianov1alpha1.Tenant) { t.Spec.Admin = &gentianov1alpha1.TenantAdmin{Account: &no} }),
+	).Build()
+	h := startWithTenants(t, newFakeIdentity("user"), nil, &registrar.ClusterTenants{Client: reader}, nil)
+	alice := h.token(t, "gentian", "alice")
+	status, body := h.do(t, http.MethodPost, "/v1/clusters/"+dt.Cluster+"/tenants/user/actions/activate-admin", alice, "")
+	if msg, _ := body["error"].(string); status != http.StatusConflict || !strings.Contains(msg, "no administrator account of its own") {
+		t.Fatalf("a tenant without an account of its own: %d %v, want 409 saying why", status, body)
+	}
+}
+
 // The platform tenant's people the claim names role holders are the
 // accounts the guard does not write to; nobody else's are.
 func TestThePlatformTenantsRoleHoldersAreReadFromTheClusterClaim(t *testing.T) {

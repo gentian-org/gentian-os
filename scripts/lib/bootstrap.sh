@@ -3626,16 +3626,23 @@ scaffold_user_tenant() {
         return 1
     fi
 
+    local now
+    now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     mkdir -p "${dir}"
     cat > "${dir}/tenant.yaml" <<EOF
 # Tenant ${name}: the user tenant of this single-tenancy cluster, written by
 # the install.
 #
 # The cluster's users live here, in a realm of their own, on the cluster's
-# own addresses: the desktop at desktop.<domain>, the administration console
-# at admin.<domain>, each app at <app>.<domain>. The platform tenant beside
-# it holds the platform admin and takes no apps; its desktop is at
-# platform.<domain>.
+# own addresses: the desktop at desktop.<domain> (the bare domain leads there),
+# the administration console at admin.<domain>, each app at <app>.<domain>.
+# The platform tenant beside it holds the platform admin and takes no apps;
+# its desktop is at platform.<domain>.
+#
+# It has no administrator account of its own. The platform admin administers
+# it, signing in on its page with the button "Sign in as the administrator",
+# and gives the position Tenant administrator to a person of the tenant when
+# somebody else should.
 #
 # The cluster admits no tenant but the platform's until the platform admin
 # has signed in once, and nothing here asks for an exception: this file waits
@@ -3648,11 +3655,15 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   displayName: "User"
-  # The user admin's account has no password until its holder sets one,
-  # through a single-use link the install issues after the handover
-  # (afterwards: kubectl gentian tenants activate-admin ${name}).
+  # No account of its own: its administrators are the cluster's.
   admin:
-    requireMFA: true
+    account: false
+  # The cluster's administrators enter it, through the identity provider
+  # "kernel" of its realm, and hold the position Tenant administrator there.
+  platformAccess:
+    adminsEnter: true
+    setAt: "${now}"
+    setAtCreation: true
   isolation:
     # A namespace and a realm of its own. The realm is what keeps this
     # tenant's people apart from the platform admin's.
@@ -3685,7 +3696,8 @@ EOF
 
 # print_roles_summary — who is in charge of what on this cluster, and where
 # each signs in. The closing words of an install, in the terms the docs use:
-# platform admin; user admin (single-tenancy); tenant admin (multi-tenancy).
+# platform admin; tenant admin (multi-tenancy). On a single-tenancy cluster the
+# platform admin administers the user tenant too, and is told what to do next.
 print_roles_summary() {
     local domain="${KERNEL_DOMAIN:-<kernel-domain>}"
     echo -e "${GREEN}  Who is in charge of what:${NC}"
@@ -3693,15 +3705,21 @@ print_roles_summary() {
     echo -e "${GREEN}      https://platform.${domain}/     admin@${domain}${NC}"
     echo -e "${GREEN}      A new activation link: ./install.sh --activate-admin${NC}"
     if [[ "$(gentian_tenancy_mode)" == "single" ]]; then
-        echo -e "${GREEN}    user admin — in charge of the users and the user tenant:${NC}"
-        echo -e "${GREEN}      https://desktop.${domain}/      user-admin@${domain}${NC}"
-        echo -e "${GREEN}      A new activation link: kubectl gentian tenants activate-admin ${USER_TENANT_NAME}${NC}"
         echo -e "${GREEN}    This is a single-tenancy cluster: the user tenant is its one tenant for${NC}"
-        echo -e "${GREEN}    users, and https://${domain}/ leads to its desktop.${NC}"
+        echo -e "${GREEN}    users, and the platform admin administers it too. No second account.${NC}"
         if [[ -z "$(gentian_user_tenant)" ]]; then
             echo -e "${YELLOW}    The user tenant is not in this cluster's definition. As the platform admin:${NC}"
             echo -e "${YELLOW}      kubectl gentian login && kubectl gentian tenants create ${USER_TENANT_NAME}${NC}"
         fi
+        echo ""
+        echo -e "${GREEN}  What to do next:${NC}"
+        echo -e "${GREEN}    1. Open https://${domain}/ and choose \"Sign in as the administrator\".${NC}"
+        echo -e "${GREEN}       That is your workspace's desktop; https://platform.${domain}/ is${NC}"
+        echo -e "${GREEN}       needed only for work on the platform itself.${NC}"
+        echo -e "${GREEN}    2. Invite the people who work there:${NC}"
+        echo -e "${GREEN}       https://docs.gentian.org/invite-people${NC}"
+        echo -e "${GREEN}    3. Install apps from the App Store on the desktop:${NC}"
+        echo -e "${GREEN}       https://docs.gentian.org/install-apps${NC}"
     else
         echo -e "${GREEN}    tenant admin — in charge of one tenant and its users; one per tenant.${NC}"
         echo -e "${GREEN}    This is a multi-tenancy cluster, and the install creates no tenant for users.${NC}"

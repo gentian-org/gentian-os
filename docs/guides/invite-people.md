@@ -7,7 +7,8 @@ type: guide
 
 **For:** workspace administrators
 **You will need:** an account that administers the workspace, for example
-`user-admin@<your domain>` after the [Mac mini quickstart](quickstart-mac-mini.md)
+the administrator after the [Mac mini quickstart](quickstart-mac-mini.md),
+signed in at `https://<your domain>/` with **Sign in as the administrator**
 
 Everybody in a workspace has an account that was made by an invitation. The
 person sets their own password from a link; nobody else ever knows it. The
