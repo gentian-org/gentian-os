@@ -51,7 +51,7 @@ const (
 )
 
 // CustomizationGrade rates how far up the ladder an app can be customized.
-// Assigned by hand by the catalog maintainer for v0.4; see roadmap item 2.13.
+// Assigned by hand by the catalog maintainer.
 // +kubebuilder:validation:Enum=A;B;C;D;unknown
 type CustomizationGrade string
 

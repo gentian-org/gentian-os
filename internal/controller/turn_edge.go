@@ -44,7 +44,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/meta"
 )
 
-// The TURN edge (networking.md §9): the relay that real-time media takes
+// The TURN edge (networking.md §7.1): the relay that real-time media takes
 // through NAT, for a cluster on which a component declares
 // requires.services.turn.
 //

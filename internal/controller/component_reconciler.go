@@ -1304,8 +1304,8 @@ func componentReports(comp *gentianov1alpha1.Component, reason, message string) 
 
 func (r *ComponentReconciler) status(ctx context.Context, comp *gentianov1alpha1.Component, st metav1.ConditionStatus, reason, message string, requeue time.Duration) (ctrl.Result, error) {
 	setStatusCondition(&comp.Status.Conditions, comp.Generation, conditionComponentReady, st, reason, message)
-	if comp.Status.Fulfilment == "" {
-		comp.Status.Fulfilment = "dedicated"
+	if comp.Status.Fulfillment == "" {
+		comp.Status.Fulfillment = "dedicated"
 	}
 	if err := r.Status().Update(ctx, comp); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)

@@ -108,7 +108,7 @@ func ExportDestinationNetworkPolicy(tenantName, nsName, name, runLabelKey, runLa
 // source its bundle is read from, as ExportDestinationNetworkPolicy opens a
 // destination; the object store's own namespace, which it writes into; and
 // the cluster's DNS. The pod runs in the object store's namespace, which
-// restricts no egress of its own (security.md, gap G28): a policy that
+// restricts no egress of its own: a policy that
 // selects it is what confines it, and it confines it to these three.
 //
 // Labeled with the platform tenant's name, as every policy of the kernel's.

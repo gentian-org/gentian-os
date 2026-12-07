@@ -2403,7 +2403,7 @@ const AppSecretFormatECP256 AppSecretFormat = "ec-p256"
 // Stored at gentian-os/tenants/{tenant}/apps/{app}/supplied/{name}, one
 // property per field, with the app's other credentials: purging the app
 // removes it. Not in a tenant's bundle, like every credential a person typed
-// in (security.md §6.4): the issuer has it, and a restore asks for it again.
+// in (docs/security/design.md §6.4): the issuer has it, and a restore asks for it again.
 type SuppliedSecret struct {
 	// Name identifies the credential within the app: the last part of its
 	// vault path and of the requirement's name, app-{tenant}-{app}-{name}.

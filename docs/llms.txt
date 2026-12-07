@@ -14,7 +14,7 @@
 ## Guides
 
 - [Alerts](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/alerts.md): What the platform provides for alerting, and what the monitoring stack beside it has to bring.
-- [App Customization Framework — the Gentian Customization Ladder](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/app-customization.md): Gentian has customization mechanisms — `extraValues`, `Tenant.spec.apps[].config`, profile annotations, `composition.yaml`, the `gentian-sidecar-git-modules` addon sync, the `ocb` Odoo fork — and…
+- [App Customization Framework — the Gentian Customization Ladder](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/app-customization.md): Gentian has customization mechanisms — `extraValues`, `Tenant.spec.apps[].config`, profile annotations, `composition.yaml`, a chart's git sync of addons, the `ocb` Odoo fork — and this framework…
 - [A domain, a tunnel and a token from Cloudflare](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/cloudflare.md): This guide sets up the three things a cluster needs from Cloudflare before Gentian OS is installed on it:
 - [Preparing a cluster: requirements, platform and DNS provider](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/cluster-requirements.md): What the Kubernetes cluster has to offer before the install, how big it has to be, and how the platform learns where the cluster runs and who hosts its DNS.
 - [Custom catalogs](https://github.com/gentian-org/gentian-os/blob/develop/docs/guides/custom-catalogs.md): How to publish your own apps to a Gentian OS cluster: what a catalog is, how to build one from an empty git repository, how to add it to a cluster or to one tenant, and what the platform checks.

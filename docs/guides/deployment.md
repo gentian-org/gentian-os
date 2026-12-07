@@ -464,7 +464,7 @@ The catalog is released first, because a cluster installed from a
 gentian-os tag reads the released catalog
 (`https://gentian-org.github.io/gentian-apps/`), and the released catalog
 is what `main` publishes. Its own rules are in that repository's
-`docs/releasing.md`: a release pull request from `develop` into `main`
+`docs/releasing.md`: a release pull request from `develop` into `main` <!-- not in this repository -->
 takes every profile from its `-dev` version to the bare number, every chart
 pin from `<version>-develop.<sha7>` to the plain version and every image
 from `develop-<sha7>` to its `IMAGE_TAG`; CI refuses a development name on

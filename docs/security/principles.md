@@ -9,7 +9,7 @@ Nine rules that keep authentication, authorization and traffic one framework
 as tenants, users and apps multiply. They are normative: a change that
 breaks one needs a written reason, not a workaround. The models behind them
 (MAC / ReBAC layering, the principal chain) are in
-[security.md §2](design.md#2-security-principles).
+[design.md §2](design.md#2-security-principles).
 
 The goal they serve: **safe by default, easy to control, easy to audit, without
 limiting what can be done.** Every rule below is a way of getting the fourth

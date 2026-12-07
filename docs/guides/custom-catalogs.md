@@ -239,7 +239,7 @@ How a catalog is produced, with gentian-apps as the example:
    `profile.yaml`, optionally `listing.yaml`, and the sources of its companions: `composition.yaml`,
    `oidc-catalog.yaml`, `customizations/<record>.yaml`, files under `assets/`. The directory's
    `kustomization.yaml` says which of them go into the bundle.
-2. `scripts/build-catalogue-source.py` turns that into the served shape. For every
+2. `scripts/build-catalogue-source.py` turns that into the served shape. For every <!-- not in this repository -->
    `profiles/**/profile.yaml` it assembles `dist/catalogue/profiles/<metadata.name>.yaml`: the bytes
    of `profile.yaml` unchanged, then one document for each companion the `kustomization.yaml` lists
    — each file under `resources`, unchanged, and one `ConfigMap` for each `configMapGenerator` entry,
@@ -252,7 +252,7 @@ How a catalog is produced, with gentian-apps as the example:
    without a name, two profiles with the same name, a kind other than `ComponentProfile`, a
    companion of a kind that is not allowed or not named after its profile, a pack or an object
    two bundles both hold, a bundle over 180 KiB.
-3. The workflow `.github/workflows/apps-ci.yaml` runs the script with `--check` on every push. On
+3. The workflow `.github/workflows/apps-ci.yaml` runs the script with `--check` on every push. On <!-- not in this repository -->
    a push to `main` or to `develop` it builds both catalogs into one site — `main`'s at the root,
    `develop`'s under `develop/` — and the job `publish-catalogue` publishes that site to GitHub
    Pages (`actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages`). A
@@ -1015,7 +1015,7 @@ Any web server that serves the directory over **https, on port 443, at a public 
 login and without a redirect** will do.
 
 **GitHub Pages.** In the repository's settings set Pages → Source to "GitHub Actions", and add
-`.github/workflows/catalogue.yaml`:
+`.github/workflows/catalogue.yaml`: <!-- not in this repository -->
 
 ```yaml
 name: Catalogue
@@ -1444,7 +1444,7 @@ artifact was read with a credential earns its bytes nothing.
 - **A profile's own types are installed only once break-glass granted them.** An entry under
   `requires.privileges.apiExtensions` writes out the definitions; the chart's own are never
   installed. They must be new, namespaced types of the profile's own group, without a conversion
-  webhook ([security/design.md §3.4b](../security/design.md)).
+  webhook ([security/design.md §3.4](../security/design.md#3b-api-extensions--a-components-own-types-approved-by-break-glass), step 3b).
 - **Nothing here is a license check.** Whether an app arrives is decided where its chart and images
   are pulled.
 

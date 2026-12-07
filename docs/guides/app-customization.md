@@ -13,7 +13,7 @@ type: guide
 ## 0. Problem statement
 
 Gentian has customization *mechanisms* — `extraValues`, `Tenant.spec.apps[].config`,
-profile annotations, `composition.yaml`, the `gentian-sidecar-git-modules` addon sync, the
+profile annotations, `composition.yaml`, a chart's git sync of addons, the
 `ocb` Odoo fork — and this framework puts an **ordering** over them. It tells a human or an agent:
 
 * Which mechanism is the *cheapest* one that can express this change?
@@ -561,7 +561,7 @@ catalog PR, but cannot introduce code.
 
 ```yaml
 # the tenant's manifest — Tenant.spec.apps[]
-- profile: odoo-cb-base
+- profile: odoo-base-ce
   config:
     extraValues: { }
     dropIns:
@@ -611,7 +611,7 @@ profile, and wire it to the target with a **contract**.
 spec:
   integrations:
     - contract: erp-core            # the target lists it under spec.provides
-      provider: odoo-cb-base
+      provider: odoo-base-ce
       capabilities: [read, write]
 ```
 
@@ -933,7 +933,7 @@ Nextcloud apps, XWiki extensions, Keycloak SPIs, Collabora — none.
 
 | Delivery | Mechanism | Use when |
 |---|---|---|
-| `git-sidecar` | `gentian-sidecar-git-modules` syncs a git repo into the app's addon path (`odoo` chart: `gentian.git.repo` → `gentian.modulesPath`) | addons iterate faster than the app image |
+| `git-sidecar` | the app's chart runs git-sync in the app's own pod, which keeps a git repo in the app's addon path (`odoo` chart: `gentian.git.repo` → `gentian.modulesPath`) | addons iterate faster than the app image |
 | `image-layer` | addons baked into a Gentian-built image layer at build time | reproducibility/airgap matters more than iteration speed |
 | `addon-profile` | a thin `ComponentProfile` whose package is `spec.package.addon.{id,of}`; the tenant selects it into a base via `Tenant.spec.apps[].addons` | the addon is a *catalog-visible product* |
 | `app-store-api` | the app's own runtime API installs the extension (Nextcloud `occ app:install`) via `spec.hooks.postInstall` | the app owns its own registry |
@@ -976,7 +976,7 @@ rather than per-tenant addon *binaries*. The framework makes this explicit:
 > from the addon reading tenant context at runtime, never from divergent addon sets.
 
 The namespace, not the profile, is the test: "one instance per tenant" is an intention, but
-"deployed into `tenant-acme`" is a fact that can be checked. The `odoo-cb-*` family passes (one
+"deployed into `tenant-acme`" is a fact that can be checked. The Odoo profiles pass (one
 Odoo per tenant, in the tenant's namespace); a shared-runtime app would not.
 
 Sharing a runtime across tenants and then loading tenant-specific code into it is the single
@@ -994,7 +994,7 @@ Gentian-authored Helm chart wrapping an upstream image, a `composition.yaml` wit
 or bootstrap Jobs, an entrypoint wrapper, a `spec.hooks.postInstall` job that calls the app's admin API,
 sidecar injection, or a Kustomize post-render over an upstream chart.
 
-This is where most Gentian upstream apps already sit (`charts/odoo`, `charts/gentian-sidecar-*`,
+This is where most Gentian upstream apps already sit (`gentian-apps/charts/odoo`,
 per-profile `composition.yaml`).
 
 The operator renders every app's chart. A profile brings a `composition.yaml` of its own only at
@@ -1371,7 +1371,7 @@ the block alone; a profile's required fields (`classes`, `launch`, `trustTier`, 
 apiVersion: gentianos.io/v1alpha1
 kind: ComponentProfile
 metadata:
-  name: odoo-cb-base
+  name: odoo-base-ce
 spec:
   # classes, launch, trustTier, version, package: ...
   customization:
@@ -1505,9 +1505,9 @@ The catalog shape L3 is delivered through. Referenced by the `ComponentProfile`,
 
 ```text
 profiles/<family>/
-  base/       <family>-base-<name>      # deployable
-  addons/     <family>-<addon>-<name>   # activated inside a base, never installed alone
-  packages/   <family>-<package>        # not deployable — a UI preset
+  base/       <family>-base-<edition>      # deployable, e.g. odoo-base-ce
+  addons/     <family>-<addon>-<edition>   # activated inside a base, never installed alone, e.g. odoo-crm-ce
+  packages/   <family>-<package>           # not deployable — a UI preset
 ```
 
 An **addon** declares `spec.package.addon.{id,of}` and is selected into an
@@ -1625,7 +1625,7 @@ spec:
   summary: "Two-stage approval on vendor invoices above 10k"
   target:
     family: odoo
-    profile: odoo-cb-base
+    profile: odoo-base-ce
     appVersion: "18.0"
     chartVersion: "0.1.13"
 
@@ -1667,7 +1667,7 @@ spec:
   upgradeRisk: medium
   testedAgainst: ["odoo 18.0"]
   tests:
-    - gentian-apps/apps/../tests/test_invoice_approval.py
+    - gentian_invoice_approval/tests/test_invoice_approval.py
 
   # SAFETY (P8)
   security:
@@ -1756,11 +1756,11 @@ The single table an agent needs to know *where to type*.
 | L6 | profile | fork repo | vendored source, `UPSTREAM-COMPARISON.md` |
 | any | platform | `gentian-os` | **only** if generic for all apps (§3) |
 
-Note `profiles/<n>/` is a *bundle*, not a fixed depth: singletons sit at
-`profiles/xwiki/`, members of a multi-profile family at
-`profiles/odoo/odoo-cb-crm/`. Locate a bundle by its leaf directory name, which
-CI requires to equal the `ComponentProfile`'s `metadata.name` — never by counting path
-segments.
+Note `profiles/<n>/` is a *bundle*, any directory holding a `profile.yaml`, not a fixed
+depth: a family without addons has `profiles/xwiki/xwiki-ce/`, a family with addons
+`profiles/odoo/base/base-ce/` and `profiles/odoo/addons/crm-ce/`. The directory name is
+short; the profile is named by its `metadata.name` (`odoo-crm-ce`). Locate a bundle by its
+`profile.yaml`, never by counting path segments.
 
 ### 6.2 Why the artifact for each rung lives where it does
 
@@ -1771,7 +1771,7 @@ Three consequences bind this framework directly:
 
 **Artifact types live in separate flat trees, so a rung maps to a tree.** A
 profile references its chart by OCI coordinate + version, never by a path
-relative to itself, and `charts/odoo` backs 10 different profiles. So L0/L1
+relative to itself, and `gentian-apps/charts/odoo` backs every Odoo profile. So L0/L1
 (metadata and content) land in `profiles/`, while L4 (packaging) lands in
 `charts/` — different rungs, different trees, because they are consumed by
 different pipelines and versioned independently. Colocating a chart inside the
@@ -1825,11 +1825,13 @@ gentian-apps/apps/_template/
 
 ### 7.2 Backend — a real extension point
 
-Ship a loader, not a promise. Python entry points give a plugin system that works with the existing
+Ship a loader, not a promise. The template's backend (`backend/app/main.py`) loads plugins with
+`gentian_app_runtime.extensions`, from the app runtime package of `gentian-ui`
+(`packages/app-runtime`). Python entry points give a plugin system that works with the existing
 image-layer and sidecar delivery models:
 
 ```python
-# backend/app/extensions/api.py  — the versioned public contract (P7)
+# gentian_app_runtime/extensions/api.py  — the versioned public contract (P7)
 EXTENSION_API_VERSION = "1.0"          # semver; N-2 support; deprecations announced one minor ahead
 
 class GentianExtension(Protocol):
@@ -1838,14 +1840,15 @@ class GentianExtension(Protocol):
     def register_settings(self) -> dict: ...
     def on_event(self, event: str, payload: dict) -> None: ...
 
-# backend/app/extensions/loader.py
+# gentian_app_runtime/extensions/loader.py
 #   discovers entry_points(group="gentian.app.<app-id>.plugins"),
 #   refuses plugins whose api_version is outside the supported range,
 #   logs the loaded set at startup and exposes it at /api/v1/extensions
 ```
 
-Plus a `/etc/gentian/<app>/conf.d/*.yaml` drop-in reader in `core/config.py` implementing the P6
-precedence chain, so L1 works out of the box.
+Plus a drop-in reader, `gentian_app_runtime.dropins` (`/etc/gentian/app/conf.d/*.yaml` by
+default), which `backend/app/core/config.py` calls to implement the P6 precedence chain, so L1
+works out of the box.
 
 ### 7.3 Frontend — extension slots
 
@@ -1901,15 +1904,16 @@ versioning policy.
 Upstream apps cannot be given a `customization/` directory, but their **profile bundle** can:
 
 ```
-gentian-apps/profiles/<n>/
+gentian-apps/profiles/<family>/[base|addons|packages/]<n>/
 ├── profile.yaml            # + spec.customization
+├── kustomization.yaml      # what the bundle holds
 ├── customization.md        # the app's ladder, written by the catalog maintainer
 ├── dropins/
 └── customizations/         # Customization records
 ```
 
 `spec.customization` on the catalog's profiles is what makes the agent procedure executable. Grades are recorded
-per family in `profiles/<n>/customization.md`; addon profiles (`odoo-cb-*`, `nextcloud-office*`)
+per family in the base's `customization.md`; addon profiles (`odoo-crm-ce`, `nextcloud-deck-ce`)
 inherit their base profile's declaration rather than repeating it.
 
 ---
@@ -1977,7 +1981,7 @@ ServiceNow and SAP shops build after the damage is done, and that Gentian can bu
 
 | Request | Target | Chosen | Why not lower | Where |
 |---|---|---|---|---|
-| "Our brand colors in the ERP" | Odoo (A) | **L1** | no L0 knob for asset files | `profiles/odoo-cb-base/dropins/50-branding/` |
+| "Our brand colors in the ERP" | Odoo (A) | **L1** | no L0 knob for asset files | `profiles/odoo/base/base-ce/dropins/50-branding/` |
 | "Approval workflow on invoices" | Odoo (A) | **L3** | must extend `account.move` and the purchase UI | `odoo-modules/gentian_invoice_approval` |
 | "Dashboard combining ERP + project data" | Odoo + OpenProject | **L2** | stands alone; two targets; neither should own it | new `gentian-apps/apps/insights` + contracts |
 | "Raise Collabora's document size limit" | Collabora (C) | **L0** | it is a documented value | `spec.package.extraValues` |

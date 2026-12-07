@@ -89,7 +89,7 @@ the pages name and the ones the model defines are the same set.
 
 docs.gentian.org is built by Docusaurus from `site/`. Nothing there is a
 page: `site/prepare.py` copies the pages of this repository, gentian-apps and
-gentian-ui into `site/content/` and rewrites their links, and the site is
+gentian-ui into `site/content/` and rewrites their links, and the site is <!-- not in this repository -->
 built from that copy. The workflow `.github/workflows/docs-site.yaml` builds
 every pull request that touches a page and deploys the `develop` branch to
 GitHub Pages; `make docs-site` builds it locally. A section without an index

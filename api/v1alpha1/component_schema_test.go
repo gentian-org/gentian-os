@@ -436,9 +436,9 @@ func TestComponentRules(t *testing.T) {
 	}
 	cases := []struct{ name, obj, old, want string }{
 		{"a plain tenant install", component("  class: app\n"), "", ""},
-		{"pinned to a dedicated backend", component("  class: app\n  fulfilment: dedicated\n"), "", ""},
-		{"no tenant can demand a shared backend", component("  class: app\n  fulfilment: shared\n"), "", "Unsupported value"},
-		{"fulfilment is a tenant's choice", component("  class: shared-app\n  fulfilment: dedicated\n"), "", "applies to class app only"},
+		{"pinned to a dedicated backend", component("  class: app\n  fulfillment: dedicated\n"), "", ""},
+		{"no tenant can demand a shared backend", component("  class: app\n  fulfillment: shared\n"), "", "Unsupported value"},
+		{"fulfillment is a tenant's choice", component("  class: shared-app\n  fulfillment: dedicated\n"), "", "applies to class app only"},
 
 		{"an exposure with an end", component(enabled("u-pat", "2026-12-01T00:00:00Z")), "", ""},
 		{"an exposure meant to stay", component(enabled("u-pat", "")), "", ""},
@@ -468,7 +468,7 @@ func TestComponentRules(t *testing.T) {
 		// it cannot be deleted either, because removing its finalizer is an
 		// update of the whole object and the whole object is invalid. Both
 		// shipped components deadlocked exactly there.
-		{"class set on an object that has none", component("  class: app\n"), component("  fulfilment: auto\n"), ""},
+		{"class set on an object that has none", component("  class: app\n"), component("  fulfillment: auto\n"), ""},
 		{"and still not changed once it has one", component("  class: service\n"), component("  class: app\n"), "class is immutable"},
 		{"pointed at another profile", strings.Replace(component("  class: app\n"), "{name: nextcloud}", "{name: odoo}", 1), component("  class: app\n"), "profileRef.name is immutable"},
 	}

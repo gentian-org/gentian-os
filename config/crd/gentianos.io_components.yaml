@@ -23,8 +23,8 @@ spec:
     - jsonPath: .spec.class
       name: Class
       type: string
-    - jsonPath: .status.fulfilment
-      name: Fulfilment
+    - jsonPath: .status.fulfillment
+      name: Fulfillment
       type: string
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
@@ -321,9 +321,9 @@ spec:
                 x-kubernetes-list-map-keys:
                 - exposureName
                 x-kubernetes-list-type: map
-              fulfilment:
+              fulfillment:
                 default: auto
-                description: Fulfilment pins how a tenant install is backed.
+                description: Fulfillment pins how a tenant install is backed.
                 enum:
                 - auto
                 - dedicated
@@ -445,8 +445,8 @@ spec:
                 == oldSelf.class'
             - message: profileRef.name is immutable
               rule: self.profileRef.name == oldSelf.profileRef.name
-            - message: fulfilment is a tenant's choice and applies to class app only
-              rule: self.class == 'app' || !has(self.fulfilment) || self.fulfilment
+            - message: fulfillment is a tenant's choice and applies to class app only
+              rule: self.class == 'app' || !has(self.fulfillment) || self.fulfillment
                 == 'auto'
             - message: 'a service switches on no perimeter entry: its console is on
                 the gateway'
@@ -511,9 +511,9 @@ spec:
                   - type
                   type: object
                 type: array
-              fulfilment:
+              fulfillment:
                 description: |-
-                  Fulfilment is "dedicated" or "shared". Availability decided it at install
+                  Fulfillment is "dedicated" or "shared". Availability decided it at install
                   and a later offer does not move a running instance.
                 enum:
                 - dedicated
