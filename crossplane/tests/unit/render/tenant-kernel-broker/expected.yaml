@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 57 more'
+      and 67 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -854,6 +854,272 @@ spec:
     alias: gentian-browser
     description: The stock browser flow, with a second factor required of administrators
       and no sign-in as a service identity
+    providerId: basic-flow
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-config-service-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-config-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant-service-is
+    config:
+      attribute_expected_value: service
+      attribute_name: gentianAccount
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: render-fixture-direct-grant-exec-service-is
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-otp
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-otp
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant-otp
+    parentFlowAlias: gentian-direct-grant
+    priority: 30
+    providerId: basic-flow
+    realmId: render-fixture
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-otp-configured
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-otp-configured
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-configured
+    parentFlowAlias: gentian-direct-grant-otp
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-otp-validate
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-otp-validate
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: direct-grant-validate-otp
+    parentFlowAlias: gentian-direct-grant-otp
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-password
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-password
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: direct-grant-validate-password
+    parentFlowAlias: gentian-direct-grant
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-service
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-service
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant-service
+    parentFlowAlias: gentian-direct-grant
+    priority: 15
+    providerId: basic-flow
+    realmId: render-fixture
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-service-deny
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-service-deny
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: deny-access-authenticator
+    parentFlowAlias: gentian-direct-grant-service
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-service-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-direct-grant-service
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-username
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-exec-username
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: direct-grant-validate-username
+    parentFlowAlias: gentian-direct-grant
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Flow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-flow
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-direct-grant-flow
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant
+    description: The stock direct grant flow, with no password grant for a service
+      identity
     providerId: basic-flow
     realmId: render-fixture
   providerConfigRef:
@@ -1748,6 +2014,7 @@ spec:
     attributes:
       frontendUrl: https://id.platform.example.test/auth
     browserFlow: browser
+    directGrantFlow: direct grant
     displayName: Render Fixture
     duplicateEmailsAllowed: true
     enabled: true

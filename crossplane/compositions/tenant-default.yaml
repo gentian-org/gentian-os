@@ -2819,6 +2819,103 @@ spec:
             {{- end }}
             {{- end }}
 
+            {{- /* ── the password grant ────────────────────────────────────────
+                 Keycloak's stock direct grant flow, step for step, with the
+                 browser flow's refusal added: once the username has named an
+                 account marked gentianAccount: service, access is denied
+                 before its password is looked at. Only a client with direct
+                 grants on reaches this flow, and the platform's own either
+                 have them off or bind a flow of their own; this is for any
+                 other. */}}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Flow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-flow
+              name: {{ $tenant }}-direct-grant-flow
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-direct-grant
+                description: The stock direct grant flow, with no password grant for a service identity
+                providerId: basic-flow
+              providerConfigRef:
+                name: keycloak
+            {{- range $e := (list
+                  (dict "id" "service" "parent" "gentian-direct-grant" "alias" "gentian-direct-grant-service" "priority" 15)
+                  (dict "id" "otp" "parent" "gentian-direct-grant" "alias" "gentian-direct-grant-otp" "priority" 30)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Subflow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-exec-{{ $e.id }}
+              name: {{ $tenant }}-direct-grant-exec-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: {{ $e.parent }}
+                alias: {{ $e.alias }}
+                providerId: basic-flow
+                requirement: CONDITIONAL
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- range $e := (list
+                  (dict "id" "username" "parent" "gentian-direct-grant" "authenticator" "direct-grant-validate-username" "priority" 10)
+                  (dict "id" "password" "parent" "gentian-direct-grant" "authenticator" "direct-grant-validate-password" "priority" 20)
+                  (dict "id" "service-is" "parent" "gentian-direct-grant-service" "authenticator" "conditional-user-attribute" "priority" 10 "config" true)
+                  (dict "id" "service-deny" "parent" "gentian-direct-grant-service" "authenticator" "deny-access-authenticator" "priority" 20)
+                  (dict "id" "otp-configured" "parent" "gentian-direct-grant-otp" "authenticator" "conditional-user-configured" "priority" 10)
+                  (dict "id" "otp-validate" "parent" "gentian-direct-grant-otp" "authenticator" "direct-grant-validate-otp" "priority" 20)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Execution
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-exec-{{ $e.id }}
+              name: {{ $tenant }}-direct-grant-exec-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: {{ $e.parent }}
+                authenticator: {{ $e.authenticator }}
+                requirement: REQUIRED
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- if hasKey $e "config" }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-config-{{ $e.id }}
+              name: {{ $tenant }}-direct-grant-config-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-direct-grant-exec-{{ $e.id }}
+                alias: gentian-direct-grant-{{ $e.id }}
+                config:
+                  attribute_name: gentianAccount
+                  attribute_expected_value: service
+                  include_group_attributes: "false"
+                  not: "false"
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- end }}
+
             {{- /* ── the profile prompts a tenant user must not meet ───────────
                  A tenant user arrives through the kernel IdP with their profile
                  already filled in. Left enabled, these two stop them on a form
@@ -4317,6 +4414,9 @@ spec:
                      the stock flow and moves once the last of the sign-in flow's
                      steps has been observed. */}}
                 browserFlow: {{ ternary "gentian-browser" "browser" (not (empty (dig "keycloak-browser-exec-other-otp" "resource" "status" "atProvider" "id" "" $obsRes))) }}
+                {{- /* The same for the password grant, once its last step is
+                     observed. */}}
+                directGrantFlow: {{ ternary "gentian-direct-grant" "direct grant" (not (empty (dig "keycloak-direct-grant-exec-otp-validate" "resource" "status" "atProvider" "id" "" $obsRes))) | quote }}
                 {{- /* The provider does not observe these: status.atProvider reports
                      securityDefenses as null while the realm plainly carries the
                      headers. So they cannot be confirmed by reading the resource
