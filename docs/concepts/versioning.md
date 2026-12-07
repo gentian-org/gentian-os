@@ -132,7 +132,7 @@ the release notes of each line list what the next one removes.
 
 CI holds both sides to it. The apps repository validates every bundle against
 the CRD schema of each version line its floor admits
-(`scripts/validate-platform-schema.py` there). This repository fetches the
+(`scripts/validate-platform-schema.py` there). This repository fetches the <!-- not in this repository -->
 released and the development catalog and runs every bundle through the
 operator's own bundle check
 (`internal/profilebundle`, `TestThePublishedCataloguesConform`), so a

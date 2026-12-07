@@ -301,7 +301,6 @@ spec:
   consumer: { app: openproject-ce, namespace: tenant-demo }
   capabilities: [webdav:read, webdav:write]
   auth:
-    method: api-key
     vaultPath: gentian-os/tenants/demo/contracts/file-store
 status:
   state: Ready

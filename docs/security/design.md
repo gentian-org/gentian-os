@@ -1156,7 +1156,6 @@ spec:
     namespace: tenant-demo
   capabilities: [webdav:read, webdav:write]
   auth:
-    method: api-key
     vaultPath: gentian-os/tenants/demo/contracts/file-store
 ```
 
@@ -1868,7 +1867,7 @@ Nothing the platform generates overwrites a credential that is already there.
 
 - **Kernel paths the `Cluster` Composition makes** (`database/postgresql`,
   `database/mariadb`, `cache/redis`, `storage/s3`,
-  `identity/keycloak-bootstrap`, `authz/openfga`, `mail/postfix`,
+  `identity/keycloak-bootstrap`, `authz/openfga`, `mail/postfix`, <!-- not in this repository -->
   `mail/dovecot`, `oidc/openbao`) and the platform tenant's desktop database
   credential beside them (`tenants/platform/apps/shell/database`) are managed
   with
