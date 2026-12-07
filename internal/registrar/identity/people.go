@@ -110,6 +110,9 @@ type Person struct {
 	// the realm: it is what tells a screen that removing this person comes
 	// with a question about their mail.
 	Mailbox string `json:"mailbox,omitempty"`
+	// Service reports a service identity (services.go): an account that is
+	// nobody's and cannot sign in. Filled by the call that reads one person.
+	Service bool `json:"service,omitempty"`
 }
 
 // configureTOTP is Keycloak's required action for enrolling an authenticator.
@@ -184,6 +187,7 @@ func (c *Client) Person(ctx context.Context, r Realm, id string) (Person, error)
 		return Person{}, err
 	}
 	p := u.person()
+	p.Service = u.service()
 	p.TOTPRequired = containsString(u.RequiredActions, configureTOTP)
 	var creds []struct {
 		Type string `json:"type"`
@@ -797,6 +801,9 @@ type userRep struct {
 	Enabled         bool     `json:"enabled"`
 	EmailVerified   bool     `json:"emailVerified"`
 	RequiredActions []string `json:"requiredActions"`
+	// Attributes are read where the representation is not brief: the
+	// account's kind (services.go) is one.
+	Attributes map[string][]string `json:"attributes,omitempty"`
 }
 
 func (u userRep) person() Person {
