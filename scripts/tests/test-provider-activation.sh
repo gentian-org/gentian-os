@@ -113,9 +113,9 @@ case "${verb}" in
             deploymentruntimeconfig.pkg.crossplane.io)
                 if [[ -f "${STATE}/runtime-requests" ]]; then cat "${STATE}/runtime-requests"; exit 0; fi
                 case "${name}" in
-                    keycloak-config)   printf '50m 384Mi' ;;
-                    vault-config)      printf '200m 384Mi' ;;
-                    helm-config)       printf '20m 128Mi' ;;
+                    keycloak-config)   printf '50m 512Mi' ;;
+                    vault-config)      printf '200m 512Mi' ;;
+                    helm-config)       printf '20m 256Mi' ;;
                     kubernetes-config) printf '20m 64Mi' ;;
                 esac
                 exit 0 ;;

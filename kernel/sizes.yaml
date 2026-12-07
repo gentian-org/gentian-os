@@ -16,15 +16,15 @@
 cluster:
   small:
     argocd-application-controller: {cpu: 250m, memory: 768Mi}
-    argocd-repo-server: {cpu: 50m, memory: 256Mi}
-    provider-keycloak: {cpu: 50m, memory: 384Mi}
-    provider-vault: {cpu: 200m, memory: 384Mi}
-    provider-helm: {cpu: 20m, memory: 128Mi}
+    argocd-repo-server: {cpu: 50m, memory: 512Mi}
+    provider-keycloak: {cpu: 50m, memory: 512Mi}
+    provider-vault: {cpu: 200m, memory: 512Mi}
+    provider-helm: {cpu: 20m, memory: 256Mi}
     provider-kubernetes: {cpu: 20m, memory: 64Mi}
-    keycloak: {cpu: 200m, memory: 768Mi, memoryLimit: 1536Mi}
+    keycloak: {cpu: 200m, memory: 1Gi, memoryLimit: 1536Mi}
     openfga: {cpu: 250m, memory: 128Mi, memoryLimit: 512Mi}
     kernel-postgres: {cpu: 50m, memory: 320Mi}
-    openbao: {cpu: 200m, memory: 896Mi}
+    openbao: {cpu: 200m, memory: 768Mi}
     crossplane: {cpu: 100m, memory: 800Mi, memoryLimit: 1Gi}
     crossplane-rbac-manager: {cpu: 50m, memory: 64Mi}
     gateway-edge: {cpu: 100m, memory: 256Mi}
@@ -33,18 +33,18 @@ cluster:
     tenant-postgres: {cpu: 100m, memory: 512Mi}
     infra-mariadb: {cpu: 100m, memory: 192Mi}
     infra-cache: {cpu: 100m, memory: 32Mi}
-    infra-seaweedfs: {cpu: 250m, memory: 256Mi}
+    infra-seaweedfs: {cpu: 250m, memory: 512Mi}
   medium:
     argocd-application-controller: {cpu: 500m, memory: 1536Mi}
-    argocd-repo-server: {cpu: 100m, memory: 384Mi}
-    provider-keycloak: {cpu: 100m, memory: 640Mi}
-    provider-vault: {cpu: 300m, memory: 512Mi}
-    provider-helm: {cpu: 50m, memory: 192Mi}
+    argocd-repo-server: {cpu: 100m, memory: 768Mi}
+    provider-keycloak: {cpu: 100m, memory: 768Mi}
+    provider-vault: {cpu: 300m, memory: 768Mi}
+    provider-helm: {cpu: 50m, memory: 512Mi}
     provider-kubernetes: {cpu: 50m, memory: 128Mi}
     keycloak: {cpu: 500m, memory: 1536Mi, memoryLimit: 3Gi}
     openfga: {cpu: 500m, memory: 256Mi, memoryLimit: 1Gi}
     kernel-postgres: {cpu: 200m, memory: 768Mi}
-    openbao: {cpu: 300m, memory: 1280Mi}
+    openbao: {cpu: 300m, memory: 1Gi}
     crossplane: {cpu: 250m, memory: 1Gi, memoryLimit: 2Gi}
     crossplane-rbac-manager: {cpu: 50m, memory: 96Mi}
     gateway-edge: {cpu: 250m, memory: 384Mi}
@@ -53,13 +53,13 @@ cluster:
     tenant-postgres: {cpu: 500m, memory: 2Gi}
     infra-mariadb: {cpu: 250m, memory: 512Mi}
     infra-cache: {cpu: 100m, memory: 64Mi}
-    infra-seaweedfs: {cpu: 500m, memory: 512Mi}
+    infra-seaweedfs: {cpu: 500m, memory: 768Mi}
   large:
     argocd-application-controller: {cpu: "1", memory: 3Gi}
-    argocd-repo-server: {cpu: 200m, memory: 512Mi}
+    argocd-repo-server: {cpu: 200m, memory: 1Gi}
     provider-keycloak: {cpu: 200m, memory: 1Gi}
-    provider-vault: {cpu: 500m, memory: 768Mi}
-    provider-helm: {cpu: 100m, memory: 256Mi}
+    provider-vault: {cpu: 500m, memory: 1Gi}
+    provider-helm: {cpu: 100m, memory: 768Mi}
     provider-kubernetes: {cpu: 100m, memory: 192Mi}
     keycloak: {cpu: "1", memory: 3Gi, memoryLimit: 4Gi}
     openfga: {cpu: "1", memory: 512Mi, memoryLimit: 2Gi}

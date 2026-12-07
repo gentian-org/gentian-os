@@ -270,7 +270,7 @@ keycloakx:
   resources:
     requests:
       cpu: 200m
-      memory: 768Mi
+      memory: 1Gi
     limits:
       cpu: "2"
       memory: 1536Mi
