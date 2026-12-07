@@ -103,6 +103,16 @@ spec:
                   activating it gives one and otherwise shown, once, to them. The address
                   is not here: a person's address committed to git outlives the account.
                 properties:
+                  account:
+                    description: |-
+                      Account false says the tenant has no administrator account of its
+                      own: no account is made in its realm and nobody is given the position
+                      Tenant administrator at creation. Its administrators are the
+                      cluster's, who enter through spec.platformAccess.adminsEnter, until
+                      they give the position to a person of the tenant. Written by the
+                      installer for the user tenant of a single-tenancy cluster. Defaults
+                      to true.
+                    type: boolean
                   requireMFA:
                     default: true
                     description: |-

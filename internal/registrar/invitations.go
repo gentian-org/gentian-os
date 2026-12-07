@@ -271,7 +271,7 @@ func (s *Server) sendInvitation(ctx context.Context, inv record.Invitation) *rec
 	case err == nil:
 	case errors.Is(err, ErrTenantNotFound), errors.As(err, &waiting):
 		return nil
-	case errors.Is(err, identity.ErrProtected):
+	case errors.Is(err, identity.ErrProtected), errors.Is(err, errNoAdminAccount):
 		// Refused for whoever asks, and so for as often as it is asked: the
 		// account is one the registrar does not hand over.
 		outcome.Action = record.ActionInvitationRefused

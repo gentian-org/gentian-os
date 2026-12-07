@@ -422,26 +422,30 @@ same run and with nothing for you to start. The cluster's one tenant for users
 — always named `user` — has been in the deployments repository since step 0
 and was refused all along: the cluster admits no tenant but the platform's
 until the platform admin has signed in. Now that you have, the installer asks
-Argo CD to try it again, waits for the tenant to be Ready (15 minutes,
-`GENTIAN_USER_TENANT_WAIT_SECS`), and hands over its administrator's account
-the way yours was: an activation link for `user-admin@<kernel-domain>`, mailed
-when the tenant's realm can send mail and shown once otherwise. The install
-waits for nothing after that and closes by naming both roles:
+Argo CD to try it again and waits for the tenant to be Ready (15 minutes,
+`GENTIAN_USER_TENANT_WAIT_SECS`). There is no second account to hand over:
+the user tenant has no administrator account of its own and lets the
+platform's administrators enter it. The install closes by saying what to do
+next:
 
-- the **platform admin**, in charge of the platform:
-  `https://platform.<kernel-domain>/`
-- the **user admin**, in charge of the users and the user tenant:
-  `https://desktop.<kernel-domain>/`
+1. Open `https://<kernel-domain>/` and choose **Sign in as the
+   administrator**. That is the workspace's desktop, and you hold the
+   position Tenant administrator there. `https://platform.<kernel-domain>/`
+   is needed only for work on the platform itself.
+2. Invite the people who work there
+   ([docs/guides/invite-people.md](docs/guides/invite-people.md)).
+3. Install apps from the App Store on the desktop
+   ([docs/guides/install-apps.md](docs/guides/install-apps.md)).
 
-They are two accounts in two realms, and may or may not be the same person.
-What the user tenant puts on the internet, and its egress, is approved by
-the platform admin; the platform admin can make the user admin its perimeter
-approver too (`kubectl gentian platform-roles holders add perimeterApprover
-user user-admin@<kernel-domain> --reason <why>`).
+To hand the workspace to somebody else, invite them and give them the
+position Tenant administrator; the platform admin can make them the user
+tenant's perimeter approver too (`kubectl gentian platform-roles holders add
+perimeterApprover user <their address> --reason <why>`). Turning off
+*Platform administrators may enter this tenant* before that leaves the
+workspace with no administrator.
 If the tenant is not Ready within the wait, the install says what it is
 waiting for and does not fail: `kubectl get tenant user` shows its state, and
-`./install.sh --only E-04` — or `kubectl gentian tenants activate-admin user`,
-signed in as the platform admin — issues the link once it is.
+`./install.sh --only E-04` waits for it again.
 
 ## 6. Check the status
 
@@ -524,7 +528,7 @@ asked for (`tenancyMode` on the Cluster claim).
 | Tenants for users | any number; you create them. One may be a tenant people sign up to themselves (`--self-sign-up`, for customers of apps that serve the public: [commands.md](docs/reference/commands.md)) | exactly one, named `user`; the install creates it (step 5) |
 | Its desktop | `https://desktop.<tenant>.<kernel-domain>/` | `https://desktop.<kernel-domain>/` |
 | Its admin console and apps | `admin.<tenant>.<kernel-domain>`, `<app>.<tenant>.<kernel-domain>` | `admin.<kernel-domain>`, `<app>.<kernel-domain>` |
-| In charge of it | a **tenant admin**, `admin@<tenant>.<kernel-domain>` | the **user admin**, `user-admin@<kernel-domain>` |
+| In charge of it | a **tenant admin**, `admin@<tenant>.<kernel-domain>` | the platform admin, who signs in on its page with **Sign in as the administrator**; no account of its own |
 | `https://<kernel-domain>/` and `www.` | a page that asks for an e-mail address and sends each person to their tenant | the user tenant's desktop |
 | `desktop.<kernel-domain>` | leads to that page | the user tenant's desktop |
 | The **platform admin** | `admin@<kernel-domain>` at `https://platform.<kernel-domain>/`; admin console at `admin.platform.<kernel-domain>` | the same, with the admin console at `cluster-admin.<kernel-domain>` |
@@ -549,7 +553,7 @@ and by the cluster itself. The tenant needs no domain bound either: it is
 on the cluster's own domain already, so `tenants domain` is not part of this
 path. (Binding a domain is refused there, with the reason: it would move the
 tenant off the cluster's addresses, and the main address would not be its
-own.) The user admin installs apps for the tenant `user` exactly as
+own.) Its administrator installs apps for the tenant `user` exactly as
 described below for any tenant: wherever an example says `--tenant acme`,
 it is `--tenant user`. A few host names are the platform's own there (`id`,
 `platform`, `www`, `argocd`, `headlamp`, `llm`, `mail`, `imap`,
@@ -1024,11 +1028,9 @@ them from then on, and a value left in the file overrides it. The handover wait 
 ends at `Almost There` and `--only E-03` finishes it once the platform admin
 has signed in. On a single-tenancy cluster (`TENANCY_MODE=single`) the user
 tenant is created after that sign-in and not before: `./install.sh --only
-E-04`, or a plain re-run, asks Argo CD to sync it, waits for it, and issues
-the user admin's activation link — shown in its output, or mailed when the
-tenant's realm can send mail. `kubectl gentian tenants activate-admin user
-[--recovery-email <address>]`, signed in as the platform admin, issues one
-from anywhere.
+E-04`, or a plain re-run, asks Argo CD to sync it and waits for it. It has
+no administrator account of its own: the platform admin signs in on its page
+with **Sign in as the administrator**.
 
 The installer reads the environment first, then its cache, then OpenBao, and
 prompts for whatever is still missing — so a partly-supplied environment still
@@ -1234,8 +1236,7 @@ token exchange as the login.
 
 ### The administrator has no password
 
-Neither the platform admin nor any tenant admin (or the user admin of a
-single-tenancy cluster) is given one.
+Neither the platform admin nor any tenant admin is given one.
 Each account is created without a password and handed to its holder through a
 single-use, expiring link that sets one (and enrols a second factor, unless
 switched off) — the same way every member is invited. The installer and the

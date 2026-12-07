@@ -143,14 +143,21 @@ the sign-in side and the table of addresses):
    ([GETTING-STARTED.md](../../GETTING-STARTED.md#7-tenants)): its manifest
    is committed at step 0 with the cluster's definition and refused by the
    cluster until the platform admin has signed in once. The installer's last
-   step, `E-04-user-tenant`, then asks Argo CD to try it again, waits for the
-   tenant to be Ready and issues its administrator's activation link. A run
-   that ends before that sign-in is finished later with
-   `./install.sh --only E-04`. The step does nothing on a `multi` cluster.
+   step, `E-04-user-tenant`, then asks Argo CD to try it again and waits for
+   the tenant to be Ready. A run that ends before that sign-in is finished
+   later with `./install.sh --only E-04`. The step does nothing on a `multi`
+   cluster. The tenant has no administrator account of its own
+   (`spec.admin.account: false`) and lets the platform's administrators enter
+   it (`spec.platformAccess.adminsEnter`, set at creation): the platform admin
+   signs in on its page with the button *Sign in as the administrator* and
+   holds the position Tenant administrator there
+   ([iam.md §1.1c](iam.md)). One activation link, the platform admin's, is
+   all an install issues.
    Its public addresses and egress are approved as in any tenant: by the
    cluster's administrator, and by whoever the cluster's administrator names
-   its perimeter approver on the Cluster claim, the user admin among those
-   who may be ([security/design.md §2.14](../security/design.md)).
+   its perimeter approver on the Cluster claim, a Tenant administrator of
+   the user tenant among those who may be
+   ([security/design.md §2.14](../security/design.md)).
 
 **A website on the main address** is one tenant's: the tenant the Cluster
 claim names for it (`mainAddress.tenant`, under either mode), or, where it
@@ -198,10 +205,10 @@ have addresses in. The mail stack keys on the address, not on the realm:
 - One mail domain, registered twice (once for the kernel, once for the
   tenant) and deduplicated; mail for it is signed with the kernel's DKIM key,
   and that key's record is the one published.
-- A mailbox is its address. `admin@` (the platform admin) and `user-admin@`
-  (the user admin) are different mailboxes. A person created with the same
-  address in both realms is two accounts and **one mailbox**; nothing refuses
-  that.
+- A mailbox is its address. A person created with the same address in both
+  realms is two accounts and **one mailbox**; nothing refuses that. The
+  platform admin who enters the user tenant arrives there as an account with
+  the kernel account's address, so `admin@` is one mailbox for both.
 - Under `MAIL_RECIPIENT_POLICY=strict` the accepted recipients of the domain
   are read from the kernel realm only, so the user tenant's people would be
   refused. The default (`catchall`) accepts both.

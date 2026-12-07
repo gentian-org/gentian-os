@@ -202,9 +202,10 @@ for users, named `user`, which the install creates after the handover (step
 names the mode, and `user` itself is refused only because it exists. Nothing
 in this section has to be run there. `tenants import` follows the same rule.
 
-A tenant's administrator — the **tenant admin**, `admin@<tenant domain>`; on a
-single-tenancy cluster the **user admin**, `user-admin@<kernel-domain>` — has
-**no password**. Hand the
+A tenant's administrator — the **tenant admin**, `admin@<tenant domain>` — has
+**no password**. (The user tenant of a single-tenancy cluster has no
+administrator account of its own: the platform admin enters it, and
+`activate-admin` is refused for it.) Hand the
 account over with a single-use, expiring activation link — mailed to a recovery
 address, or printed once without one:
 
@@ -1084,8 +1085,7 @@ hand stays unpublished until the hand-made one is removed.
 
 No administrator is given a password. The **platform admin**
 (`admin@<kernel-domain>`, who signs in at `https://platform.<kernel-domain>/`)
-and every **tenant admin** — on a single-tenancy cluster, the one **user
-admin**, `user-admin@<kernel-domain>` — are created without
+and every **tenant admin** are created without
 one and handed over through a single-use, expiring link that sets it — and
 enrols a second factor unless that was switched off — mailed to a recovery
 address or shown once to whoever issued it. There is nothing to retrieve.

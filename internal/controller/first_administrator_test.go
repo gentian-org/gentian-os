@@ -136,4 +136,16 @@ func TestNoFirstAdministratorWhereThereIsNoneToGive(t *testing.T) {
 	if result, err := r.ensureFirstAdministrator(ctx, tenant); err != nil || result.RequeueAfter != 0 || *asked != 0 {
 		t.Errorf("without a rights store: %+v, %v, asked %d", result, err, *asked)
 	}
+	// A tenant with no administrator account of its own (#1744): the
+	// cluster's administrators enter it, and nothing is given at creation.
+	no := false
+	r, tenant, asked = firstAdministratorWorld(t, "user", true, newFakeRights(projected("c1", "user")...))
+	tenant.Spec.Admin = &gentianov1alpha1.TenantAdmin{Account: &no}
+	if result, err := r.ensureFirstAdministrator(ctx, tenant); err != nil || result.RequeueAfter != 0 || *asked != 0 ||
+		tenant.Annotations[firstAdministratorAnnotation] != "" {
+		t.Errorf("a tenant without an account of its own: %+v, %v, asked %d", result, err, *asked)
+	}
+	if ok, _ := r.ensureAdminJob(ctx, tenant); !ok {
+		t.Error("a tenant without an account of its own waits for no admin Job")
+	}
 }

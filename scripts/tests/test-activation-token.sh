@@ -94,8 +94,8 @@ esac
 STUB
 chmod +x "${SB}/bin/kubectl" "${SB}/bin/curl"
 
-# run <recovery-email> [VAR=value ...] — the user tenant's administrator, the
-# way E-04 hands the account over. Prints what was printed, the number of
+# run <recovery-email> [VAR=value ...] — an administrator account in a tenant's realm,
+# handed over by issue_admin_activation. Prints what was printed, the number of
 # tokens drawn and the calls made.
 run() {
     local email="$1"; shift

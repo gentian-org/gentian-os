@@ -1884,7 +1884,8 @@ explain_tenancy_mode() {
         _decided "single: the platform tenant plus exactly one user tenant, named user."
         _decided "  Its desktop is desktop.${domain}, its admin console admin.${domain}, its apps"
         _decided "  <app>.${domain}; ${domain} itself leads to the desktop. The install creates it"
-        _decided "  after the handover and hands its administrator -- the user admin -- a link."
+        _decided "  after the handover; the platform admin administers it, signing in on its"
+        _decided "  page as the administrator. No second account."
     else
         _decided "multi: the platform tenant plus any number of user tenants, each at"
         _decided "  desktop.<tenant>.${domain}; ${domain} asks for an e-mail address. The install"

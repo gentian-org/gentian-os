@@ -192,6 +192,10 @@ func (r *TenantReconciler) ensureRealmJob(ctx context.Context, tenant *gentianov
 
 // ensureAdminJob waits for the Crossplane-owned tenant realm-admin Job.
 func (r *TenantReconciler) ensureAdminJob(ctx context.Context, tenant *gentianov1alpha1.Tenant) (bool, error) {
+	if !tenant.HasAdminAccount() {
+		// No account of its own is made (spec.admin.account false).
+		return true, nil
+	}
 	return r.waitForProvisioningJob(ctx, tenant.Name, adminJobName(tenant.Name))
 }
 
