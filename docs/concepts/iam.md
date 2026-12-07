@@ -435,7 +435,9 @@ attribute `gentianAccount: service` and has no password, address, second
 factor or device password. The registrar's guard refuses every write that
 would give it one, or a link to an identity provider people sign in with,
 and every write that would mark a person's account or unmark a service
-identity's. Its tokens come only from the components it is linked to.
+identity's. The realm refuses besides: its browser flow denies access to an
+account with the mark once the sign-in form has named it, whatever it signs
+in with. Its tokens come only from the components it is linked to.
 
 **The cluster's own tools read the roles from the token.** The vault, the
 Kubernetes API's proxy, Argo CD and Grafana cannot ask the rights store, so

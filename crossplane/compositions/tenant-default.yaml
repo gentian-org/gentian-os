@@ -2712,13 +2712,18 @@ spec:
             {{- if not $adoptsKernelRealm }}
 
             {{- /* ── the sign-in flow ──────────────────────────────────────────
-                 Keycloak's stock browser flow, with one rule added: an account
+                 Keycloak's stock browser flow, with two rules added. An account
                  marked gentianRequiresMFA gives a second factor at every
                  sign-in, and enrolls first if it has none. The operator writes
                  the mark from the rights store onto whoever administers the
                  tenant, and takes it off anybody else; the person cannot
                  change it (the user profile below). Everybody else is asked
-                 only if they set a second factor up. */}}
+                 only if they set a second factor up.
+                 An account marked gentianAccount: service is a service
+                 identity, which nobody signs in as: once the form has named
+                 it, the flow denies access, whatever it was given to sign in
+                 with. The registrar refuses every write that would give it
+                 a way to; this is the realm's own refusal besides. */}}
             ---
             apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
             kind: Flow
@@ -2731,12 +2736,13 @@ spec:
               forProvider:
                 realmId: {{ $realm }}
                 alias: gentian-browser
-                description: The stock browser flow, with a second factor required of administrators
+                description: The stock browser flow, with a second factor required of administrators and no sign-in as a service identity
                 providerId: basic-flow
               providerConfigRef:
                 name: keycloak
             {{- range $e := (list
                   (dict "id" "forms" "parent" "gentian-browser" "alias" "gentian-browser-forms" "requirement" "ALTERNATIVE" "priority" 30)
+                  (dict "id" "service" "parent" "gentian-browser-forms" "alias" "gentian-browser-service" "requirement" "CONDITIONAL" "priority" 15)
                   (dict "id" "admin" "parent" "gentian-browser-forms" "alias" "gentian-browser-admin" "requirement" "CONDITIONAL" "priority" 20)
                   (dict "id" "other" "parent" "gentian-browser-forms" "alias" "gentian-browser-other" "requirement" "CONDITIONAL" "priority" 30)
                ) }}
@@ -2763,6 +2769,8 @@ spec:
                   (dict "id" "cookie" "parent" "gentian-browser" "authenticator" "auth-cookie" "requirement" "ALTERNATIVE" "priority" 10)
                   (dict "id" "redirector" "parent" "gentian-browser" "authenticator" "identity-provider-redirector" "requirement" "ALTERNATIVE" "priority" 20)
                   (dict "id" "password" "parent" "gentian-browser-forms" "authenticator" "auth-username-password-form" "requirement" "REQUIRED" "priority" 10)
+                  (dict "id" "service-is" "parent" "gentian-browser-service" "authenticator" "conditional-user-attribute" "requirement" "REQUIRED" "priority" 10 "not" "false" "attribute" "gentianAccount" "value" "service")
+                  (dict "id" "service-deny" "parent" "gentian-browser-service" "authenticator" "deny-access-authenticator" "requirement" "REQUIRED" "priority" 20)
                   (dict "id" "admin-is" "parent" "gentian-browser-admin" "authenticator" "conditional-user-attribute" "requirement" "REQUIRED" "priority" 10 "not" "false")
                   (dict "id" "admin-otp" "parent" "gentian-browser-admin" "authenticator" "auth-otp-form" "requirement" "REQUIRED" "priority" 20)
                   (dict "id" "other-configured" "parent" "gentian-browser-other" "authenticator" "conditional-user-configured" "requirement" "REQUIRED" "priority" 10)
@@ -2802,8 +2810,8 @@ spec:
                   name: {{ $tenant }}-browser-exec-{{ $e.id }}
                 alias: gentian-browser-{{ $e.id }}
                 config:
-                  attribute_name: gentianRequiresMFA
-                  attribute_expected_value: "true"
+                  attribute_name: {{ $e.attribute | default "gentianRequiresMFA" }}
+                  attribute_expected_value: {{ $e.value | default "true" | quote }}
                   include_group_attributes: "false"
                   not: {{ $e.not | quote }}
               providerConfigRef:
