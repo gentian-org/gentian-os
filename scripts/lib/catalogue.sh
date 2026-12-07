@@ -352,13 +352,13 @@ _address_origin_name() {
 # The store's extra services: the profiles an installation places from the
 # store's catalog unless --no-extra-services says otherwise. Where each runs
 # is the profile's own to say (its placement): the Operations Console, its
-# backup scheduler and the operations sync in the platform tenant, the App
-# Store app and the Aluvian Center in every other tenant while the cluster
-# offers a store, tenants made later included.
-_EXTRA_SERVICE_PROFILES="operations-console-ee backup-scheduler-ee operations-sync-ee app-store-pe aluvian-center-pe"
+# backup scheduler, the operations sync and the alert router in the platform
+# tenant, the App Store app and the Aluvian Center in every other tenant
+# while the cluster offers a store, tenants made later included.
+_EXTRA_SERVICE_PROFILES="operations-console-ee backup-scheduler-ee operations-sync-ee alert-router-ee app-store-pe aluvian-center-pe"
 # The enterprise services among them, which --no-enterprise-services leaves
 # out while the App Store app and the Aluvian Center stay.
-_ENTERPRISE_SERVICE_PROFILES="operations-console-ee backup-scheduler-ee operations-sync-ee"
+_ENTERPRISE_SERVICE_PROFILES="operations-console-ee backup-scheduler-ee operations-sync-ee alert-router-ee"
 
 # _default_profiles_configured [cluster] -- the list, as GENTIAN_DEFAULT_PROFILES
 # gives it or, unset, the extra services at the store's catalog. Without the
