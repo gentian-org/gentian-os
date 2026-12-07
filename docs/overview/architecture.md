@@ -605,8 +605,10 @@ See [data-lifecycle.md](../concepts/data-lifecycle.md),
 
 ### 11.1 The platform's own image
 
-Operator, director, usher, custodian, confidant, registrar, bouncer and arbiter are one image
-and one chart, delivered by the `gentian-os` Argo CD Application
+The operator and the fifteen programs beside it (director, usher, custodian, confidant,
+registrar, bouncer, arbiter, dispatcher, the run program, vault-migrator, schema-check,
+homesync, porter, liaison, gitserver) are one image. The chart that installs the control
+plane is delivered by the `gentian-os` Argo CD Application
 (`kernel/bootstrap/chart/templates/gentian-os.yaml`). The installer pins the
 image to the build of the commit it is installing from
 (`<branch>-<short-sha>`, or the version for a release tag), so the manifests
