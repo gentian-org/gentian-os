@@ -608,7 +608,11 @@ component's to decide:
   named consent page, when that token's person manages them. A component that vouches for nobody
   here gets `404`, and the account and its positions are taken away again. A person is never
   linked this way. `GET /v1/tenants/<t>/service-identities` lists them for whoever manages the
-  tenant's people; one is removed, and unlinked, like anybody's account.
+  tenant's people; one is removed, and unlinked, like anybody's account. Under the same two
+  tokens, `GET .../vouching/<profile>/service-identities` lists them, each with whether it is
+  linked to the component, and `GET .../vouching/<profile>/service-identities/<id>` answers one,
+  or `404` for an id that is a person's: the consent page asks it before it takes an
+  administrator's yes on a service identity's behalf.
 - **A service identity cannot sign in.** It carries the realm attribute `gentianAccount: service`,
   which the registrar writes when it makes the account and never afterwards. It has no password,
   address, second factor or device password, and the registrar refuses every write that would

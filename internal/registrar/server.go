@@ -458,6 +458,8 @@ func (s *Server) routes() {
 	// manages the tenant's people, from this API or the component's consent
 	// page. Listed for them. Removed like anybody's account.
 	s.serviceLinking("POST /v1/tenants/{t}/vouching/{profile}/service-identities", s.createServiceIdentity)
+	s.serviceLinking("GET /v1/tenants/{t}/vouching/{profile}/service-identities", s.vouchedServiceIdentities)
+	s.serviceLinking("GET /v1/tenants/{t}/vouching/{profile}/service-identities/{id}", s.vouchedServiceIdentity)
 	s.guarded("GET /v1/tenants/{t}/service-identities", "can_manage_users", tenantObject, s.listServiceIdentities)
 
 	// Positions a tenant lets a component give its people and take again

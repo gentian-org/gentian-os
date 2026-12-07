@@ -185,3 +185,30 @@ func TestALinkToNothingLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("a name that is none: %d, want 400", status)
 	}
 }
+
+// The consent page asks, with the administrator's own token, whether an id
+// is a service identity linked to its component: a person's id is not
+// found, and a member is told nothing.
+func TestTheConsentPageAsksWhetherAnIDIsAServiceIdentity(t *testing.T) {
+	f, rights := vouchingFake(), newFakeRights()
+	h := startServices(t, f, listWithAPage(), rights)
+	tom := h.pageToken(t, "demo", "tom", "page", "gentian-edge-exchange")
+	if status, body := h.do(t, http.MethodPost, judgeAtScribe, tom, judgeBody); status != http.StatusCreated {
+		t.Fatalf("made: %d %v", status, body)
+	}
+	status, body := h.do(t, http.MethodGet, judgeAtScribe+"/svc-judge", tom, "")
+	if status != http.StatusOK || body["linked"] != true {
+		t.Fatalf("the identity: %d %v", status, body)
+	}
+	if status, _ := h.do(t, http.MethodGet, judgeAtScribe+"/u-mia", tom, ""); status != http.StatusNotFound {
+		t.Errorf("a person's id: %d, want 404", status)
+	}
+	status, body = h.do(t, http.MethodGet, judgeAtScribe, tom, "")
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(body["serviceIdentities"]), "linked:true") {
+		t.Fatalf("the list: %d %v", status, body)
+	}
+	mia := h.pageToken(t, "demo", "mia", "page", "gentian-edge-exchange")
+	if status, _ := h.do(t, http.MethodGet, judgeAtScribe+"/svc-judge", mia, ""); status != http.StatusForbidden {
+		t.Errorf("a member: %d, want 403", status)
+	}
+}

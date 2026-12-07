@@ -154,3 +154,73 @@ func (s *Server) createServiceIdentity(w http.ResponseWriter, r *http.Request, c
 	s.recordIdentityAction(r, c, "create-service-identity:"+profile, realm, made.Username)
 	s.json(w, http.StatusCreated, map[string]any{"serviceIdentity": made, "positions": positions, "linked": profile})
 }
+
+// vouchedServiceIdentity is a service identity, by its id: whether it is
+// one, and whether it is linked to the component in the path. The consent
+// page asks it, with the token of the administrator who is there, before it
+// takes their yes on the identity's behalf: the answer says both that the
+// account is nobody's and that the one asking manages the tenant's people.
+// An account that is a person's is not found.
+func (s *Server) vouchedServiceIdentity(w http.ResponseWriter, r *http.Request, _ call) {
+	profile, ok := s.vouchingProfile(w, r)
+	if !ok {
+		return
+	}
+	realm, ok := s.realmFor(w, r)
+	if !ok {
+		return
+	}
+	ctx := identityContext(r)
+	list, err := s.cfg.Identity.ServiceIdentities(ctx, realm)
+	if err != nil {
+		s.identityError(w, r, err)
+		return
+	}
+	id := r.PathValue("id")
+	for _, found := range list {
+		if found.ID != id {
+			continue
+		}
+		linked, err := s.cfg.Identity.VouchingLinked(ctx, realm, id, profile)
+		if err != nil {
+			s.identityError(w, r, err)
+			return
+		}
+		s.json(w, http.StatusOK, map[string]any{"serviceIdentity": found, "linked": linked})
+		return
+	}
+	s.fail(w, r, http.StatusNotFound, "no service identity with this id")
+}
+
+// vouchedServiceIdentities lists the tenant's service identities, each with
+// whether it is linked to the component in the path.
+func (s *Server) vouchedServiceIdentities(w http.ResponseWriter, r *http.Request, _ call) {
+	profile, ok := s.vouchingProfile(w, r)
+	if !ok {
+		return
+	}
+	realm, ok := s.realmFor(w, r)
+	if !ok {
+		return
+	}
+	ctx := identityContext(r)
+	list, err := s.cfg.Identity.ServiceIdentities(ctx, realm)
+	if err != nil {
+		s.identityError(w, r, err)
+		return
+	}
+	type entry struct {
+		identity.ServiceIdentity
+		Linked bool `json:"linked"`
+	}
+	out := make([]entry, 0, len(list))
+	for _, found := range list {
+		linked, err := s.cfg.Identity.VouchingLinked(ctx, realm, found.ID, profile)
+		if err != nil {
+			s.identityError(w, r, err)
+			return
+		}
+		out = append(out, entry{found, linked})
+	}
+	s.json(w, http.StatusOK, map[string]any{"tenant": r.PathValue("t"), "profile": profile, "serviceIdentities": out})
+}
