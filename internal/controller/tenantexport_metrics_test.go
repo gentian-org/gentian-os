@@ -11,12 +11,16 @@ SPDX-License-Identifier: MPL-2.0
 package controller
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 )
@@ -138,4 +142,37 @@ func seriesOfTenant(t *testing.T, c prometheus.Collector, tenant string) int {
 		}
 	}
 	return n
+}
+
+// An operator that started anew reconciles the exports in no particular
+// order. Reconciling an older scheduled export first still reports the due
+// time of the tenant's newest one, which the cache already holds.
+func TestARestartedOperatorReportsTheNewestDueTime(t *testing.T) {
+	const tenant = "restart"
+	t.Cleanup(func() { forgetExportOutcomes(tenant) })
+	s := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := gentianov1alpha1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	night := time.Date(2026, 11, 28, 3, 0, 0, 0, time.UTC)
+	scheduled := func(name string, created time.Time) *gentianov1alpha1.TenantExport {
+		e := endedExport(tenant, name, gentianov1alpha1.TenantExportPhaseReady, created, "nightly")
+		e.CreationTimestamp = metav1.NewTime(created)
+		e.Annotations = map[string]string{gentianov1alpha1.TenantExportNextDueAnnotation: created.Add(24 * time.Hour).Format(time.RFC3339)}
+		e.Finalizers = []string{exportFinalizer}
+		return e
+	}
+	older, newer := scheduled("tx-older", night), scheduled("tx-newer", night.Add(24*time.Hour))
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(older, newer).Build()
+	r := &TenantExportReconciler{Client: c, Scheme: s}
+
+	if err := r.recordTenantExportDue(context.Background(), older.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := testutil.ToFloat64(tenantExportNextDue.WithLabelValues(tenant)), float64(night.Add(48*time.Hour).Unix()); got != want {
+		t.Errorf("next due = %v, want the newest scheduled export's %v", got, want)
+	}
 }

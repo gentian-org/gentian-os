@@ -11,12 +11,14 @@ SPDX-License-Identifier: MPL-2.0
 package controller
 
 import (
+	"context"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 )
@@ -99,6 +101,28 @@ func recordExportDue(export *gentianov1alpha1.TenantExport) {
 		return
 	}
 	tenantExportNextDue.WithLabelValues(tenant).Set(float64(due.Unix()))
+}
+
+// recordTenantExportDue records the due time of the tenant's newest
+// scheduled export among all the cache holds, not of the export at hand: an
+// operator that started anew reconciles the exports in no particular order,
+// and an older one first would report its due time, long past.
+func (r *TenantExportReconciler) recordTenantExportDue(ctx context.Context, namespace string) error {
+	list := &gentianov1alpha1.TenantExportList{}
+	if err := r.List(ctx, list, client.InNamespace(namespace), client.HasLabels{gentianov1alpha1.TenantExportScheduleLabel}); err != nil {
+		return err
+	}
+	var newest *gentianov1alpha1.TenantExport
+	for i := range list.Items {
+		e := &list.Items[i]
+		if newest == nil || newest.CreationTimestamp.Before(&e.CreationTimestamp) {
+			newest = e
+		}
+	}
+	if newest != nil {
+		recordExportDue(newest)
+	}
+	return nil
 }
 
 // recordExportOutcome records an ended export. An export still under way, or
