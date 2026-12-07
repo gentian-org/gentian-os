@@ -47,6 +47,14 @@ can name another for kernel workloads on the Cluster claim,
 (`spec.storageClass`; empty means the cluster's default). The installer asks
 for it on the first run.
 
+The installer also creates the StorageClass `gentian-scratch` (step
+`A-10-scratch-storage-class`): a copy of the default class with
+`reclaimPolicy: Delete`, never the default itself. An app names it for scratch
+volumes that must vanish with the pod, so a default class that reclaims with
+`Retain` does not keep one disk per pod replacement. When the default class
+changes, the next installer run replaces `gentian-scratch` if no volume uses
+it, and otherwise names the volumes that still do and leaves it as it is.
+
 Quick checks:
 
 ```bash

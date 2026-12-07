@@ -65,6 +65,7 @@ The step files under `scripts/steps/`, in the order the installer runs them, as 
 | `A-07-metrics-server` | metrics-server in kube-system (API aggregation convention), or the platform's own | `A-01-namespaces` | kube-system, the metrics.k8s.io APIService | `metrics-server` |
 | `A-08-prewarm` | pre-pulled images on every node, and the two cold-start races burned on a throwaway pod | `A-01-namespaces` | transient DaemonSet/Pods only — nothing that outlives the step |  |
 | `A-09-cluster-issuers` | the cluster's trust anchor as ClusterIssuers, and the internal CA gentian-ca on every cluster | `A-02-cert-manager` `A-03-external-secrets` | cluster-scoped ClusterIssuer objects; the internal CA's ServiceAccount, and the Role and RoleBinding that let cert-manager request its token, in the cert-manager namespace |  |
+| `A-10-scratch-storage-class` | the StorageClass gentian-scratch, the cluster's default StorageClass with reclaimPolicy Delete |  | the cluster-scoped StorageClass gentian-scratch |  |
 
 ### 2.2 Phase B: secrets
 

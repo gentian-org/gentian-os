@@ -1881,6 +1881,13 @@ versioning policy.
   purge deletes them. So: do not set the annotation yourself to mean something else, do not delete
   claims from a hook, and keep a claim's immutable fields (storage class, access modes) stable
   across chart versions, because a reinstall updates the kept claim rather than creating one.
+* Scratch volumes that must vanish with the pod name the StorageClass `gentian-scratch`. A generic
+  ephemeral volume (`volumes[].ephemeral.volumeClaimTemplate`) without a class gets the cluster's
+  default, and a default that reclaims with `Retain` keeps every such volume after its pod is gone,
+  until the cloud's volume quota refuses the next one. `gentian-scratch` is the default class with
+  `reclaimPolicy: Delete`, on every cluster, under that fixed name, so a profile names it in its
+  values as it is. Prefer `emptyDir` where the app can use it; the class is for scratch space an
+  `emptyDir` cannot be, such as a `/tmp` that needs the sticky bit.
 
 ### 7.5 Docs the template must ship
 
