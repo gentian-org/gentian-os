@@ -1105,8 +1105,8 @@ namespaces:
             what: the alert API; Prometheus posts alerts from this namespace
             from:
               - peer: operator
-                why: reads the alerts that fire and the silences in force, for the consoles
-                evidence: [internal/applifecycle/alerts.go:50, internal/applifecycle/silences.go:84]
+                why: reads the alerts that fire and the silences in force, for the consoles, and posts a test alert a console asks for
+                evidence: [internal/applifecycle/alerts.go:50]
           - port: 9094
             what: cluster gossip between replicas
             closed: one replica, nothing to gossip with

@@ -80,6 +80,26 @@ var alertTenantName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // ErrAlertTenant is a tenant name no tenant has.
 var ErrAlertTenant = fmt.Errorf("not a tenant's name")
 
+// ErrNoMonitoring is a cluster that runs no Alertmanager.
+var ErrNoMonitoring = errors.New("this cluster runs no monitoring (monitoring.enabled on the Cluster claim)")
+
+// alertmanager answers the address of Alertmanager's API, or ErrNoMonitoring
+// on a cluster whose observability namespace has no Alertmanager Service.
+func (s *Service) alertmanager(ctx context.Context) (string, error) {
+	namespace := layout.Namespace(layout.Observability)
+	err := s.client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: alertmanagerService}, &corev1.Service{})
+	if apierrors.IsNotFound(err) {
+		return "", ErrNoMonitoring
+	}
+	if err != nil {
+		return "", fmt.Errorf("look for Alertmanager: %w", err)
+	}
+	if s.opts.AlertmanagerURL != "" {
+		return s.opts.AlertmanagerURL, nil
+	}
+	return "http://" + alertmanagerService + "." + namespace + ".svc:" + alertmanagerPort, nil
+}
+
 // Alerts answers with the alerts firing now: a tenant's (those labeled with
 // it), or with tenant empty every one.
 func (s *Service) Alerts(ctx context.Context, tenant string) (*AlertsView, error) {
@@ -87,21 +107,15 @@ func (s *Service) Alerts(ctx context.Context, tenant string) (*AlertsView, error
 		return nil, ErrAlertTenant
 	}
 	view := &AlertsView{Tenant: tenant, Alerts: []Alert{}}
-	namespace := layout.Namespace(layout.Observability)
-	svc := &corev1.Service{}
-	err := s.client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: alertmanagerService}, svc)
-	if apierrors.IsNotFound(err) {
+	base, err := s.alertmanager(ctx)
+	if errors.Is(err, ErrNoMonitoring) {
 		return view, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("look for Alertmanager: %w", err)
+		return nil, err
 	}
 	view.Monitoring = true
 
-	base := s.opts.AlertmanagerURL
-	if base == "" {
-		base = "http://" + alertmanagerService + "." + namespace + ".svc:" + alertmanagerPort
-	}
 	query := url.Values{"active": {"true"}, "silenced": {"false"}, "inhibited": {"false"}, "unprocessed": {"false"}}
 	if tenant != "" {
 		query.Set("filter", `tenant="`+tenant+`"`)
@@ -175,6 +189,9 @@ func (h *HTTPServer) registerAlertRoutes(mux router) {
 	mux.Read("GET /v1/tenants/{tenant}/alerts", h.handleAlerts)
 	mux.Read("GET /v1/silences", h.handleSilences)
 	mux.Read("GET /v1/tenants/{tenant}/silences", h.handleSilences)
+	// Sending a test alert is a command: the director's alone.
+	mux.HandleFunc("POST /v1/actions/send-test-alert", h.handleSendTestAlert)
+	mux.HandleFunc("POST /v1/tenants/{tenant}/actions/send-test-alert", h.handleSendTestAlert)
 }
 
 func (h *HTTPServer) handleAlerts(w http.ResponseWriter, r *http.Request) {

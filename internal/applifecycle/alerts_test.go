@@ -12,11 +12,14 @@ package applifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -123,5 +126,74 @@ func TestSilencesAreReadFromAlertmanager(t *testing.T) {
 	none, err := alertsService(t, "http://127.0.0.1:1").Silences(context.Background(), "")
 	if err != nil || none.Monitoring || none.Silences == nil {
 		t.Fatalf("without monitoring: %+v %v", none, err)
+	}
+}
+
+// A test alert is posted to Alertmanager as Prometheus posts one: critical,
+// named TestAlert, labeled with the tenant for a tenant's test and with none
+// for the cluster's, saying who sent it and ending five minutes later.
+func TestATestAlertIsPostedToAlertmanager(t *testing.T) {
+	var got []TestAlert
+	am := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v2/alerts" {
+			t.Errorf("asked %s %s", r.Method, r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer am.Close()
+	s := alertsService(t, am.URL, alertmanagerServiceObject())
+
+	for _, tenant := range []string{"", "demo"} {
+		got = nil
+		sent, err := s.SendTestAlert(context.Background(), tenant, "ada@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 {
+			t.Fatalf("Alertmanager was given %+v", got)
+		}
+		a := got[0]
+		want := map[string]string{"alertname": "TestAlert", "severity": "critical"}
+		if tenant != "" {
+			want["tenant"] = tenant
+		}
+		if len(a.Labels) != len(want) {
+			t.Errorf("tenant %q: labels %v, want %v", tenant, a.Labels, want)
+		}
+		for k, v := range want {
+			if a.Labels[k] != v {
+				t.Errorf("tenant %q: labels %v, want %v", tenant, a.Labels, want)
+			}
+		}
+		if a.Annotations["summary"] != "Test alert" || !strings.Contains(a.Annotations["description"], "ada@example.com") {
+			t.Errorf("annotations %v", a.Annotations)
+		}
+		if a.EndsAt.Sub(a.StartsAt) != 5*time.Minute || time.Since(a.StartsAt) > time.Minute {
+			t.Errorf("fires from %s to %s", a.StartsAt, a.EndsAt)
+		}
+		if !reflect.DeepEqual(*sent, a) {
+			t.Errorf("answered %+v, sent %+v", *sent, a)
+		}
+	}
+	if _, err := s.SendTestAlert(context.Background(), `x"}`, "ada"); !errors.Is(err, ErrAlertTenant) {
+		t.Errorf("a name that is no tenant's: %v", err)
+	}
+}
+
+// Without monitoring there is nobody to tell, which the command says, and
+// an Alertmanager that refuses the alert is not answered as sent.
+func TestATestAlertNeedsAnAlertmanagerThatTakesIt(t *testing.T) {
+	if _, err := alertsService(t, "http://127.0.0.1:1").SendTestAlert(context.Background(), "", "ada"); !errors.Is(err, ErrNoMonitoring) {
+		t.Errorf("without monitoring: %v", err)
+	}
+	am := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer am.Close()
+	if _, err := alertsService(t, am.URL, alertmanagerServiceObject()).SendTestAlert(context.Background(), "demo", "ada"); err == nil ||
+		errors.Is(err, ErrNoMonitoring) {
+		t.Errorf("refused by Alertmanager: %v", err)
 	}
 }

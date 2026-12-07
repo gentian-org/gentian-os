@@ -1272,6 +1272,13 @@ somebody is subscribed. A
 person who loses the right over what the alerts are about is taken off
 within ten minutes.
 
+A test alert, one synthetic critical alert that resolves on its own after
+five minutes, shows whether the people on a list are mailed. It is sent from
+a console, or at the director with
+`POST /v1/clusters/{c}/actions/send-test-alert` (`can_configure` on the
+cluster) or `POST /v1/tenants/{t}/actions/send-test-alert` (`can_administer`
+on the tenant) ([alerts.md](../guides/alerts.md#a-test-alert)).
+
 ### Reaching OpenBao with the `bao` CLI
 
 OpenBao has no public address. From a machine with a kubeconfig for the
