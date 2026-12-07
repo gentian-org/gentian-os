@@ -291,22 +291,31 @@ _v5_os_build_pinned() {
 
 # _v5_bootstrap_apps_current -- every Application the bootstrap chart renders
 # is on the cluster as rendered. Returns 1 on drift; where the comparison
-# cannot be made (no python3 with PyYAML on this host) it says so once and
-# answers current, because "cannot tell" must not re-apply forever.
+# cannot be made (no python3, or a render yq cannot read) it says so once and
+# answers current, because "cannot tell" must not re-apply forever. yq turns
+# the render into JSON, so python3 needs nothing beyond its standard library.
 _v5_bootstrap_apps_current() {
     local ns tmp names name live rc drift=0
     ns="$(ns_kernel gitops)"
     command -v python3 >/dev/null 2>&1 || { warn "python3 is not on this host: bootstrap Applications are not compared with their templates."; return 0; }
     tmp="$(mktemp -d)"
     if ! _v5_render > "${tmp}/rendered.yaml" 2>/dev/null; then rm -rf "${tmp}"; return 0; fi
+    if ! _yaml_docs_json "${tmp}/rendered.yaml" > "${tmp}/rendered.jsonl" 2>/dev/null; then
+        if [[ -z "${_V5_DRIFT_WARNED:-}" ]]; then
+            _V5_DRIFT_WARNED=1
+            warn "bootstrap Applications could not be compared with their templates (yq could not read the render); run with --force to re-apply them."
+        fi
+        rm -rf "${tmp}"
+        return 0
+    fi
     # The rendered file itself, never `kubectl apply --dry-run=client -o json`
     # of it: for an Application that exists, that output carries the live
     # values, and a value changed in the template (a dnsRecords entry in
     # dns-records) compared as unchanged, so the step skipped.
-    if ! names="$(python3 "${SCRIPT_DIR}/scripts/lib/bootstrap-app-drift.py" --names "${tmp}/rendered.yaml" 2>/dev/null)"; then
+    if ! names="$(python3 "${SCRIPT_DIR}/scripts/lib/bootstrap-app-drift.py" --names "${tmp}/rendered.jsonl" 2>/dev/null)"; then
         if [[ -z "${_V5_DRIFT_WARNED:-}" ]]; then
             _V5_DRIFT_WARNED=1
-            warn "bootstrap Applications could not be compared with their templates (python3 without PyYAML?); run with --force to re-apply them."
+            warn "bootstrap Applications could not be compared with their templates; run with --force to re-apply them."
         fi
         rm -rf "${tmp}"
         return 0
@@ -314,12 +323,12 @@ _v5_bootstrap_apps_current() {
     for name in ${names}; do
         live="${tmp}/${name}.json"
         kubectl get application "${name}" -n "${ns}" -o json > "${live}" 2>/dev/null || { drift=1; break; }
-        python3 "${SCRIPT_DIR}/scripts/lib/bootstrap-app-drift.py" "${tmp}/rendered.yaml" "${live}" "${name}" >/dev/null 2>&1
+        python3 "${SCRIPT_DIR}/scripts/lib/bootstrap-app-drift.py" "${tmp}/rendered.jsonl" "${live}" "${name}" >/dev/null 2>&1
         rc=$?
         if [[ ${rc} -eq 1 ]]; then drift=1; break; fi
         if [[ ${rc} -eq 2 && -z "${_V5_DRIFT_WARNED:-}" ]]; then
             _V5_DRIFT_WARNED=1
-            warn "bootstrap Applications could not be compared with their templates (python3 without PyYAML?); run with --force to re-apply them."
+            warn "bootstrap Applications could not be compared with their templates; run with --force to re-apply them."
         fi
     done
     rm -rf "${tmp}"
