@@ -23,8 +23,8 @@ others that name this agreement.
 act for when you contribute on its behalf.
 
 **A contribution** is anything you submit to one of those repositories to be
-included in Gentian OS: code, documentation, configuration and any other work, in a
-pull request, a commit, an issue or a comment.
+included in Gentian OS: code, documentation, configuration and any other work,
+in a pull request, a commit, an issue or a comment.
 
 ## 2. You keep your copyright
 
