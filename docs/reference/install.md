@@ -573,7 +573,9 @@ holds another tenant for users (a single-tenancy cluster carries exactly one,
 and which stays is yours to decide), or when `tenants/user` was there before
 and was removed (a retired tenant keeps its data, and the install does not
 bring it back; `kubectl gentian tenants create user` does, and that is the
-one use `tenants create` has on a single-tenancy cluster). If the tenant is
+one use `tenants create` has on a single-tenancy cluster. The director makes
+it as step 0 does, without an administrator account and with the platform's
+administrators let in, whatever the command asked for). If the tenant is
 not Ready within the wait, the install warns, says how to check, and does not
 fail; `--status` reports `E-04` as outstanding until it is.
 

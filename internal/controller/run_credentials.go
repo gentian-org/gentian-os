@@ -67,6 +67,9 @@ func actionCredentials(profile *gentianov1alpha1.ComponentProfile) []gentianov1a
 // variable, once per file.
 func actionCredentialsRefusal(profile *gentianov1alpha1.ComponentProfile) string {
 	for _, sc := range actionCredentials(profile) {
+		if sc.Optional {
+			return fmt.Sprintf("secrets.supplied[%s] is optional: an action reads its credentials as files and waits for each one, so none of them is optional", sc.Name)
+		}
 		seen := map[string]bool{}
 		for _, f := range sc.Fields {
 			if !credentialVariable.MatchString(f.ValuePath) {

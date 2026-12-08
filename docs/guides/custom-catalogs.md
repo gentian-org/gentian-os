@@ -438,7 +438,9 @@ of a service outside the cluster — declares it under `spec.secrets.supplied`: 
 name, a description saying where it is obtained, and its fields, each with the Helm value that
 receives it. The platform asks for it rather than makes it: once the app is installed, the
 tenant's Admin Console lists it under Credentials, grouped under the app, and the app waits until
-it is set there. A field that is not secret (`public: true`, a publishable key) is shown as typed;
+it is set there. A credential the app can go without says `optional: true`: the app is installed
+without it, its fields reach the chart as values it may go without, and the release takes them
+on its next reconcile once a person sets them. An action's credentials are never optional. A field that is not secret (`public: true`, a publishable key) is shown as typed;
 every other is never shown again. The value is purged with the app and is not in a tenant's
 bundle: a restore asks for it again, as it does for every credential a person typed in. An app
 that waits for one names it in its state (`awaitingCredentials`), and so does an import that waits
@@ -597,6 +599,31 @@ component's to decide:
   person's, an administrator's of the tenant's people, and the component's own, presenting its key
   (`RIGHTS_CHECK_KEY`, which a vouching component is given as well) as the bearer. A component
   removes the links to its own issuer and no other.
+
+- **A service identity is linked by whoever manages the tenant's people.** A service identity is
+  an account of the tenant's realm that is nobody's: an agent that acts for the tenant itself, with
+  nobody present, acts as it. `POST /v1/tenants/<t>/vouching/<profile>/service-identities` with
+  `{"name": "<label>", "displayName": "...", "positions": [...]}` makes the account
+  (`service-<label>`), gives it `user` and the positions named, and links it to the component, in
+  one call; `201` answers `{"serviceIdentity", "positions", "linked"}`. It takes the token of
+  someone who may manage the tenant's people, or the token the front door hands the component's
+  named consent page, when that token's person manages them. A component that vouches for nobody
+  here gets `404`, and the account and its positions are taken away again. A person is never
+  linked this way. `GET /v1/tenants/<t>/service-identities` lists them for whoever manages the
+  tenant's people; one is removed, and unlinked, like anybody's account. Under the same two
+  tokens, `GET .../vouching/<profile>/service-identities` lists them, each with whether it is
+  linked to the component, and `GET .../vouching/<profile>/service-identities/<id>` answers one,
+  or `404` for an id that is a person's: the consent page asks it before it takes an
+  administrator's yes on a service identity's behalf.
+- **A service identity cannot sign in.** It carries the realm attribute `gentianAccount: service`,
+  which the registrar writes when it makes the account and never afterwards. It has no password,
+  address, second factor or device password, and the registrar refuses every write that would
+  give it one: a credential, an activation or mailed link, an address, a link to an identity
+  provider people sign in with. The registrar also refuses any write that marks a person's
+  account, or takes the mark off a service identity. The tenant realm's browser, password grant and
+  device door flows deny access to an account with the mark besides, even one that somehow holds a
+  password or a device password. Its tokens come
+  only from the components it is linked to.
 
 So the people a component can speak for are the people who said so, for as long as nobody took it
 back.

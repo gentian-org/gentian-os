@@ -2273,7 +2273,8 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 		return
 	}
 	answer := map[string]any{"status": res.Status, "signUp": body.SignUp, "country": body.Country,
-		"adminsEnter": body.PlatformAccess != nil && body.PlatformAccess.AdminsEnter}
+		"adminsEnter":  res.NoAdminAccount || (body.PlatformAccess != nil && body.PlatformAccess.AdminsEnter),
+		"adminAccount": !res.NoAdminAccount}
 	if res.Warning != "" {
 		answer["warning"] = res.Warning
 	}

@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 36 more'
+      and 54 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -405,6 +405,36 @@ spec:
     name: keycloak
 ---
 apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-browser-config-service-is
+  labels:
+    crossplane.io/composite: user
+  name: user-browser-config-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-browser-service-is
+    config:
+      attribute_expected_value: service
+      attribute_name: gentianAccount
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: user-browser-exec-service-is
+    realmId: user
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
 kind: Subflow
 metadata:
   annotations:
@@ -694,6 +724,85 @@ spec:
     name: keycloak
 ---
 apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-browser-exec-service
+  labels:
+    crossplane.io/composite: user
+  name: user-browser-exec-service
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-browser-service
+    parentFlowAlias: gentian-browser-forms
+    priority: 15
+    providerId: basic-flow
+    realmId: user
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-browser-exec-service-deny
+  labels:
+    crossplane.io/composite: user
+  name: user-browser-exec-service-deny
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: deny-access-authenticator
+    parentFlowAlias: gentian-browser-service
+    priority: 20
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-browser-exec-service-is
+  labels:
+    crossplane.io/composite: user
+  name: user-browser-exec-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-browser-service
+    priority: 10
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
 kind: Flow
 metadata:
   annotations:
@@ -713,6 +822,273 @@ spec:
   forProvider:
     alias: gentian-browser
     description: The stock browser flow, with a second factor required of administrators
+      and no sign-in as a service identity
+    providerId: basic-flow
+    realmId: user
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-config-service-is
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-config-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant-service-is
+    config:
+      attribute_expected_value: service
+      attribute_name: gentianAccount
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: user-direct-grant-exec-service-is
+    realmId: user
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-otp
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-otp
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant-otp
+    parentFlowAlias: gentian-direct-grant
+    priority: 30
+    providerId: basic-flow
+    realmId: user
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-otp-configured
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-otp-configured
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-configured
+    parentFlowAlias: gentian-direct-grant-otp
+    priority: 10
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-otp-validate
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-otp-validate
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: direct-grant-validate-otp
+    parentFlowAlias: gentian-direct-grant-otp
+    priority: 20
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-password
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-password
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: direct-grant-validate-password
+    parentFlowAlias: gentian-direct-grant
+    priority: 20
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-service
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-service
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant-service
+    parentFlowAlias: gentian-direct-grant
+    priority: 15
+    providerId: basic-flow
+    realmId: user
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-service-deny
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-service-deny
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: deny-access-authenticator
+    parentFlowAlias: gentian-direct-grant-service
+    priority: 20
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-service-is
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-direct-grant-service
+    priority: 10
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-exec-username
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-exec-username
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: direct-grant-validate-username
+    parentFlowAlias: gentian-direct-grant
+    priority: 10
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Flow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-direct-grant-flow
+  labels:
+    crossplane.io/composite: user
+  name: user-direct-grant-flow
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-direct-grant
+    description: The stock direct grant flow, with no password grant for a service
+      identity
     providerId: basic-flow
     realmId: user
   providerConfigRef:
@@ -813,6 +1189,115 @@ spec:
     protocol: openid-connect
     protocolMapper: oidc-audience-mapper
     realmId: user
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service
+  labels:
+    crossplane.io/composite: user
+  name: user-door-devices-service
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-door-devices-service
+    parentFlowAlias: gentian-door-devices
+    priority: 20
+    providerId: basic-flow
+    realmId: user
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service-config
+  labels:
+    crossplane.io/composite: user
+  name: user-door-devices-service-config
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-door-devices-service-is
+    config:
+      attribute_expected_value: service
+      attribute_name: gentianAccount
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: user-door-devices-service-is
+    realmId: user
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service-deny
+  labels:
+    crossplane.io/composite: user
+  name: user-door-devices-service-deny
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: deny-access-authenticator
+    parentFlowAlias: gentian-door-devices-service
+    priority: 20
+    realmId: user
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-door-devices-service-is
+  labels:
+    crossplane.io/composite: user
+  name: user-door-devices-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: user
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-door-devices-service
+    priority: 10
+    realmId: user
+    requirement: REQUIRED
   providerConfigRef:
     name: keycloak
 ---
@@ -1199,6 +1684,7 @@ spec:
     attributes:
       frontendUrl: https://id.platform.example.test/auth
     browserFlow: browser
+    directGrantFlow: direct grant
     displayName: User
     duplicateEmailsAllowed: true
     enabled: true
@@ -1486,6 +1972,14 @@ spec:
     - displayName: Second factor required
       multiValued: false
       name: gentianRequiresMFA
+      permissions:
+      - edit:
+        - admin
+        view:
+        - admin
+    - displayName: Account kind
+      multiValued: false
+      name: gentianAccount
       permissions:
       - edit:
         - admin

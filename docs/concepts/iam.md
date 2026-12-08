@@ -75,7 +75,8 @@ On a single-tenancy cluster the user tenant has no domain of its own: its base
 domain is the cluster's. Two things follow.
 
 - **One administrator.** The user tenant has no administrator account of its
-  own (`spec.admin.account: false`, written by the installer). It lets the
+  own (`spec.admin.account: false`, written by the installer, and by the
+  director when the tenant is created again). It lets the
   platform's administrators enter (`spec.platformAccess.adminsEnter`, set at
   creation, §1.1c), and its realm's sign-in page shows the identity provider
   `kernel` as the button *Sign in as the administrator*. The platform admin
@@ -431,6 +432,20 @@ guard (`ErrProtected`) refuses every write to a person of the platform tenant
 the claim names -- their names, address, whether they may sign in, removal,
 second factor, mailed password links, activation and vouching links. The
 cluster's administrator cannot take over the security officer's account.
+
+**A service identity is an account nobody signs in as.** An agent that acts
+for the tenant itself, with nobody present, acts as a service identity: an
+account of the tenant's realm that whoever manages the tenant's people makes,
+gives positions and links to the component that vouches for it, in one call
+([custom-catalogs.md](../guides/custom-catalogs.md)). It carries the realm
+attribute `gentianAccount: service` and has no password, address, second
+factor or device password. The registrar's guard refuses every write that
+would give it one, or a link to an identity provider people sign in with,
+and every write that would mark a person's account or unmark a service
+identity's. The realm refuses besides: its browser flow denies access to an
+account with the mark once the sign-in form has named it, its password
+grant flow once the username has, and the door's device password flow once
+the device password has, whatever it signs in with. Its tokens come only from the components it is linked to.
 
 **The cluster's own tools read the roles from the token.** The vault, the
 Kubernetes API's proxy, Argo CD and Grafana cannot ask the rights store, so

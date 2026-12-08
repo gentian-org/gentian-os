@@ -709,6 +709,13 @@ cmd_tenants_create() {
     if [[ -n "${country}" ]]; then
         echo "Its country: ${country}."
     fi
+    # The user tenant of a single-tenancy cluster is made without an account
+    # of its own, whatever was asked: the director says so in its answer.
+    if [[ "$(printf '%s' "${answer}" | jq -r '.adminAccount')" == "false" ]]; then
+        echo "It has no administrator account of its own: the cluster's administrators sign in"
+        echo "  on its page with \"Sign in as the administrator\" and hold Tenant administrator there."
+        return 0
+    fi
     if [[ "${enter}" == "true" ]]; then
         echo "The platform's administrators may sign in to it as its administrators. Its own"
         echo "  administrators are told who turned that on, and turn it off when they want."
