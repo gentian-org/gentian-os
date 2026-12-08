@@ -13,7 +13,10 @@ metadata:
   name: postfix-{{ .Values.env }}-dkim-keys
   namespace: {{ .Values.servicesNamespace }}
   annotations:
-    argocd.argoproj.io/sync-wave: "8"
+    # The workload's wave: a claim on a storage class that binds on first use
+    # stays Pending until a pod mounts it, and Argo CD would wait for it
+    # before applying that pod.
+    argocd.argoproj.io/sync-wave: "9"
     helm.sh/resource-policy: keep
 spec:
   accessModes:
