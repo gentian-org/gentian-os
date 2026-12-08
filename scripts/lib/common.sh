@@ -1771,7 +1771,7 @@ apply_first_run_presets() {
     _preset TENANCY_MODE single
     _preset LLM_SUPPORT false
     # The quickstart's MicroK8s runs its API server with an encryption
-    # config for Secrets (docs/guides/quickstart-mac-mini.md §4), and the
+    # config for Secrets (docs/guides/quickstart.mdx §4), and the
     # claim records that.
     _preset SECRETS_AT_REST cluster
     # The App Store app and the Aluvian Center, without the enterprise
