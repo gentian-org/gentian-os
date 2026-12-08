@@ -181,7 +181,9 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if !export.DeletionTimestamp.IsZero() {
 		return r.finalize(ctx, export, tenantName)
 	}
-	recordExportDue(export)
+	if err := r.recordTenantExportDue(ctx, export.Namespace); err != nil {
+		return ctrl.Result{}, err
+	}
 	if !controllerutil.ContainsFinalizer(export, exportFinalizer) {
 		controllerutil.AddFinalizer(export, exportFinalizer)
 		if err := r.Update(ctx, export); err != nil {
