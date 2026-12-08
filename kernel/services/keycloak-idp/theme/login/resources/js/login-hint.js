@@ -16,9 +16,13 @@
  * ?kc_idp_hint=<alias> names one of the realm's identity providers, and this
  * page goes to it at once instead of showing the form -- how a security
  * officer reaches the platform through their own tenant's realm, and a
- * platform administrator a tenant that let them in (iam.md 1.1c). Only to a
- * provider the page itself lists: the link is the one Keycloak rendered for
- * that alias, so a hint naming anything else does nothing.
+ * platform administrator a tenant that let them in (iam.md 1.1c). A provider
+ * the page lists is followed by the link Keycloak rendered for that alias.
+ * A provider hidden on the page (the tenant realm's "kernel") has no link,
+ * so the page asks Keycloak again with kc_idp_hint on its own authorization
+ * address, which Keycloak's redirector takes for a hidden provider too. Once:
+ * an address that already carries the hint is not asked again, so an alias
+ * the realm does not have ends on the form, as before.
  */
 (function () {
   function original(state) {
@@ -60,8 +64,20 @@
     var alias = providerHint();
     if (!alias) return false;
     var link = document.getElementById("social-" + alias);
-    if (!link || !link.href) return false;
-    window.location.replace(link.href);
+    if (link && link.href) {
+      window.location.replace(link.href);
+      return true;
+    }
+    return askWithHint(alias);
+  }
+  function askWithHint(alias) {
+    var here = new URL(window.location.href);
+    if (!/\/protocol\/openid-connect\/auth$/.test(here.pathname)) return false;
+    if (here.searchParams.has("kc_idp_hint")) return false;
+    // Appended to the address as it stands, so the edge's parameters reach
+    // Keycloak exactly as the edge wrote them.
+    var href = window.location.href;
+    window.location.replace(href + (href.indexOf("?") < 0 ? "?" : "&") + "kc_idp_hint=" + encodeURIComponent(alias));
     return true;
   }
   function fill() {
