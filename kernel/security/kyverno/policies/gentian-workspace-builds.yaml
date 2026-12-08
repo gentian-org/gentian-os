@@ -34,7 +34,10 @@ spec:
   webhookConfiguration:
     matchConditions:
     - name: workspace-built
+      # object is null on a DELETE: a deletion is never this rule's, and an
+      # expression that errors there would refuse every pod's deletion.
       expression: >-
+        object != null &&
         has(object.metadata.labels) &&
         'gentianos.io/trust-tier' in object.metadata.labels &&
         object.metadata.labels['gentianos.io/trust-tier'] == 'workspace-built'
