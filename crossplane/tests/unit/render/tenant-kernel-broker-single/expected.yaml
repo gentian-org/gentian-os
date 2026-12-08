@@ -2011,7 +2011,7 @@ spec:
       key: client_secret
       name: render-fixture-kernel-idp-client
       namespace: kernel-authentication
-    defaultScopes: openid profile email
+    defaultScopes: openid profile
     displayName: Sign in as the administrator
     enabled: true
     extraConfig:
