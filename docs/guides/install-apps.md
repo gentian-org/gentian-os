@@ -7,7 +7,7 @@ type: guide
 
 **For:** workspace administrators
 **You will need:** an account that administers the workspace, for example
-the administrator after the [Mac mini quickstart](quickstart-mac-mini.md),
+the administrator after the [quickstart](quickstart.mdx),
 signed in at `https://<your domain>/` with **Sign in as the administrator**
 
 Apps are installed from the App Store, a tile on the desktop. The tile is

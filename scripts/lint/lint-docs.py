@@ -56,7 +56,7 @@ VENDORED = ("/manifests/charts/", "charts/infra/")  # upstream charts keep their
 
 
 def tracked_md() -> list[str]:
-    out = subprocess.run(["git", "ls-files", "*.md", "**/*.md"], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["git", "ls-files", "*.md", "**/*.md", "*.mdx", "**/*.mdx"], capture_output=True, text=True, check=True).stdout
     return sorted(f for f in set(out.split()) if not any(v in f for v in VENDORED))
 
 
@@ -94,9 +94,10 @@ def anchors(path: str) -> set[str]:
     return found
 
 
-def prose(text: str) -> list[tuple[int, str]]:
+def prose(text: str, keep_comments: bool = False) -> list[tuple[int, str]]:
     """(line number, prose) pairs with code, link targets and comments removed."""
-    text = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    if not keep_comments:
+        text = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     text = re.sub(r"`[^`]*`", lambda m: "\n" * m.group(0).count("\n"), text)  # inline code, even across lines
     out: list[tuple[int, str]] = []
     in_code = False
@@ -134,8 +135,12 @@ def check_file(path: str) -> None:
             if not os.path.exists(resolved):
                 fail(f"{path}:{n}: link target does not exist: {url}")
                 continue
-            if anchor and resolved.endswith(".md") and anchor.lower() not in anchors(resolved):
+            if anchor and resolved.endswith((".md", ".mdx")) and anchor.lower() not in anchors(resolved):
                 fail(f"{path}:{n}: no heading for anchor #{anchor} in {os.path.relpath(resolved)}")
+    if path.endswith(".mdx"):
+        for n, line in prose(text, keep_comments=True):
+            if "<!--" in line:
+                fail(f"{path}:{n}: an HTML comment does not build in MDX; write {{/* ... */}}")
     for n, line in prose(text):
         for m in BRITISH_RE.finditer(line):
             word = m.group(1)
@@ -172,10 +177,10 @@ def check_index(pages: list[str]) -> None:
             fail(f"{p}: not listed in docs/index.md")
 
 
-CITE_RE = re.compile(r"(?:\[[^\]\n]*\]\()?((?:[\w.-]+/)*[\w.-]+\.md)\)?\s?§\s?(\d+(?:\.\d+)*[a-z]?)")
+CITE_RE = re.compile(r"(?:\[[^\]\n]*\]\()?((?:[\w.-]+/)*[\w.-]+\.mdx?)\)?\s?§\s?(\d+(?:\.\d+)*[a-z]?)")
 OTHER_REPOS = ("gentian-apps", "gentian-ui", "github.com/")
 NOT_HERE = "<!-- not in this repository -->"
-CITING = (".go", ".py", ".sh", ".yaml", ".yml", ".md", ".tpl", ".fga", ".ts", ".json", ".txt")
+CITING = (".go", ".py", ".sh", ".yaml", ".yml", ".md", ".mdx", ".tpl", ".fga", ".ts", ".json", ".txt")
 
 _sections: dict[str, set[str]] = {}
 

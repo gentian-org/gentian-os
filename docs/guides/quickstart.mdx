@@ -3,12 +3,19 @@ audience: operator
 type: tutorial
 ---
 
-# Quickstart: Mac mini
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 
-Your own cloud workspace for one team, in ten steps, from a new Mac mini. Do
-every step in order. Run every command in the Terminal app on the Mac.
+# Quickstart
+
+Your own cloud workspace for one team, in ten steps, from a new Mac mini or a
+new Ubuntu machine. Do every step in order. Where a step differs between the
+two, it shows a tab for each; choosing one switches every step on the page.
 
 ## What you need
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
 
 - A Mac mini with Apple silicon, 16 GB of memory or more and 150 GB of free
   disk, connected to the network by cable.
@@ -16,13 +23,55 @@ every step in order. Run every command in the Terminal app on the Mac.
   its own.
 - A password manager, and an authenticator app on your phone.
 
-## 1. Keep the Mac awake
+Run every command in the Terminal app on the Mac.
+
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+- A computer with a 64-bit processor (x86_64 or arm64), 16 GB of memory or
+  more and 150 GB of free disk, freshly installed with Ubuntu 24.04 LTS
+  (Server or Desktop) and connected to the network by cable.
+- A credit card or a domain you already own: the platform needs a domain of
+  its own.
+- A password manager, and an authenticator app on your phone.
+
+Run every command in a terminal on the Ubuntu machine, as a user that can use
+`sudo`.
+
+</TabItem>
+</Tabs>
+
+## 1. Keep the machine on
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
 
 1. Open **System Settings → Energy**.
 2. Turn on **Prevent automatic sleeping when the display is off**.
 3. Turn on **Start up automatically after a power failure**.
 
-## 2. Install Homebrew
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+1. Stop the machine from going to sleep:
+
+   ```bash
+   sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+   ```
+
+2. In the computer's firmware settings (BIOS or UEFI), set the power-loss
+   behavior to **Power On** (often called **Restore on AC power loss**), so
+   the machine starts again after a power failure.
+
+</TabItem>
+</Tabs>
+
+## 2. Prepare the system
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
+
+Install Homebrew:
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
@@ -31,7 +80,25 @@ every step in order. Run every command in the Terminal app on the Mac.
 When it finishes, it prints two or three lines under **Next steps**. Copy
 them, paste them into the Terminal and press Enter.
 
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+Bring the system up to date:
+
+```bash
+sudo apt update
+sudo apt upgrade -y
+```
+
+</TabItem>
+</Tabs>
+
 ## 3. Install MicroK8s
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
+
+MicroK8s runs in an Ubuntu virtual machine on the Mac, called `microk8s-vm`:
 
 ```bash
 brew install --cask multipass
@@ -44,7 +111,22 @@ multipass exec microk8s-vm -- sudo microk8s status --wait-ready
 multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
 ```
 
-## 4. Set up the virtual machine
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+```bash
+sudo snap install microk8s --classic --channel=1.35/stable
+sudo microk8s status --wait-ready
+sudo microk8s enable dns rbac hostpath-storage
+```
+
+</TabItem>
+</Tabs>
+
+## 4. Set up the cluster
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
 
 1. Open a shell in the virtual machine:
 
@@ -83,7 +165,41 @@ multipass exec microk8s-vm -- sudo microk8s enable dns rbac hostpath-storage
    exit
    ```
 
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+Paste this block and press Enter:
+
+```bash
+echo '--max-pods=220' | sudo tee -a /var/snap/microk8s/current/args/kubelet
+KEY="$(head -c 32 /dev/urandom | base64)"
+sudo tee /var/snap/microk8s/current/args/encryption-config.yaml >/dev/null <<EOF
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources: ["secrets"]
+    providers:
+      - secretbox:
+          keys:
+            - name: key1
+              secret: ${KEY}
+      - identity: {}
+EOF
+unset KEY
+sudo chmod 600 /var/snap/microk8s/current/args/encryption-config.yaml
+echo '--encryption-provider-config=/var/snap/microk8s/current/args/encryption-config.yaml' \
+    | sudo tee -a /var/snap/microk8s/current/args/kube-apiserver
+sudo snap restart microk8s
+sudo microk8s status --wait-ready
+```
+
+</TabItem>
+</Tabs>
+
 ## 5. Install the tools
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
 
 ```bash
 brew install kubectl helm jq yq git gnupg python age qrencode
@@ -92,6 +208,28 @@ multipass exec microk8s-vm -- sudo microk8s config > ~/.kube/config
 chmod 600 ~/.kube/config
 kubectl get nodes
 ```
+
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+```bash
+sudo apt install -y git gpg jq curl openssl python3 make qrencode
+sudo snap install kubectl --classic --channel=1.35/stable
+sudo snap install helm --classic
+ARCH="$(dpkg --print-architecture)"
+curl -fsSL "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-${ARCH}.tar.gz" \
+    | sudo tar -xz -C /usr/local/bin --strip-components=1 age/age age/age-keygen
+sudo curl -fsSL -o /usr/local/bin/yq \
+    "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH}"
+sudo chmod +x /usr/local/bin/yq
+mkdir -p ~/.kube && chmod 0700 ~/.kube
+sudo microk8s config > ~/.kube/config
+chmod 600 ~/.kube/config
+kubectl get nodes
+```
+
+</TabItem>
+</Tabs>
 
 The last command shows one node with the status `Ready`.
 
@@ -123,7 +261,11 @@ clone is that release.
 
 1. In the Cloudflare dashboard, open **Networks → Tunnels**.
 2. Choose **Create a tunnel**, then **Cloudflared**.
-3. Name it `mac-mini` and save.
+3. Name it `gentian` and save.
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
+
 4. On the next page, choose **macOS** as the operating system. The page
    shows install commands. Run none of them.
 5. In the Terminal, run this. It waits for you to paste:
@@ -132,9 +274,23 @@ clone is that release.
    read "COPIED?Paste the command here, then press Enter: "
    ```
 
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+4. On the next page, choose **Debian** as the operating system. The page
+   shows install commands. Run none of them.
+5. In the terminal, run this. It waits for you to paste:
+
+   ```bash
+   read -r -p "Paste the command here, then press Enter: " COPIED
+   ```
+
+</TabItem>
+</Tabs>
+
 6. In the browser, under **Or, run tunnel (manual)**, choose the copy button
    next to the command. The command ends with the tunnel token.
-7. In the Terminal, paste the command and press Enter. It does not run.
+7. In the terminal, paste the command and press Enter. It does not run.
 8. Run this. It stores the token from the pasted command:
 
    ```bash
@@ -200,7 +356,7 @@ clone is that release.
 1. In the Cloudflare dashboard, open your profile (top right) → **Settings →
    Account API tokens**.
 2. Choose **Create Token**, then **Start From Scratch**.
-3. Enter the token name `gentian-mac-mini`.
+3. Enter the token name `gentian`.
 4. Under **Permission policies**, in the first dropdown choose **Specified
    Domains**, and in the second your domain.
 5. Open **DNS & Zones**. At **DNS** tick **Edit**. At **Zone** tick **Read**.
@@ -234,12 +390,12 @@ clone is that release.
    The install takes a while. It is ready for you when it prints
    `Almost There: 1 step left`.
 4. The installer printed the path of the recovery kit. Copy that file to a
-   safe place that is not this Mac.
+   safe place that is not this machine.
 5. The installer printed an activation link. Open it, set a password, and add
    the account to your authenticator app.
 6. Sign in at `https://platform.<your domain>/` as `admin@<your domain>`.
 7. Open the **Credentials** tab. Fill in nothing.
-8. Go back to the Terminal and wait until the installer prints
+8. Go back to the terminal and wait until the installer prints
    `Install Complete`. It sets up the workspace for your team on the way.
 9. Open `https://<your domain>/` and choose **Sign in as the administrator**.
    Sign in with the account from step 5.
@@ -255,8 +411,21 @@ charge of the platform and of your team's workspace. You sign in at
 ## If something goes wrong
 
 - Run `./install.sh --lite` again. It continues where it stopped.
+
+<Tabs groupId="machine" queryString>
+<TabItem value="mac" label="Mac mini" default>
+
 - After the Mac restarts, run `multipass list`. If `microk8s-vm` is not
   `Running`, run `multipass start microk8s-vm`.
+
+</TabItem>
+<TabItem value="ubuntu" label="Ubuntu">
+
+- After the machine restarts, run `sudo microk8s status --wait-ready`. If
+  it reports that MicroK8s is not running, run `sudo microk8s start`.
+
+</TabItem>
+</Tabs>
 
 ## What next
 

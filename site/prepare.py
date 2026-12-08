@@ -44,7 +44,7 @@ ROOT_PAGES = {
 }
 # gentian-os pages under docs/ that the site places somewhere else: docs path -> content path, extra front matter
 MOVED_PAGES = {
-    "docs/guides/quickstart-mac-mini.md": ("quickstart-mac-mini.md", "sidebar_position: 3\nsidebar_label: \"Quickstart: Mac mini\""),
+    "docs/guides/quickstart.mdx": ("quickstart.mdx", "sidebar_position: 3\nsidebar_label: Quickstart"),
 }
 # sidebar order of the gentian-os sections
 SECTIONS = [
@@ -78,7 +78,7 @@ class Source:
 
 def site_url(out_base: str, content_path: str) -> str:
     """The site route of a copied page: content/os/concepts/kernel.md -> /concepts/kernel."""
-    p = content_path[:-3] if content_path.endswith(".md") else content_path
+    p = re.sub(r"\.mdx?$", "", content_path)
     if os.path.basename(p) == "index":
         p = os.path.dirname(p)
     return "/" + "/".join(x for x in (out_base, p) if x)
@@ -203,7 +203,7 @@ def write(s: Source, all_sources: list[Source]) -> int:
             continue
         target = os.path.join(s.out, dst)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        if src.endswith(".md"):
+        if src.endswith((".md", ".mdx")):
             text = open(full, encoding="utf-8").read()
             text = with_front_matter(escape_placeholders(rewrite(s, src, text, all_sources)), s.extra_fm.get(src))
             open(target, "w", encoding="utf-8").write(text)
