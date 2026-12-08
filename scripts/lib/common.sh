@@ -2305,15 +2305,16 @@ check_prereqs() {
             success "Kubernetes ${k8s_major}.${k8s_minor} (1.${GENTIAN_MIN_KUBERNETES_MINOR} or newer required)"
         fi
         check_secrets_at_rest || missing=$((missing + 1))
-        # These two HEAL rather than check: they delete orphaned webhooks and
-        # re-reconcile failed Releases. Preflight runs before the --dry-run gate,
-        # so without this guard `--dry-run` would mutate the cluster — which is
-        # exactly the command someone runs to find out whether it is safe to.
+        # This HEALS rather than checks: it deletes orphaned webhooks. Preflight
+        # runs before the --dry-run gate, so without this guard `--dry-run`
+        # would mutate the cluster — which is exactly the command someone runs
+        # to find out whether it is safe to. The failed-release reset is not
+        # here: it runs at the end of B-05, after the runtime configs that step
+        # applies can no longer roll provider-helm beneath it (#1797).
         if gentian_read_only; then
-            info "Dry run: skipping the self-heal hooks (they would mutate the cluster)."
+            info "Dry run: skipping the self-heal hook (it would mutate the cluster)."
         else
             cleanup_orphaned_kyverno_webhooks
-            force_reconcile_failed_helm_releases
         fi
 
         # ── The tunnel, on a cluster that is reached through one ─────────────

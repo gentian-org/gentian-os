@@ -265,6 +265,25 @@ _b05_sizes_current() {
     done < <(_b05_runtime_configs "${SCRIPT_DIR}/crossplane/providers/providers.yaml")
 }
 
+# _b05_wait_provider_rollout <provider> — wait for the Deployment Crossplane
+# runs for a provider to finish rolling. A DeploymentRuntimeConfig change above
+# replaces the provider's pod; the Provider's Healthy condition still reports
+# the revision before as ready, so the wait in apply() does not cover the roll.
+_b05_wait_provider_rollout() {
+    local ns pod rs deploy
+    ns="$(ns_kernel provisioning)"
+    pod="$(kubectl get pods -n "${ns}" -l "pkg.crossplane.io/provider=$1" \
+        -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)" || return 0
+    [[ -n "${pod}" ]] || return 0
+    rs="$(kubectl get pod "${pod}" -n "${ns}" \
+        -o jsonpath='{.metadata.ownerReferences[?(@.kind=="ReplicaSet")].name}' 2>/dev/null)" || return 0
+    [[ -n "${rs}" ]] || return 0
+    deploy="$(kubectl get replicaset "${rs}" -n "${ns}" \
+        -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Deployment")].name}' 2>/dev/null)" || return 0
+    [[ -n "${deploy}" ]] || return 0
+    kubectl rollout status "deployment/${deploy}" -n "${ns}" --timeout=300s >/dev/null
+}
+
 check() {
     local p pc fn crd
     _b05_activation_current || return 1
@@ -340,6 +359,13 @@ apply() {
         info "waiting for ${fn} to be Healthy"
         kubectl wait function.pkg.crossplane.io/"${fn}" --for=condition=Healthy --timeout=600s >/dev/null
     done
+    # Only now: the reset deletes Releases, and Argo CD recreates them for
+    # provider-helm to install straight away. Before this step it raced the
+    # rollout the runtime configs above cause, leaving Helm's record
+    # pending-install and the Release carrying
+    # crossplane.io/external-create-pending (#1797).
+    _b05_wait_provider_rollout provider-helm
+    force_reconcile_failed_helm_releases
 }
 
 # The managed resources a provider still holds, swept before its ProviderConfig.
