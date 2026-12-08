@@ -21,6 +21,12 @@ spec:
     namespace: {{ .Values.servicesNamespace }}
     wait: true
     waitTimeout: "5m"
+    patchesFrom:
+      - configMapKeyRef:
+          name: postfix-release-patches
+          namespace: {{ .Values.servicesNamespace }}
+          key: patch.yaml
+          optional: false
     valuesFrom:
       - configMapKeyRef:
           name: postfix-base-values
