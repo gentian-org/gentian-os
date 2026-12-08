@@ -47,6 +47,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/bundlestore"
 	"github.com/gentian-org/gentian-os/internal/controller"
 	"github.com/gentian-org/gentian-os/internal/director/authz"
+	"github.com/gentian-org/gentian-os/internal/director/catalogue"
 	"github.com/gentian-org/gentian-os/internal/envvar"
 	"github.com/gentian-org/gentian-os/internal/kernel/secrets"
 	"github.com/gentian-org/gentian-os/internal/layout"
@@ -443,7 +444,12 @@ func main() {
 		setupLog.Error(err, "unable to create discovery client")
 		os.Exit(1)
 	}
+	// The actions tenants built themselves: their signatures are read from
+	// the tenant's registry as a catalog artifact is, over https to a public
+	// host only (catalogue.NewFetcher), and remembered once found.
+	workspaceBuilds := controller.NewWorkspaceBuilds(catalogue.NewFetcher())
 	if err := (&controller.ComponentReconciler{
+		Builds:            workspaceBuilds,
 		Definitions:       held,
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
@@ -590,6 +596,7 @@ func main() {
 	// and the dispatcher's table.
 	if err := (&controller.RunsReconciler{
 		Definitions: held, Client: mgr.GetClient(), ProgramImage: os.Getenv("GENTIAN_IMAGE"),
+		Builds:            workspaceBuilds,
 		Namespace:         envvar.Or("POD_NAMESPACE", layout.Namespace(layout.Control)),
 		DispatcherAccount: os.Getenv("DISPATCHER_SA"),
 	}).SetupWithManager(mgr); err != nil {

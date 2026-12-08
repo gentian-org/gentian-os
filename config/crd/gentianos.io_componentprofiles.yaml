@@ -5825,6 +5825,7 @@ spec:
                 - platform
                 - certified
                 - experimental
+                - workspace-built
                 type: string
               version:
                 description: Version is the catalog entry's version, not the upstream
@@ -6084,6 +6085,9 @@ spec:
               rule: '!has(self.action) || (!has(self.__package__.chart) && !has(self.__package__.composition)
                 && !has(self.__package__.api) && !has(self.__package__.addon) && has(self.__package__.images)
                 && self.__package__.images.size() == 1)'
+            - message: 'trustTier workspace-built is for an action: one image its
+                tenant built and signed, and nothing else'
+              rule: self.trustTier != 'workspace-built' || has(self.action)
             - message: 'an action requires no service: what a run needs it asks of
                 the component that started it'
               rule: '!has(self.action) || !has(self.requires) || !has(self.requires.services)'

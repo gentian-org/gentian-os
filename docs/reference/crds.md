@@ -1976,6 +1976,13 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.apps[].profileRef.identity.family` | string | yes | `Family` is the stable logical application id (e.g. |
 | `spec.apps[].profileRef.name` | string |  | `Name` is the ComponentProfile metadata.name. |
 | `spec.apps[].updateMode` | string |  | `UpdateMode` overrides, for this tenant and this app, how the app moves to newer builds: latest (the platform moves it), manual (the cluster's administrator… |
+| `spec.builds` | object |  | `Builds` is the key the tenant's own build server signs its actions with, and the repository they come from: what a profile at trustTier workspace-built is held… |
+| `spec.builds.proposed` | object |  | `Proposed` is a key the tenant's administrator set that waits for the perimeter approver. |
+| `spec.builds.proposed.publicKey` | string | yes | `PublicKey` is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the signatures are made with, as cosign's key pair writes it. |
+| `spec.builds.proposed.repository` | string | yes | `Repository` is the name of an OCI repository declared for this tenant. |
+| `spec.builds.trusted` | object |  | `Trusted` is the key and repository an action at trustTier workspace-built is checked against. |
+| `spec.builds.trusted.publicKey` | string | yes | `PublicKey` is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the signatures are made with, as cosign's key pair writes it. |
+| `spec.builds.trusted.repository` | string | yes | `Repository` is the name of an OCI repository declared for this tenant. |
 | `spec.catalogue` | object |  | `Catalogue` is where this tenant may install from beside the catalogs the whole cluster offers: the catalogs only this tenant sees, and whether its own… |
 | `spec.catalogue.delegated` | boolean |  | `Delegated` says the tenant's own administrators may add and remove catalogs for this tenant. |
 | `spec.catalogue.sources` | []object |  | `Sources` are the catalogs only this tenant sees. |

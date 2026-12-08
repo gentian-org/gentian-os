@@ -96,6 +96,9 @@ type ComponentReconciler struct {
 	// Recorder writes the events a person should see on a Component without
 	// reading its conditions. Nil writes none.
 	Recorder record.EventRecorder
+	// Builds checks the actions tenants built themselves. Nil holds every
+	// one short of Ready.
+	Builds *WorkspaceBuilds
 	// UsageStatisticsEnabled is whether this cluster reports what it runs: half of
 	// whether it offers an App Store, which decides what a component that
 	// asked where the store is gets told and may reach.
@@ -570,6 +573,17 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		if len(ways.waiting) > 0 {
 			return r.status(ctx, comp, metav1.ConditionFalse, "OutgoingGatewayPending", outgoingGatewayPending(ways.waiting), componentRequeue)
+		}
+		// One its tenant built runs only once its image is found signed
+		// with the key the tenant trusts (workspace_builds.go).
+		if isWorkspaceBuilt(profile) {
+			refusal, err := r.Builds.Refusal(ctx, r.Client, tenant, profile)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			if refusal != "" {
+				return r.status(ctx, comp, metav1.ConditionFalse, "BuildUnverified", refusal, componentRequeue)
+			}
 		}
 		return r.status(ctx, comp, metav1.ConditionTrue, "Ready", actionInstalled(profile), 0)
 	}

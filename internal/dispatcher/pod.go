@@ -101,6 +101,9 @@ func Pod(tenant *Tenant, caller *Caller, runnable Runnable, own bool, start Star
 	}
 	if !own {
 		labels[LabelAction] = runnable.Name
+		if runnable.TrustTier != "" {
+			labels[LabelTrustTier] = runnable.TrustTier
+		}
 	}
 	annotations := map[string]string{AnnotationID: start.ID, AnnotationName: runnable.Name}
 	if start.Person != "" {
