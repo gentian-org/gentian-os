@@ -4653,6 +4653,12 @@ spec:
                  flow, with no profile page: an address this realm already has
                  is linked once its owner confirms it.
 
+                 Asks for openid and profile, not email: the platform's client
+                 sends the address and email_verified itself, as verified, so
+                 a realm that demands verified addresses (sign-up) does not
+                 send the administrator to verify one. Keycloak takes
+                 email_verified from the token when trustEmail is on.
+
                  Hidden on the sign-in page: the way in is the platform
                  console's "Enter tenant", which is the desktop's address with
                  kc_idp_hint=kernel. On a single-tenancy cluster it is shown, as
@@ -4709,7 +4715,7 @@ spec:
                 addReadTokenRoleOnCreate: false
                 syncMode: FORCE
                 validateSignature: true
-                defaultScopes: openid profile email
+                defaultScopes: openid profile
                 issuer: {{ printf "https://id.%s/auth/realms/%s" $kd $kernelRealm | quote }}
                 authorizationUrl: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/auth" $kd $kernelRealm | quote }}
                 logoutUrl: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/logout" $kd $kernelRealm | quote }}
@@ -4746,6 +4752,18 @@ spec:
                  broker-to-<tenant>: authenticated by the JWT that realm
                  signs, checked against its published keys, and carrying the
                  gentian_cluster_roles claim the provider reads the role off.
+
+                 The address goes as verified. The kernel realm's
+                 administrator account has an address nobody confirmed, and a
+                 tenant realm that demands verified addresses would otherwise
+                 ask the administrator to verify it on entering. So the client
+                 leaves out the scope email, whose mapper would send the
+                 account's own flag and win over a mapper on the client, and
+                 sends email and email_verified: true from its own mappers.
+                 This vouches only toward tenants, only for the cluster's
+                 administrators, whom those tenants already trust for who
+                 they are. The list is replaced wholesale, so it names the
+                 other defaults.
                  Realm state of the kernel realm, which this Composition
                  otherwise leaves alone -- made here because nothing else
                  composes that realm. The resource names keep their earlier
@@ -4806,6 +4824,88 @@ spec:
                 protocolMapper: gentian-cluster-roles
                 config:
                   claim.name: gentian_cluster_roles
+                  id.token.claim: "true"
+                  access.token.claim: "true"
+                  userinfo.token.claim: "true"
+                  introspection.token.claim: "false"
+              providerConfigRef:
+                name: keycloak
+            ---
+            apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+            kind: ClientDefaultScopes
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-default-scopes
+              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-default-scopes
+            spec:
+              deletionPolicy: Delete
+              managementPolicies: ["Observe", "Create", "Update", "Delete"]
+              forProvider:
+                realmId: {{ $realm }}
+                clientIdRef:
+                  name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
+                  policy:
+                    resolve: Always
+                defaultScopes:
+                  - acr
+                  - basic
+                  - profile
+                  - roles
+                  - web-origins
+              providerConfigRef:
+                name: keycloak
+            ---
+            apiVersion: client.keycloak.crossplane.io/v1alpha1
+            kind: ProtocolMapper
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-email-mapper
+              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-email-mapper
+            spec:
+              deletionPolicy: Delete
+              managementPolicies: ["Observe", "Create", "Update", "Delete"]
+              forProvider:
+                realmId: {{ $realm }}
+                clientIdRef:
+                  name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
+                  policy:
+                    resolve: Always
+                name: email
+                protocol: openid-connect
+                protocolMapper: oidc-usermodel-attribute-mapper
+                config:
+                  user.attribute: email
+                  claim.name: email
+                  jsonType.label: String
+                  id.token.claim: "true"
+                  access.token.claim: "true"
+                  userinfo.token.claim: "true"
+                  introspection.token.claim: "false"
+              providerConfigRef:
+                name: keycloak
+            ---
+            apiVersion: client.keycloak.crossplane.io/v1alpha1
+            kind: ProtocolMapper
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-email-verified-mapper
+              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-email-verified-mapper
+            spec:
+              deletionPolicy: Delete
+              managementPolicies: ["Observe", "Create", "Update", "Delete"]
+              forProvider:
+                realmId: {{ $realm }}
+                clientIdRef:
+                  name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
+                  policy:
+                    resolve: Always
+                name: email-verified
+                protocol: openid-connect
+                protocolMapper: oidc-hardcoded-claim-mapper
+                config:
+                  claim.name: email_verified
+                  claim.value: "true"
+                  jsonType.label: boolean
                   id.token.claim: "true"
                   access.token.claim: "true"
                   userinfo.token.claim: "true"
