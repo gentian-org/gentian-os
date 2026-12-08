@@ -328,3 +328,47 @@ func TestAComponentWaitsForTheTURNEdge(t *testing.T) {
 		t.Fatalf("once the edge answers: %q %v", engine, err)
 	}
 }
+
+// The edge's Service keeps the annotations other writers put on it, such as
+// the node digest: taking one away wakes its writer, which puts it back,
+// which wakes the edge, without end.
+func TestTheTURNEdgeKeepsTheAnnotationsOfOthers(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("EDGE_INGRESS", "")
+	t.Setenv("NETWORK_MODE", "static-ip")
+	set := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: systemEnginesConfigMap, Namespace: "kernel-control"},
+		Data: map[string]string{EngineTURN: engineWanted}}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: turnEdgeNamespace}}
+	c := fake.NewClientBuilder().WithScheme(componentDatabaseScheme(t)).WithObjects(set, ns).Build()
+	seeder := secrets.NewSeeder(newSecretVault(), secrets.NewDeriver("a master password", "a salt")).WithMode(randomMode)
+	r := &TURNEdgeReconciler{Client: c, Namespace: "kernel-control", Seeder: seeder, KernelDomain: "k.example", ClusterIssuer: "issuer"}
+	if _, err := r.Reconcile(ctx, turnEdgeRequest); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Name: turnEdgeName, Namespace: turnEdgeNamespace}
+	svc := &corev1.Service{}
+	if err := c.Get(ctx, key, svc); err != nil {
+		t.Fatal(err)
+	}
+	svc.Annotations[LoadBalancerNodesAnnotation] = "digest"
+	if err := c.Update(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+	stamped := svc.ResourceVersion
+
+	if _, err := r.Reconcile(ctx, turnEdgeRequest); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, svc); err != nil {
+		t.Fatal(err)
+	}
+	if svc.Annotations[LoadBalancerNodesAnnotation] != "digest" {
+		t.Fatalf("annotations = %v: the node digest was taken away", svc.Annotations)
+	}
+	if svc.Annotations["loadbalancer.openstack.org/enable-health-monitor"] != "true" {
+		t.Fatalf("annotations = %v: the edge's own is missing", svc.Annotations)
+	}
+	if svc.ResourceVersion != stamped {
+		t.Fatal("the Service was written again with nothing to change")
+	}
+}
