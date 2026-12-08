@@ -119,7 +119,7 @@ installer_smtp() ( # <realm> <mode>
     MAIL_SERVICE_MODE="$2"
     gentian_mail_service_mode() { printf '%s' "${MAIL_SERVICE_MODE}"; }
     _derived() { printf '%s' "${KERNEL_PW}"; }
-    eval "$(sed -n '/^_keycloak_smtp_settings() {/,/^}/p; /^_keycloak_smtp_configure_shell() {/,/^}/p' scripts/lib/portal-login-bootstrap.sh)"
+    eval "$(sed -n '/^_keycloak_smtp_endpoint() {/,/^}/p; /^_keycloak_smtp_settings() {/,/^}/p; /^_keycloak_smtp_configure_shell() {/,/^}/p' scripts/lib/portal-login-bootstrap.sh)"
     KERNEL_DOMAIN=example.org EXTERNAL_SMTP_HOST=relay.example.org
     SMTP_RELAY_USERNAME=relay-user SMTP_RELAY_PASSWORD="${RELAY_PW}"
     _keycloak_smtp_settings || { echo "no settings for mode $2" >&2; exit 1; }
