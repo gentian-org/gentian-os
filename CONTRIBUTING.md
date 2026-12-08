@@ -10,8 +10,8 @@ write; there is no copyright to assign.
 ## The contributor agreement
 
 Every author of a pull request accepts the
-[Contributor License Agreement](CLA.md), once for all contributions to this
-repository. With it you grant the Gentian Organization, and whichever
+[Contributor License Agreement](CLA.md), which covers all their
+contributions to Gentian OS; each repository asks for it once. With it you grant the Gentian Organization, and whichever
 organization looks after Gentian OS after it, a license to your
 contributions that includes the right to license them under other terms.
 What is included in Gentian OS stays available under the open-source

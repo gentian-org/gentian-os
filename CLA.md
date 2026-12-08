@@ -1,9 +1,9 @@
 # Gentian OS Contributor License Agreement
 
 This agreement is between you and the Gentian Organization. You accept it
-once, by a comment on your first pull request
+by a comment on your first pull request in a repository
 ([CONTRIBUTING.md](CONTRIBUTING.md)), and it then covers every contribution
-you make to this repository.
+you make to Gentian OS.
 
 ## 1. Who the parties are
 
@@ -15,11 +15,15 @@ after Gentian OS from it or from an earlier successor, and anyone the rights
 under this agreement are assigned to. The Gentian Organization may assign
 this agreement and the rights under it to a successor without asking you.
 
+**Gentian OS** is the project in the repositories of the organization
+`gentian-org` on GitHub: this repository, gentian-ui, gentian-apps and the
+others that name this agreement.
+
 **You** are the person who accepts this agreement, or the legal entity you
 act for when you contribute on its behalf.
 
-**A contribution** is anything you submit to this repository to be included
-in Gentian OS: code, documentation, configuration and any other work, in a
+**A contribution** is anything you submit to one of those repositories to be
+included in Gentian OS: code, documentation, configuration and any other work, in a
 pull request, a commit, an issue or a comment.
 
 ## 2. You keep your copyright
@@ -53,8 +57,8 @@ sale, import and otherwise transfer the contribution and Gentian OS.
 
 Every contribution the Gentian Organization includes in Gentian OS stays
 available under the open-source license that covered the files it touched
-when it was included ([LICENSING.md](LICENSING.md)), whatever other terms
-it is also offered under.
+when it was included, whatever other terms it is also offered under. For
+this repository [LICENSING.md](LICENSING.md) says which license that is.
 
 ## 6. What you state
 
