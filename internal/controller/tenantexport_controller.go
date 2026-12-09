@@ -1736,18 +1736,30 @@ func (r *TenantExportReconciler) ensureBundleDeleted(
 	switch {
 	case meta.JobComplete(existing):
 		if until, held := r.bundleLock(ctx, name); held {
-			done = false
-			retryAfter = bundleLegalHoldRecheck
-			if !until.IsZero() {
-				// A minute past the lock's end: the store's clock and ours
-				// need not agree to the second.
-				retryAfter = max(time.Until(until), 0) + time.Minute
-				logger.Info("bundle is locked by its bucket; deleting it when the lock ends",
-					"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix, "lockedUntil", until.UTC().Format(time.RFC3339))
-			} else {
-				logger.Info("bundle is under a legal hold; looking again in a day",
-					"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix)
+			// The finished Job is the record that the bundle is held, and
+			// until when. It stays until then: deleting it is an event that
+			// reconciles this export at once, which would find no Job and
+			// run a new one, again and again for as long as the lock lasts.
+			//
+			// A minute past the lock's end: the store's clock and ours need
+			// not agree to the second. A legal hold has no end; it is looked
+			// at again a day after the Job said so.
+			rerun := until.Add(time.Minute)
+			if until.IsZero() {
+				rerun = jobFinishedAt(existing).Add(bundleLegalHoldRecheck)
 			}
+			if wait := time.Until(rerun); wait > 0 {
+				if until.IsZero() {
+					logger.Info("bundle is under a legal hold; looking again in a day",
+						"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix)
+				} else {
+					logger.Info("bundle is locked by its bucket; deleting it when the lock ends",
+						"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix, "lockedUntil", until.UTC().Format(time.RFC3339))
+				}
+				return false, wait, nil
+			}
+			// The hold has ended: this Job goes, and the next pass runs a new one.
+			done = false
 		}
 	case meta.JobFailed(existing):
 		logger.Error(nil, "bundle cleanup failed; releasing the export anyway - remove the objects by hand",
@@ -1761,6 +1773,18 @@ func (r *TenantExportReconciler) ensureBundleDeleted(
 		return false, 0, err
 	}
 	return done, retryAfter, nil
+}
+
+// jobFinishedAt is when job finished, or when it was made if it does not
+// say; a Job that says neither is taken as finished now.
+func jobFinishedAt(job *batchv1.Job) time.Time {
+	switch {
+	case job.Status.CompletionTime != nil:
+		return job.Status.CompletionTime.Time
+	case !job.CreationTimestamp.IsZero():
+		return job.CreationTimestamp.Time
+	}
+	return time.Now()
 }
 
 // bundleLegalHoldRecheck is how often a bundle under a legal hold, which has

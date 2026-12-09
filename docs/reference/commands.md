@@ -1559,8 +1559,8 @@ names the bucket and prefix left behind, and what the Job said.
 Lock refuses to delete an object before its lock ends. The cleanup Job reads
 the locks first and, while one holds, deletes nothing: the export stays,
 being deleted, and the cleanup runs again a minute after the latest lock
-ends; the operator log says until when. A legal hold, which has no end, is
-looked at again once a day. This is how backup software treats a locked
+ends; the operator log says until when, and the finished cleanup Job stays
+until then. A legal hold, which has no end, is looked at again once a day. This is how backup software treats a locked
 store: retention decides what goes, the lock decides when.
 
 **Retiring a tenant keeps its bundles; deleting it destroys them, unless it
