@@ -108,7 +108,7 @@ func (e Encryption) ageRecipients(passphrase string) ([]age.Recipient, error) {
 		if MixedRecipients(e.Recipients) {
 			return nil, ErrMixedRecipients
 		}
-		recipients, err := age.ParseRecipients(strings.NewReader(strings.Join(e.Recipients, "\n")))
+		recipients, err := age.ParseRecipients(strings.NewReader(strings.Join(e.Recipients, "\n"))) //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 		if err != nil {
 			return nil, fmt.Errorf("the recipients do not parse: %w", err)
 		}

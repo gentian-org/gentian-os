@@ -81,7 +81,7 @@ func ensureSavedStateKey(ctx context.Context, c client.Client, namespace, tenant
 	if !apierrors.IsNotFound(err) {
 		return "", err
 	}
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if err != nil {
 		return "", err
 	}

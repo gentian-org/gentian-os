@@ -46,7 +46,7 @@ func sealed(t *testing.T, recipient age.Recipient, manifest any) []byte {
 // still reads -- and is known for what it is -- and one from a newer platform
 // is refused rather than half understood.
 func TestOpenManifestReadsOldFormatsAndRefusesNewerOnes(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestOpenManifestReadsOldFormatsAndRefusesNewerOnes(t *testing.T) {
 	}
 
 	// The wrong key.
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if _, err := OpenManifest(sealed(t, other.Recipient(), now), ids); err == nil {
 		t.Error("a manifest sealed to somebody else was opened")
 	}
@@ -156,7 +156,7 @@ func TestBucketLookupFollowsTheBundle(t *testing.T) {
 // older line, or one that records none, reads -- the restore says how far it
 // is from the round trip the platform guarantees.
 func TestOpenManifestRefusesANewerVersionLine(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if err != nil {
 		t.Fatal(err)
 	}
