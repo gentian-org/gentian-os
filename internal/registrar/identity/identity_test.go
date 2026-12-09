@@ -47,6 +47,8 @@ type fakeKeycloak struct {
 	creds map[string][]map[string]string
 	// sessions per user id, for the session reads.
 	sessions map[string][]map[string]any
+	// links per user id: the sign-in providers a person is linked to.
+	links map[string][]federatedIdentityRep
 }
 
 type recorded struct {
@@ -179,6 +181,15 @@ func (f *fakeKeycloak) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		if out == nil {
 			out = []map[string]string{}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/federated-identity") && strings.HasPrefix(path, "/users/"):
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/users/"), "/federated-identity")
+		f.mu.Lock()
+		out := f.links[id]
+		f.mu.Unlock()
+		if out == nil {
+			out = []federatedIdentityRep{}
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/sessions") && strings.HasPrefix(path, "/users/"):
@@ -859,5 +870,52 @@ func TestAnInvitationLinkIsShownOnlyBeforeAPasswordIsSet(t *testing.T) {
 	}
 	if len(f.callsTo(http.MethodPost, "/gentian-activation/users/abc123/link")) != before {
 		t.Fatal("a link was made for an account with a password")
+	}
+}
+
+func TestAPersonWhoCameInThroughASignInProviderIsNotInvited(t *testing.T) {
+	f, srv := newFake(t)
+	f.users["demo"] = []userRep{
+		// Made by the kernel provider at the first sign-in: no password, an
+		// address the realm does not count as verified.
+		{ID: "k1", Username: "admin@example.com", Email: "admin@example.com", Enabled: true},
+		// Invited and not yet accepted.
+		{ID: "i1", Username: "eve@example.com", Email: "eve@example.com", Enabled: true},
+		// Invited, not accepted, and linked for a component to vouch for.
+		{ID: "v1", Username: "mia@example.com", Email: "mia@example.com", Enabled: true},
+		// Accepted: verified, nothing outstanding. Never asked about.
+		{ID: "a1", Username: "ada@example.com", Email: "ada@example.com", Enabled: true, EmailVerified: true},
+	}
+	f.links = map[string][]federatedIdentityRep{
+		"k1": {{IdentityProvider: "kernel", UserID: "x", UserName: "admin"}},
+		"v1": {{IdentityProvider: vouchingAliasPrefix + "notary", UserID: "v1", UserName: "mia@example.com"}},
+	}
+	c := clientFor(t, srv, StaticSource{"demo": {Realm: "demo", ClientID: "a", ClientSecret: "s"}})
+	r, _ := c.Realm("demo")
+
+	people, err := c.People(context.Background(), r, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := map[string]bool{}
+	for _, p := range people {
+		pending[p.ID] = p.Pending
+	}
+	want := map[string]bool{"k1": false, "i1": true, "v1": true, "a1": false}
+	for id, w := range want {
+		if pending[id] != w {
+			t.Errorf("%s pending = %v, want %v", id, pending[id], w)
+		}
+	}
+	if n := len(f.callsTo(http.MethodGet, "/users/a1/federated-identity")); n != 0 {
+		t.Errorf("an accepted person's links were read %d times", n)
+	}
+
+	one, err := c.Person(context.Background(), r, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Pending {
+		t.Error("Person reports the provider's account as invited")
 	}
 }

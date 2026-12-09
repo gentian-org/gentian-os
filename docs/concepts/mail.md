@@ -437,7 +437,7 @@ provider's login is Postfix's alone and reaches no realm.
 
 | Realm | Login | Written by |
 |---|---|---|
-| kernel | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`, the operator registering it with Postfix's login check from there; the Cluster Composition seeds the same login into the vault (`gentian-os/kernel/mail/system-submission`, from step `B-07`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)). No ExternalSecret writes the Secret; `D-03` removes one it finds |
+| kernel | `gentian-system@<kernelDomain>`, password derived by the installer | step `D-03` (`scripts/lib/portal-login-bootstrap.sh`), which also leaves it in `keycloak-smtp-credentials`, the operator registering it with Postfix's login check from there; the Cluster Composition seeds the same login into the vault (`gentian-os/kernel/mail/system-submission`, from step `B-07`), where a monitoring stack that mails takes it from ([alerts.md](../guides/alerts.md#the-mail-login)). No ExternalSecret writes the Secret; `D-03` removes one it finds, and the Secret it owned, before it writes its own |
 | tenant | `noreply@<tenant domain>`, from `mail-submission-<tenant>` | the tenant's Composition, which declares every field and names the password in that Secret |
 
 **What a tenant's realm is declared with is `spec.realmMail` of its XTenant,
@@ -455,8 +455,9 @@ the two TLS switches, and the name and key of the Secret in
 The operator registers the kernel realm's login with Postfix's login check
 from `keycloak-smtp-credentials`, and only the login
 `gentian-system@<kernelDomain>`: a Secret that holds any other is not
-registered. The Secret is step `D-03`'s, and the step reports work to do while
-it is missing.
+registered. The Secret is step `D-03`'s, on every cluster, and the step
+reports work to do while it is missing, names another host, sender or mail
+mode than the step writes, or is written or owned by an ExternalSecret.
 
 `mail-submission-<tenant>` is written **before** the tenant's realm is
 declared (`ensureRealmMailCredential`), for a tenant registered in the
@@ -660,7 +661,9 @@ both addresses are dialed from the cluster.
 - The realms and every app that declares `mail.smtp` submit to the cluster's
   Postfix with their workspace's login (§5d, §6). Postfix hands the mail on to
   `mail.host` with the login of the `smtp-relay` credential, supplied after
-  the install, which nothing else holds.
+  the install, which nothing else holds. The admin console sets both in one
+  form: the custodian checks the login against the relay named with it, and
+  the director then writes that relay to `mail.host` and `mail.port`.
 - Every app that declares `mail.imap` is handed `mail.imap.host` and its
   port, and no login.
 

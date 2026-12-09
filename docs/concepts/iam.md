@@ -476,7 +476,12 @@ identity provider `kernel`, and the kernel realm the client `broker-to-<t>`
 it authenticates to, by the JWT the tenant's realm signs, checked against its
 published keys -- no secret crosses. The provider requires the token's
 `gentian_cluster_roles` claim to name `admin`, so no other kernel account
-gets an account in the tenant through it. The realm tells the operator that
+gets an account in the tenant through it. The client sends the person's
+address as verified, from its own mapper `gentian-enter-address` and without
+the scope `email`: the account's email when it has one, otherwise its
+username, the administrator's address on the platform's domain. A tenant that
+demands verified addresses, as a sign-up tenant does, then asks the
+platform's administrator for no address and no verification. The realm tells the operator that
 the person arrived, and the operator gives the account the position Tenant
 administrator; it takes the position back from everyone who was given it
 this way when the switch goes off. The realm tells after the sign-in, so the

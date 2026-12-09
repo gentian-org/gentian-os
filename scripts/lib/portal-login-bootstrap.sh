@@ -447,19 +447,20 @@ print(json.dumps(s))
     fi
 }
 
-# Resolve Keycloak realm SMTP settings from MAIL_SERVICE_MODE.
-# Sets: KC_SMTP_HOST, KC_SMTP_PORT, KC_SMTP_USER, KC_SMTP_PASSWORD,
-#       KC_SMTP_SSL, KC_SMTP_STARTTLS, KC_SMTP_FROM
-# Returns 0 when settings are complete, 1 when SMTP cannot be configured.
-_keycloak_smtp_settings() {
+# Where the kernel realm hands its mail in, and as whom: the part of its SMTP
+# settings that is no secret, so check() can name it without the master
+# password.
+# Sets: KC_SMTP_HOST, KC_SMTP_PORT, KC_SMTP_USER, KC_SMTP_SSL,
+#       KC_SMTP_STARTTLS, KC_SMTP_FROM
+# Returns 1, with all of them empty, without a kernel domain.
+_keycloak_smtp_endpoint() {
     local kernel_domain="${KERNEL_DOMAIN:-}"
 
     KC_SMTP_HOST=""
     KC_SMTP_PORT=""
     KC_SMTP_USER=""
-    KC_SMTP_PASSWORD=""
-    KC_SMTP_SSL="${EXTERNAL_SMTP_SSL:-false}"
-    KC_SMTP_STARTTLS="${EXTERNAL_SMTP_STARTTLS:-true}"
+    KC_SMTP_SSL=""
+    KC_SMTP_STARTTLS=""
     KC_SMTP_FROM=""
 
     [[ -n "${kernel_domain}" ]] || return 1
@@ -470,19 +471,30 @@ _keycloak_smtp_settings() {
     # only (the operator's CoreDNS hairpin) and is covered by the kernel
     # wildcard certificate, which Java checks against the name it dialed.
     # Postfix offers AUTH only after STARTTLS (smtpd_tls_auth_only).
-    if ! declare -F _derived >/dev/null 2>&1; then
-        return 1
-    fi
     KC_SMTP_HOST="submission.${kernel_domain}"
     KC_SMTP_PORT="587"
     KC_SMTP_USER="gentian-system@${kernel_domain}"
+    KC_SMTP_SSL="false"
+    KC_SMTP_STARTTLS="true"
+    KC_SMTP_FROM="noreply@${kernel_domain}"
+    return 0
+}
+
+# Resolve Keycloak realm SMTP settings: _keycloak_smtp_endpoint and the
+# password of its login.
+# Sets: KC_SMTP_HOST, KC_SMTP_PORT, KC_SMTP_USER, KC_SMTP_PASSWORD,
+#       KC_SMTP_SSL, KC_SMTP_STARTTLS, KC_SMTP_FROM
+# Returns 0 when settings are complete, 1 when SMTP cannot be configured.
+_keycloak_smtp_settings() {
+    KC_SMTP_PASSWORD=""
+    _keycloak_smtp_endpoint || return 1
+    if ! declare -F _derived >/dev/null 2>&1; then
+        return 1
+    fi
     # Derived under secretMode random too: this is asked for twice in one
     # run, by the realm bootstrap and by the Secret the operator registers the
     # login from, and both must hold one value.
     KC_SMTP_PASSWORD="$(_derived smtp password)"
-    KC_SMTP_SSL="false"
-    KC_SMTP_STARTTLS="true"
-    KC_SMTP_FROM="noreply@${kernel_domain}"
     return 0
 }
 
@@ -661,6 +673,13 @@ _keycloak_admin_clients_shell() {
 EOADMINCLIENTS
 }
 
+# _keycloak_smtp_secret_projected <namespace> -- keycloak-smtp-credentials
+# exists and an ExternalSecret owns it.
+_keycloak_smtp_secret_projected() {
+    [[ " $(kubectl get secret keycloak-smtp-credentials -n "$1" \
+        -o jsonpath='{.metadata.ownerReferences[*].kind}' 2>/dev/null) " == *" ExternalSecret "* ]]
+}
+
 # Apply keycloak-smtp-credentials Secret used by bootstrap / SMTP-only Jobs:
 # the kernel realm's login for the cluster's Postfix, on every cluster.
 #
@@ -677,6 +696,13 @@ _apply_keycloak_smtp_secret() {
         info "Removing the ExternalSecret that projected the provider's login into keycloak-smtp-credentials;"
         info "  realms now submit to the cluster's Postfix, which alone holds that login."
         kubectl delete externalsecret keycloak-smtp-credentials -n "${ns}" --ignore-not-found=true \
+            >/dev/null 2>&1 || true
+    fi
+    # The Secret that ExternalSecret owned goes with it. The garbage collector
+    # deletes it some time after its owner, and a Secret written over it in
+    # between keeps the owner and is deleted all the same.
+    if _keycloak_smtp_secret_projected "${ns}"; then
+        kubectl delete secret keycloak-smtp-credentials -n "${ns}" --ignore-not-found=true \
             >/dev/null 2>&1 || true
     fi
 
@@ -699,6 +725,36 @@ _apply_keycloak_smtp_secret() {
         --from-literal=kernel_realm="${KERNEL_REALM:-kernel}" \
         --dry-run=client -o yaml | kubectl apply -f -
     return 0
+}
+
+# keycloak_smtp_secret_current [namespace] -- check() half of
+# _apply_keycloak_smtp_secret: keycloak-smtp-credentials is the Secret that
+# function writes. No ExternalSecret of that name is left to write over it,
+# none owns it, and it names the cluster's mail mode and the endpoint
+# _keycloak_smtp_endpoint gives -- so a Secret from an install that sent the
+# kernel realm elsewhere, or as someone else, is seen and written again. The
+# password is not compared: a status pass has no master password to derive it
+# from.
+keycloak_smtp_secret_current() {
+    local ns="${1:-$(_pl_identity_ns)}"
+    # A status pass does not resolve the kernel domain, and the claim has it.
+    # Local, so what is read here stays this function's answer.
+    local KERNEL_DOMAIN="${KERNEL_DOMAIN:-}"
+    [[ -n "${KERNEL_DOMAIN}" ]] || resolve_kernel_domain_from_claim >/dev/null 2>&1 || true
+    # Without a kernel domain apply writes no Secret either.
+    _keycloak_smtp_endpoint || return 1
+
+    ! kubectl get externalsecret keycloak-smtp-credentials -n "${ns}" >/dev/null 2>&1 || return 1
+
+    ! _keycloak_smtp_secret_projected "${ns}" || return 1
+
+    # Compared as the Secret holds them, in base64.
+    local value want=""
+    for value in "$(gentian_mail_service_mode)" "${KC_SMTP_HOST}" "${KC_SMTP_PORT}" "${KC_SMTP_USER}" "${KC_SMTP_FROM}"; do
+        want+="$(printf '%s' "${value}" | base64 | tr -d '\n') "
+    done
+    [[ "$(kubectl get secret keycloak-smtp-credentials -n "${ns}" \
+        -o jsonpath='{.data.mail_service_mode} {.data.smtp_host} {.data.smtp_port} {.data.smtp_user} {.data.smtp_from} ' 2>/dev/null)" == "${want}" ]]
 }
 
 # verify_own_mail_key_exchange -- the cluster's Postfix, on every cluster: the

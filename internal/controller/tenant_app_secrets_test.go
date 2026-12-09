@@ -476,7 +476,7 @@ func TestAnExportCarriesAnAppsOwnSecretsEncryptedAndNowhereElse(t *testing.T) {
 
 	// To the cluster's recipients as well, where that is how the bundle is
 	// encrypted.
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	w.bundles.objects = nil
 	recipients := backup.Encryption{Mode: gentianov1alpha1.ExportEncryptionRecipient, Recipients: []string{identity.Recipient().String()}}
 	again := gentianov1alpha1.AppExportStatus{Name: "wiki", Artefacts: []gentianov1alpha1.BundleArtefact{{Kind: bundle.ArtefactPostgres}}}

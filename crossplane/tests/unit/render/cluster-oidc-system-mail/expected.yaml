@@ -1364,12 +1364,12 @@ spec:
     enforceHostnames: true
     keyBits: 256
     keyType: ec
-    maxTtl: 2160h
+    maxTtl: "7776000"
     name: platform-services
     noStore: true
     requireCn: false
     serverFlag: true
-    ttl: 2160h
+    ttl: "7776000"
   providerConfigRef:
     name: openbao
 ---

@@ -71,7 +71,7 @@ spec:
     chart:
       name: cache
       repository: https://raw.githubusercontent.com/gentian-org/gentian-os/develop/charts/infra/packages
-      version: 1.0.0
+      version: 1.0.1
     namespace: system-cache
     valuesFrom:
     - configMapKeyRef:
@@ -1153,12 +1153,12 @@ spec:
     enforceHostnames: true
     keyBits: 256
     keyType: ec
-    maxTtl: 2160h
+    maxTtl: "7776000"
     name: platform-services
     noStore: true
     requireCn: false
     serverFlag: true
-    ttl: 2160h
+    ttl: "7776000"
   providerConfigRef:
     name: openbao
 ---

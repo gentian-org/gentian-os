@@ -65,6 +65,19 @@ func NewEndpointValidator() *EndpointValidator {
 // then pass against a server nothing uses.
 type RelayResolver func(ctx context.Context) (host, port string, err error)
 
+// relayKey carries a relay named in the request that sets the credential.
+type relayKey struct{}
+
+type namedRelay struct{ host, port string }
+
+// WithRelay names the relay the smtp check dials, in place of the claim's:
+// the request that stores the credential also sets the relay endpoint, which
+// the claim does not have yet. The relay checked is the one the caller then
+// writes to the claim, so the check is still against what Postfix will dial.
+func WithRelay(ctx context.Context, host, port string) context.Context {
+	return context.WithValue(ctx, relayKey{}, namedRelay{host: host, port: port})
+}
+
 // Validate dispatches on spec.validate.type.
 //
 // An unknown type is an ERROR, not a pass. Silently accepting a credential the
@@ -195,17 +208,23 @@ func (v *EndpointValidator) smtpProbe(ctx context.Context, fields map[string]str
 	if user == "" || pass == "" {
 		return fmt.Errorf("relay_username and relay_password are both required")
 	}
-	if v.Relay == nil {
-		return fmt.Errorf("cannot check these credentials: this cluster's relay endpoint is unknown")
-	}
-	host, port, err := v.Relay(ctx)
-	if err != nil {
-		return fmt.Errorf("cannot check these credentials: %w", err)
+	var host, port string
+	var err error
+	if named, ok := ctx.Value(relayKey{}).(namedRelay); ok {
+		host, port = named.host, named.port
+	} else {
+		if v.Relay == nil {
+			return fmt.Errorf("cannot check these credentials: this cluster's relay endpoint is unknown")
+		}
+		host, port, err = v.Relay(ctx)
+		if err != nil {
+			return fmt.Errorf("cannot check these credentials: %w", err)
+		}
 	}
 	if host == "" {
 		return fmt.Errorf("cannot check these credentials: no relay host is set on the Cluster claim " +
-			"(spec.mail.host). Set it before supplying the relay's credentials, or they will be " +
-			"checked against nothing")
+			"(spec.mail.host). Name the relay with the credentials, or set it first; otherwise they " +
+			"would be checked against nothing")
 	}
 	if port == "" {
 		port = "587"
