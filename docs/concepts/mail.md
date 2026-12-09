@@ -660,7 +660,9 @@ both addresses are dialed from the cluster.
 - The realms and every app that declares `mail.smtp` submit to the cluster's
   Postfix with their workspace's login (§5d, §6). Postfix hands the mail on to
   `mail.host` with the login of the `smtp-relay` credential, supplied after
-  the install, which nothing else holds.
+  the install, which nothing else holds. The admin console sets both in one
+  form: the custodian checks the login against the relay named with it, and
+  the director then writes that relay to `mail.host` and `mail.port`.
 - Every app that declares `mail.imap` is handed `mail.imap.host` and its
   port, and no login.
 

@@ -703,3 +703,50 @@ func TestListingCarriesTheProvider(t *testing.T) {
 		t.Errorf("an unlabeled requirement should be listed with no provider, got %q (listed=%v)", p, ok)
 	}
 }
+
+// relayRecorder records the relay a check was asked to dial.
+type relayRecorder struct{ got *namedRelay }
+
+func (v relayRecorder) Validate(ctx context.Context, _, _ string, _ map[string]string) error {
+	if named, ok := ctx.Value(relayKey{}).(namedRelay); ok {
+		*v.got = named
+	}
+	return nil
+}
+
+func TestARelayNamedWithTheCredentialIsTheOneChecked(t *testing.T) {
+	s, _ := newServer(t,
+		requirementWithValidator("smtp-relay", "cluster", "gentian-os/kernel/mail/relay", 0, "smtp"),
+		requirement("other", "cluster", "gentian-os/kernel/other", 0))
+	var got namedRelay
+	s.Validator = relayRecorder{got: &got}
+
+	w := do(t, s, http.MethodPut, "/v1/credentials/smtp-relay",
+		`{"fields":{"password":"correct-horse"},"relay":{"host":"smtp.example.org","port":"587"}}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if got != (namedRelay{host: "smtp.example.org", port: "587"}) {
+		t.Fatalf("checked against %+v", got)
+	}
+
+	for _, tc := range []struct{ name, body string }{
+		{"other", `{"fields":{"password":"x"},"relay":{"host":"smtp.example.org"}}`},
+		{"smtp-relay", `{"fields":{"password":"x"},"relay":{"host":"smtp.example.org/evil"}}`},
+		{"smtp-relay", `{"fields":{"password":"x"},"relay":{"host":"smtp.example.org","port":"70000"}}`},
+		{"smtp-relay", `{"fields":{"password":"x"},"relay":{"host":""}}`},
+	} {
+		if w := do(t, s, http.MethodPut, "/v1/credentials/"+tc.name, tc.body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s %s: status %d, want 400", tc.name, tc.body, w.Code)
+		}
+	}
+}
+
+func TestTheSMTPCheckDialsTheNamedRelayWithoutTheClaim(t *testing.T) {
+	v := &EndpointValidator{}
+	ctx := WithRelay(context.Background(), "127.0.0.1", "1")
+	err := v.Validate(ctx, "smtp", "", map[string]string{"relay_username": "u", "relay_password": "p"})
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 is unreachable") {
+		t.Fatalf("err = %v, want the named relay dialed", err)
+	}
+}
