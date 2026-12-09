@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, job-keycloak-gentian-groups-platform,
-      and 26 more'
+      and 25 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -799,6 +799,45 @@ spec:
   providerConfigRef:
     name: keycloak
 ---
+apiVersion: client.keycloak.crossplane.io/v1alpha1
+kind: ProtocolMapper
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-hub-enter-acme-address-mapper
+  labels:
+    crossplane.io/composite: platform
+  name: platform-hub-enter-acme-address-mapper
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: platform
+    uid: ""
+spec:
+  deletionPolicy: Delete
+  forProvider:
+    clientIdRef:
+      name: platform-hub-enter-acme-client
+      policy:
+        resolve: Always
+    config:
+      access.token.claim: "true"
+      id.token.claim: "true"
+      introspection.token.claim: "false"
+      userinfo.token.claim: "true"
+    name: address
+    protocol: openid-connect
+    protocolMapper: gentian-enter-address
+    realmId: kernel
+  managementPolicies:
+  - Observe
+  - Create
+  - Update
+  - Delete
+  providerConfigRef:
+    name: keycloak
+---
 apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
 kind: Client
 metadata:
@@ -872,90 +911,6 @@ spec:
     - profile
     - roles
     - web-origins
-    realmId: kernel
-  managementPolicies:
-  - Observe
-  - Create
-  - Update
-  - Delete
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: client.keycloak.crossplane.io/v1alpha1
-kind: ProtocolMapper
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-hub-enter-acme-email-mapper
-  labels:
-    crossplane.io/composite: platform
-  name: platform-hub-enter-acme-email-mapper
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: platform
-    uid: ""
-spec:
-  deletionPolicy: Delete
-  forProvider:
-    clientIdRef:
-      name: platform-hub-enter-acme-client
-      policy:
-        resolve: Always
-    config:
-      access.token.claim: "true"
-      claim.name: email
-      id.token.claim: "true"
-      introspection.token.claim: "false"
-      jsonType.label: String
-      user.attribute: email
-      userinfo.token.claim: "true"
-    name: email
-    protocol: openid-connect
-    protocolMapper: oidc-usermodel-attribute-mapper
-    realmId: kernel
-  managementPolicies:
-  - Observe
-  - Create
-  - Update
-  - Delete
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: client.keycloak.crossplane.io/v1alpha1
-kind: ProtocolMapper
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-hub-enter-acme-email-verified-mapper
-  labels:
-    crossplane.io/composite: platform
-  name: platform-hub-enter-acme-email-verified-mapper
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: platform
-    uid: ""
-spec:
-  deletionPolicy: Delete
-  forProvider:
-    clientIdRef:
-      name: platform-hub-enter-acme-client
-      policy:
-        resolve: Always
-    config:
-      access.token.claim: "true"
-      claim.name: email_verified
-      claim.value: "true"
-      id.token.claim: "true"
-      introspection.token.claim: "false"
-      jsonType.label: boolean
-      userinfo.token.claim: "true"
-    name: email-verified
-    protocol: openid-connect
-    protocolMapper: oidc-hardcoded-claim-mapper
     realmId: kernel
   managementPolicies:
   - Observe

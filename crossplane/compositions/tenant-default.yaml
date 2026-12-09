@@ -4754,12 +4754,16 @@ spec:
                  gentian_cluster_roles claim the provider reads the role off.
 
                  The address goes as verified. The kernel realm's
-                 administrator account has an address nobody confirmed, and a
-                 tenant realm that demands verified addresses would otherwise
-                 ask the administrator to verify it on entering. So the client
-                 leaves out the scope email, whose mapper would send the
-                 account's own flag and win over a mapper on the client, and
-                 sends email and email_verified: true from its own mappers.
+                 administrator account has no confirmed address, often none at
+                 all (it is made with a username; an email is its recovery
+                 address), and a tenant realm that demands verified addresses
+                 would otherwise ask the administrator for one on entering. So
+                 the client leaves out the scope email and sends email and
+                 email_verified from one mapper of its own,
+                 gentian-enter-address: the account's email when it has one,
+                 otherwise its username, the administrator's address on the
+                 platform's domain; verified. One mapper, so no order among
+                 mappers decides the claims.
                  This vouches only toward tenants, only for the cluster's
                  administrators, whom those tenants already trust for who
                  they are. The list is replaced wholesale, so it names the
@@ -4859,8 +4863,8 @@ spec:
             kind: ProtocolMapper
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-email-mapper
-              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-email-mapper
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-address-mapper
+              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-address-mapper
             spec:
               deletionPolicy: Delete
               managementPolicies: ["Observe", "Create", "Update", "Delete"]
@@ -4870,42 +4874,10 @@ spec:
                   name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
                   policy:
                     resolve: Always
-                name: email
+                name: address
                 protocol: openid-connect
-                protocolMapper: oidc-usermodel-attribute-mapper
+                protocolMapper: gentian-enter-address
                 config:
-                  user.attribute: email
-                  claim.name: email
-                  jsonType.label: String
-                  id.token.claim: "true"
-                  access.token.claim: "true"
-                  userinfo.token.claim: "true"
-                  introspection.token.claim: "false"
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: client.keycloak.crossplane.io/v1alpha1
-            kind: ProtocolMapper
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-email-verified-mapper
-              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-email-verified-mapper
-            spec:
-              deletionPolicy: Delete
-              managementPolicies: ["Observe", "Create", "Update", "Delete"]
-              forProvider:
-                realmId: {{ $realm }}
-                clientIdRef:
-                  name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
-                  policy:
-                    resolve: Always
-                name: email-verified
-                protocol: openid-connect
-                protocolMapper: oidc-hardcoded-claim-mapper
-                config:
-                  claim.name: email_verified
-                  claim.value: "true"
-                  jsonType.label: boolean
                   id.token.claim: "true"
                   access.token.claim: "true"
                   userinfo.token.claim: "true"
