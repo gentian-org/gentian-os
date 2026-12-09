@@ -13,6 +13,7 @@ package trustanchor
 import (
 	"bytes"
 	"crypto/sha1"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/pem"
 	"fmt"
@@ -59,6 +60,18 @@ func parsePEMCertificates(pemData []byte) ([][]byte, error) {
 	return certs, nil
 }
 
+// entryDate is the date a trusted certificate's entry carries: the
+// certificate's own NotBefore, so the same certificates make the same store
+// byte for byte and the Secret holding it is not rewritten when nothing
+// changed. A certificate that does not parse carries the Unix epoch.
+func entryDate(der []byte) time.Time {
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return time.Unix(0, 0)
+	}
+	return cert.NotBefore
+}
+
 // encodeTrustedCertsJKS writes a minimal JKS with trusted certificate entries.
 // Format: Java KeyStore version 2 (trusted cert tag 0x01).
 func encodeTrustedCertsJKS(certs [][]byte, storePassword string) ([]byte, error) {
@@ -73,7 +86,6 @@ func encodeTrustedCertsJKS(certs [][]byte, storePassword string) ([]byte, error)
 		return nil, err
 	}
 
-	now := time.Now()
 	for i, der := range certs {
 		if err := binary.Write(&body, binary.BigEndian, uint32(2)); err != nil { // trusted cert entry
 			return nil, err
@@ -82,7 +94,7 @@ func encodeTrustedCertsJKS(certs [][]byte, storePassword string) ([]byte, error)
 		if err := writeUTF(&body, alias); err != nil {
 			return nil, err
 		}
-		if err := binary.Write(&body, binary.BigEndian, uint64(now.UnixMilli())); err != nil {
+		if err := binary.Write(&body, binary.BigEndian, uint64(entryDate(der).UnixMilli())); err != nil {
 			return nil, err
 		}
 		if err := writeUTF(&body, "X.509"); err != nil {
