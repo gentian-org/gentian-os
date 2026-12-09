@@ -78,8 +78,9 @@ type agentBridgeListEntry struct {
 	// Scopes are the scopes a caller asks the realm for beside the app's
 	// when it obtains a person's token for a call to this bridge: "mailbox"
 	// for a bridge that opens mailboxes, on a tenant whose realm has the
-	// scope. The realm grants a scope only to a client that has it
-	// (mailboxVouchers).
+	// scope, and the home's scope for a bridge to a home. The realm grants
+	// a scope only to a client that has it (mailboxVouchers,
+	// trustedVouchers).
 	Scopes []string `json:"scopes,omitempty"`
 }
 
@@ -106,7 +107,12 @@ func agentBridgeList(namespace string, bridges []string, profiles map[string]*ge
 		way := profile.AgentWay()
 		entry := agentBridgeListEntry{URL: contractURL(way.Endpoint, namespace), App: app, Tools: way.Tools}
 		if mailboxes && bridgeOpensMailboxes(profile) {
-			entry.Scopes = []string{mailboxScopeName}
+			entry.Scopes = append(entry.Scopes, mailboxScopeName)
+		}
+		if app != name && providesHome(profiles[app]) {
+			// A home takes a token as its own sign-in makes it
+			// (agent_bridge_home.go).
+			entry.Scopes = append(entry.Scopes, HomeTokenScope(app))
 		}
 		list[name] = entry
 	}

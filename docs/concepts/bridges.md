@@ -225,6 +225,14 @@ spec:
 - **Whom a call is for.** The app the bridge connects, or, for a bridge that
   connects none, the bridge itself: the rights check asks `can_use` on it, and
   the token the bridge is handed is for it (scope `app-<app>`).
+- **A bridge to a home.** A home (the provider of `file-store`,
+  `calendar-store` or `contacts-store`) takes a token as its own sign-in
+  makes it: its sign-in client as the audience and the claims it finds a
+  person by. So the list entry of a bridge to a home names the home's scope
+  (`home-<app>`) under `scopes`, and the caller asks for it beside the app's.
+  While the tenant has such a bridge, the components that vouch for people
+  with the platform's trust are given that scope; one that vouches narrowly
+  is given only the homes granted to it.
 - **Callee `outside`.** The bridge may be packaged as `api` with a `baseUrl`:
   a tool server outside the cluster, reached where it is. It runs nothing in
   the tenant; the egress granted to it is given to its callers: a granted

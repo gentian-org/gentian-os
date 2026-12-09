@@ -13,7 +13,6 @@ package controller
 import (
 	"context"
 	"slices"
-	"sort"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 )
@@ -80,21 +79,10 @@ func asksForMailboxTokens(profile *gentianov1alpha1.ComponentProfile) bool {
 // while the tenant has a bridge that opens mailboxes. Without such a bridge
 // nobody is given the scope. Sorted.
 func mailboxVouchers(profiles []*gentianov1alpha1.ComponentProfile) []string {
-	bridge := false
-	var out []string
-	for _, p := range profiles {
-		switch {
-		case bridgeOpensMailboxes(p):
-			bridge = true
-		case p != nil && wantsVouching(p) && !vouchesNarrowly(p):
-			out = append(out, p.Name)
-		}
-	}
-	if !bridge {
+	if !slices.ContainsFunc(profiles, bridgeOpensMailboxes) {
 		return nil
 	}
-	sort.Strings(out)
-	return slices.Compact(out)
+	return trustedVouchers(slices.DeleteFunc(slices.Clone(profiles), bridgeOpensMailboxes))
 }
 
 // tenantHasTokenMailboxes reports whether a tenant's people have mailboxes on
