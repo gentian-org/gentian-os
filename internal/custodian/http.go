@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -513,6 +514,36 @@ func (s *Server) decorate(ctx context.Context, items []Status) {
 // back out.
 type setRequest struct {
 	Fields map[string]string `json:"fields"`
+	// Relay names the relay an smtp credential is checked against, for a
+	// caller that sets the relay endpoint in the same step (the cluster's
+	// settings mail.host and mail.port, written through the director after
+	// the credential is stored). Refused for any other kind of credential.
+	Relay *relayRequest `json:"relay,omitempty"`
+}
+
+type relayRequest struct {
+	Host string `json:"host"`
+	Port string `json:"port"`
+}
+
+// relayHost is a DNS name of letters, digits, hyphens and dots.
+var relayHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
+
+// checkRelay holds a named relay to what the claim's mail.host and
+// mail.port could say: a host name and a port.
+func checkRelay(req *Status, relay *relayRequest) error {
+	if req.Validator != "smtp" {
+		return fmt.Errorf("a relay is named only with an SMTP relay's credentials, and %s is not one", req.Name)
+	}
+	if len(relay.Host) > 253 || !relayHost.MatchString(relay.Host) {
+		return fmt.Errorf("relay host %q is not a host name", relay.Host)
+	}
+	if relay.Port != "" {
+		if n, err := strconv.Atoi(relay.Port); err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("relay port %q is not a port", relay.Port)
+		}
+	}
+	return nil
 }
 
 func (s *Server) handleSet(w http.ResponseWriter, r *http.Request) {
@@ -545,13 +576,21 @@ func (s *Server) handleSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	ctx := r.Context()
+	if body.Relay != nil {
+		if err := checkRelay(req, body.Relay); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		ctx = WithRelay(ctx, body.Relay.Host, body.Relay.Port)
+	}
 
 	// Validate BEFORE storing. This is what justifies the service existing at
 	// all: it turns "tenant provisioning stalled because a password was pasted
 	// with a trailing newline" into a rejected form field.
 	unvalidated := ""
 	if req.Validator != "" && req.Validator != "noop" {
-		if err := s.Validator.Validate(r.Context(), req.Validator, req.ValidateHost, body.Fields); err != nil {
+		if err := s.Validator.Validate(ctx, req.Validator, req.ValidateHost, body.Fields); err != nil {
 			// Nothing to probe is a gap in the requirement, not a fact about
 			// the credential. Refusing the write there is the wrong way
 			// round: the credential is still needed and the declaration is

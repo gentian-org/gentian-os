@@ -34,8 +34,9 @@ import (
 // ends. The cleanup Job then deletes nothing and says until when; the export
 // stays, being deleted, and the cleanup runs again after that date, the way
 // backup software treats a locked store. A legal hold, which has no end, is
-// looked at again in a day. Once nothing holds, the bundle goes and the
-// export is released.
+// looked at again in a day. Until then the finished Job stays, and no other
+// runs: taking it away would wake the export to run a new one, without end.
+// Once nothing holds, the bundle goes and the export is released.
 func TestALockedBundleIsDeletedWhenItsLockEnds(t *testing.T) {
 	s := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(s); err != nil {
@@ -77,6 +78,7 @@ func TestALockedBundleIsDeletedWhenItsLockEnds(t *testing.T) {
 			t.Fatalf("cleanup Job not created: %v", err)
 		}
 		job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+		job.Status.CompletionTime = &metav1.Time{Time: time.Now()}
 		if err := c.Status().Update(ctx, job); err != nil {
 			t.Fatal(err)
 		}
@@ -92,33 +94,81 @@ func TestALockedBundleIsDeletedWhenItsLockEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// held checks the export waits about want with the finished Job kept,
+	// and that a pass before then runs no new Job.
 	held := func(want time.Duration) {
 		t.Helper()
-		res, err := r.Reconcile(ctx, req)
-		if err != nil {
+		job := &batchv1.Job{}
+		if err := c.Get(ctx, jobKey, job); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			res, err := r.Reconcile(ctx, req)
+			if err != nil {
+				t.Fatalf("reconcile: %v", err)
+			}
+			if err := c.Get(ctx, req.NamespacedName, &gentianov1alpha1.TenantExport{}); err != nil {
+				t.Fatalf("the export was released while its bundle is locked: %v", err)
+			}
+			if res.RequeueAfter < want-time.Minute || res.RequeueAfter > want+2*time.Minute {
+				t.Errorf("comes back in %v, want about %v", res.RequeueAfter, want)
+			}
+			kept := &batchv1.Job{}
+			if err := c.Get(ctx, jobKey, kept); err != nil {
+				t.Fatalf("the finished cleanup Job was taken away while the bundle is held, so the next pass runs a new one: %v", err)
+			}
+			if kept.UID != job.UID {
+				t.Fatal("a new cleanup Job ran while the bundle is held")
+			}
+		}
+	}
+	// ended checks a hold that has ended takes the finished Job away, so
+	// the next pass runs the cleanup again.
+	ended := func() {
+		t.Helper()
+		if _, err := r.Reconcile(ctx, req); err != nil {
 			t.Fatalf("reconcile: %v", err)
 		}
 		if err := c.Get(ctx, req.NamespacedName, &gentianov1alpha1.TenantExport{}); err != nil {
-			t.Fatalf("the export was released while its bundle is locked: %v", err)
-		}
-		if res.RequeueAfter < want-time.Minute || res.RequeueAfter > want+2*time.Minute {
-			t.Errorf("comes back in %v, want about %v", res.RequeueAfter, want)
+			t.Fatalf("the export was released though nothing was deleted: %v", err)
 		}
 		if err := c.Get(ctx, jobKey, &batchv1.Job{}); !apierrors.IsNotFound(err) {
-			t.Errorf("the finished cleanup Job was kept, so no new one can run: %v", err)
+			t.Fatalf("the finished cleanup Job was kept after the hold ended, so the cleanup never runs again: %v", err)
 		}
 	}
 
 	finish(backup.BundleLockedUntil + " " + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339))
 	held(48 * time.Hour)
 
+	// The lock ends: the Job said a date that has passed.
+	pod := &corev1.Pod{}
+	if err := c.Get(ctx, types.NamespacedName{Name: jobName + "-abcde", Namespace: s3Namespace}, pod); err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses[0].State.Terminated.Message = backup.BundleLockedUntil + " " + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	if err := c.Status().Update(ctx, pod); err != nil {
+		t.Fatal(err)
+	}
+	ended()
+
 	finish(backup.BundleLegalHold)
 	held(24 * time.Hour)
 
+	// A day after the Job, the legal hold is looked at again.
+	job := &batchv1.Job{}
+	if err := c.Get(ctx, jobKey, job); err != nil {
+		t.Fatal(err)
+	}
+	job.Status.CompletionTime = &metav1.Time{Time: time.Now().Add(-25 * time.Hour)}
+	if err := c.Status().Update(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	ended()
+
 	// A lock that ended between the Job and this pass: nothing was deleted,
-	// so the cleanup runs again soon, not never.
+	// so the cleanup runs again, not never.
 	finish(backup.BundleLockedUntil + " " + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
-	held(time.Minute)
+	ended()
 
 	finish("")
 	if _, err := r.Reconcile(ctx, req); err != nil {

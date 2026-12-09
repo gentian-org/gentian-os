@@ -75,7 +75,8 @@ On a single-tenancy cluster the user tenant has no domain of its own: its base
 domain is the cluster's. Two things follow.
 
 - **One administrator.** The user tenant has no administrator account of its
-  own (`spec.admin.account: false`, written by the installer). It lets the
+  own (`spec.admin.account: false`, written by the installer, and by the
+  director when the tenant is created again). It lets the
   platform's administrators enter (`spec.platformAccess.adminsEnter`, set at
   creation, §1.1c), and its realm's sign-in page shows the identity provider
   `kernel` as the button *Sign in as the administrator*. The platform admin
@@ -475,7 +476,10 @@ identity provider `kernel`, and the kernel realm the client `broker-to-<t>`
 it authenticates to, by the JWT the tenant's realm signs, checked against its
 published keys -- no secret crosses. The provider requires the token's
 `gentian_cluster_roles` claim to name `admin`, so no other kernel account
-gets an account in the tenant through it. The realm tells the operator that
+gets an account in the tenant through it. The client sends the person's
+address as verified (`email_verified: true` from its own mapper, without the
+scope `email`), so a tenant that demands verified addresses, as a sign-up
+tenant does, does not ask the platform's administrator to verify one. The realm tells the operator that
 the person arrived, and the operator gives the account the position Tenant
 administrator; it takes the position back from everyone who was given it
 this way when the switch goes off. The realm tells after the sign-in, so the

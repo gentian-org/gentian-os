@@ -355,6 +355,31 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 			}
 		}
 	}
+	// The homes the tenant's agent bridges connect: the vouchers that call
+	// those bridges are given each home's scope, and the realm holds it
+	// (agent_bridge_home.go).
+	for tenant, profiles := range installed {
+		homes := agentBridgeHomes(profiles, providers[tenant])
+		if len(homes) == 0 {
+			continue
+		}
+		if homeApps[tenant] == nil {
+			homeApps[tenant] = map[string]bool{}
+		}
+		for _, home := range homes {
+			homeApps[tenant][home] = true
+		}
+		for _, name := range trustedVouchers(profiles) {
+			line, ok := vouching[tenant][name]
+			if !ok {
+				continue
+			}
+			for _, home := range homes {
+				line = withVouchingHome(line, home)
+			}
+			vouching[tenant][name] = line
+		}
+	}
 	tenantNamespaces := make([]string, 0, len(byNamespace))
 	for ns := range byNamespace {
 		tenantNamespaces = append(tenantNamespaces, ns)

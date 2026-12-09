@@ -195,6 +195,13 @@ func (a *RealmArrivals) PersonEntered(ctx context.Context, realm, sub, provider,
 			}
 		}
 		if fromKernel {
+			// The one position that administers an arrival is given: the
+			// tenant declared, by letting the cluster's administrators in,
+			// that they administer it. a.give passes over every such
+			// position, so it is given here, and only for this provider.
+			if _, err := rights.Give(ctx, a.Rights, tenant.Name, sub, rights.Assignment{Position: rights.PositionTenantAdministrator}); err != nil {
+				return fmt.Errorf("give %s to a cluster administrator who entered %s: %w", rights.PositionTenantAdministrator, tenant.Name, err)
+			}
 			if err := a.remember(ctx, tenant, sub); err != nil {
 				return err
 			}

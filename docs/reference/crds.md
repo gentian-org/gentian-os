@@ -936,6 +936,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].fields[].public` | boolean |  | `Public` marks a value that is not secret -- a publishable key, an account id -- which the form then shows as typed. |
 | `spec.secrets.supplied[].fields[].valuePath` | string | yes | `ValuePath` is the Helm value key that receives the value, as for a generated secret. |
 | `spec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
+| `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `spec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
@@ -1884,6 +1885,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].fields[].public` | boolean |  | `Public` marks a value that is not secret -- a publishable key, an account id -- which the form then shows as typed. |
 | `status.profileSpec.secrets.supplied[].fields[].valuePath` | string | yes | `ValuePath` is the Helm value key that receives the value, as for a generated secret. |
 | `status.profileSpec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
+| `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `status.profileSpec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
@@ -1974,6 +1976,13 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.apps[].profileRef.identity.family` | string | yes | `Family` is the stable logical application id (e.g. |
 | `spec.apps[].profileRef.name` | string |  | `Name` is the ComponentProfile metadata.name. |
 | `spec.apps[].updateMode` | string |  | `UpdateMode` overrides, for this tenant and this app, how the app moves to newer builds: latest (the platform moves it), manual (the cluster's administrator… |
+| `spec.builds` | object |  | `Builds` is the key the tenant's own build server signs its actions with, and the repository they come from: what a profile at trustTier workspace-built is held… |
+| `spec.builds.proposed` | object |  | `Proposed` is a key the tenant's administrator set that waits for the perimeter approver. |
+| `spec.builds.proposed.publicKey` | string | yes | `PublicKey` is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the signatures are made with, as cosign's key pair writes it. |
+| `spec.builds.proposed.repository` | string | yes | `Repository` is the name of an OCI repository declared for this tenant. |
+| `spec.builds.trusted` | object |  | `Trusted` is the key and repository an action at trustTier workspace-built is checked against. |
+| `spec.builds.trusted.publicKey` | string | yes | `PublicKey` is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the signatures are made with, as cosign's key pair writes it. |
+| `spec.builds.trusted.repository` | string | yes | `Repository` is the name of an OCI repository declared for this tenant. |
 | `spec.catalogue` | object |  | `Catalogue` is where this tenant may install from beside the catalogs the whole cluster offers: the catalogs only this tenant sees, and whether its own… |
 | `spec.catalogue.delegated` | boolean |  | `Delegated` says the tenant's own administrators may add and remove catalogs for this tenant. |
 | `spec.catalogue.sources` | []object |  | `Sources` are the catalogs only this tenant sees. |

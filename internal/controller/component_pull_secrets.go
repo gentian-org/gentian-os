@@ -36,10 +36,11 @@ import (
 // password, which is what provider-helm reads.
 //
 // This file is the other half: which of those Secrets a component's chart and
-// pods are told about. Only the names are handled here. Nothing in this
-// reconciler reads a pull Secret, and nothing it writes names one outside the
-// component's own namespace. A run is told the same names by the table the
-// dispatcher starts it from (runs.go).
+// pods are told about. Only the names are handled here, and nothing written
+// here names one outside the component's own namespace. A run is told the
+// same names by the table the dispatcher starts it from (runs.go). One pull
+// Secret is read: that of the repository a tenant's own builds come from, to
+// read their signatures with it (workspace_builds.go).
 //
 // Whose repository one is is read from the Repository's spec.tenant, which
 // the director writes from the route the caller was authorized on, and is

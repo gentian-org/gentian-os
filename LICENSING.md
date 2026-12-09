@@ -24,7 +24,8 @@ the right one. Other files carry none, and for them this is the notice:
 
 "The Gentian OS Authors" in a copyright line means the people who wrote the
 file, each of whom keeps the copyright in what they wrote. The history of the
-repository says who they are.
+repository says who they are. What each of them grants the project beside the
+file's license is in the [Contributor License Agreement](CLA.md).
 
 ## Why this allocation
 

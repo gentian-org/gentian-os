@@ -250,3 +250,41 @@ func TestNoArrivalGivesOrTakesAPositionThatAdministers(t *testing.T) {
 		t.Error("an arrival took a position that administers, or left editor")
 	}
 }
+
+// A cluster administrator who comes in through the kernel's provider is given
+// Tenant administrator where the tenant lets the cluster's administrators in
+// (#1808), and nothing where it does not. It is the one arrival that is given
+// a position that administers.
+func TestAClusterAdministratorWhoEntersIsGivenTenantAdministrator(t *testing.T) {
+	ctx := context.Background()
+	open := &gentianov1alpha1.Tenant{}
+	open.Name = "user"
+	open.Spec.PlatformAccess = &gentianov1alpha1.TenantPlatformAccess{AdminsEnter: true}
+	shut := &gentianov1alpha1.Tenant{}
+	shut.Name = "shop"
+	store := newFakeRights(append(declaredPositions("user", authz.PositionTenantAdministrator),
+		declaredPositions("shop", authz.PositionTenantAdministrator)...)...)
+	a := arrivalsFor(t, store, open, shut)
+	holds := func(tenant, sub string) bool {
+		return store.has(userOf(t, sub), "holder", authz.Position(tenant, authz.PositionTenantAdministrator))
+	}
+
+	if err := a.PersonEntered(ctx, "user", "k-1", kernelProvider, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !holds("user", "k-1") {
+		t.Error("a cluster administrator who entered a tenant that lets them in is not its administrator")
+	}
+	if err := a.PersonEntered(ctx, "shop", "k-2", kernelProvider, ""); err != nil {
+		t.Fatal(err)
+	}
+	if holds("shop", "k-2") {
+		t.Error("a tenant that does not let the cluster's administrators in gave one Tenant administrator")
+	}
+	if err := a.PersonEntered(ctx, "user", "p-3", "tenant-partners", "x-3"); err != nil {
+		t.Fatal(err)
+	}
+	if holds("user", "p-3") {
+		t.Error("an arrival through another provider was given Tenant administrator")
+	}
+}

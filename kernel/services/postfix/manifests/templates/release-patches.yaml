@@ -1,0 +1,34 @@
+{{- /*
+  Kustomize patches provider-helm applies to what the chart renders
+  (patchesFrom in templates/release.yaml), for pod settings the chart has no
+  value for.
+
+  enableServiceLinks: Kubernetes gives a pod one environment variable per
+  Service in its namespace, named after the Service. Postfix's own Services
+  are named postfix-<env>..., so their variables begin with POSTFIX_, which
+  is the prefix the image turns into main.cf parameters. Postfix finds what
+  it talks to by DNS, so it needs none of them.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postfix-release-patches
+  namespace: {{ .Values.servicesNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  patch.yaml: |
+    patches:
+      - target:
+          group: apps
+          version: v1
+          kind: StatefulSet
+        patch: |-
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: every-statefulset-of-the-release
+          spec:
+            template:
+              spec:
+                enableServiceLinks: false

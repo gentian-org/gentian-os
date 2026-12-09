@@ -38,9 +38,9 @@ type TenantAdmin struct {
 	// own: no account is made in its realm and nobody is given the position
 	// Tenant administrator at creation. Its administrators are the
 	// cluster's, who enter through spec.platformAccess.adminsEnter, until
-	// they give the position to a person of the tenant. Written by the
-	// installer for the user tenant of a single-tenancy cluster. Defaults
-	// to true.
+	// they give the position to a person of the tenant. Written for the
+	// user tenant of a single-tenancy cluster, by the installer and by the
+	// director alike. Defaults to true.
 	// +optional
 	Account *bool `json:"account,omitempty"`
 }
@@ -926,6 +926,12 @@ type TenantSpec struct {
 	// +optional
 	TrustedDomains *TenantTrustedDomains `json:"trustedDomains,omitempty"`
 
+	// Builds is the key the tenant's own build server signs its actions
+	// with, and the repository they come from: what a profile at trustTier
+	// workspace-built is held to before it runs.
+	// +optional
+	Builds *TenantBuilds `json:"builds,omitempty"`
+
 	// Grants are what each app of the tenant may consume from the others,
 	// and which of them may consume from it, as the tenant's administrators
 	// granted it (can_grant). The director writes them as the patch
@@ -1526,6 +1532,39 @@ const DefaultTokenEntrySessionHours int32 = 4
 // TokenEntryApprovalWaived is spec.tokenEntries.approval of a tenant whose
 // token entries need no approval.
 const TokenEntryApprovalWaived = "waived"
+
+// TenantBuilds is the tenant's trust in its own builds. The tenant's
+// administrator proposes a key; it is trusted only once the tenant's
+// perimeter approver approved exactly that key, because a trusted key lets
+// whatever it signs run as the tenant's actions.
+type TenantBuilds struct {
+	// Trusted is the key and repository an action at trustTier
+	// workspace-built is checked against. Unset, no such action runs.
+	// +optional
+	Trusted *TenantBuildKey `json:"trusted,omitempty"`
+
+	// Proposed is a key the tenant's administrator set that waits for the
+	// perimeter approver. It is trusted for nothing.
+	// +optional
+	Proposed *TenantBuildKey `json:"proposed,omitempty"`
+}
+
+// TenantBuildKey is one public key and the repository the builds it signs
+// are pushed to.
+type TenantBuildKey struct {
+	// Repository is the name of an OCI repository declared for this
+	// tenant. An action's image must lie inside its address, and its
+	// signature is read with its credential.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Repository string `json:"repository"`
+
+	// PublicKey is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the
+	// signatures are made with, as cosign's key pair writes it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=4096
+	PublicKey string `json:"publicKey"`
+}
 
 // TenantTrustedDomains is a tenant's own list of trusted domains and whether
 // the tenant may keep one.

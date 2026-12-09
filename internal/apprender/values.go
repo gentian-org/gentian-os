@@ -42,6 +42,7 @@ func renderValues(in *Input, out *Rendered) error {
 	if es := r.sensitiveSecret(sensitive); es != nil {
 		out.add(es)
 	}
+	out.add(r.optionalSupplied(sensitive)...)
 	supplied, err := r.suppliedCredentials()
 	if err != nil {
 		return err

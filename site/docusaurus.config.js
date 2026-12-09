@@ -10,7 +10,7 @@ const branch = process.env.GENTIAN_DOCS_BRANCH || 'develop';
 // The gentian-os pages prepare.py places somewhere other than their path under docs/.
 const rootPages = {
   'getting-started.md': 'GETTING-STARTED.md',
-  'quickstart-mac-mini.md': 'docs/guides/quickstart-mac-mini.md',
+  'quickstart.mdx': 'docs/guides/quickstart.mdx',
   'contributing/contributing.md': 'CONTRIBUTING.md',
   'contributing/licensing.md': 'LICENSING.md',
   'contributing/agents.md': 'AGENTS.md',

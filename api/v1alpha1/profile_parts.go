@@ -2427,6 +2427,15 @@ type SuppliedSecret struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
 	Fields []SuppliedField `json:"fields"`
+
+	// Optional marks a credential the app goes without until a person sets
+	// it. The release does not wait for it: its fields are read by an
+	// ExternalSecret of their own and reach the chart as optional values,
+	// which the release takes on its next reconcile once they are set. Not
+	// for an action, which reads its credentials as files and waits for
+	// each one.
+	// +optional
+	Optional bool `json:"optional,omitempty"`
 }
 
 // SuppliedField is one value of a supplied credential and where it goes.

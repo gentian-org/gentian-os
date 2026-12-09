@@ -112,3 +112,24 @@ func TestARunOfAnActionHasItsGrantedHostsInItsHostTable(t *testing.T) {
 		t.Fatalf("an action with no granted host has a host table: %+v", plain.Spec.HostAliases)
 	}
 }
+
+// A run of an action its tenant built carries the tier, which admission
+// holds it to; any other run carries none, and a caller's own run never
+// does.
+func TestARunOfAWorkspaceBuiltActionIsLabeledWithItsTier(t *testing.T) {
+	tenant := &Tenant{Tenant: "acme", Namespace: "tenant-acme-runs"}
+	caller := &Caller{Callback: Callback{Service: "flow", Namespace: "tenant-acme", Port: 80}}
+	caller.Tenant, caller.Component, caller.KeyHash = "acme", "flow", hash
+	built := step("ocr")
+	built.TrustTier = "workspace-built"
+
+	if got := Pod(tenant, caller, built, false, Start{ID: "run-1", Deadline: 60, Attempt: 1}, "registry.example/run:1").Labels[LabelTrustTier]; got != "workspace-built" {
+		t.Fatalf("the tier label: %q", got)
+	}
+	if _, labeled := Pod(tenant, caller, step("plain"), false, Start{ID: "run-2", Deadline: 60, Attempt: 1}, "registry.example/run:1").Labels[LabelTrustTier]; labeled {
+		t.Fatal("an action of another tier is labeled")
+	}
+	if _, labeled := Pod(tenant, caller, built, true, Start{ID: "run-3", Deadline: 60, Attempt: 1}, "registry.example/run:1").Labels[LabelTrustTier]; labeled {
+		t.Fatal("a caller's own run is labeled")
+	}
+}

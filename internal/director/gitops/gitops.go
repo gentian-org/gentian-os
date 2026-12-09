@@ -132,6 +132,10 @@ type Result struct {
 	// Warning is what the caller must be told about a change that went
 	// through, such as an approved reuse of a retired tenant's name.
 	Warning string
+	// NoAdminAccount reports a tenant created without an administrator
+	// account of its own (spec.admin.account false): the cluster's
+	// administrators enter it.
+	NoAdminAccount bool
 }
 
 // landed reads the commit just pushed. It runs under the same lock as the

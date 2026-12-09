@@ -219,3 +219,14 @@ func TestAnActionWaitsForItsCredentials(t *testing.T) {
 		t.Fatalf("condition = %+v, want ProfileInvalid", ready)
 	}
 }
+
+// An action waits for each credential it reads as a file, so none of them
+// is optional.
+func TestAnActionsCredentialIsNeverOptional(t *testing.T) {
+	_, profile := actionFixture("acme", "cloud", true)
+	asking(profile)
+	profile.Spec.Secrets.Supplied[0].Optional = true
+	if refusal := actionCredentialsRefusal(profile); !strings.Contains(refusal, "optional") {
+		t.Fatalf("an optional credential of an action: %q", refusal)
+	}
+}

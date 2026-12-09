@@ -508,9 +508,13 @@ func TestUnderMultiATenantNamedUserIsOrdinary(t *testing.T) {
 	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
 	ctx := context.Background()
 	for _, name := range []string{"user", "beta"} {
-		if res, err := g.CreateTenant(ctx, gitops.NewTenant{Name: name}, tenantMeta()); err != nil || !res.Changed {
+		if res, err := g.CreateTenant(ctx, gitops.NewTenant{Name: name}, tenantMeta()); err != nil || !res.Changed || res.NoAdminAccount {
 			t.Fatalf("%s: %+v %v", name, res, err)
 		}
+	}
+	// With an administrator account of its own, and nobody let in.
+	if doc := dt.RemoteFile(t, remote, dt.TenantPath("user")); strings.Contains(doc, "account: false") || strings.Contains(doc, "platformAccess") {
+		t.Fatalf("under multi the tenant named user was made as a single-tenancy one:\n%s", doc)
 	}
 	kernel, err := g.KernelDomain(ctx)
 	if err != nil {
@@ -869,9 +873,11 @@ func TestThePlatformTenantsManifestRefusesAppsAndAddons(t *testing.T) {
 // its administrators may approve public addresses -- the one other switch
 // that is on for this tenant, by the install and by the director alike --
 // and nothing more: in particular no annotation that would admit the tenant
-// ahead of the handover, and no catalogs of its own. Two differences are the
-// install's own (#1744): it has no administrator account
-// (spec.admin.account false), and nobody to name in platformAccess.setBy. Two templates
+// ahead of the handover, and no catalogs of its own. On a single-tenancy
+// cluster both make it with no administrator account of its own
+// (spec.admin.account false) and the cluster's administrators let in, whoever
+// asks the director for it (#1785). One difference is the install's own:
+// nobody to name in platformAccess.setBy. Two templates
 // in two languages would drift apart silently, so the shell's output is
 // produced here and compared with the director's as data.
 func TestTheInstallsUserTenantIsTheManifestTheDirectorWrites(t *testing.T) {
@@ -908,9 +914,12 @@ func TestTheInstallsUserTenantIsTheManifestTheDirectorWrites(t *testing.T) {
 	remote := dt.Remote(t)
 	dt.Commit(t, remote, map[string]string{dt.ClaimPath: singleTenancyClaim})
 	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
-	if _, err := g.CreateTenant(context.Background(), gitops.NewTenant{Name: "user", DisplayName: "User",
-		PlatformAccess: &gitops.NewTenantPlatformAccess{AdminsEnter: true}}, tenantMeta()); err != nil {
+	res, err := g.CreateTenant(context.Background(), gitops.NewTenant{Name: "user", DisplayName: "User"}, tenantMeta())
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !res.NoAdminAccount {
+		t.Fatal("the director does not report the user tenant as having no administrator account of its own")
 	}
 
 	var theirs, ours map[string]any
@@ -924,13 +933,13 @@ func TestTheInstallsUserTenantIsTheManifestTheDirectorWrites(t *testing.T) {
 	if _, overridden := annotations["gentianos.io/handover-override"]; overridden {
 		t.Fatal("the install's user tenant asks to be admitted before the handover; it is created after it")
 	}
-	// The install's own: no account of its own, and nobody to name.
+	// No account of its own, in both; nobody to name, in the install's.
 	theirSpec, ourSpec := theirs["spec"].(map[string]any), ours["spec"].(map[string]any)
-	if !reflect.DeepEqual(theirSpec["admin"], map[string]any{"account": false}) {
-		t.Fatalf("the install's user tenant has an administrator account of its own: %v", theirSpec["admin"])
+	for who, spec := range map[string]map[string]any{"install": theirSpec, "director": ourSpec} {
+		if !reflect.DeepEqual(spec["admin"], map[string]any{"account": false}) {
+			t.Fatalf("the %s's user tenant has an administrator account of its own: %v", who, spec["admin"])
+		}
 	}
-	delete(theirSpec, "admin")
-	delete(ourSpec, "admin")
 	for _, spec := range []map[string]any{theirSpec, ourSpec} {
 		access, _ := spec["platformAccess"].(map[string]any)
 		if access == nil || access["adminsEnter"] != true || access["setAtCreation"] != true || access["setAt"] == nil {
