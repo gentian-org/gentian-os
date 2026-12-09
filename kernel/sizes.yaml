@@ -15,7 +15,7 @@
 # measured.
 cluster:
   small:
-    argocd-application-controller: {cpu: 250m, memory: 768Mi}
+    argocd-application-controller: {cpu: 250m, memory: 1280Mi}
     argocd-repo-server: {cpu: 50m, memory: 512Mi}
     provider-keycloak: {cpu: 50m, memory: 512Mi}
     provider-vault: {cpu: 200m, memory: 512Mi}

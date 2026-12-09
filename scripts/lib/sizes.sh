@@ -3,7 +3,7 @@
 # scripts/lib/sizes.sh — read a component's request from kernel/sizes.yaml
 # =============================================================================
 #   source scripts/lib/sizes.sh
-#   gentian_size argocd-application-controller memory   # 768Mi
+#   gentian_size argocd-application-controller memory   # 1280Mi
 #   gentian_size_requests argocd-repo-server            # cpu=50m,memory=512Mi
 #
 # or execute it for the row as a values document, which is what a test that
