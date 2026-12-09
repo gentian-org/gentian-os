@@ -457,6 +457,14 @@ edge_access_log_current() {
     done
 }
 
+# edge_spread_current — check() half: the edge's proxies are kept on different
+# nodes by rule, among the nodes they may run on. The edge's EnvoyProxy alone
+# is asked: the chart gives the inside and outgoing fleets a preference only.
+edge_spread_current() {
+    [[ "$(kubectl get envoyproxy gentian-edge -n "$(ns_kernel edge)" \
+        -o jsonpath='{range .spec.provider.kubernetes.envoyDeployment.pod.topologySpreadConstraints[*]}{.whenUnsatisfiable}{">"}{.nodeTaintsPolicy}{" "}{end}' 2>/dev/null)" == "DoNotSchedule>Honor " ]]
+}
+
 # apply_edge_envoyproxy — the EnvoyProxy the kernel's GatewayClass points at,
 # and the GatewayClass itself.
 #
