@@ -71,7 +71,7 @@ spec:
     chart:
       name: cache
       repository: https://raw.githubusercontent.com/gentian-org/gentian-os/develop/charts/infra/packages
-      version: 1.0.0
+      version: 1.0.1
     namespace: system-cache
     valuesFrom:
     - configMapKeyRef:
