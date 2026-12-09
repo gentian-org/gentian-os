@@ -24,6 +24,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -234,6 +235,17 @@ func EnsureTrustAnchorSecret(ctx context.Context, c client.Client, namespace, ce
 	}
 	if err != nil {
 		return false, err
+	}
+	// Written only when it differs: every write reaches each watcher of
+	// Secrets, and this runs on every tenant's reconcile.
+	same := existing.Type == desired.Type && equality.Semantic.DeepEqual(existing.Data, desired.Data)
+	for k, v := range desired.Labels {
+		if existing.Labels[k] != v {
+			same = false
+		}
+	}
+	if same {
+		return true, nil
 	}
 	existing.Type = desired.Type
 	existing.Data = desired.Data
