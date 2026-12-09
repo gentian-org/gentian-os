@@ -1343,8 +1343,11 @@ spec:
                 clientFlag: false
                 keyType: ec
                 keyBits: 256
-                ttl: "2160h"
-                maxTtl: "2160h"
+                # In seconds (90 days), as Vault reports them: the provider
+                # compares the two as text, and "2160h" against "7776000"
+                # is a difference it writes back to Vault without end.
+                ttl: "7776000"
+                maxTtl: "7776000"
                 noStore: true
                 requireCn: false
               providerConfigRef:
