@@ -1,1 +1,2 @@
 io.gentianos.keycloak.devicepassword.DevicePasswordAuthenticator
+io.gentianos.keycloak.partners.PartnerAccountAtArrivalFactory
