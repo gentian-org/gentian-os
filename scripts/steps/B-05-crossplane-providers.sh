@@ -273,16 +273,15 @@ _b05_sizes_current() {
 # requests and the rollout is done, so what comes after sees the pod that stays.
 _b05_wait_helm_rolled() {
     local ns rev want have i
+    local c='.spec.template.spec.containers[0].resources.requests'
     ns="$(ns_kernel provisioning)"
     want="$(kubectl get deploymentruntimeconfig.pkg.crossplane.io helm-config \
-        -o jsonpath='{.spec.deploymentTemplate.spec.template.spec.containers[0].resources.requests}' 2>/dev/null </dev/null)"
-    [[ -n "${want}" ]] || want='{}'
+        -o jsonpath="{.spec.deploymentTemplate${c}.cpu} {.spec.deploymentTemplate${c}.memory}" 2>/dev/null </dev/null)"
     for ((i = 0; i < 60; i++)); do
         rev="$(kubectl get provider.pkg.crossplane.io provider-helm -o jsonpath='{.status.currentRevision}' 2>/dev/null </dev/null)"
         if [[ -n "${rev}" ]]; then
-            have="$(kubectl get deployment "${rev}" -n "${ns}" \
-                -o jsonpath='{.spec.template.spec.containers[0].resources.requests}' 2>/dev/null </dev/null)"
-            if [[ -n "${have}" ]] && jq -e --argjson w "${want}" '. == $w' <<<"${have}" >/dev/null 2>&1; then
+            have="$(kubectl get deployment "${rev}" -n "${ns}" -o jsonpath="{${c}.cpu} {${c}.memory}" 2>/dev/null </dev/null)"
+            if [[ "${have}" == "${want}" ]]; then
                 kubectl rollout status deployment "${rev}" -n "${ns}" --timeout=300s >/dev/null
                 return
             fi
