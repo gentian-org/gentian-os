@@ -3263,7 +3263,7 @@ spec:
                  (single use, at most two minutes old, ten seconds of clock
                  skew). Hidden on the login page, maps nothing. What a
                  first arrival becomes is accept.accounts: link
-                 (gentian-link-existing), create (gentian-create-account) or
+                 (gentian-link-existing), create (gentian-partner-account) or
                  organization (a member of an organization with the domain
                  given). Only organization trusts the partner's address
                  (trustEmail): Keycloak grants membership by domain only to
@@ -3352,21 +3352,19 @@ spec:
             {{- end }}
             {{- /* A partner that accepts with accounts: create (a registration
                  through the partner's realm) makes the account at the first
-                 arrival through it: gentian-create-account below. The
-                 partner gives a pairwise subject and no address, and the
-                 realm's profile requires an address of every account (a
-                 realm with sign-up even names accounts by it), so the
-                 arrival is first asked what the profile requires and the
-                 provider did not give (idp-review-profile, on missing
-                 attributes only): the person tells this realm their
-                 address, the partner's realm never does. Without that page
-                 Keycloak resets the flow for the missing name and the
-                 brokered context is lost ("Not found serialized context").
-                 Then idp-create-user-if-unique makes the account; one whose
-                 address has an account already is linked as
-                 gentian-link-existing links it: they sign in to it once,
-                 with its second factor. Nothing is linked by address
-                 alone. */}}
+                 arrival through it, and the person is asked nothing:
+                 gentian-partner-account below, one step of the platform's own
+                 (gentian-partner-account, kernel/extensions/keycloak-event-listener).
+                 The partner gives a pairwise subject and no address, so the
+                 account is named by the provider and that subject and holds no
+                 address and no name. Keycloak's own step
+                 (idp-create-user-if-unique) cannot make it: a realm with sign-up
+                 names accounts by their address, and without one it starts the
+                 flow again behind the profile form. The realm asks such an
+                 account for an address at no later sign-in either
+                 (VERIFY_PROFILE is off above). Nothing is linked by this flow: a
+                 person who has an account here links their arrival to it signed
+                 in to it (kc_action=idp_link). */}}
             {{- $createAccounts := false }}
             {{- range $b := (dig "partners" list $spec) }}
             {{- if eq (dig "accept" "accounts" "" $b) "create" }}{{- $createAccounts = true }}{{- end }}
@@ -3377,14 +3375,14 @@ spec:
             kind: Flow
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-flow
-              name: {{ $tenant }}-create-account-flow
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-partner-account-flow
+              name: {{ $tenant }}-partner-account-flow
             spec:
               deletionPolicy: Orphan
               forProvider:
                 realmId: {{ $realm }}
-                alias: gentian-create-account
-                description: First sign-in through a provider makes the account, or links an existing one
+                alias: gentian-partner-account
+                description: First arrival through a partner makes the account, nothing asked
                 providerId: basic-flow
               providerConfigRef:
                 name: keycloak
@@ -3393,125 +3391,18 @@ spec:
             kind: Execution
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-review
-              name: {{ $tenant }}-create-account-review
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-partner-account-create
+              name: {{ $tenant }}-partner-account-create
             spec:
               deletionPolicy: Orphan
               forProvider:
                 realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account
-                authenticator: idp-review-profile
-                requirement: REQUIRED
-                priority: 5
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: ExecutionConfig
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-review-config
-              name: {{ $tenant }}-create-account-review-config
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                executionIdRef:
-                  name: {{ $tenant }}-create-account-review
-                alias: gentian-create-account-review
-                config:
-                  update.profile.on.first.login: missing
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Execution
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-create
-              name: {{ $tenant }}-create-account-create
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account
-                authenticator: idp-create-user-if-unique
-                requirement: ALTERNATIVE
-                priority: 10
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Subflow
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-link
-              name: {{ $tenant }}-create-account-link
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                alias: gentian-create-account-link
-                parentFlowAlias: gentian-create-account
-                providerId: basic-flow
-                requirement: ALTERNATIVE
-                priority: 20
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Execution
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-password
-              name: {{ $tenant }}-create-account-password
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account-link
-                authenticator: auth-username-password-form
+                parentFlowAlias: gentian-partner-account
+                authenticator: gentian-partner-account
                 requirement: REQUIRED
                 priority: 10
               providerConfigRef:
                 name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Subflow
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-otp
-              name: {{ $tenant }}-create-account-otp
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                alias: gentian-create-account-otp
-                parentFlowAlias: gentian-create-account-link
-                providerId: basic-flow
-                requirement: CONDITIONAL
-                priority: 20
-              providerConfigRef:
-                name: keycloak
-            {{- range $i, $auth := (list "conditional-user-configured" "auth-otp-form") }}
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Execution
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-exec-{{ $auth }}
-              name: {{ $tenant }}-create-account-exec-{{ $auth }}
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account-otp
-                authenticator: {{ $auth }}
-                requirement: REQUIRED
-                priority: {{ add 10 (mul $i 10) }}
-              providerConfigRef:
-                name: keycloak
-            {{- end }}
             {{- end }}
             {{- $ownIssuer := printf "https://id.%s/auth/realms/%s" $kd $realm }}
             {{- range $b := (dig "partners" list $spec) }}
@@ -3753,7 +3644,7 @@ spec:
                 userInfoUrl: {{ printf "%s/protocol/openid-connect/userinfo" $issuer | quote }}
                 logoutUrl: {{ printf "%s/protocol/openid-connect/logout" $issuer | quote }}
                 {{- if eq $accounts "create" }}
-                firstBrokerLoginFlowAlias: gentian-create-account
+                firstBrokerLoginFlowAlias: gentian-partner-account
                 {{- else if eq $accounts "link" }}
                 firstBrokerLoginFlowAlias: gentian-link-existing
                 {{- else }}

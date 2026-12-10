@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 113 more'
+      and 106 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -824,243 +824,6 @@ spec:
     description: The stock browser flow, with a second factor required of administrators
       and no sign-in as a service identity
     providerId: basic-flow
-    realmId: render-fixture
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Execution
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-create
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-create
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    authenticator: idp-create-user-if-unique
-    parentFlowAlias: gentian-create-account
-    priority: 10
-    realmId: render-fixture
-    requirement: ALTERNATIVE
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Execution
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-exec-auth-otp-form
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-exec-auth-otp-form
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    authenticator: auth-otp-form
-    parentFlowAlias: gentian-create-account-otp
-    priority: 20
-    realmId: render-fixture
-    requirement: REQUIRED
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Execution
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-exec-conditional-user-configured
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-exec-conditional-user-configured
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    authenticator: conditional-user-configured
-    parentFlowAlias: gentian-create-account-otp
-    priority: 10
-    realmId: render-fixture
-    requirement: REQUIRED
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Flow
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-flow
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-flow
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    alias: gentian-create-account
-    description: First sign-in through a provider makes the account, or links an existing
-      one
-    providerId: basic-flow
-    realmId: render-fixture
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Subflow
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-link
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-link
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    alias: gentian-create-account-link
-    parentFlowAlias: gentian-create-account
-    priority: 20
-    providerId: basic-flow
-    realmId: render-fixture
-    requirement: ALTERNATIVE
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Subflow
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-otp
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-otp
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    alias: gentian-create-account-otp
-    parentFlowAlias: gentian-create-account-link
-    priority: 20
-    providerId: basic-flow
-    realmId: render-fixture
-    requirement: CONDITIONAL
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Execution
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-password
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-password
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    authenticator: auth-username-password-form
-    parentFlowAlias: gentian-create-account-link
-    priority: 10
-    realmId: render-fixture
-    requirement: REQUIRED
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Execution
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-review
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-review
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    authenticator: idp-review-profile
-    parentFlowAlias: gentian-create-account
-    priority: 5
-    realmId: render-fixture
-    requirement: REQUIRED
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: ExecutionConfig
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-create-account-review-config
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-create-account-review-config
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    alias: gentian-create-account-review
-    config:
-      update.profile.on.first.login: missing
-    executionIdRef:
-      name: render-fixture-create-account-review
     realmId: render-fixture
   providerConfigRef:
     name: keycloak
@@ -2515,7 +2278,7 @@ spec:
       jwtAuthorizationGrantEnabled: "true"
       jwtAuthorizationGrantLimitAccessTokenExp: "true"
       jwtAuthorizationGrantMaxAllowedAssertionExpiration: "120"
-    firstBrokerLoginFlowAlias: gentian-create-account
+    firstBrokerLoginFlowAlias: gentian-partner-account
     hideOnLoginPage: true
     issuer: https://id.abc.example/auth/realms/other
     jwksUrl: https://id.abc.example/auth/realms/other/protocol/openid-connect/certs
@@ -2891,6 +2654,57 @@ spec:
     name: partner-roles
     protocol: openid-connect
     protocolMapper: gentian-partner-roles
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-partner-account-create
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-partner-account-create
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: gentian-partner-account
+    parentFlowAlias: gentian-partner-account
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Flow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-partner-account-flow
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-partner-account-flow
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-partner-account
+    description: First arrival through a partner makes the account, nothing asked
+    providerId: basic-flow
     realmId: render-fixture
   providerConfigRef:
     name: keycloak
