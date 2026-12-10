@@ -2132,6 +2132,52 @@ force_reconcile_failed_helm_releases() {
 }
 
 # =============================================================================
+# clear_interrupted_helm_installs — a Release whose install a provider-helm
+# restart cut off.
+#
+# Crossplane marks a create with crossplane.io/external-create-pending before
+# it calls the provider, and records the outcome afterwards. When provider-helm
+# restarts in between (B-05 rolls it whenever its requests change), no outcome
+# is recorded: Crossplane refuses the Release from then on ("cannot determine
+# creation result"), and Helm's own record stays at pending-install, which no
+# later `helm install` gets past.
+#
+# Only a create the running provider can no longer finish is cleared: the
+# pending mark is newer than any recorded outcome and older than every running
+# provider-helm pod, so the pod that started it is gone. Clearing deletes the
+# pending-install Helm record and the mark; provider-helm installs again, and
+# Helm adopts the objects the cut-off install already made.
+# =============================================================================
+clear_interrupted_helm_installs() {
+    local started stuck name release ns
+    started=$(kubectl get pods -A -l pkg.crossplane.io/provider=provider-helm -o json 2>/dev/null \
+        | jq -r '[.items[] | select(.status.phase == "Running") | .metadata.creationTimestamp] | min // empty' 2>/dev/null)
+    [[ -z "${started}" ]] && return 0
+
+    stuck=$(kubectl get release.helm.crossplane.io -o json 2>/dev/null | jq -r --arg started "${started}" '
+        .items[]
+        | (.metadata.annotations // {}) as $a
+        | select($a["crossplane.io/external-create-pending"] != null)
+        | select($a["crossplane.io/external-create-pending"] > ($a["crossplane.io/external-create-succeeded"] // ""))
+        | select($a["crossplane.io/external-create-pending"] > ($a["crossplane.io/external-create-failed"] // ""))
+        | select($a["crossplane.io/external-create-pending"] < $started)
+        | [.metadata.name, ($a["crossplane.io/external-name"] // .metadata.name), (.spec.forProvider.namespace // "")]
+        | @tsv' 2>/dev/null || true)
+    [[ -z "${stuck}" ]] && return 0
+
+    while IFS=$'\t' read -r name release ns; do
+        [[ -z "${name}" ]] && continue
+        warn "Release ${name}: provider-helm restarted while installing it; installing it again."
+        if [[ -n "${ns}" ]]; then
+            gentian_run kubectl delete secret -n "${ns}" \
+                -l "owner=helm,name=${release},status=pending-install" --ignore-not-found || true
+        fi
+        gentian_run kubectl annotate release.helm.crossplane.io/"${name}" \
+            crossplane.io/external-create-pending- || true
+    done <<< "${stuck}"
+}
+
+# =============================================================================
 # 0. Pre-flight checks
 # =============================================================================
 # secrets_at_rest_verdict — one word for what is known about Secret encryption
@@ -2305,15 +2351,17 @@ check_prereqs() {
             success "Kubernetes ${k8s_major}.${k8s_minor} (1.${GENTIAN_MIN_KUBERNETES_MINOR} or newer required)"
         fi
         check_secrets_at_rest || missing=$((missing + 1))
-        # These two HEAL rather than check: they delete orphaned webhooks and
-        # re-reconcile failed Releases. Preflight runs before the --dry-run gate,
-        # so without this guard `--dry-run` would mutate the cluster — which is
-        # exactly the command someone runs to find out whether it is safe to.
+        # These HEAL rather than check: they delete orphaned webhooks, reset
+        # failed Releases and clear interrupted installs. Preflight runs before
+        # the --dry-run gate, so without this guard `--dry-run` would mutate the
+        # cluster — which is exactly the command someone runs to find out
+        # whether it is safe to.
         if gentian_read_only; then
             info "Dry run: skipping the self-heal hooks (they would mutate the cluster)."
         else
             cleanup_orphaned_kyverno_webhooks
             force_reconcile_failed_helm_releases
+            clear_interrupted_helm_installs
         fi
 
         # ── The tunnel, on a cluster that is reached through one ─────────────
