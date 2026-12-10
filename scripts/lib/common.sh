@@ -2144,14 +2144,21 @@ force_reconcile_failed_helm_releases() {
 #
 # Only a create the running provider can no longer finish is cleared: the
 # pending mark is newer than any recorded outcome and older than every running
-# provider-helm pod, so the pod that started it is gone. Clearing deletes the
-# pending-install Helm record and the mark; provider-helm installs again, and
-# Helm adopts the objects the cut-off install already made.
+# provider-helm pod, so the pod that started it is gone. A pod being deleted
+# still reports Running while it shuts down, and may still finish the install,
+# so nothing is judged while one exists. Clearing deletes the pending-install
+# Helm record and the mark; provider-helm installs again, and Helm adopts the
+# objects the cut-off install already made.
 # =============================================================================
 clear_interrupted_helm_installs() {
-    local started stuck name release ns
-    started=$(kubectl get pods -A -l pkg.crossplane.io/provider=provider-helm -o json 2>/dev/null \
-        | jq -r '[.items[] | select(.status.phase == "Running") | .metadata.creationTimestamp] | min // empty' 2>/dev/null)
+    local pods started stuck name release ns
+    pods=$(kubectl get pods -A -l pkg.crossplane.io/provider=provider-helm -o json 2>/dev/null)
+    if jq -e 'any(.items[]; .metadata.deletionTimestamp != null)' <<<"${pods}" >/dev/null 2>&1; then
+        info "A provider-helm pod is shutting down; interrupted installs are looked at on the next run."
+        return 0
+    fi
+    started=$(jq -r '[.items[] | select(.status.phase == "Running") | .metadata.creationTimestamp] | min // empty' \
+        <<<"${pods}" 2>/dev/null)
     [[ -z "${started}" ]] && return 0
 
     stuck=$(kubectl get release.helm.crossplane.io -o json 2>/dev/null | jq -r --arg started "${started}" '

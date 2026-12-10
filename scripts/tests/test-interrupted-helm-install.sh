@@ -12,7 +12,8 @@
 #     Release's pending-install Helm record (by its external name);
 #   - one newer than the pod (an install in progress) is left alone;
 #   - one with a later recorded outcome is left alone;
-#   - nothing is touched while no provider-helm pod runs.
+#   - nothing is touched while no provider-helm pod runs, or while an old one
+#     is still shutting down (it reports Running until it is gone).
 #
 # No cluster.
 # =============================================================================
@@ -88,6 +89,9 @@ run_case "pending with a later recorded failure: left alone" \
     "$(release "$(jq '. + {"crossplane.io/external-create-failed": "2026-12-10T18:09:40Z"}' <<<"${pending}")")" leave
 run_case "no provider-helm pod running: left alone" \
     "$(pods none)" "$(release "${pending}")" leave
+run_case "an old provider pod still shutting down: left alone" \
+    "$(pods 2026-12-10T18:11:36Z | jq '.items += [{metadata: {creationTimestamp: "2026-12-10T17:00:00Z",
+        deletionTimestamp: "2026-12-10T18:11:36Z"}, status: {phase: "Running"}}]')" "$(release "${pending}")" leave
 run_case "no pending mark: left alone" \
     "$(pods 2026-12-10T18:11:36Z)" "$(release '{"crossplane.io/external-name": "postfix-release"}')" leave
 
