@@ -393,6 +393,9 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			}
 			logger.Info("component held: its profile is not the build the install is pinned to",
 				"component", comp.Name, "namespace", comp.Namespace, "reason", refusal.Reason, "detail", refusal.Message)
+			// A build that is rolling out and that the cluster does not have
+			// yet has not begun to come up: its deadline does not run.
+			holdMove(comp)
 			// No requeue for the profile: a change to it or to the pin
 			// re-runs this. A companion is not watched, and one Argo CD
 			// has yet to apply arrives without either changing.
