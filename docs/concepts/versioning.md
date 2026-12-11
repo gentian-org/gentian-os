@@ -170,7 +170,7 @@ installer's kernel realm step does the same before the operator runs.
 The `ComponentProfile` is one object per name, the newest build any tenant
 installed, because the app's identity (its group, its routes, its
 authorization objects) is spelled from that name. Beside it the cluster holds
-one `ProfileBuild` per build any tenant installed, named by the profile and a
+one `ProfileBuild` per build a tenant runs, named by the profile and a
 prefix of its digest: the bundle at that digest, verified by the operator, its
 profile's spec written on its status for a Composition to read. A tenant's
 `Component` pins a build; one pinned to a build that is not the profile's
@@ -179,12 +179,21 @@ one app share nothing but their companions, which are one object per name
 like the profile; a build whose companions differ from the current build's is
 held (`CompanionMismatch`) until the tenant moves.
 
-A build is its digest: the object's `profile` and `digest` cannot change. It
-stays on the cluster while any `Component` pins it. The director and the
-installer write it beside the profile into the catalog directory of the
-deployments repository (`builds/<profile>-<12 hex of the digest>.yaml`), and a
-build the cluster holds is installed again without fetching it, which is what
-gives rollback (§5).
+A build is its digest: the object's `profile` and `digest` cannot change. The
+director and the installer write it beside the profile into the catalog
+directory of the deployments repository (`builds/<profile>-<12 hex of the
+digest>.yaml`), and a build the directory holds is installed again without
+fetching it. The directory holds the current build of each profile and every
+build a tenant's manifest pins, as an app or as an add-on: when the director
+materializes a build, it takes every other build file out in the same commit.
+A tenant moved back to a build the directory no longer holds gets it from its
+catalog source, as long as the source still serves it.
+
+On the cluster a build stays as long as a `Component` pins it, runs it or is
+moving to it, which is what gives rollback (§5). The Application that applies
+the catalog directory does not prune. The operator deletes a `ProfileBuild`
+once Argo CD reports that the directory no longer declares it and nothing
+names its digest (`internal/controller/profilebuild_sweep.go`).
 
 ## 4. Who moves an app
 

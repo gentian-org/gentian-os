@@ -1772,8 +1772,10 @@ func (s *Server) fetchEntry(
 
 // fetchOrStored is fetchEntry, except for a build the cluster already holds
 // under builds/ of its catalog directory: that one is read from there and
-// not fetched, so a tenant can be moved back to a build the source no longer
-// serves. Held to the same digest and the same checks; the source is asked
+// not fetched, so a tenant can be moved back to a build another tenant still
+// runs although the source no longer serves it. The directory keeps only
+// the builds a tenant pins and each profile's current one; any other is
+// fetched. Held to the same digest and the same checks; the source is asked
 // only for a build the cluster does not have.
 func (s *Server) fetchOrStored(
 	w http.ResponseWriter, r *http.Request, source visibleSource, tenant, name, digest string,

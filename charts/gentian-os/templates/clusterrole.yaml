@@ -406,7 +406,6 @@ rules:
     - brandings
     - clusters
     - planorderings
-    - profilebuilds
     - repositories
     - resourceplans
     - tenantdomains
@@ -421,6 +420,7 @@ rules:
     - bundlesources
     - componentprofiles
     - oidcpackcatalogs
+    - profilebuilds
     verbs:
     - get
     - list
