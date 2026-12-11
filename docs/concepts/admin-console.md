@@ -433,7 +433,7 @@ The registrar refuses every write to the account of a platform-tenant
 person who holds a cluster role. The *Role
 holders* page lists the candidates (every person of the platform tenant and
 every other tenant's administrators), the cluster's administrator picks one,
-a role and a reason, optionally an expiry, and the director commits the
+a role and, optionally, a reason and an expiry, and the director commits the
 choice to the Cluster claim (`spec.platformAccess.roleHolders`); the operator
 writes the role for that account of that tenant's realm, over the cluster or,
 for a tenant's perimeter approver, over that tenant ([iam.md §1.1c](iam.md),

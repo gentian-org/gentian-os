@@ -46,9 +46,9 @@ func TestARoleHolderIsDeclaredOnTheClaimByTheClustersAdministrator(t *testing.T)
 	if code, _ := h.do(t, "PUT", base+"/securityOfficer/demo/7d0f3c2e", tom, `{"username":"tom@demo.example","reason":"r"}`); code != http.StatusForbidden || h.tip(t) != before {
 		t.Fatalf("a tenant's administrator named a holder: %d", code)
 	}
-	for _, b := range []string{`{}`, `{"username":"it@demo.example"}`} {
+	for _, b := range []string{`{}`, `{"reason":"r"}`} {
 		if code, body := h.do(t, "PUT", base+"/securityOfficer/demo/7d0f3c2e", alice, b); code != http.StatusBadRequest || h.tip(t) != before {
-			t.Fatalf("a body without a login or a reason: %d %v", code, body)
+			t.Fatalf("a body without a login: %d %v", code, body)
 		}
 	}
 	for _, path := range []string{
@@ -84,8 +84,9 @@ func TestARoleHolderIsDeclaredOnTheClaimByTheClustersAdministrator(t *testing.T)
 	if code, body := h.do(t, "PUT", base+"/securityOfficer/demo/7d0f3c2e", alice, `{"username":"it@demo.example","email":"it@demo.example","reason":"the deputy","expiresAt":"2099-01-01T00:00:00Z"}`); code != http.StatusOK || body["status"] != "unchanged" {
 		t.Fatalf("naming the same holder again: %d %v", code, body)
 	}
-	if code, _ := h.do(t, "PUT", base+"/auditor/demo/7d0f3c2e", alice, `{"username":"it@demo.example","reason":"r"}`); code != http.StatusAccepted {
-		t.Fatalf("the same account, a second role: %d", code)
+	// The reason is the administrator's to give or leave out.
+	if code, _ := h.do(t, "PUT", base+"/auditor/demo/7d0f3c2e", alice, `{"username":"it@demo.example"}`); code != http.StatusAccepted {
+		t.Fatalf("the same account, a second role, no reason: %d", code)
 	}
 	code, body = h.do(t, "PUT", base+"/perimeterApprover/demo/7d0f3c2e", alice, `{"username":"it@demo.example","reason":"runs the website"}`)
 	if code != http.StatusAccepted || !strings.Contains(dt.RemoteFile(t, h.remote, dt.ClaimPath), "scope: \"tenant:demo\"") {

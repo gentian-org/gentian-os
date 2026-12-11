@@ -66,7 +66,7 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
                                                             to the tenant as its administrators (the tenant's switch)
 
   kubectl gentian platform-roles holders                     who holds which cluster role by name, as the claim declares
-  kubectl gentian platform-roles holders add <role> <tenant> <login> --reason <why> [--expires <RFC 3339>] [--scope tenant:<t>]
+  kubectl gentian platform-roles holders add <role> <tenant> <login> [--reason <why>] [--expires <RFC 3339>] [--scope tenant:<t>]
                                                             a person of the platform tenant, or an administrator
                                                             of another, holds it: one commit
   kubectl gentian platform-roles holders remove <role> <tenant> <login>   no longer

@@ -389,7 +389,7 @@ administrators: a tenant's administrators can take over any account of their
 realm, so a role held there is in their hands too, and only approving and
 reading are acceptable for that. An entry is keyed by role, tenant and subject, which outlives a changed
 address; `username` and `email` say who it is to a person reading the claim,
-`reason` why they hold it. An entry whose `expiresAt` has passed grants
+`reason`, if the administrator gives one, why they hold it. An entry whose `expiresAt` has passed grants
 nothing: the operator projects no tuple for it and requeues at the next
 expiry. Nor does the entry of a person of another tenant while they do not
 administer it as the store holds it: the entry stays in the claim,
@@ -400,13 +400,13 @@ on). The director's list says of each entry that is not in effect why
 
 The cluster's administrator writes an entry through the director
 (`can_configure`), from the command line
-(`kubectl gentian platform-roles holders add <role> <tenant> <login> --reason <why> [--expires <RFC 3339>] [--scope tenant:<t>]`)
+(`kubectl gentian platform-roles holders add <role> <tenant> <login> [--reason <why>] [--expires <RFC 3339>] [--scope tenant:<t>]`)
 or from the platform console, whose picker lists the candidates -- every
 person of the platform tenant and the administrators of each other tenant,
 read by the registrar across the realms it holds a credential for,
 under `can_configure` on the cluster
 (`GET /v1/clusters/{c}/role-candidates`). The director refuses an entry
-without a reason, one already expired, and a person of another tenant who
+already expired, a `breakGlass` entry without a reason or an end, and a person of another tenant who
 does not administer it as the store holds it.
 
 **The tuple names the realm.** The operator writes each entry into the graph
