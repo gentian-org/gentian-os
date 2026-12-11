@@ -1386,8 +1386,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 		}
 		c.meta.Decision += " and can_grant " + target
 	}
-	// Approvals given with the install are the perimeter approver's to
-	// give, asked like the rest before anything is fetched or written.
+	// Approvals given with the install are their approver's to give: the
+	// perimeter approver's or the security officer's, asked like the rest
+	// before anything is fetched or written.
 	approving, ok := s.mayApproveWithInstall(w, r, c, tenant, body.Approve)
 	if !ok {
 		return
@@ -1484,7 +1485,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 			s.repoError(w, r, err)
 			return
 		}
-		if missing := notAsked(body.Approve, asks.egress); missing != "" {
+		if missing := notAsked(body.Approve, asks); missing != "" {
 			s.fail(w, r, http.StatusUnprocessableEntity, "the install approves "+approveSummary(body.Approve)+
 				", and this build and the apps it comes with do not ask for "+missing+". Nothing was installed")
 			return
@@ -1524,7 +1525,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 	}
 	var approved []approvedRequest
 	if err == nil && len(body.Approve) > 0 {
-		approved = s.grantWithInstall(ctx, c, tenant, approving, body.Approve, asks.egress)
+		approved = s.grantWithInstall(ctx, c, tenant, approving, body.Approve, asks)
 	}
 	var granted []grantedContract
 	if err == nil && len(body.Grant) > 0 {
