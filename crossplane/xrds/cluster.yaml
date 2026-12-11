@@ -426,7 +426,9 @@ spec:
                         held by people of the platform tenant only; while the
                         claim names no admin, the account the install made
                         (admin@<kernel domain>) holds it. securityOfficer and
-                        auditor are held over the cluster; serviceAdmin and
+                        auditor are held over the cluster; on a cluster with
+                        tenancyMode single whose claim names no
+                        securityOfficer, every admin holds it; serviceAdmin and
                         sharedAppsAdmin over the cluster and by people of the
                         platform tenant only;
                         perimeterApprover over the cluster by a person of the
