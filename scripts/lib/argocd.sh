@@ -196,7 +196,7 @@ argocd_bootstrap_repo_credential() {
           stringData: ( { url: $url, type: "git" }
                         + if $mode == "bearer" then { bearerToken: env.GENTIAN_BRIDGE_TOKEN }
                           else { username: $user, password: env.GENTIAN_BRIDGE_TOKEN } end ) }' |
-        kubectl apply -f -
+        kubectl apply --server-side --force-conflicts -f -
 }
 
 # =============================================================================
