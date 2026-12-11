@@ -1,5 +1,5 @@
 {{- $hosted := eq .Values.mailboxes "hosted" }}
-{{- $provider := eq .Values.lastHop "provider" }}
+{{- $provider := eq (include "postfix.lastHop" .) "provider" }}
 # Helm values for the public bokysan/mail chart (Pattern B).
 # Namespace {{ .Values.servicesNamespace }} → Service postfix-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local:587
 ---
@@ -337,16 +337,16 @@ data:
         virtual_transport: "lmtp:[dovecot-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local]:24"
         {{- end }}
         {{- if $provider }}
-        # The last hop is a provider (values.yaml, lastHop): RELAYHOST, from
+        # The last hop is a provider (templates/_relay.tpl): RELAYHOST, from
         # postfix-sensitive-values, names it, and the login goes only inside
         # TLS -- STARTTLS, or TLS from the first byte where the claim says
         # mail.ssl. Until the claim names the provider, mail for the rest of
         # the world stays in the queue: deferred, not sent directly.
         smtp_tls_security_level: "encrypt"
-        {{- if eq (toString .Values.relaySSL) "true" }}
+        {{- if eq (include "postfix.relaySSL" .) "true" }}
         smtp_tls_wrappermode: "yes"
         {{- end }}
-        {{- if not .Values.relayHost }}
+        {{- if not (include "postfix.relayHost" .) }}
         defer_transports: "smtp"
         {{- end }}
         {{- end }}
@@ -765,9 +765,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 data:
   values.yaml: |
-    # Env overrides. Nothing rewrites this at install time any more: the relay for
-    # a smarthost arrives as relayHost/relayPort from the
-    # ApplicationSet and is rendered into postfix-sensitive-values, because this
+    # Env overrides. Nothing rewrites this at install time: the relay for a
+    # smarthost is the Cluster claim's mail.host and mail.port, which the
+    # ApplicationSet hands this chart, rendered into postfix-sensitive-values, because this
     # object is Argo CD-managed and an imperative rewrite was reverted on the next
     # sync. Schema is bokysan/mail, which has no top-level `postfix:` key — values
     # written under one were silently discarded.

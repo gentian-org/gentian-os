@@ -40,30 +40,24 @@ kernelDomain: ""
 # the container loginCheck below and only sends.
 mailboxes: none
 
-# Where Postfix hands on mail for addresses the cluster does not host, from
-# the claim (mail.lastHop): provider or direct.
+# Where Postfix hands on mail for addresses the cluster does not host, and
+# the provider it hands it to, are read from the Cluster claim, which the
+# mail ApplicationSet hands this chart as a values file: spec.mail.lastHop,
+# host, port and ssl (templates/_relay.tpl). A commit to the claim is a sync
+# of this chart.
 #
-#   provider  to relayHost:relayPort, logged in with the smtp-relay credential
-#             (gentian-os/kernel/mail/postfix). While relayHost is empty the
-#             mail stays in the queue, so nothing goes out directly by
-#             accident. Egress: that port and nothing else.
+#   provider  to mail.host:mail.port, logged in with the smtp-relay
+#             credential (gentian-os/kernel/mail/postfix), with TLS from the
+#             first byte where mail.ssl says so, STARTTLS otherwise. While
+#             mail.host is empty the mail stays in the queue, so nothing goes
+#             out directly by accident. Egress: that port and nothing else. A
+#             provider without the credential bounces every message with 530
+#             Authentication Required, after the sender was told it was sent.
 #   direct    to each recipient's mail server on port 25. Egress: port 25.
-lastHop: provider
-
-# The provider, when lastHop is provider: the claim's mail.host, mail.port and
-# mail.ssl (implicit TLS, port 465 usually; otherwise STARTTLS). Either way
-# the connection is encrypted before the login is sent. A provider without
-# the credential bounces every message with 530 Authentication Required,
-# after the sender was told it was sent.
 #
-# The host is bare (no brackets) and the chart composes Postfix's "[host]:port"
-# form in externalsecret.yaml. This used to be one pre-bracketed string that only
-# scripts/lib/mail-lib.sh ever wrote — imperatively, into the live ConfigMap the
-# bokysan chart renders, so provider-helm reverted it and external relay stopped
-# working on the next sync.
-relayHost: ""
-relayPort: "587"
-relaySSL: "false"
+# Without mail.lastHop, direct where mailboxes are hosted and no provider is
+# named, provider otherwise.
+spec: {}
 
 # The kernel namespaces whose components submit to Postfix by its name, on
 # 587: Keycloak (invitations and password resets), the operator (its notices)

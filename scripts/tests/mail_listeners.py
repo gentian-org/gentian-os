@@ -56,7 +56,8 @@ def edge_ports(*extra):
     if edge is None:
         raise Failure("the mail ApplicationSet deploys no mail-edge")
     args = ["edge", "kernel/services/mail-edge/manifests", "-n", edge["namespace"]]
-    for p in spec["template"]["spec"]["source"]["helm"]["parameters"]:
+    chart = next(s for s in spec["template"]["spec"]["sources"] if s.get("path"))
+    for p in chart["helm"]["parameters"]:
         value = p["value"].replace("{{.namespace}}", edge["namespace"]).replace("{{.env}}", stage)
         args += ["--set-string" if p.get("forceString") else "--set", f"{p['name']}={value}"]
     services = [d for d in helm(*args) if d.get("kind") == "Service" and d["spec"].get("type") == "LoadBalancer"]

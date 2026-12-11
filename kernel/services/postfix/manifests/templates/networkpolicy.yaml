@@ -109,7 +109,7 @@ spec:
                    cluster's resolver is.
     Dovecot        24 (LMTP) and 12345 (logins), in this namespace, where
                    mailboxes are hosted.
-    provider       the provider's port (relayPort) to any address outside the
+    provider       the provider's port (the claim's mail.port) to any address outside the
                    pod: a NetworkPolicy cannot name a host, so the port is the
                    bound. Mail for the rest of the world goes nowhere else.
     direct         25 to any address: every recipient's mail server.
@@ -159,8 +159,8 @@ spec:
             cidr: ::/0
       ports:
         - protocol: TCP
-          {{- if eq .Values.lastHop "provider" }}
-          port: {{ .Values.relayPort | int }}
+          {{- if eq (include "postfix.lastHop" .) "provider" }}
+          port: {{ include "postfix.relayPort" . | int }}
           {{- else }}
           port: 25
           {{- end }}
