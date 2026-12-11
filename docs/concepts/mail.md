@@ -664,6 +664,10 @@ both addresses are dialed from the cluster.
   the install, which nothing else holds. The admin console sets both in one
   form: the custodian checks the login against the relay named with it, and
   the director then writes that relay to `mail.host` and `mail.port`.
+  Postfix reads `mail.host`, `mail.port`, `mail.ssl` and `mail.lastHop` from
+  the claim in the deployments repository, which the mail ApplicationSet
+  hands its chart as a values file, so the commit is a sync of Postfix and
+  no install run.
 - Every app that declares `mail.imap` is handed `mail.imap.host` and its
   port, and no login.
 

@@ -181,16 +181,11 @@ tenantDNS01ClusterIssuer: ""
 # The cluster's mail, from the Cluster claim. Postfix runs on every cluster.
 # mailMailboxes (spec.mail.mailboxes: none, hosted, outside) says where
 # people's mailboxes are; Dovecot and the mail edge run only where they are
-# hosted. mailLastHop (spec.mail.lastHop: provider, direct) says how Postfix
-# hands mail on. Empty, both follow mailServiceMode (spec.mail.serviceMode),
-# their shorthand: internal is hosted, external outside, relay none.
+# hosted. Empty, it follows mailServiceMode (spec.mail.serviceMode), its
+# shorthand: internal is hosted, external outside, relay none. How Postfix
+# hands mail on, and to which provider, it reads from the claim itself.
 mailServiceMode: relay
 mailMailboxes: ""
-mailLastHop: ""
-# The provider's port and whether it speaks TLS from the first byte
-# (spec.mail.port, spec.mail.ssl), where the last hop is a provider.
-relayPort: "587"
-relaySSL: "false"
 # The name mail leaves from, when the cluster sends from an address it owns
 # (spec.mail.egressHost). Empty means the shared egress or a smarthost.
 mailEgressHost: ""

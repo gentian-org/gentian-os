@@ -47,10 +47,6 @@ spec:
         mailServiceMode: {{ .Values.mailServiceMode | default "relay" | quote }}
         llmEnabled: {{ .Values.llmEnabled | default "false" | quote }}
         mailMailboxes: {{ .Values.mailMailboxes | default "" | quote }}
-        mailLastHop: {{ .Values.mailLastHop | default "" | quote }}
-        relayHost: {{ .Values.smtpHost | default "" | quote }}
-        relayPort: {{ .Values.relayPort | default "587" | quote }}
-        relaySSL: {{ .Values.relaySSL | default "false" | toString | quote }}
         egressHost: {{ .Values.mailEgressHost | default "" | quote }}
         {{- /* toString, not default: a boolean false is empty to default
              and would come out as "", which serves the port. */}}

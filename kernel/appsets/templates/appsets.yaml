@@ -35,21 +35,18 @@
 {{- if not (has $v (list "true" "false")) }}{{ fail (printf "%s must be true or false, not %q" $key $v) }}{{ end -}}
 {{- $_ := set $mailPorts $key $v -}}
 {{- end }}
-{{- /* The cluster's mail, as the two settings mail.serviceMode is a
-     shorthand for: where mailboxes are (none, hosted, outside) and where
-     Postfix hands mail on (provider, direct). Each as the bootstrap chart
-     passes it, else as serviceMode implies it -- "system" is what internal
-     was called. Postfix runs either way; Dovecot and the mail edge only where
-     mailboxes are hosted, which the mail ApplicationSet's selector reads. */ -}}
+{{- /* Where the cluster's mailboxes are (none, hosted, outside): as the
+     bootstrap chart passes it, else as mail.serviceMode implies it --
+     "system" is what internal was called. Postfix runs either way; Dovecot
+     and the mail edge only where mailboxes are hosted, which the mail
+     ApplicationSet's selector reads. Where Postfix hands mail on, and to
+     which provider, Postfix reads from the claim itself
+     (kernel/services/postfix/manifests/templates/_relay.tpl). */ -}}
 {{- $mailMode := $.Values.mailServiceMode | default "relay" -}}
 {{- if eq $mailMode "system" }}{{ $mailMode = "internal" }}{{ end -}}
 {{- $mailboxes := $.Values.mailMailboxes | default "" -}}
 {{- if not $mailboxes }}{{ $mailboxes = get (dict "internal" "hosted" "external" "outside") $mailMode | default "none" }}{{ end -}}
 {{- if not (has $mailboxes (list "none" "hosted" "outside")) }}{{ fail (printf "mailMailboxes must be none, hosted or outside, not %q" $mailboxes) }}{{ end -}}
-{{- $lastHop := $.Values.mailLastHop | default "" -}}
-{{- if not $lastHop }}{{ $lastHop = ternary "direct" "provider" (and (eq $mailboxes "hosted") (not $.Values.relayHost)) }}{{ end -}}
-{{- if not (has $lastHop (list "provider" "direct")) }}{{ fail (printf "mailLastHop must be provider or direct, not %q" $lastHop) }}{{ end -}}
-{{- $relaySSL := ternary "true" "false" (eq (toString $.Values.relaySSL) "true") -}}
 {{- range $path, $_ := .Files.Glob "raw/*.yaml" }}
 {{- /* A raw file is skipped by NAME when its function is off.
 
@@ -76,11 +73,7 @@
      | replace "deployments.revision.placeholder" $.Values.deploymentsRevision
      | replace "deployments.cluster.placeholder" $.Values.deploymentsCluster
      | replace "storage.class.placeholder" ($.Values.storageClass | default "")
-     | replace "mail.relay.placeholder" ($.Values.relayHost | default "")
-     | replace "mail.relayport.placeholder" (toString ($.Values.relayPort | default "587"))
-     | replace "mail.relayssl.placeholder" $relaySSL
      | replace "mail.mailboxes.placeholder" $mailboxes
-     | replace "mail.lasthop.placeholder" $lastHop
      | replace "mail.needs.placeholder" (ternary "mailboxes" "always" (eq $mailboxes "hosted"))
      | replace "mail.mode.placeholder" (ternary "internal" ($.Values.mailServiceMode | default "relay") (eq ($.Values.mailServiceMode | default "relay") "system"))
      | replace "mail.egress.placeholder" ($.Values.egressHost | default "")

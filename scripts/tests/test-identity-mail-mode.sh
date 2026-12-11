@@ -99,12 +99,53 @@ check "mail.mailboxes none wins over the shorthand" '[[ "${got}" == "postfix" ]]
 
 got="$(mail_param mailboxes mailServiceMode=external)"
 check "external: Postfix is told the mailboxes are outside" '[[ "${got}" == "outside" ]]' "${got}"
-got="$(mail_param lastHop mailServiceMode=relay relayHost=smtp.example.org)"
-check "relay: the last hop is the provider" '[[ "${got}" == "provider" ]]' "${got}"
-got="$(mail_param lastHop mailServiceMode=internal)"
-check "internal without a provider: the last hop is direct" '[[ "${got}" == "direct" ]]' "${got}"
-got="$(mail_param lastHop mailServiceMode=internal relayHost=smtp.example.org)"
-check "internal with a provider: the last hop is the provider" '[[ "${got}" == "provider" ]]' "${got}"
+# Postfix reads where it hands mail on from the claim, which the mail
+# ApplicationSet hands every chart as a values file: no relay is rendered in.
+got="$(appsets mailServiceMode=relay | python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if not d or d.get("kind") != "ApplicationSet" or d["metadata"]["name"] != "gentian-mail":
+        continue
+    for s in d["spec"]["template"]["spec"].get("sources") or []:
+        for f in (s.get("helm") or {}).get("valueFiles") or []:
+            print(f)
+')"
+check "the mail ApplicationSet hands the charts the claim" '[[ "${got}" == "\$claim/clusters/"*"/kernel/claims/cluster.yaml" ]]' "${got}"
+for name in lastHop relayHost relayPort relaySSL; do
+    got="$(mail_param "${name}" mailServiceMode=relay)"
+    check "the mail ApplicationSet passes no ${name}" '[[ -z "${got}" ]]' "${got}"
+done
+
+# postfix <args...> -- what Postfix's chart renders for the relay: the
+# RELAYHOST it is given, whether mail for the world is held, and the port its
+# NetworkPolicy lets it reach the world on.
+postfix() {
+    local out
+    out="$(helm template p "${REPO}/kernel/services/postfix/manifests" "$@" 2>/dev/null)" || { echo error; return; }
+    printf '%s' "${out}" | python3 -c '
+import re, sys
+text = sys.stdin.read()
+host = re.search(r"RELAYHOST: \"([^\"]*)\"", text).group(1)
+held = "held" if re.search(r"^\s*defer_transports: \"smtp\"", text, re.M) else "open"
+ssl = "ssl" if re.search(r"^\s*smtp_tls_wrappermode: \"yes\"", text, re.M) else "starttls"
+print(host or "-", held, ssl)
+'
+}
+
+got="$(postfix --set mailboxes=none)"
+check "no provider named yet: mail for the world is held" '[[ "${got}" == "- held starttls" ]]' "${got}"
+got="$(postfix --set mailboxes=none --set spec.mail.host=smtp.example.org)"
+check "the claim names a provider: Postfix relays through it" '[[ "${got}" == "[smtp.example.org]:587 open starttls" ]]' "${got}"
+got="$(postfix --set mailboxes=none --set spec.mail.host=smtp.example.org --set spec.mail.port=465 --set spec.mail.ssl=true)"
+check "the claim's port and TLS from the first byte" '[[ "${got}" == "[smtp.example.org]:465 open ssl" ]]' "${got}"
+got="$(postfix --set mailboxes=hosted)"
+check "hosted without a provider: the last hop is direct" '[[ "${got}" == "- open starttls" ]]' "${got}"
+got="$(postfix --set mailboxes=hosted --set spec.mail.host=smtp.example.org)"
+check "hosted with a provider: the last hop is the provider" '[[ "${got}" == "[smtp.example.org]:587 open starttls" ]]' "${got}"
+got="$(postfix --set mailboxes=hosted --set spec.mail.host=smtp.example.org --set spec.mail.lastHop=direct)"
+check "the claim's mail.lastHop wins" '[[ "${got}" == "- open starttls" ]]' "${got}"
+got="$(postfix --set mailboxes=none --set spec.mail.lastHop=sideways)"
+check "a last hop that is neither is refused" '[[ "${got}" == "error" ]]' "${got}"
 
 # The identity ApplicationSet passes no mail setting any more.
 got="$(appsets mailServiceMode=relay | python3 -c '
