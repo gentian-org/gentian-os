@@ -163,19 +163,41 @@ gentian_dns_credential_vault_path() {
 # from — the ESO ClusterSecretStore, the custodian, external-dns.
 # Asking the installer's own environment instead is what tied the wildcard to
 # CF_API_TOKEN being exported in the shell that happened to run the install.
+#
+# Two ways to read that record, cheapest first:
+#
+#   - The ExternalSecret that copies it into cert-manager's namespace. Ready
+#     with the same vault path means ESO read the record there, with the
+#     cluster's own vault access. This needs no token on the installer's side,
+#     so an unattended run (no init file, no terminal for the OIDC sign-in)
+#     gets the right answer too. Without it, such a run was told the
+#     credential was missing and skipped issuance on a cluster that had it.
+#   - OpenBao itself, with whatever token the installer can get.
+#
+# Returns 0 when the credential is there, 1 when it is not, and 2 when neither
+# way could answer: "could not check" is not "missing", and the caller says
+# which one it was.
 gentian_dns_credential_present() {
     local path; path="$(gentian_dns_credential_vault_path)"
     [[ -n "${path}" && "${path}" != "null" ]] || return 1
+    local secret_name ready key
+    secret_name="$(gentian_dns_credential_secret_name)"
+    if [[ -n "${secret_name}" && "${secret_name}" != "null" ]]; then
+        read -r ready key < <(kubectl get externalsecret "${secret_name}" \
+            -n "$(gentian_cert_manager_namespace)" -o json 2>/dev/null \
+            | jq -r '[(.status.conditions // [] | map(select(.type == "Ready")) | .[0].status // ""),
+                      (.spec.data // [] | .[0].remoteRef.key // "")] | @tsv' 2>/dev/null) || true
+        [[ "${ready}" == "True" && "${key}" == "${path}" ]] && return 0
+    fi
     # BAO_TOKEN is a by-product of initializing the vault, so a run that skips
     # that step because it is already satisfied arrives here with nothing to
-    # read OpenBao with — and this function's answer, on a cluster that has the
-    # credential, would be "no credential" and the wildcard would be skipped.
-    # Reaching for the token here makes the answer about the cluster again.
+    # read OpenBao with. Reaching for the token here makes the answer about the
+    # cluster again; failing to get one makes it "could not check".
     if [[ -z "${BAO_TOKEN:-}" ]]; then
         OPENBAO_NAMESPACE="${OPENBAO_NAMESPACE:-$(ns_kernel secrets)}" \
-            resolve_openbao_access >/dev/null 2>&1 || return 1
+            resolve_openbao_access >/dev/null 2>&1 || return 2
     fi
-    [[ -n "${BAO_TOKEN:-}" ]] || return 1
+    [[ -n "${BAO_TOKEN:-}" ]] || return 2
     bao kv get -mount=secret "${path}" >/dev/null 2>&1
 }
 
@@ -910,9 +932,17 @@ install_kernel_wildcard() {
         info "  certificates from the HTTP-01 issuer instead."
         return
     fi
-    if ! gentian_dns_credential_present; then
-        info "No credential for DNS provider ${dns_provider}; skipping wildcard ISSUANCE."
-        info "  Supply it to the custodian and re-run: ./install.sh --only C-01"
+    local credential=0
+    gentian_dns_credential_present || credential=$?
+    if [[ "${credential}" -ne 0 ]]; then
+        if [[ "${credential}" -eq 2 ]]; then
+            warn "Could not check the credential for DNS provider ${dns_provider}: no OpenBao token,"
+            warn "  and no synced ExternalSecret to read instead. Skipping wildcard ISSUANCE."
+            warn "  Re-run from an interactive shell (it offers the OIDC sign-in), or export BAO_TOKEN."
+        else
+            info "No credential for DNS provider ${dns_provider}; skipping wildcard ISSUANCE."
+            info "  Supply it to the custodian and re-run: ./install.sh --only C-01"
+        fi
         # Distribution is not issuance and does not need the credential. A
         # certificate cert-manager has already renewed still has to reach the
         # namespaces that serve it, and this is the step that owns that copy --
