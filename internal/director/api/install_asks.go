@@ -32,14 +32,16 @@ import (
 // What a build asks for, said before it is installed, and its answer given
 // with the install.
 //
-// An app that asks for a way out of the tenant is held until the tenant's
-// perimeter approver answers (privileges.go). Whoever installs the app and
-// holds that right can answer in the install itself: the director says what
-// the build and the apps it comes with ask for, the install names the
-// requests approved, and each is recorded as a grant by that person, exactly
-// as an approval made afterwards is. Egress alone: the other kinds of
-// privilege are answered at the cluster's scope, by somebody who is not the
-// tenant's administrator.
+// An app that asks for a privilege is held until its approver answers
+// (privileges.go): a way out of the tenant waits for the tenant's perimeter
+// approver, a pod-security waiver or a cluster role that only reads for the
+// cluster's security officer. Whoever installs the app and holds the right
+// can answer in the install itself: the director says what the build and
+// the apps it comes with ask for, the install names the requests approved,
+// and each is recorded as a grant by that person, exactly as an approval
+// made afterwards is -- a waiver the cluster does not permit yet with its
+// allowlist entry first. What lets a component write through the cluster's
+// API is break-glass's, and is never answered with an install.
 
 // askedEgress is one egress request of a build about to be installed.
 type askedEgress struct {
@@ -93,6 +95,29 @@ type askedIntegration struct {
 	answered bool
 }
 
+// askedWaiver is one request of a build about to be installed that the
+// cluster's security officer answers: a pod-security waiver, or a cluster
+// role that only reads.
+type askedWaiver struct {
+	// Install is the app the request is of: the app itself, or one it comes
+	// with.
+	Install string `json:"install"`
+	// Privilege is podSecurity/<name> or clusterRoles/<name>, as an approval
+	// names it.
+	Privilege string `json:"privilege"`
+	// Reason is what the profile said it needs it for.
+	Reason string `json:"reason,omitempty"`
+	// CameWith names the app this one comes with, for a request that is not
+	// the app's own.
+	CameWith string `json:"cameWith,omitempty"`
+	// Allowlist is, for a waiver the cluster does not permit yet, the
+	// allowlist entry an approval adds before its grant.
+	Allowlist *gitops.MacWaiver `json:"allowlist,omitempty"`
+
+	// answered says a live grant on this install answers it already.
+	answered bool
+}
+
 // grantedContract is one contract an install names as granted.
 type grantedContract struct {
 	Install  string `json:"install"`
@@ -107,6 +132,8 @@ type buildAsks struct {
 	// exposures are its entries that keep the app's own Authorization
 	// header (install_exposures.go).
 	exposures []askedExposure
+	// waivers are its requests the security officer answers.
+	waivers []askedWaiver
 }
 
 // approvedRequest is one request an install names as approved.
@@ -175,6 +202,60 @@ func asksOf(install string, definition *gentianov1alpha1.ComponentProfile, origi
 		})
 	}
 	return out
+}
+
+// waiversOf are the requests one profile states, installed as install, that
+// the cluster's security officer answers, each with whether a live grant
+// answers it and, for a waiver the cluster does not permit yet, the
+// allowlist entry it needs.
+func waiversOf(install string, definition *gentianov1alpha1.ComponentProfile, cameWith string,
+	grants []gitops.PrivilegeGrant, allowed []gitops.MacWaiver, now time.Time,
+) []askedWaiver {
+	p := definition.Privileges()
+	if p == nil {
+		return nil
+	}
+	granted := security.GrantedSet(grantsOfInstall(grants, install), now)
+	ask := func(ref string) askedWaiver {
+		_, answered := granted[ref]
+		return askedWaiver{
+			Install: install, Privilege: ref, Reason: security.PrivilegeReason(definition, ref), CameWith: cameWith,
+			answered: answered,
+		}
+	}
+	var out []askedWaiver
+	for i := range p.PodSecurity {
+		w := &p.PodSecurity[i]
+		a := ask(security.PrivilegeRef(security.PrivilegePodSecurity, w.Name))
+		entry := gitops.MacWaiver{Profile: install, Policy: w.Policy, Scope: w.Scope}
+		if !slices.Contains(allowed, entry) {
+			a.Allowlist = &entry
+		}
+		out = append(out, a)
+	}
+	for i := range p.ClusterRoles {
+		ref := security.PrivilegeRef(security.PrivilegeClusterRoles, p.ClusterRoles[i].Name)
+		if officerAnswers(ref) {
+			out = append(out, ask(ref))
+		}
+	}
+	return out
+}
+
+// officerAnswers says whether a security officer answers ref with an
+// install: a pod-security waiver, or a cluster role of the platform's set
+// that only reads. A role the set does not have binds nothing, and is not
+// offered.
+func officerAnswers(ref string) bool {
+	kind, name := security.SplitPrivilegeRef(ref)
+	switch kind {
+	case security.PrivilegePodSecurity:
+		return true
+	case security.PrivilegeClusterRoles:
+		role, known := security.PlatformClusterRoles[name]
+		return known && !role.Writes
+	}
+	return false
 }
 
 // grantsOfInstall are the tenant's grants for install, as the Component
@@ -250,6 +331,10 @@ func (s *Server) installAsks(
 	if err != nil && !errors.Is(err, gitops.ErrTenantNotFound) {
 		return buildAsks{}, err
 	}
+	allowed, err := s.cfg.Repo.PlatformSecurity(ctx)
+	if err != nil {
+		return buildAsks{}, err
+	}
 	if origin == "" {
 		origin = definition.Annotations[profilebundle.OriginAnnotation]
 	}
@@ -298,6 +383,7 @@ func (s *Server) installAsks(
 		out.egress = append(out.egress, asksOf(b.name, b.definition, b.origin, cameWith, have)...)
 		out.integrations = append(out.integrations, integrationsOf(b.name, b.definition, cameWith, granted, together)...)
 		out.exposures = append(out.exposures, exposureAsksOf(b.name, b.definition, cameWith, published, now)...)
+		out.waivers = append(out.waivers, waiversOf(b.name, b.definition, cameWith, have.grants, allowed, now)...)
 	}
 	return out, nil
 }
@@ -334,8 +420,9 @@ func (s *Server) companionDefinition(ctx context.Context, tenant string, c compa
 
 // catalogueEntryAsks answers what one build of a catalog entry asks for,
 // before it is installed: the egress requests that would wait for the
-// tenant's perimeter approver and the integrations that would wait for a
-// grant, and whether the caller may give each.
+// tenant's perimeter approver, the pod-security waivers and reading cluster
+// roles that would wait for the security officer, the integrations that
+// would wait for a grant, and whether the caller may give each.
 //
 // Under can_view, like the listing the build was chosen from. The build is
 // fetched and held to its digest as an install holds it; nothing is written.
@@ -376,6 +463,12 @@ func (s *Server) catalogueEntryAsks(w http.ResponseWriter, r *http.Request, c ca
 			ungranted = append(ungranted, a)
 		}
 	}
+	officer := []askedWaiver{}
+	for _, a := range asks.waivers {
+		if !a.answered {
+			officer = append(officer, a)
+		}
+	}
 	unapproved := []askedExposure{}
 	for _, a := range asks.exposures {
 		if !a.answered {
@@ -385,7 +478,10 @@ func (s *Server) catalogueEntryAsks(w http.ResponseWriter, r *http.Request, c ca
 	// Each asked only where there is something to answer: a tenant that
 	// cannot be asked about leaves the choice out, and the install works as
 	// it does without one.
-	mayApprove, mayGrant, mayExpose := false, false, false
+	mayApprove, mayGrant, mayExpose, mayApproveWaivers := false, false, false, false
+	if len(officer) > 0 && s.cfg.Cluster != "" {
+		mayApproveWaivers, _ = s.can(ctx, c, "can_approve", authz.Cluster(s.cfg.Cluster))
+	}
 	if target, err := tenantObject(r); err == nil {
 		if len(waiting) > 0 {
 			mayApprove, _ = s.can(ctx, c, "can_approve_privilege", target)
@@ -402,47 +498,91 @@ func (s *Server) catalogueEntryAsks(w http.ResponseWriter, r *http.Request, c ca
 		"egress": waiting, "mayApprove": mayApprove,
 		"integrations": ungranted, "mayGrant": mayGrant,
 		"exposures": unapproved, "mayExpose": mayExpose,
+		"waivers": officer, "mayApproveWaivers": mayApproveWaivers,
 	})
+}
+
+// approving is what an install's approvals were decided by: the relation
+// each kind's grants record in their commits, empty for a kind the install
+// approves none of.
+type approving struct {
+	egress  string
+	officer string
 }
 
 // mayApproveWithInstall settles, before anything is fetched or written,
 // that the requests an install names as approved are ones this caller may
-// approve: egress, which the tenant's perimeter approver answers. It writes
-// the refusal itself and reports false. The decision it returns is what the
-// grants' commits record.
-func (s *Server) mayApproveWithInstall(w http.ResponseWriter, r *http.Request, c call, tenant string, approve []approvedRequest) (string, bool) {
+// approve: egress, which the tenant's perimeter approver answers
+// (tenant#can_approve_privilege), and a pod-security waiver or a cluster
+// role that only reads, which the cluster's security officer answers
+// (cluster#can_approve). What is break-glass's is refused. It writes the
+// refusal itself and reports false.
+func (s *Server) mayApproveWithInstall(w http.ResponseWriter, r *http.Request, c call, tenant string, approve []approvedRequest) (approving, bool) {
+	var decided approving
 	if len(approve) == 0 {
-		return "", true
+		return decided, true
 	}
+	egress, officer := false, false
 	for _, a := range approve {
 		kind, name := security.SplitPrivilegeRef(a.Privilege)
-		if !gitops.ValidName(a.Install) || kind != security.PrivilegeEgress || name == "" {
-			s.fail(w, r, http.StatusBadRequest,
-				`approve names egress requests: [{"install": "<app>", "privilege": "egress/<name>"}]; `+
-					"every other kind of privilege is approved at the cluster's scope")
-			return "", false
+		switch {
+		case !gitops.ValidName(a.Install) || !gitops.ValidName(name):
+		case kind == security.PrivilegeEgress:
+			egress = true
+			continue
+		case officerAnswers(a.Privilege):
+			officer = true
+			continue
 		}
+		s.fail(w, r, http.StatusBadRequest,
+			`approve names requests: [{"install": "<app>", "privilege": "<kind>/<name>"}], of egress, podSecurity `+
+				"and clusterRoles that only read; what lets a component write through the cluster's API is approved by break-glass")
+		return decided, false
 	}
-	target := authz.Tenant(tenant)
-	ok, err := s.can(r.Context(), c, "can_approve_privilege", target)
-	if err != nil {
-		s.fail(w, r, http.StatusServiceUnavailable, "authorization unavailable")
-		return "", false
+	if egress {
+		target := authz.Tenant(tenant)
+		ok, err := s.can(r.Context(), c, "can_approve_privilege", target)
+		if err != nil {
+			s.fail(w, r, http.StatusServiceUnavailable, "authorization unavailable")
+			return decided, false
+		}
+		if !ok {
+			s.fail(w, r, http.StatusForbidden,
+				"approving an egress request is the perimeter approver's; install the app without approve, "+
+					"and it waits for their answer. Nothing was installed")
+			return decided, false
+		}
+		decided.egress = "can_approve_privilege " + target
 	}
-	if !ok {
-		s.fail(w, r, http.StatusForbidden,
-			"approving an egress request is the perimeter approver's; install the app without approve, "+
-				"and it waits for their answer. Nothing was installed")
-		return "", false
+	if officer {
+		if s.cfg.Cluster == "" {
+			s.fail(w, r, http.StatusForbidden,
+				"a pod-security waiver or a cluster role is approved at cluster scope, and this director serves no cluster. Nothing was installed")
+			return decided, false
+		}
+		target := authz.Cluster(s.cfg.Cluster)
+		ok, err := s.can(r.Context(), c, "can_approve", target)
+		if err != nil {
+			s.fail(w, r, http.StatusServiceUnavailable, "authorization unavailable")
+			return decided, false
+		}
+		if !ok {
+			s.fail(w, r, http.StatusForbidden,
+				"a pod-security waiver or a cluster role weakens what protects the node; approving one is the security officer's. "+
+					"Install the app without approving it, and it waits for their answer. Nothing was installed")
+			return decided, false
+		}
+		decided.officer = "can_approve " + target
 	}
-	return "can_approve_privilege " + target, true
+	return decided, true
 }
 
 // notAsked names the first request an install approves that the build and
 // the apps it comes with do not state, or "".
-func notAsked(approve []approvedRequest, asks []askedEgress) string {
+func notAsked(approve []approvedRequest, asks buildAsks) string {
 	for _, a := range approve {
-		if !slices.ContainsFunc(asks, func(e askedEgress) bool { return e.Install == a.Install && e.Privilege == a.Privilege }) {
+		if !slices.ContainsFunc(asks.egress, func(e askedEgress) bool { return e.Install == a.Install && e.Privilege == a.Privilege }) &&
+			!slices.ContainsFunc(asks.waivers, func(e askedWaiver) bool { return e.Install == a.Install && e.Privilege == a.Privilege }) {
 			return a.Install + " " + a.Privilege
 		}
 	}
@@ -454,10 +594,11 @@ func notAsked(approve []approvedRequest, asks []askedEgress) string {
 // waits. One that policy answers, or that was granted before, is left as it
 // is, and so is one whose hosts are named at approval. A grant that cannot be written leaves its request waiting, as if it
 // had not been named; the answer lists what was approved.
-func (s *Server) grantWithInstall(ctx context.Context, c call, tenant, decision string, approve []approvedRequest, asks []askedEgress) []approvedRequest {
-	approved := []approvedRequest{}
+func (s *Server) grantWithInstall(ctx context.Context, c call, tenant string, decided approving, approve []approvedRequest, all buildAsks) []approvedRequest {
+	approved := s.grantWaiversWithInstall(ctx, c, tenant, decided.officer, approve, all.waivers)
+	asks := all.egress
 	meta := c.meta
-	meta.Decision = decision
+	meta.Decision = decided.egress
 	for _, a := range approve {
 		// A request whose hosts are named at approval is approved where the
 		// hosts are named, not with the install.
@@ -477,6 +618,48 @@ func (s *Server) grantWithInstall(ctx context.Context, c call, tenant, decision 
 			Reason:     "approved with the install of the app",
 			Hosts:      asks[i].recordHosts,
 			Digest:     asks[i].recordDigest,
+		}, meta)
+		if err != nil {
+			s.cfg.Log.WarnContext(ctx, "an approval given with an install could not be written; the request waits",
+				"tenant", tenant, "install", a.Install, "privilege", a.Privilege, "error", err.Error())
+			continue
+		}
+		approved = append(approved, a)
+	}
+	return approved
+}
+
+// grantWaiversWithInstall records the approvals of an install's requests the
+// security officer answers, once the install is written: for a waiver the
+// cluster does not permit yet its allowlist entry first, then the grant, by
+// the caller. One a live grant answers is left as it is. One whose entry or
+// grant cannot be written leaves its request waiting, as if it had not been
+// named.
+func (s *Server) grantWaiversWithInstall(ctx context.Context, c call, tenant, decision string, approve []approvedRequest, asks []askedWaiver) []approvedRequest {
+	approved := []approvedRequest{}
+	meta := c.meta
+	meta.Decision = decision
+	for _, a := range approve {
+		i := slices.IndexFunc(asks, func(e askedWaiver) bool {
+			return e.Install == a.Install && e.Privilege == a.Privilege && !e.answered
+		})
+		if i < 0 {
+			continue
+		}
+		// The cluster's half first: a grant without it waives nothing.
+		if entry := asks[i].Allowlist; entry != nil {
+			if _, err := s.cfg.Repo.AllowMacWaiver(ctx, *entry, meta); err != nil {
+				s.cfg.Log.WarnContext(ctx, "an allowlist entry given with an install could not be written; the request waits",
+					"tenant", tenant, "install", a.Install, "privilege", a.Privilege, "error", err.Error())
+				continue
+			}
+		}
+		_, err := s.cfg.Repo.GrantPrivilege(ctx, tenant, gitops.PrivilegeGrant{
+			Install:    a.Install,
+			Privilege:  a.Privilege,
+			Approver:   c.meta.Subject,
+			ApprovedAt: time.Now().UTC().Format(time.RFC3339),
+			Reason:     "approved with the install of the app",
 		}, meta)
 		if err != nil {
 			s.cfg.Log.WarnContext(ctx, "an approval given with an install could not be written; the request waits",
