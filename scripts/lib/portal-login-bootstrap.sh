@@ -63,10 +63,10 @@ ensure_keycloak_listener_keypair() {
     # director runs. Neither namespace ever sees the other's.
     kubectl create secret generic keycloak-event-listener-key -n "$(_pl_identity_ns)" \
         --from-file=listener.pem="${tmp}/listener.pem" \
-        --dry-run=client -o yaml | kubectl apply -f - >&2
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
     kubectl create secret generic director-listener-keys -n "$(_pl_control_ns)" \
         --from-literal=keys="${key_id}=${pub}" \
-        --dry-run=client -o yaml | kubectl apply -f - >&2
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
     rm -rf "${tmp}"
     success "Keycloak event listener key ${key_id} in place."
 }
@@ -130,7 +130,7 @@ ensure_grafana_oidc_secret() {
     kubectl create secret generic grafana-oidc -n "${ns}" \
         --from-literal=client_id="grafana" \
         --from-file=client_secret=<(printf '%s' "${secret}") \
-        --dry-run=client -o yaml | kubectl apply -f - >&2
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
     echo "${secret}"
 }
 
@@ -189,7 +189,7 @@ ensure_headlamp_kubeconfig() {
     if [[ "${updated}" != "${config}" ]]; then
         kubectl create secret generic headlamp-kubeconfig -n "${ns}" \
             --from-file=config=<(printf '%s' "${updated}") \
-            --dry-run=client -o yaml | kubectl apply -f - >&2
+            --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
         # A mounted Secret is re-read from the API server, but only on the
         # kubelet's own schedule; a restart makes the new file immediate.
         kubectl rollout restart deployment/headlamp -n "${ns}" >/dev/null 2>&1 || true
@@ -227,7 +227,7 @@ ensure_headlamp_oidc_secret() {
         --from-file=OIDC_CLIENT_SECRET=<(printf '%s' "${secret}") \
         --from-literal=OIDC_ISSUER_URL="https://id.${kernel_domain}/auth/realms/${kernel_realm}" \
         --from-literal=OIDC_SCOPES="openid,profile,email" \
-        --dry-run=client -o yaml | kubectl apply -f - >&2
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
     echo "${secret}"
 }
 
@@ -263,7 +263,7 @@ ensure_argocd_oidc_secret() {
     kubectl create secret generic gentian-argocd -n "${ns}" \
         --from-literal=client_id="gentian-argocd" \
         --from-file=client_secret=<(printf '%s' "${secret}") \
-        --dry-run=client -o yaml | kubectl apply -f - >&2
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
     # Also patch the actual argocd-secret in the argocd namespace
     kubectl patch secret argocd-secret -n "$(_pl_gitops_ns)" --type merge \
         -p "{\"stringData\":{\"oidc.keycloak.clientSecret\":\"${secret}\"}}" >&2
@@ -296,7 +296,7 @@ ensure_litellm_sso_secret() {
     kubectl create secret generic litellm-dashboard-sso -n "${ns}" \
         --from-literal=client_id="litellm-dashboard" \
         --from-file=client_secret=<(printf '%s' "${secret}") \
-        --dry-run=client -o yaml | kubectl apply -f - >&2
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >&2
     echo "${secret}"
 }
 
@@ -723,7 +723,7 @@ _apply_keycloak_smtp_secret() {
         --from-literal=smtp_starttls="${KC_SMTP_STARTTLS}" \
         --from-literal=smtp_from="${KC_SMTP_FROM}" \
         --from-literal=kernel_realm="${KERNEL_REALM:-kernel}" \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
     return 0
 }
 
@@ -1228,7 +1228,7 @@ run_keycloak_portal_bootstrap_job() {
         --from-file=grafana_client_secret=<(printf '%s' "${grafana_secret}") \
         --from-file=litellm_sso_client_secret=<(printf '%s' "${litellm_sso_secret}") \
         --from-file=smtp_password=<(printf '%s' "${smtp_password}") \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
 
     local smtp_shell refresh_shell admin_clients_shell job_image
     job_image=$(_keycloak_job_image)

@@ -887,7 +887,7 @@ s['metadata'].pop('annotations', None)
 s['metadata']['namespace'] = sys.argv[1]
 s['metadata']['name'] = 'wildcard-tls'
 print(json.dumps(s))
-" "${ns}" | kubectl apply -f -
+" "${ns}" | kubectl apply --server-side --force-conflicts -f -
         success "wildcard-tls propagated to ${ns}."
     done < <(_kernel_wildcard_targets)
 }
