@@ -545,7 +545,7 @@ What follows from this: OpenFGA is reachable from the programs that ask it and f
 
 | Who | How | Withdrawn by |
 | --- | --- | --- |
-| A perimeter approver of the tenant | An administrator of the tenant the cluster's administrator names on the Cluster claim (`spec.platformAccess.roleHolders`, role `perimeterApprover`, scope `tenant:<t>`, with a reason and an optional `expiresAt`); the operator writes `user:<realm>/<sub> perimeter_approver tenant:<t>` ([iam.md §1.1c](../concepts/iam.md)) | Removing the entry, or its `expiresAt` passing |
+| A perimeter approver of the tenant | An administrator of the tenant the cluster's administrator names on the Cluster claim (`spec.platformAccess.roleHolders`, role `perimeterApprover`, scope `tenant:<t>`, with an optional reason and `expiresAt`); the operator writes `user:<realm>/<sub> perimeter_approver tenant:<t>` ([iam.md §1.1c](../concepts/iam.md)) | Removing the entry, or its `expiresAt` passing |
 | The cluster's perimeter approver | A person of the platform tenant named the same way, scope `cluster`: `cluster#perimeter_approver`, which every tenant's `perimeter_approver` derives from | The same |
 | The cluster's administrator | The model: `admin from cluster`, in every tenant by default, a tenant that administers itself too: the perimeter is the cluster's. No tuple of its own, and nothing else in the tenant by it | No longer being named `admin` on the Cluster claim |
 

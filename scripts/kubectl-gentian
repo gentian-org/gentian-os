@@ -65,7 +65,7 @@
 #                                                             to the tenant as its administrators (the tenant's switch)
 #
 #   kubectl gentian platform-roles holders                     who holds which cluster role by name, as the claim declares
-#   kubectl gentian platform-roles holders add <role> <tenant> <login> --reason <why> [--expires <RFC 3339>] [--scope tenant:<t>]
+#   kubectl gentian platform-roles holders add <role> <tenant> <login> [--reason <why>] [--expires <RFC 3339>] [--scope tenant:<t>]
 #                                                             a person of the platform tenant, or an administrator
 #                                                             of another, holds it: one commit
 #   kubectl gentian platform-roles holders remove <role> <tenant> <login>   no longer
@@ -651,7 +651,7 @@ cmd_tenants_show() {
     echo ""
     echo "Its public addresses and egress are approved by its perimeter approver and by the"
     echo "cluster's administrator while the tenant is operated by its cluster:"
-    echo "  kubectl gentian platform-roles holders add perimeterApprover ${name} <login> --reason <why>"
+    echo "  kubectl gentian platform-roles holders add perimeterApprover ${name} <login> [--reason <why>]"
 }
 
 cmd_tenants_create() {
@@ -2228,7 +2228,7 @@ cmd_tenants_platform_access() {
 #
 #   platform-roles candidates                     who could hold one, from the registrar
 #   platform-roles holders                        who holds which, as the claim declares
-#   platform-roles holders add <role> <tenant> <login> --reason <why> [--expires <RFC 3339>] [--scope tenant:<t>]
+#   platform-roles holders add <role> <tenant> <login> [--reason <why>] [--expires <RFC 3339>] [--scope tenant:<t>]
 #   platform-roles holders remove <role> <tenant> <login>
 #   platform-roles members                        the platform tenant's role holders, as the kernel realm knows them
 #   platform-roles review [--next <RFC 3339>]     show both, and record that they were reviewed
@@ -2421,7 +2421,7 @@ cmd_platform_roles_review() {
 
 cmd_platform_roles_holders() {
     local action="${1:-list}" answer
-    local usage="usage: kubectl gentian platform-roles holders [list | add <role> <tenant> <login> --reason <why> [--expires <RFC 3339>] [--scope tenant:<t>] | remove <role> <tenant> <login>]"
+    local usage="usage: kubectl gentian platform-roles holders [list | add <role> <tenant> <login> [--reason <why>] [--expires <RFC 3339>] [--scope tenant:<t>] | remove <role> <tenant> <login>]"
     need jq
     shift || true
     case "${action}" in
@@ -2434,7 +2434,7 @@ cmd_platform_roles_holders() {
             fi
             if [[ "$(jq '.roleHolders | length' <<<"${answer}")" == "0" ]]; then
                 echo "The claim gives nobody a cluster role by name. Roles: $(jq -r '.roles | join(", ")' <<<"${answer}")."
-                echo "  kubectl gentian platform-roles holders add <role> <tenant> <login> --reason <why>"
+                echo "  kubectl gentian platform-roles holders add <role> <tenant> <login> [--reason <why>]"
                 return 0
             fi
             jq -r '(["ROLE","SCOPE","TENANT","LOGIN","EMAIL","EXPIRES","REASON","IN EFFECT"] | @tsv),
@@ -2458,7 +2458,7 @@ cmd_platform_roles_holders() {
                         shift ;;
                 esac
             done
-            [[ -n "${role}" && -n "${tenant}" && -n "${login}" && -n "${reason}" ]] || die "${usage}"
+            [[ -n "${role}" && -n "${tenant}" && -n "${login}" ]] || die "${usage}"
             # A tenant's auditor is a person of the platform tenant; the one
             # tenant whose evidence they read is theirs to name.
             [[ "${role}" != "tenantAuditor" || -n "${scope}" ]] || die "tenantAuditor reads one tenant's evidence: name it with --scope tenant:<t>"
@@ -2482,7 +2482,7 @@ cmd_platform_roles_holders() {
             email="$(jq -r '.email // ""' <<<"${person}")"
             answer="$(_call PUT "/v1/clusters/${_CLUSTER}/platform-roles/holders/${role}/${tenant}/${subject}" \
                 "$(jq -n --arg u "${username}" --arg e "${email}" --arg r "${reason}" --arg x "${expires}" --arg s "${scope}" \
-                    '{username: $u, email: $e, reason: $r} + (if $x != "" then {expiresAt: $x} else {} end)
+                    '{username: $u, email: $e} + (if $r != "" then {reason: $r} else {} end) + (if $x != "" then {expiresAt: $x} else {} end)
                         + (if $s != "" then {scope: $s} else {} end)')")" || exit 1
             if [[ "$(jq -r '.status // ""' <<<"${answer}")" == "unchanged" ]]; then
                 echo "${username} of ${tenant} holds ${role} already, as stated; nothing was committed."

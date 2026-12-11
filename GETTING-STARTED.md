@@ -440,7 +440,7 @@ next:
 To hand the workspace to somebody else, invite them and give them the
 position Tenant administrator; the platform admin can make them the user
 tenant's perimeter approver too (`kubectl gentian platform-roles holders add
-perimeterApprover user <their address> --reason <why>`). Turning off
+perimeterApprover user <their address>`). Turning off
 *Platform administrators may enter this tenant* before that leaves the
 workspace with no administrator.
 If the tenant is not Ready within the wait, the install says what it is
@@ -889,7 +889,7 @@ differs is listed here, in the order you meet it.
 
    ```bash
    kubectl gentian platform-roles candidates                    # who could be named
-   kubectl gentian platform-roles holders add perimeterApprover <tenant> <login> --reason <why>
+   kubectl gentian platform-roles holders add perimeterApprover <tenant> <login> [--reason <why>]
    kubectl gentian platform-roles holders                       # who holds which role
    ```
 

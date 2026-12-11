@@ -1491,10 +1491,10 @@ gentian platform-roles holders add tenantAuditor platform sam@k.example --reason
 refused "a tenant's auditor without a tenant is refused"
 has "... and told to name it" "${OUT}" "--scope tenant:<t>"
 
-fresh
+fresh; reply GET /v1/clusters/c1/role-candidates 200 "${ADMINS}"
+reply PUT /v1/clusters/c1/platform-roles/holders/securityOfficer/acme/7d0f3c2e 202 '{"status":"updated","commit":"0123456789abcdef"}'
 gentian platform-roles holders add securityOfficer acme it@acme.example
-refused "add without a reason is refused"
-is "... and nothing is asked" "$(cat "${CALLS}")" ""
+is "add without a reason commits the entry without one" "$(writes | tr -d ' \n')" 'PUT/v1/clusters/c1/platform-roles/holders/securityOfficer/acme/7d0f3c2e{"username":"it@acme.example","email":"it@acme.example"}'
 fresh; reply GET /v1/clusters/c1/role-candidates 200 "${ADMINS}"
 gentian platform-roles holders add securityOfficer acme nobody@acme.example --reason x
 refused "a login that is no candidate of the tenant is refused"

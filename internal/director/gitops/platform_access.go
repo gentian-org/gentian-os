@@ -161,9 +161,6 @@ func validHolder(h RoleHolder, now time.Time) error {
 	if h.Username == "" {
 		return fmt.Errorf("%w: the login is missing", ErrInvalidRoleHolder)
 	}
-	if h.Reason == "" {
-		return fmt.Errorf("%w: the reason is missing", ErrInvalidRoleHolder)
-	}
 	if scope, ok := authz.EntryScope(h.Role, h.Tenant, h.Scope); !ok || h.Scope != scope {
 		if h.Role == "tenantAuditor" {
 			return fmt.Errorf("%w: tenantAuditor is held by a person of the platform tenant over one other tenant, "+
@@ -174,6 +171,11 @@ func validHolder(h RoleHolder, now time.Time) error {
 			return fmt.Errorf("%w: %s is held by people of the platform tenant only", ErrInvalidRoleHolder, h.Role)
 		}
 		return fmt.Errorf("%w: %s held by a person of tenant %s has scope %s, not %q", ErrInvalidRoleHolder, h.Role, h.Tenant, derived, h.Scope)
+	}
+	// Every other role may be given without a reason; emergency access is
+	// given for an incident, and the reason is the record of which.
+	if h.Role == "breakGlass" && h.Reason == "" {
+		return fmt.Errorf("%w: breakGlass needs a reason", ErrInvalidRoleHolder)
 	}
 	if h.Role == "breakGlass" && h.ExpiresAt == "" {
 		return fmt.Errorf("%w: breakGlass has to end: expiresAt is missing", ErrInvalidRoleHolder)

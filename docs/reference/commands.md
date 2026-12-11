@@ -1106,8 +1106,8 @@ own credential — which is also the way in when nobody can sign in.
 
 Every cluster role is held by a person the cluster's administrator names on
 the Cluster claim, who keeps their own account; while the claim names no
-`admin`, the account the install made holds that role. Each is an entry of `spec.platformAccess.roleHolders`, with a reason and an
-optional expiry ([iam.md §1.1c](../concepts/iam.md)). The role is held only with a
+`admin`, the account the install made holds that role. Each is an entry of `spec.platformAccess.roleHolders`, with an optional
+reason and an optional expiry ([iam.md §1.1c](../concepts/iam.md)). The role is held only with a
 token of that person's realm, and used from their tenant's console.
 
 | Role | Who may be named | Scope |

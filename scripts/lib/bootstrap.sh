@@ -3077,7 +3077,7 @@ spec:
   # role (securityOfficer, auditor, serviceAdmin, sharedAppsAdmin or
   # perimeterApprover), a reason and, if it ends, expiresAt; held only with a
   # token of that tenant's realm. Written by the director (kubectl gentian
-  # platform-roles holders add <role> <tenant> <login> --reason <why>, or the
+  # platform-roles holders add <role> <tenant> <login> [--reason <why>], or the
   # platform console).
   # platformAccess:
   #   roleHolders: []
