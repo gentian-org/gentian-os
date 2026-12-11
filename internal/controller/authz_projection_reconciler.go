@@ -119,7 +119,6 @@ func (r *AuthzProjectionReconciler) Reconcile(ctx context.Context, _ ctrl.Reques
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("find the install's administrator: %w", err)
 	}
-	holders = withSingleTenancySecurityOfficer(holders, ClusterTenancyMode(ctx, r.Client, os.Getenv("TENANCY_MODE")))
 	if err := r.Graph.ReconcileClusterRoles(ctx, r.Cluster, holders); err != nil {
 		return ctrl.Result{}, fmt.Errorf("project cluster roles: %w", err)
 	}
@@ -252,35 +251,6 @@ func (r *AuthzProjectionReconciler) withBootstrapAdministrator(ctx context.Conte
 		return holders, nil
 	}
 	return append(holders, authz.RoleHolder{Relation: "admin", Realm: realm, Subject: id}), nil
-}
-
-// withSingleTenancySecurityOfficer makes the cluster's administrators its
-// security officers on a single-tenancy cluster, while the Cluster claim
-// names no security officer.
-//
-// A single-tenancy cluster is one organization, run by whoever administers
-// it; asking that person to name themselves security officer before an app's
-// pod-security waiver can be approved is ceremony. Once the claim names a
-// security officer, only who it names is one, as on any other cluster.
-func withSingleTenancySecurityOfficer(holders []authz.RoleHolder, tenancyMode string) []authz.RoleHolder {
-	if gentianov1alpha1.NormalizeTenancyMode(tenancyMode) != gentianov1alpha1.TenancyModeSingle {
-		return holders
-	}
-	for _, h := range holders {
-		if h.Relation == "security_officer" {
-			return holders
-		}
-	}
-	seen := map[string]bool{}
-	out := holders
-	for _, h := range holders {
-		if h.Relation != "admin" || h.Tenant != "" || seen[h.Realm+"/"+h.Subject] {
-			continue
-		}
-		seen[h.Realm+"/"+h.Subject] = true
-		out = append(out, authz.RoleHolder{Relation: "security_officer", Realm: h.Realm, Subject: h.Subject})
-	}
-	return out
 }
 
 // bootstrapAdministrator asks the kernel realm for the account the install
