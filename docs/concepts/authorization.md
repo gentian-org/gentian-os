@@ -83,7 +83,7 @@ seen the result.
 | Tuple | When |
 |---|---|
 | `cluster:<c>#<role>@user:<realm>/<sub>` | from the Cluster claim's role holders of scope `cluster` (`admin`, `securityOfficer`, `auditor`, `serviceAdmin`, `sharedAppsAdmin`, `perimeterApprover`, `breakGlass`), declaratively: while the claim names no `admin`, the account the install made holds it; an entry removed from the claim, or past its `expiresAt`, has no tuple, and the operator requeues at the next expiry. `<realm>` is the holder's tenant's realm, the kernel realm for the platform tenant; a subject never contains `/`, so no plain `user:<sub>` matches it |
-| `tenant:<t>#perimeter_approver@user:<realm>/<sub>` | from a role holder `perimeterApprover` of scope `tenant:<t>`, an administrator of `t` (the director asks the store whether they administer it when the entry is added; the operator projects no tuple while they are not one), the same way. Publishing and egress beyond the baseline are one grant: `can_expose` is `perimeter_approver or admin from cluster` and `can_approve_privilege` is `can_expose`, so beside the tenant's and the cluster's perimeter approvers (`perimeter_approver from cluster`) the cluster's administrator approves in every tenant, with no tuple of its own, in a tenant that withdrew `operated_by` too, since the perimeter is the cluster's |
+| `tenant:<t>#perimeter_approver@user:<realm>/<sub>` | from a role holder `perimeterApprover` of scope `tenant:<t>`, an administrator of `t` (the director asks the store whether they administer it when the entry is added; the operator projects no tuple while they are not one), the same way. Publishing and egress beyond the baseline are one grant: `can_expose` is `perimeter_approver` and `can_approve_privilege` is `can_expose`, so beside the tenant's perimeter approvers the cluster's (`perimeter_approver from cluster`) approve in every tenant, in a tenant that withdrew `operated_by` too, since the perimeter is the cluster's. `cluster#perimeter_approver` is `[user] or admin`: the cluster's administrator is one with no tuple of its own |
 | `tenant:<t>#auditor@user:kernel/<sub>` | from a role holder `tenantAuditor`, a person of the platform tenant, of scope `tenant:<t>` the entry names (never the platform tenant), the same way. `can_read_evidence` is `auditor or can_audit from cluster`: the cluster's auditors read every tenant's evidence, a tenant's auditor that tenant's, and nobody of the tenant itself; it grants no entry to the tenant |
 | `tenant:<t>#cluster@cluster:<c>` | tenant deploy |
 | `position:<t>/<name>#tenant@tenant:<t>`, and each role the position holds: `tenant:<t>#<role>@position:<t>/<name>#holder`, `app:<t>/<p>#<role>@…`, `role:<t>/<p>/<r>#holder@…`; `position:<t>/<a>#included_in@position:<t>/<b>` | tenant deploy, for the four positions every tenant has (User holds `user` on the tenant alone; All apps includes User and holds `user` on every installed app and add-on, re-projected as apps are installed and removed), and for each the tenant declares (`spec.positions`); app install, for the positions the app is given to ([iam.md §1.2](iam.md)) |
@@ -154,29 +154,30 @@ granted, audited and revoked; people are what they are assigned to.
 | --- | --- | --- | --- | --- |
 | kernel | **Break-glass** | a person the Cluster claim names with a reason, until a time (`roleHolders`); nobody holds it otherwise | recovery when the normal path is down: OpenBao unseal and root, git host administration, direct `kubectl` on `kernel-*`; `can_set_admission`, `can_edit_raw` | kubeconfig and the recovery kit: the one role that bypasses the director |
 | kernel | **Platform administrator** | by name: a person of the platform tenant; the account the install made while the claim names none | installing and upgrading the OS (`install.sh`, the Cluster claim, kernel versions); granting every role below; the cluster-level policies that bound them: which `authMode`s and surfaces tenants may enable, resource-plan ceilings | director (`/v1/clusters/{c}/…`), custodian for kernel-scoped credentials |
-| kernel | **Security officer** | by name: a person of the platform tenant or an administrator of another tenant (AD-16); on a single-tenancy cluster whose claim names none, the platform administrators | approving what escapes the default posture at **cluster** scope: pod-security waivers and cluster roles, which weaken something protecting the node or reach the Kubernetes API; the exposure policy; catalog entries at `trustTier: platform`; reading the decision and change logs | director (`can_approve`), the audit logs (`can_audit`) |
+| kernel | **Security officer** | the platform administrators, by the model (`cluster#security_officer` is `[user] or admin`); and by name: a person of the platform tenant or an administrator of another tenant (AD-16) | approving what escapes the default posture at **cluster** scope: pod-security waivers and cluster roles, which weaken something protecting the node or reach the Kubernetes API; the exposure policy; catalog entries at `trustTier: platform`; reading the decision and change logs | director (`can_approve`), the audit logs (`can_audit`) |
 | kernel | **Auditor** | by name, as the security officer | reading the issuer, decision and change logs across all tenants, and every tenant's audit evidence; nothing else | read-only routes on the director and the usher (`can_audit`); the evidence console (`can_read_evidence`) |
 | system | **Service admin** | by name: a person of the platform tenant | running the system engines: `system-postgresql`, `system-mariadb`, `system-cache`, `system-s3`, `system-mail`, `system-llm`, `system-authorization`, `system-turn-dmz` | the kernel tools host (`can_open_kernel_tools`), `can_operate_system` |
 | shared | **Shared-apps admin** | by name: a person of the platform tenant | installing shared instances and offering them to tenants (`can_install_shared`, `can_grant_shared`). The class `shared-app` these govern is a planned structure and not implemented; the role and its relations exist so that the vocabulary is complete | — |
 | tenant | **Tenant administrator** | the position Tenant administrator | one tenant: installing apps and addons, backup policies and export schedules, integration grants (`AppGrant`), partners, people and what they hold. The position holds no role on any app | director (`/v1/tenants/{t}/…`), the registrar through the administration console, the desktop |
-| tenant-dmz | **Perimeter approver** | by name (AD-16): an administrator of the tenant, for that tenant (`tenant:<t>#perimeter_approver`), or a person of the platform tenant, for every tenant (`cluster#perimeter_approver`) | approving **tenant-scope** privilege requests: egress beyond the baseline, which leaves the tenant's own namespace; publishing an entry to the internet, within cluster policy; renewing or withdrawing it at review | director (`/v1/tenants/{t}/exposures/…`, `can_expose`, `can_approve_privilege`) |
+| tenant-dmz | **Perimeter approver** | by name (AD-16): an administrator of the tenant, for that tenant (`tenant:<t>#perimeter_approver`), or a person of the platform tenant, for every tenant (`cluster#perimeter_approver`); and the platform administrators, for every tenant, by the model (`cluster#perimeter_approver` is `[user] or admin`) | approving **tenant-scope** privilege requests: egress beyond the baseline, which leaves the tenant's own namespace; publishing an entry to the internet, within cluster policy; renewing or withdrawing it at review | director (`/v1/tenants/{t}/exposures/…`, `can_expose`, `can_approve_privilege`) |
 | tenant, its apps | **App administrator** | the position App administrator, for every app; or `admin` on one app | administration *inside* the tenant's apps: the role reaches the app in its sign-in token, through its sync Job or through the sign-in sidecar ([iam.md §1.8](iam.md)); no platform rights | the apps |
 | tenant | **User** | the position User (the desktop alone), All apps, a position of the tenant's own, or a role on one app | using the apps they hold a role on | the desktop, the apps |
 | outside the cluster | **Catalog maintainer** | git host identity | authoring `ComponentProfile`s; a profile's classes (`spec.classes`) and `trustTier` are set in the catalog repository by review | the catalog repository |
 
 Separations that are load-bearing, whatever one person happens to hold:
 
-- **Platform administrator ≠ security officer.** The one who installs is not
-  the one who approves exceptions. A waiver, an egress rule or a public
-  surface that the same identity requested and approved is a policy hole
-  with a signature on it. The cluster's administrator names the security
-  officer on the claim with a reason and an optional expiry; the holder keeps
-  their own account in their tenant's realm and uses the role signed in to
-  their own tenant ([iam.md §1.1c](iam.md)). The registrar refuses every
-  write to a platform-tenant holder's account, so the administrator cannot
-  take it over through it. The administrator holds `realm-admin` in the
-  kernel realm and so could still change the account by hand; the realm's
-  admin events are the record of whether that happened, not a refusal.
+- **The platform administrator approves; the approvers do not
+  administer.** The cluster's administrator is its security officer and
+  perimeter approver as well, so whoever runs the cluster can answer what
+  its apps ask for without naming themselves first. The other direction
+  does not hold: a security officer or perimeter approver named on the claim
+  configures nothing. Each is named on the claim; the holder keeps their own account in their tenant's realm and
+  uses the role signed in to their own tenant ([iam.md §1.1c](iam.md)). The
+  registrar refuses every write to a platform-tenant holder's account, so
+  the administrator cannot take it over through it. The administrator holds
+  `realm-admin` in the kernel realm and so could still change the account by
+  hand; the realm's admin events are the record of whether that happened,
+  not a refusal.
 - **Break-glass is not "platform administrator with more".** It is a
   person named for a time, with a reason: added for an incident, gone at
   the time stated, and the claim's history is the record. The platform

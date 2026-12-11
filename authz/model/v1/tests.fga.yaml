@@ -133,7 +133,7 @@ tuples:
 tests:
   - name: cluster roles grant exactly their own verbs
     check:
-      - {user: user:alice,         object: cluster:main, assertions: {can_configure: true,  can_deploy_tenant: true,  can_approve: false, can_edit_raw: false, can_audit: true,  can_operate_system: false, can_install_shared: false, can_approve_perimeter: false}}
+      - {user: user:alice,         object: cluster:main, assertions: {can_configure: true,  can_deploy_tenant: true,  can_approve: true,  can_edit_raw: false, can_audit: true,  can_operate_system: false, can_install_shared: false, can_approve_perimeter: true}}
       - {user: user:kernel/sam,    object: cluster:main, assertions: {can_approve: true,    can_configure: false,     can_audit: true,    can_set_admission: false, can_approve_perimeter: false}}
       - {user: user:kernel/audrey, object: cluster:main, assertions: {can_audit: true,      can_approve: false,       can_configure: false}}
       - {user: user:kernel/serge,  object: cluster:main, assertions: {can_operate_system: true, can_configure: false,  can_install_shared: false}}
@@ -159,10 +159,12 @@ tests:
       - {user: user:other/olaf, object: cluster:main, assertions: {can_audit: true,    can_approve: false, can_configure: false}}
       - {user: user:other/olaf, object: tenant:solo,  assertions: {can_view: true,     can_install_app: false}}
 
-  - name: the one who installs is not the one who approves
+  - name: the cluster's administrator is its security officer and perimeter approver, and neither of those administers
     check:
-      - {user: user:alice,      object: cluster:main, assertions: {can_approve: false}}
-      - {user: user:kernel/sam, object: cluster:main, assertions: {can_deploy_tenant: false}}
+      - {user: user:alice,        object: cluster:main, assertions: {security_officer: true, perimeter_approver: true, can_approve: true, can_approve_perimeter: true}}
+      - {user: user:kernel/sam,   object: cluster:main, assertions: {admin: false, can_deploy_tenant: false, can_configure: false}}
+      - {user: user:kernel/petra, object: cluster:main, assertions: {admin: false, can_deploy_tenant: false, can_configure: false}}
+      - {user: user:alice,        object: tenant:solo,  assertions: {perimeter_approver: true, can_expose: true}}
 
   - name: tenant admin holds the tenant verbs, a user of the tenant holds none
     check:
@@ -202,8 +204,8 @@ tests:
       - {user: user:kernel/petra, object: tenant:plain, assertions: {can_expose: true, can_approve_privilege: true, can_view: true, can_enter: true, can_install_app: false, can_manage_users: false}}
       - {user: user:kernel/petra, object: tenant:solo,  assertions: {can_expose: true, can_approve_privilege: true}}
       - {user: user:petra,        object: tenant:plain, assertions: {can_expose: false}}
-      # The cluster's administrator approves in every tenant; no other
-      # cluster role does.
+      # The cluster's administrator, a perimeter approver of the cluster,
+      # approves in every tenant; no other cluster role does.
       - {user: user:alice,  object: tenant:plain, assertions: {can_expose: true, can_approve_privilege: true}}
       - {user: user:alice,  object: tenant:demo,  assertions: {can_expose: true}}
       - {user: user:alice,  object: tenant:user,  assertions: {can_expose: true}}

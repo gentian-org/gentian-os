@@ -54,29 +54,6 @@ func TestTheInstallsAccountAdministersUntilTheClaimNamesSomebody(t *testing.T) {
 	}
 }
 
-// On a single-tenancy cluster the cluster's administrators are its security
-// officers while the claim names none; on a multi-tenancy cluster, or once
-// the claim names one, only who it names is.
-func TestOnASingleTenancyClusterTheAdministratorIsTheSecurityOfficer(t *testing.T) {
-	boot := authz.RoleHolder{Relation: "admin", Realm: "kernel", Subject: "boot-1"}
-	auditor := authz.RoleHolder{Relation: "auditor", Realm: "kernel", Subject: "a-1"}
-	got := withSingleTenancySecurityOfficer([]authz.RoleHolder{boot, auditor}, "single")
-	want := []authz.RoleHolder{boot, auditor, {Relation: "security_officer", Realm: "kernel", Subject: "boot-1"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("single: holders = %+v, want %+v", got, want)
-	}
-
-	if got := withSingleTenancySecurityOfficer([]authz.RoleHolder{boot}, "multi"); !reflect.DeepEqual(got, []authz.RoleHolder{boot}) {
-		t.Errorf("multi: holders = %+v, want the administrator alone", got)
-	}
-
-	officer := authz.RoleHolder{Relation: "security_officer", Realm: "kernel", Subject: "s-1"}
-	named := []authz.RoleHolder{boot, officer}
-	if got := withSingleTenancySecurityOfficer(named, "single"); !reflect.DeepEqual(got, named) {
-		t.Errorf("named officer: holders = %+v, want %+v", got, named)
-	}
-}
-
 // A role holder is keyed by the realm of the tenant the claim names -- the
 // kernel realm for the platform tenant -- so the tuple answers only that
 // realm's token. What a holder may not hold, a role the tenant's people may
