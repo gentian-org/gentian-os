@@ -442,6 +442,62 @@ func TestTheDeadlineOfAMoveDoesNotRunWhileItWaitsForAnApproval(t *testing.T) {
 	}
 }
 
+// The pin arrives with the tenant's entry and the build with the catalog.
+// A build the cluster does not have yet holds the move without its deadline
+// running, so a catalog that took long does not roll back a build that has
+// not begun to come up.
+func TestTheDeadlineOfAMoveDoesNotRunWhileTheClusterLacksTheBuild(t *testing.T) {
+	newer := strings.ReplaceAll(wikiWithData, `version: "1.0.0"`, `version: "2.0.0"`)
+	oldDigest, newDigest := profilebundle.Digest([]byte(wikiWithData)), profilebundle.Digest([]byte(newer))
+	h := startDigestHarness(t, materialised(t, wikiWithData), oldDigest)
+	h.reconcile()
+	h.markReleaseReady()
+	if got := h.reconcile(); got.Status.Rollout == nil || got.Status.Rollout.Phase != gentianov1alpha1.RolloutDone {
+		t.Fatalf("after the first rollout: %+v", got.Status.Rollout)
+	}
+	// The pin moves; the profile on the cluster is still the build before.
+	h.setPin(newDigest, "2026-10-19T10:00:00Z", "u-ada")
+	got := h.reconcile()
+	h.endExport(got.Status.Rollout.Export, gentianov1alpha1.TenantExportPhaseReady)
+	got = h.reconcile()
+	if ready := componentReadyCondition(got); ready.Reason != profilebundle.ReasonMismatch {
+		t.Fatalf("not held for the build: %+v", ready)
+	}
+	if ro := got.Status.Rollout; ro.Phase != gentianov1alpha1.RolloutRolling || ro.StartedAt != nil {
+		t.Fatalf("the clock runs while the cluster lacks the build: %+v", ro)
+	}
+	// Longer than the deadline goes by, counted from when the export was ready.
+	comp := &gentianov1alpha1.Component{}
+	if err := h.c.Get(context.Background(), client.ObjectKeyFromObject(h.comp), comp); err != nil {
+		t.Fatal(err)
+	}
+	long := metav1.NewTime(time.Now().Add(-moveDeadline - time.Hour))
+	comp.Status.Rollout.StartedAt = &long
+	if err := h.c.Status().Update(context.Background(), comp); err != nil {
+		t.Fatal(err)
+	}
+	if got = h.reconcile(); got.Status.Rollout.StartedAt != nil {
+		t.Fatalf("the clock was not stopped: %+v", got.Status.Rollout)
+	}
+	// The catalog brings the build; it is not up yet.
+	h.editProfile(func(p *gentianov1alpha1.ComponentProfile) {
+		m := materialised(t, newer)
+		p.Spec, p.Annotations, p.Labels = m.Spec, m.Annotations, m.Labels
+	})
+	if err := h.c.Create(context.Background(), profileBuildOf(t, wikiWithData)); err != nil {
+		t.Fatal(err)
+	}
+	h.markReleaseNotReady()
+	got = h.reconcile()
+	ro := got.Status.Rollout
+	if ro.Phase != gentianov1alpha1.RolloutRolling || ro.Digest != oldDigest {
+		t.Fatalf("rolled back for the time the catalog took: %+v", ro)
+	}
+	if ro.StartedAt == nil || time.Since(ro.StartedAt.Time) > time.Minute {
+		t.Fatalf("the clock did not start when the build was there: %+v", ro.StartedAt)
+	}
+}
+
 // A release reported ready before the app's workloads have rolled out, or
 // with no pod running yet, is the build before: the move waits for the new
 // one instead of verifying in no pod and rolling back.

@@ -300,10 +300,12 @@ func (r *ComponentReconciler) finishMove(
 }
 
 // holdMove stops the clock of a build that is rolling out, on a pass that
-// ends before anything of the build is rendered because a person's answer is
-// awaited: the deadline measures how long the build takes to come up, not
-// how long an approval took. The clock starts afresh on the first pass that
-// gets as far as finishMove.
+// ends before anything of the build is rendered: because a person's answer
+// is awaited, or because the cluster does not have the build yet (the pin
+// arrives with the tenant's entry, the build with the catalog). The deadline
+// measures how long the build takes to come up, not how long an approval or
+// the catalog took. The clock starts afresh on the first pass that gets as
+// far as finishMove.
 func holdMove(comp *gentianov1alpha1.Component) {
 	if ro := comp.Status.Rollout; ro != nil && ro.Phase == gentianov1alpha1.RolloutRolling {
 		ro.StartedAt = nil
