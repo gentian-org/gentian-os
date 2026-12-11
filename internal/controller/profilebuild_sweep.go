@@ -89,7 +89,7 @@ func (s *ProfileBuildSweep) Pass(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	builds := &gentianov1alpha1.ProfileBuildList{}
-	if err := s.Client.List(ctx, builds, client.InNamespace(catalogueNamespace())); err != nil {
+	if err := s.Client.List(ctx, builds); err != nil {
 		return nil, err
 	}
 	var deleted []string
@@ -131,7 +131,8 @@ func (s *ProfileBuildSweep) prunable(ctx context.Context) (map[string]bool, erro
 			if r["group"] != gentianov1alpha1.GroupVersion.Group || r["kind"] != "ProfileBuild" {
 				continue
 			}
-			if ns, _ := r["namespace"].(string); ns != catalogueNamespace() {
+			// A ProfileBuild has no namespace.
+			if ns, _ := r["namespace"].(string); ns != "" {
 				continue
 			}
 			name, _ := r["name"].(string)

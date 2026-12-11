@@ -45,7 +45,7 @@ func TestTheSweepDeletesOnlyTheBuildsNothingNeeds(t *testing.T) {
 	}
 	build := func(name, digest string) *gentianov1alpha1.ProfileBuild {
 		return &gentianov1alpha1.ProfileBuild{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: catalogueNamespace()},
+			ObjectMeta: metav1.ObjectMeta{Name: name},
 			Spec:       gentianov1alpha1.ProfileBuildSpec{Profile: "shop", Digest: digest},
 		}
 	}
@@ -64,7 +64,8 @@ func TestTheSweepDeletesOnlyTheBuildsNothingNeeds(t *testing.T) {
 		},
 	}
 	entry := func(name string, prune bool) any {
-		r := map[string]any{"group": "gentianos.io", "kind": "ProfileBuild", "namespace": catalogueNamespace(), "name": name}
+		// As Argo CD lists a cluster-scoped object: no namespace.
+		r := map[string]any{"group": "gentianos.io", "kind": "ProfileBuild", "name": name}
 		if prune {
 			r["requiresPruning"] = true
 		}
@@ -101,11 +102,11 @@ func TestTheSweepDeletesOnlyTheBuildsNothingNeeds(t *testing.T) {
 		t.Fatalf("deleted = %v, want only shop-aaaaaaaaaaaa", deleted)
 	}
 	for _, name := range []string{"shop-bbbbbbbbbbbb", "deck-cccccccccccc", "shop-dddddddddddd", "shop-eeeeeeeeeeee", "shop-ffffffffffff"} {
-		if err := c.Get(context.Background(), types.NamespacedName{Namespace: catalogueNamespace(), Name: name}, &gentianov1alpha1.ProfileBuild{}); err != nil {
+		if err := c.Get(context.Background(), types.NamespacedName{Name: name}, &gentianov1alpha1.ProfileBuild{}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	err = c.Get(context.Background(), types.NamespacedName{Namespace: catalogueNamespace(), Name: "shop-aaaaaaaaaaaa"}, &gentianov1alpha1.ProfileBuild{})
+	err = c.Get(context.Background(), types.NamespacedName{Name: "shop-aaaaaaaaaaaa"}, &gentianov1alpha1.ProfileBuild{})
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("shop-aaaaaaaaaaaa: %v, want gone", err)
 	}
@@ -119,7 +120,7 @@ func TestTheSweepDeletesNothingWithoutTheCatalogueApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &gentianov1alpha1.ProfileBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "shop-aaaaaaaaaaaa", Namespace: catalogueNamespace()},
+		ObjectMeta: metav1.ObjectMeta{Name: "shop-aaaaaaaaaaaa"},
 		Spec:       gentianov1alpha1.ProfileBuildSpec{Profile: "shop", Digest: sweepDigest("a")},
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(b).Build()
