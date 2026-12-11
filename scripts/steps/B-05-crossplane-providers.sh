@@ -270,7 +270,8 @@ _b05_sizes_current() {
 # A Provider stays Healthy through the restart a changed runtime config causes,
 # so waiting for Healthy can return before Crossplane has even rolled the pod.
 # This waits until the provider's Deployment carries the runtime config's
-# requests and the rollout is done, so what comes after sees the pod that stays.
+# requests, the rollout is done and the pod it replaced is gone, so what comes
+# after sees only the pod that stays.
 _b05_wait_helm_rolled() {
     local ns rev want have i
     local c='.spec.template.spec.containers[0].resources.requests'
@@ -282,13 +283,28 @@ _b05_wait_helm_rolled() {
         if [[ -n "${rev}" ]]; then
             have="$(kubectl get deployment "${rev}" -n "${ns}" -o jsonpath="{${c}.cpu} {${c}.memory}" 2>/dev/null </dev/null)"
             if [[ "${have}" == "${want}" ]]; then
-                kubectl rollout status deployment "${rev}" -n "${ns}" --timeout=300s >/dev/null
+                kubectl rollout status deployment "${rev}" -n "${ns}" --timeout=300s >/dev/null || return 1
+                _b05_wait_helm_old_pods_gone "${ns}"
                 return
             fi
         fi
         sleep 5
     done
     warn "  provider-helm's Deployment did not take its runtime config within 5 minutes."
+    return 1
+}
+
+# _b05_wait_helm_old_pods_gone <namespace> -- a rollout is done once the new
+# pod is available; the one it replaces may still be shutting down, and may
+# still finish what it was doing.
+_b05_wait_helm_old_pods_gone() {
+    local i
+    for ((i = 0; i < 36; i++)); do
+        [[ -z "$(kubectl get pods -n "$1" -l pkg.crossplane.io/provider=provider-helm \
+            -o jsonpath='{.items[?(@.metadata.deletionTimestamp)].metadata.name}' 2>/dev/null </dev/null)" ]] && return 0
+        sleep 5
+    done
+    warn "  An old provider-helm pod was still shutting down after 3 minutes."
     return 1
 }
 
