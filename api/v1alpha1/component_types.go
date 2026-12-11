@@ -22,18 +22,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// Fulfilment is how a tenant's install of a profile is backed.
+// Fulfillment is how a tenant's install of a profile is backed.
 // +kubebuilder:validation:Enum=auto;dedicated
-type Fulfilment string
+type Fulfillment string
 
 const (
-	// FulfilmentAuto binds to a shared instance where one has been offered to
+	// FulfillmentAuto binds to a shared instance where one has been offered to
 	// the tenant, and installs a dedicated release otherwise.
-	FulfilmentAuto Fulfilment = "auto"
-	// FulfilmentDedicated never binds to a backend other tenants use. There is
+	FulfillmentAuto Fulfillment = "auto"
+	// FulfillmentDedicated never binds to a backend other tenants use. There is
 	// no "shared" value: a tenant cannot demand a backend the platform has not
 	// offered.
-	FulfilmentDedicated Fulfilment = "dedicated"
+	FulfillmentDedicated Fulfillment = "dedicated"
 )
 
 // ComponentSpec is one installed instance of a ComponentProfile. The profile
@@ -63,7 +63,7 @@ const (
 // here before the cause was found. size() gives gofmt nothing to convert.
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.class) || size(oldSelf.class) == 0 || self.class == oldSelf.class",message="class is immutable: reinstall to change it"
 // +kubebuilder:validation:XValidation:rule="self.profileRef.name == oldSelf.profileRef.name",message="profileRef.name is immutable"
-// +kubebuilder:validation:XValidation:rule="self.class == 'app' || !has(self.fulfilment) || self.fulfilment == 'auto'",message="fulfilment is a tenant's choice and applies to class app only"
+// +kubebuilder:validation:XValidation:rule="self.class == 'app' || !has(self.fulfillment) || self.fulfillment == 'auto'",message="fulfillment is a tenant's choice and applies to class app only"
 // A service may have a console, but never on the perimeter: that surface has
 // no session, so there is nothing for an enablement to switch on.
 // +kubebuilder:validation:XValidation:rule="self.class != 'service' || !has(self.exposures) || self.exposures.size() == 0",message="a service switches on no perimeter entry: its console is on the gateway"
@@ -76,10 +76,10 @@ type ComponentSpec struct {
 	// are admission checks, because neither is visible from here.
 	Class ComponentClass `json:"class"`
 
-	// Fulfilment pins how a tenant install is backed.
+	// Fulfillment pins how a tenant install is backed.
 	// +optional
 	// +kubebuilder:default=auto
-	Fulfilment Fulfilment `json:"fulfilment,omitempty"`
+	Fulfillment Fulfillment `json:"fulfillment,omitempty"`
 
 	// Addons enabled on this instance, by the profile's own names.
 	// +optional
@@ -274,11 +274,11 @@ type ComponentStatus struct {
 	// +optional
 	Rollout *RolloutStatus `json:"rollout,omitempty"`
 
-	// Fulfilment is "dedicated" or "shared". Availability decided it at install
+	// Fulfillment is "dedicated" or "shared". Availability decided it at install
 	// and a later offer does not move a running instance.
 	// +optional
 	// +kubebuilder:validation:Enum=dedicated;shared
-	Fulfilment string `json:"fulfilment,omitempty"`
+	Fulfillment string `json:"fulfillment,omitempty"`
 
 	// PendingPrivileges are requests of the profile that nobody has granted
 	// yet, as <kind>/<name>. While any is listed the install waits.
@@ -369,7 +369,7 @@ type RolloutStatus struct {
 // +kubebuilder:resource:shortName=comp
 // +kubebuilder:printcolumn:name="Profile",type=string,JSONPath=`.spec.profileRef.name`
 // +kubebuilder:printcolumn:name="Class",type=string,JSONPath=`.spec.class`
-// +kubebuilder:printcolumn:name="Fulfilment",type=string,JSONPath=`.status.fulfilment`
+// +kubebuilder:printcolumn:name="Fulfillment",type=string,JSONPath=`.status.fulfillment`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 type Component struct {
 	metav1.TypeMeta   `json:",inline"`

@@ -82,6 +82,8 @@ case "${verb}" in
                 exit 0 ;;
             provider.pkg.crossplane.io|function.pkg.crossplane.io)
                 [[ "${jsonpath}" == *Healthy* ]] && printf 'True'
+                # The revision a provider runs as, and so its Deployment.
+                [[ "${jsonpath}" == *currentRevision* ]] && printf '%s-rev' "${name}"
                 # Installed at the package the checkout declares, unless the
                 # test says a name runs another (${STATE}/packages, "name pkg").
                 if [[ "${jsonpath}" == *package* ]]; then
@@ -113,9 +115,9 @@ case "${verb}" in
             deploymentruntimeconfig.pkg.crossplane.io)
                 if [[ -f "${STATE}/runtime-requests" ]]; then cat "${STATE}/runtime-requests"; exit 0; fi
                 case "${name}" in
-                    keycloak-config)   printf '50m 384Mi' ;;
-                    vault-config)      printf '200m 384Mi' ;;
-                    helm-config)       printf '20m 128Mi' ;;
+                    keycloak-config)   printf '50m 512Mi' ;;
+                    vault-config)      printf '200m 512Mi' ;;
+                    helm-config)       printf '20m 256Mi' ;;
                     kubernetes-config) printf '20m 64Mi' ;;
                 esac
                 exit 0 ;;
@@ -129,6 +131,8 @@ case "${verb}" in
                     case "${name}" in
                         crossplane) printf '800Mi 1Gi' ;;
                         crossplane-rbac-manager) printf '64Mi' ;;
+                        # provider-helm's, rolled to its runtime config.
+                        provider-helm-rev) printf '20m 256Mi' ;;
                     esac
                     exit 0
                 fi

@@ -124,16 +124,145 @@ echo "fetched and decrypted %[4]s"`,
 // database or bucket prefix (spec.isolation) is not the one it had where the
 // bundle was taken -- on another cluster, say.
 
-// PostgresRestoreJob loads one database back from its dump.
-func PostgresRestoreJob(p JobParams, d Decryption, artefact, database string) *batchv1.Job {
-	restore := corev1.Container{
-		Name:    "pg-restore",
-		Image:   kernel.PostgresProvisionerImage(),
-		Command: []string{"/bin/sh", "-c"},
-		Args: []string{fmt.Sprintf(`set -eu
-ROLE=%[1]s
-DB=%[2]s
+// A restore loads what a bundle holds, and a bundle can be made by anyone
+// who may upload one. So the bundle's SQL is never run as the server's
+// administrator. The restore Jobs of a database are three steps:
+//
+//   - prepare, as the administrator: whose database it is, what has to be
+//     made or emptied, and a login for the load (restoreLoginFile) that can
+//     do what the app's own account can and nothing else;
+//   - load, with that login and no administrator's credential in the
+//     container: the bundle's SQL;
+//   - finish, as the administrator: what only it may do after the load, and
+//     the login taken away again.
+//
+// The load step records how it ended (restoreLoadStatusFile) and itself
+// always ends well, so that the finish step runs whatever happened and
+// takes the login away; the finish step then fails the Job for a load that
+// failed. A load step that is killed outright leaves the login, and the
+// next prepare step replaces it.
 
+// restoreLoginFile holds the login a restore's load step connects with: its
+// name on the first line, its password on the second.
+const restoreLoginFile = workDir + "/login"
+
+// restoreAccountFile holds how the app's own account signs in, as the
+// prepare step found it; the finish step puts it back, so that the account
+// comes out of a restore as it went in, whatever the bundle's SQL did to it.
+const restoreAccountFile = workDir + "/account"
+
+// restoreLoadStatusFile holds the exit status of a restore's load.
+const restoreLoadStatusFile = workDir + "/load-status"
+
+// restoreLoadScript is a load step: the load is run on its own, its status
+// written down, and the step ends well. The load is a script file of its
+// own so that set -e holds in it.
+func restoreLoadScript(shell, load string) string {
+	return fmt.Sprintf(`set -eu
+rm -f %[1]s
+cat > /tmp/load.sh <<'GENTIAN_LOAD'
+set -eu
+%[3]s
+GENTIAN_LOAD
+status=0
+%[2]s /tmp/load.sh || status=$?
+printf '%%s\n' "${status}" > %[1]s
+if [ "${status}" != 0 ]; then
+  echo "ERROR: the load ended with status ${status}; the next step takes the login away and fails the restore" >&2
+fi
+exit 0`, restoreLoadStatusFile, shell, load)
+}
+
+// restoreLoadFailed is the finish step's test, after its cleanup, of how
+// the load ended.
+var restoreLoadFailed = fmt.Sprintf(`status=missing
+if [ -f %[1]s ]; then status="$(cat %[1]s)"; fi
+rm -f %[1]s
+if [ "${status}" != 0 ]; then
+  echo "ERROR: the load failed (status ${status}); see the output of the load step" >&2; exit 1
+fi`, restoreLoadStatusFile)
+
+// postgresAdminInAppDatabase is how an administrator's step connects: with
+// pg_catalog alone on its search path, so that nothing the bundle made in
+// the app's database is found by name in place of the server's own.
+func postgresAdminInAppDatabase() []corev1.EnvVar {
+	return append(PostgresAdminEnv(), corev1.EnvVar{Name: "PGOPTIONS", Value: "-c search_path=pg_catalog"})
+}
+
+// postgresLoaderEnv reaches the server as the admin Secret says, without
+// its user and password: the load step connects with restoreLoginFile.
+func postgresLoaderEnv() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		meta.SecretEnv("PGHOST", PostgresAdminSecret, "host"),
+		meta.SecretEnv("PGPORT", PostgresAdminSecret, "port"),
+		PostgresTLS,
+	}
+}
+
+// postgresMakeLogin, in a prepare step with ROLE set, makes the load's
+// login: a role of its own that may log in for a day and is a member of the
+// app's role, and so has its rights and no others, and none of a
+// superuser's. One a restore of the same role left behind is replaced.
+const postgresMakeLogin = `LOGIN="restore.$(printf '%s' "${ROLE}" | md5sum | cut -c1-24)"
+PW="$(head -c 24 /dev/urandom | od -An -v -tx1 | tr -d ' \n')"
+psql -v ON_ERROR_STOP=1 -q -v login="${LOGIN}" -v app_role="${ROLE}" -v pw="${PW}" -d postgres >/dev/null <<'PSQL'
+SELECT format('DROP ROLE %I', :'login') WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'login')
+\gexec
+SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT VALID UNTIL %L PASSWORD %L IN ROLE %I',
+              :'login', (now() + interval '1 day')::text, :'pw', :'app_role')
+\gexec
+PSQL
+(umask 077; printf '%s\n%s\n' "${LOGIN}" "${PW}" > ` + restoreLoginFile + `)
+unset PW
+(umask 077; psql -v ON_ERROR_STOP=1 -tA -v app_role="${ROLE}" -d postgres > ` + restoreAccountFile + ` <<'PSQL'
+SELECT coalesce(rolpassword, '') FROM pg_authid WHERE rolname = :'app_role';
+PSQL
+)
+echo "a login for the load, as ${ROLE}, is ready"`
+
+// postgresUseLogin, first in a load step, connects as the login.
+const postgresUseLogin = `PGUSER="$(sed -n 1p ` + restoreLoginFile + `)"
+PGPASSWORD="$(sed -n 2p ` + restoreLoginFile + `)"
+export PGUSER PGPASSWORD
+`
+
+// postgresDropLogin, in a finish step, takes the login away.
+const postgresDropLogin = `LOGIN=""
+if [ -f ` + restoreLoginFile + ` ]; then LOGIN="$(sed -n 1p ` + restoreLoginFile + `)"; fi
+rm -f ` + restoreLoginFile + `
+if [ -n "${LOGIN}" ]; then
+  psql -v ON_ERROR_STOP=1 -q -v login="${LOGIN}" -d postgres >/dev/null <<'PSQL'
+SELECT format('DROP ROLE %I', :'login') WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'login')
+\gexec
+PSQL
+fi
+# The app's account as it was before the load, whatever the load did to it.
+if [ -s ` + restoreAccountFile + ` ]; then
+  psql -v ON_ERROR_STOP=1 -q -v app_role="${ROLE}" -v pw="$(cat ` + restoreAccountFile + `)" -d postgres >/dev/null <<'PSQL'
+SELECT format('ALTER ROLE %I PASSWORD %L', :'app_role', :'pw')
+  FROM pg_authid WHERE rolname = :'app_role' AND rolpassword IS DISTINCT FROM :'pw'
+\gexec
+PSQL
+fi
+rm -f ` + restoreAccountFile
+
+func postgresContainer(name, script string, env []corev1.EnvVar) corev1.Container {
+	return corev1.Container{
+		Name:         name,
+		Image:        kernel.PostgresProvisionerImage(),
+		Command:      []string{"/bin/sh", "-c"},
+		Args:         []string{script},
+		Env:          env,
+		VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: workDir}},
+	}
+}
+
+// PostgresRestoreJob loads one database back from its dump, in the three
+// steps every database restore has (restoreLoginFile).
+func PostgresRestoreJob(p JobParams, d Decryption, artefact, database string) *batchv1.Job {
+	names := fmt.Sprintf("ROLE=%s\nDB=%s\n", shellSingleQuote(p.restoreRole()), shellSingleQuote(database))
+	prepare := postgresContainer("pg-restore-prepare", fmt.Sprintf(`set -eu
+%[1]s
 # Whose database this is, before anything in it is touched. The database a
 # restore loads is the one provisioning made for this app, and provisioning
 # made its role the owner. One that is not there, or is another role's, is
@@ -150,21 +279,19 @@ if [ "${owner}" != "${ROLE}" ]; then
   echo "ERROR: refused: database ${DB} is owned by ${owner}, not by ${ROLE}, the role this restore loads for. Nothing was changed" >&2; exit 1
 fi
 
-# Ownership first. A restore that failed part way leaves objects owned by the
-# admin that ran it, and the next attempt — running as the app, correctly —
-# cannot drop what it does not own. The database then wedges at exactly the
-# moment someone is trying to recover it, and only hand-written psql gets it
-# back. Normalising here makes a retry self-healing instead. Extension-owned
-# objects are left alone: they belong to the extension, not the app, and so are
-# dependent ones — a serial or identity sequence follows the owner of the table
-# it belongs to and postgres refuses to reassign it on its own.
+# Ownership first. A restore that failed part way may leave objects owned by
+# another role than the app's, and the load -- which can do what the app can
+# -- cannot drop what the app does not own. The database then wedges at
+# exactly the moment someone is trying to recover it. Normalising here makes
+# a retry self-healing instead. Extension-owned objects are left alone: they
+# belong to the extension, not the app, and so are dependent ones -- a
+# serial or identity sequence follows the owner of the table it belongs to
+# and postgres refuses to reassign it on its own.
 #
 # Generated statements piped through \gexec rather than a PL/pgSQL block:
 # psql substitutes :'var' only outside quoted literals, and a dollar-quoted
-# body is a quoted literal — so the variable arrived at postgres as a literal
-# colon. No procedural block also means no dollar-quoting to be eaten by
-# Kubernetes container-arg expansion. Both failures came from the same
-# instinct to reach for a DO block where a query would do.
+# body is a quoted literal. No procedural block also means no dollar-quoting
+# to be eaten by Kubernetes container-arg expansion.
 psql -v ON_ERROR_STOP=1 -v app_role="${ROLE}" -d "${DB}" <<'PSQL'
 SELECT format('ALTER SCHEMA %%I OWNER TO %%I', nspname, :'app_role')
   FROM pg_namespace
@@ -191,43 +318,34 @@ SELECT format('ALTER %%s %%I.%%I OWNER TO %%I',
 PSQL
 echo "ownership normalised to ${ROLE}"
 
-# --clean --if-exists drops each object before recreating it, so a restore over
-# a live database replaces its contents rather than merging into them. Merging
-# is the silent-corruption case: rows the bundle does not contain would survive
-# and look restored.
-#
-# --single-transaction makes the whole load atomic: a failure half way leaves
-# the database as it was, not half-replaced.
-# --role: the connection is the admin's, but the objects must belong to the
-# app. Restoring without it left every table owned by the postgres superuser,
-# and the app's first query after the restore was "permission denied for
-# table oc_appconfig" — data perfectly restored, unreadable by its owner.
-#
-# The app's tables are in a schema of the database's name, the one its role's
-# search_path reads first (provisioning makes it). A dump taken of another
-# tenant's database -- a bundle brought to another tenant -- names that schema
-# after the database it was taken of. Loaded as it is, its tables went in
-# beside the tenant's own, under the old name, and the app went on reading its
-# own: the restore said restored and nothing had changed. And a view in a
-# dependency loop, which the clean step replaces with a placeholder before
-# dropping it, failed the load outright: its schema is not in this database.
-# So where the dump's one schema has another name than this database, the
-# tenant's schema goes, the dump's is made for the clean step to find, the
-# dump is loaded, and its schema takes the database's name -- all in one
-# transaction, so a failure still leaves the database as it was. A dump of
-# several schemas, or of this database's own, is loaded as it is.
-#
-# A schema role's schema is not the app's one: it keeps its name in every
-# tenant, and is left out of that count. And the load puts every object back
-# as the app's own, so each schema role is given its schema again after it.
-psql -v ON_ERROR_STOP=1 -tA -v app_role="${ROLE}" -d postgres > %[3]s/role-schemas <<'PSQL'
-%[5]s
+# The schemas the app role's schema roles own: the load leaves them out of
+# its count of the dump's schemas, and the finish step gives them back.
+psql -v ON_ERROR_STOP=1 -tA -v app_role="${ROLE}" -d postgres > %[2]s/role-schemas <<'PSQL'
+%[3]s
 PSQL
-reown() {
-  psql -v ON_ERROR_STOP=1 -q -v app_role="${ROLE}" -d "${DB}" >/dev/null <<'PSQL'
-%[6]s
-PSQL
-}
+%[4]s`, names, workDir, SchemaRoleNamesSQL, postgresMakeLogin), postgresAdminInAppDatabase())
+
+	// --clean --if-exists drops each object before recreating it, so a
+	// restore over a live database replaces its contents rather than merging
+	// into them. Merging is the silent-corruption case: rows the bundle does
+	// not contain would survive and look restored. --single-transaction makes
+	// the whole load atomic: a failure half way leaves the database as it
+	// was. --role: the login is a member of the app's role, and the objects
+	// must belong to the app.
+	//
+	// The app's tables are in a schema of the database's name, the one its
+	// role's search_path reads first (provisioning makes it). A dump taken of
+	// another tenant's database -- a bundle brought to another tenant -- names
+	// that schema after the database it was taken of. Loaded as it is, its
+	// tables went in beside the tenant's own, under the old name, and the app
+	// went on reading its own. So where the dump's one schema has another name
+	// than this database, the tenant's schema goes, the dump's is made for the
+	// clean step to find, the dump is loaded, and its schema takes the
+	// database's name -- all in one transaction. A dump of several schemas,
+	// or of this database's own, is loaded as it is. A schema role's schema
+	// is not the app's one: it keeps its name in every tenant, and is left out
+	// of that count.
+	load := postgresContainer("pg-restore", restoreLoadScript("sh", fmt.Sprintf(`%[1]s%[2]s
 schemas="$(pg_restore -l %[3]s/dump.pgc | awk '$4 == "SCHEMA" && $5 == "-" && $6 != "public" {print $6}' | sort -u | awk -v held=%[3]s/role-schemas 'BEGIN { while ((getline line < held) > 0) skip[line] = 1 } !($0 in skip)')"
 src=""
 if [ "$(printf '%%s\n' "${schemas}" | grep -c .)" = "1" ] && [ "${schemas}" != "${DB}" ]; then
@@ -236,32 +354,40 @@ fi
 if [ -z "${src}" ]; then
   pg_restore --role="${ROLE}" --clean --if-exists --no-owner --no-acl --single-transaction \
     --dbname="${DB}" %[3]s/dump.pgc
-  reown
-  echo "restored %[4]s"
+  echo "loaded %[4]s"
   exit 0
 fi
 pg_restore --role="${ROLE}" --clean --if-exists --no-owner --no-acl -f %[3]s/restore.sql %[3]s/dump.pgc
 cat > %[3]s/before.sql <<'PSQL'
+SET ROLE :"app_role";
 DROP SCHEMA IF EXISTS :"db" CASCADE;
 CREATE SCHEMA IF NOT EXISTS :"src" AUTHORIZATION :"app_role";
 PSQL
 cat > %[3]s/after.sql <<'PSQL'
-RESET ROLE;
+SET ROLE :"app_role";
 ALTER SCHEMA :"src" RENAME TO :"db";
-ALTER SCHEMA :"db" OWNER TO :"app_role";
 PSQL
 psql -v ON_ERROR_STOP=1 -v db="${DB}" -v src="${src}" -v app_role="${ROLE}" --single-transaction -q \
   -d "${DB}" -f %[3]s/before.sql -f %[3]s/restore.sql -f %[3]s/after.sql >/dev/null
 rm -f %[3]s/restore.sql
-reown
-echo "restored %[4]s; the dump's schema ${src} is its schema %[4]s"`, shellSingleQuote(p.restoreRole()), shellSingleQuote(database), workDir, database,
-			SchemaRoleNamesSQL, SchemaRoleOwnershipSQL)},
-		Env:          PostgresAdminEnv(),
-		VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: workDir}},
-	}
+echo "loaded %[4]s; the dump's schema ${src} is its schema %[4]s"`, names, postgresUseLogin, workDir, database)), postgresLoaderEnv())
+
+	// The load puts every object back as the app's own; each schema role is
+	// given its schema again after it.
+	finish := postgresContainer("pg-restore-finish", fmt.Sprintf(`set -eu
+%[1]s
+%[2]s
+%[3]s
+psql -v ON_ERROR_STOP=1 -q -v app_role="${ROLE}" -d "${DB}" >/dev/null <<'PSQL'
+%[4]s
+PSQL
+echo "restored %[5]s"`, names, postgresDropLogin, restoreLoadFailed, SchemaRoleOwnershipSQL, database), postgresAdminInAppDatabase())
+
 	return restoreJob(p, []corev1.Container{
 		fetchAndDecrypt(d, p, artefact, "dump.pgc"),
-	}, restore, nil)
+		prepare,
+		load,
+	}, finish, nil)
 }
 
 // PostgresOwnedRestoreJob puts back the databases an app's role owned
@@ -279,32 +405,31 @@ echo "restored %[4]s; the dump's schema ${src} is its schema %[4]s"`, shellSingl
 // Each is created if it is not there, owned by the app's role, and loaded
 // the way the provisioned one is: its contents are replaced by the dump's.
 // One that is there and is another role's is not this app's to replace, and
-// fails the restore before anything of it is changed -- under any name,
-// which is what keeps a restore out of another tenant's database whatever
-// the naming did. A database the role owns now that the archive does not
-// hold is left as it is -- the bundle says nothing about it, and a restore
-// does not destroy what its bundle does not cover -- and is named in the
-// Job's output.
+// fails the restore before anything is changed -- under any name, which is
+// what keeps a restore out of another tenant's database whatever the naming
+// did. A database the role owns now that the archive does not hold is left
+// as it is -- the bundle says nothing about it, and a restore does not
+// destroy what its bundle does not cover -- and is named in the Job's
+// output.
 func PostgresOwnedRestoreJob(p JobParams, d Decryption, artefact, source, database string) *batchv1.Job {
 	unpack := toolsContainer("unpack-owned", fmt.Sprintf(`set -eu
 mkdir -p %[1]s/owned
 tar xzf %[1]s/owned.tar.gz -C %[1]s/owned
 [ -f %[1]s/owned/INDEX ] || { echo "ERROR: the archive has no INDEX" >&2; exit 1; }
 echo "unpacked the archive of owned databases"`, workDir))
-	restore := corev1.Container{
-		Name:    "pg-restore-owned",
-		Image:   kernel.PostgresProvisionerImage(),
-		Command: []string{"/bin/sh", "-c"},
-		Args: []string{fmt.Sprintf(`set -eu
-ROLE=%[1]s
-DB=%[2]s
-SRC=%[5]s
-: > /tmp/restored
-: > /tmp/pairs
+	names := fmt.Sprintf("ROLE=%s\nDB=%s\nSRC=%s\n", shellSingleQuote(p.restoreRole()), shellSingleQuote(database), shellSingleQuote(source))
+
+	// Every name is settled and every database checked and made before any
+	// is loaded: the name each is loaded under, one a line, in TARGETS, and
+	// "<name in the bundle>=<name here>" in PAIRS for the report.
+	prepare := postgresContainer("pg-restore-owned-prepare", fmt.Sprintf(`set -eu
+%[1]s
+: > %[2]s/owned/TARGETS
+: > %[2]s/owned/PAIRS
 n=0
 while IFS= read -r name; do
   [ -n "${name}" ] || continue
-  [ -s "%[3]s/owned/${n}.pgc" ] || { echo "ERROR: the archive lists ${name} and holds no dump of it" >&2; exit 1; }
+  [ -s "%[2]s/owned/${n}.pgc" ] || { echo "ERROR: the archive lists ${name} and holds no dump of it" >&2; exit 1; }
   if [ "${SRC}" = "${DB}" ]; then
     target="${name}"
   else
@@ -322,46 +447,63 @@ SELECT r.rolname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE d.
 PSQL
 )"
   if [ -n "${owner}" ] && [ "${owner}" != "${ROLE}" ]; then
-    echo "ERROR: refused: ${name} would be restored as ${target}, which is a database ${owner} owns, not ${ROLE}. It was not changed" >&2; exit 1
+    echo "ERROR: refused: ${name} would be restored as ${target}, which is a database ${owner} owns, not ${ROLE}. Nothing was changed" >&2; exit 1
   fi
-  psql -v ON_ERROR_STOP=1 -v db="${target}" -v app_role="${ROLE}" -d postgres <<'PSQL'
+  printf '%%s\n' "${target}" >> %[2]s/owned/TARGETS
+  printf '%%s=%%s\n' "${name}" "${target}" >> %[2]s/owned/PAIRS
+  n=$((n + 1))
+done < %[2]s/owned/INDEX
+while IFS= read -r target; do
+  psql -v ON_ERROR_STOP=1 -v db="${target}" -v app_role="${ROLE}" -d postgres </dev/null <<'PSQL'
 SELECT format('CREATE DATABASE %%I OWNER %%I', :'db', :'app_role')
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db')
 \gexec
 PSQL
-  # By PGDATABASE for the same reason the dump is: the name is the tenant's.
-  # pg_restore connects only when it is given a database, so it writes the
-  # script and psql applies it -- to a file first, not through a pipe, so
-  # that a pg_restore that fails stops this script rather than handing psql
-  # half a dump.
-  # Neither reads its input: the loop's is the list of names still to do.
+done < %[2]s/owned/TARGETS
+echo "${n} database(s) to restore"
+%[3]s`, names, workDir, postgresMakeLogin), postgresAdminInAppDatabase())
+
+	// By PGDATABASE for the same reason the dump is: the name is the
+	// tenant's. pg_restore connects only when it is given a database, so it
+	// writes the script and psql applies it -- to a file first, not through
+	// a pipe, so that a pg_restore that fails stops the load rather than
+	// handing psql half a dump. Neither reads its input: the loop's is the
+	// list of names still to do.
+	load := postgresContainer("pg-restore-owned", restoreLoadScript("sh", fmt.Sprintf(`%[1]s%[2]s
+n=0
+while IFS= read -r target; do
   pg_restore --role="${ROLE}" --clean --if-exists --no-owner --no-acl -f "%[3]s/owned/${n}.sql" "%[3]s/owned/${n}.pgc" </dev/null
   PGDATABASE="${target}" psql -v ON_ERROR_STOP=1 --single-transaction -q -f "%[3]s/owned/${n}.sql" </dev/null >/dev/null
   rm -f "%[3]s/owned/${n}.sql"
-  printf '%%s\n' "${target}" >> /tmp/restored
-  printf '%%s=%%s\n' "${name}" "${target}" >> /tmp/pairs
-  echo "restored ${name} as ${target}"
+  echo "loaded ${target}"
   n=$((n + 1))
-done < %[3]s/owned/INDEX
-echo "restored ${n} database(s) ${ROLE} owned besides ${DB}"
-%[6]s
+done < %[3]s/owned/TARGETS`, names, postgresUseLogin, workDir)), postgresLoaderEnv())
+
+	finish := postgresContainer("pg-restore-owned-finish", fmt.Sprintf(`set -eu
+%[1]s
+%[2]s
+%[3]s
+cp %[4]s/owned/PAIRS /tmp/pairs
+while IFS= read -r pair; do echo "restored ${pair%%%%=*} as ${pair#*=}"; done < /tmp/pairs
+echo "restored $(wc -l < /tmp/pairs | tr -d ' ') database(s) ${ROLE} owned besides ${DB}"
+%[5]s
 
 psql -v ON_ERROR_STOP=1 -tA -v app_role="${ROLE}" -v app_db="${DB}" -d postgres > /tmp/now <<'PSQL'
-%[4]s
+%[6]s
 PSQL
 while IFS= read -r name; do
   [ -n "${name}" ] || continue
-  if ! grep -qxF -- "${name}" /tmp/restored; then
+  if ! grep -qxF -- "${name}" %[4]s/owned/TARGETS; then
     echo "NOTE: ${ROLE} owns ${name}, which the bundle does not hold; it was left as it is"
   fi
-done < /tmp/now`, shellSingleQuote(p.restoreRole()), shellSingleQuote(database), workDir, postgresOwnedSQL, shellSingleQuote(source), reportOwnedNames)},
-		Env:          PostgresAdminEnv(),
-		VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: workDir}},
-	}
+done < /tmp/now`, names, postgresDropLogin, restoreLoadFailed, workDir, reportOwnedNames, postgresOwnedSQL), postgresAdminInAppDatabase())
+
 	return restoreJob(p, []corev1.Container{
 		fetchAndDecrypt(d, p, artefact, "owned.tar.gz"),
 		unpack,
-	}, restore, nil)
+		prepare,
+		load,
+	}, finish, nil)
 }
 
 // OwnedNamesMessageLimit is how much of a restore Job's termination message
@@ -400,38 +542,143 @@ func ParseOwnedNames(message string) []string {
 	return pairs
 }
 
-// MariaDBRestoreJob loads one MariaDB database back.
-func MariaDBRestoreJob(p JobParams, d Decryption, artefact, database string) *batchv1.Job {
-	restore := corev1.Container{
-		Name:    "mariadb-restore",
-		Image:   kernel.MariaDBProvisionerImage(),
-		Command: []string{"/bin/sh", "-c"},
-		Args: []string{fmt.Sprintf(`set -eu
-DB=%s
-# Database names are derived by the platform and always [A-Za-z0-9_], so they
-# need no identifier quoting — but the SQL below interpolates the name, so this
-# asserts the property rather than trusting it.
-if ! printf '%%s' "${DB}" | grep -qE '^[A-Za-z0-9_]+$'; then
-  echo "ERROR: refusing to restore into unsafe database name '${DB}'" >&2; exit 1
-fi
+// mariadbMakeLogin, in a prepare step with MARIADB set, lets the load sign
+// in as the app's own account, user: MariaDB checks a definer against the
+// account that loads, and a dump's views, triggers and routines name the
+// app's. The account gets a second password beside its own for the load,
+// random and written to restoreLoginFile; how it signs in otherwise is kept
+// in restoreAccountFile for mariadbEndLogin. Its own password goes on
+// working throughout. An account a restore left with two passwords is given
+// a new second one: the first is always its own.
+func mariadbMakeLogin(user string) string {
+	return fmt.Sprintf(`PW="$(head -c 24 /dev/urandom | od -An -v -tx1 | tr -d ' \n')"
+(umask 077; "${MARIADB[@]}" -N -s --raw > %[2]s <<'SQL'
+SELECT CONCAT(HEX(JSON_VALUE(Priv, '$.plugin')), ' ', HEX(JSON_VALUE(Priv, '$.authentication_string')))
+  FROM mysql.global_priv WHERE User = '%[1]s' AND Host = '%%';
+SQL
+)
+[ -s %[2]s ] || { echo "ERROR: the app's account %[1]s is not there; it is made when the app is installed" >&2; exit 1; }
+{
+printf "SET @pw = '%%s';\n" "${PW}"
+cat <<'SQL'
+DELIMITER //
+BEGIN NOT ATOMIC
+  DECLARE account LONGTEXT;
+  SET account = (SELECT Priv FROM mysql.global_priv WHERE User = '%[1]s' AND Host = '%%');
+  IF JSON_VALUE(account, '$.plugin') IS NULL OR JSON_VALUE(account, '$.plugin') NOT REGEXP '^[a-z0-9_]+$'
+     OR JSON_VALUE(account, '$.authentication_string') IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the app''s account does not sign in with a password';
+  END IF;
+  EXECUTE IMMEDIATE CONCAT('ALTER USER ''%[1]s''@''%%'' IDENTIFIED VIA ', JSON_VALUE(account, '$.plugin'),
+    ' USING ', QUOTE(JSON_VALUE(account, '$.authentication_string')),
+    ' OR mysql_native_password USING PASSWORD(', QUOTE(@pw), ')');
+END//
+SQL
+} | "${MARIADB[@]}"
+(umask 077; printf '%%s\n%%s\n' '%[1]s' "${PW}" > %[3]s)
+unset PW
+echo "the load signs in as %[1]s"`, user, restoreAccountFile, restoreLoginFile)
+}
 
-MYSQL="mariadb --host=${MYSQL_HOST} --port=${MYSQL_TCP_PORT} --user=${MYSQL_ADMIN_USER}"
+// mariadbEndLogin, in a finish step with MARIADB set, gives the app's
+// account back the one way of signing in it had before the load.
+func mariadbEndLogin(user string) string {
+	return fmt.Sprintf(`rm -f %[2]s
+if [ -s %[3]s ]; then
+  read -r plugin auth < %[3]s
+  {
+  printf "SET @plugin = CONVERT(UNHEX('%%s') USING utf8mb4), @auth = CONVERT(UNHEX('%%s') USING utf8mb4);\n" "${plugin}" "${auth}"
+  cat <<'SQL'
+DELIMITER //
+BEGIN NOT ATOMIC
+  IF @plugin NOT REGEXP '^[a-z0-9_]+$' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the account as it was could not be read back';
+  END IF;
+  EXECUTE IMMEDIATE CONCAT('ALTER USER ''%[1]s''@''%%'' IDENTIFIED VIA ', @plugin, ' USING ', QUOTE(@auth));
+END//
+SQL
+  } | "${MARIADB[@]}"
+  rm -f %[3]s
+  echo "%[1]s signs in as before"
+fi`, user, restoreLoginFile, restoreAccountFile)
+}
 
-# Recreate rather than load into whatever is there: the dump is a complete
-# picture, and rows it does not contain have no business surviving a restore
-# that claims to return the database to that point.
-$MYSQL -e "DROP DATABASE IF EXISTS ${DB}; CREATE DATABASE ${DB};"
-# Unpacked first and then loaded: in a pipe a truncated archive would end
-# the load early and the exit status would be the client's.
-gunzip %[2]s/dump.sql.gz
-$MYSQL "${DB}" < %[2]s/dump.sql
-echo "restored ${DB}"`, shellSingleQuote(database), workDir)},
-		Env:          MariaDBAdminEnv(),
+// mariadbLoaderEnv reaches the server as the admin Secret says, without its
+// user and password: the load signs in with restoreLoginFile.
+func mariadbLoaderEnv() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		meta.SecretEnv("MYSQL_HOST", MariaDBAdminSecret, "host"),
+		meta.SecretEnv("MYSQL_TCP_PORT", MariaDBAdminSecret, "port"),
+	}
+}
+
+// mariadbLoader is the client of a load step. --binary-mode: a dump is read
+// as SQL and nothing else, none of the client's own commands.
+const mariadbLoader = `MYSQL_PWD="$(sed -n 2p ` + restoreLoginFile + `)"
+export MYSQL_PWD
+LOADER=(mariadb --binary-mode --host="${MYSQL_HOST}" --port="${MYSQL_TCP_PORT}" --user="$(sed -n 1p ` + restoreLoginFile + `)")
+`
+
+// mariadbAnyDefiner makes a dump's definers the account that loads it: a
+// dump taken where the app's account had another name names that one.
+// Only in the statements that make views, triggers, routines and events,
+// which are the lines that begin with CREATE or a versioned comment; rows
+// are never touched.
+const mariadbAnyDefiner = "sed -E '/^(CREATE|\\/\\*!)/ s/DEFINER=`[^`]*`@`[^`]*`/DEFINER=CURRENT_USER/g'"
+
+func mariadbContainer(name, script string, env []corev1.EnvVar) corev1.Container {
+	return corev1.Container{
+		Name:         name,
+		Image:        kernel.MariaDBProvisionerImage(),
+		Command:      []string{"/bin/bash", "-c"},
+		Args:         []string{script},
+		Env:          env,
 		VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: workDir}},
 	}
+}
+
+// MariaDBRestoreJob loads one MariaDB database back, in the three steps
+// every database restore has (restoreLoginFile), as user, the app's account.
+func MariaDBRestoreJob(p JobParams, d Decryption, artefact, database, user string) *batchv1.Job {
+	refusal := mariadbRefusal(database, user)
+	script := func(s string) string {
+		if refusal != "" {
+			return refusal
+		}
+		return s
+	}
+	// Recreated rather than loaded into whatever is there: the dump is a
+	// complete picture, and rows it does not contain have no business
+	// surviving a restore that claims to return the database to that point.
+	// The account's rights are on the database's name and outlive it.
+	prepare := mariadbContainer("mariadb-restore-prepare", script(fmt.Sprintf(`set -euo pipefail
+MARIADB=(%[1]s)
+%[2]s
+"${MARIADB[@]}" -e 'DROP DATABASE IF EXISTS %[3]s; CREATE DATABASE %[3]s;'
+echo "%[3]s is empty"`, mariadbClient, mariadbMakeLogin(user), database)), MariaDBAdminEnv())
+
+	// Unpacked first and then loaded: in a pipe a truncated archive would end
+	// the load early and the exit status would be the client's.
+	load := mariadbContainer("mariadb-restore", script(restoreLoadScript("bash", fmt.Sprintf(`set -o pipefail
+%[1]s
+gunzip %[2]s/dump.sql.gz
+%[3]s %[2]s/dump.sql > %[2]s/load.sql
+rm -f %[2]s/dump.sql
+"${LOADER[@]}" '%[4]s' < %[2]s/load.sql
+rm -f %[2]s/load.sql
+echo "loaded %[4]s"`, mariadbLoader, workDir, mariadbAnyDefiner, database))), mariadbLoaderEnv())
+
+	finish := mariadbContainer("mariadb-restore-finish", script(fmt.Sprintf(`set -euo pipefail
+MARIADB=(%[1]s)
+%[2]s
+%[3]s
+echo "restored %[4]s"`, mariadbClient, mariadbEndLogin(user), restoreLoadFailed, database)), MariaDBAdminEnv())
+
 	return restoreJob(p, []corev1.Container{
 		fetchAndDecrypt(d, p, artefact, "dump.sql.gz"),
-	}, restore, nil)
+		prepare,
+		load,
+	}, finish, nil)
 }
 
 // MariaDBOwnedRestoreJob puts back the databases that were an app's besides
@@ -447,9 +694,10 @@ echo "restored ${DB}"`, shellSingleQuote(database), workDir)},
 //
 // Each is created or, where it is there, replaced, as the provisioned one
 // is. One whose name here is a database another account holds rights on is
-// not the app's to replace, and fails the restore. A database that is the
-// app's now and that the archive does not hold is left as it is -- the
-// bundle says nothing about it -- and is named in the Job's output.
+// not the app's to replace, and fails the restore before any is replaced. A
+// database that is the app's now and that the archive does not hold is left
+// as it is -- the bundle says nothing about it -- and is named in the Job's
+// output.
 //
 // The names are the app's own choice: each is handed to the server as hex
 // and quoted by it, and reaches the client only as an argument.
@@ -459,14 +707,23 @@ mkdir -p %[1]s/owned
 tar xzf %[1]s/owned.tar.gz -C %[1]s/owned
 [ -f %[1]s/owned/INDEX ] || { echo "ERROR: the archive has no INDEX" >&2; exit 1; }
 echo "unpacked the archive of owned databases"`, workDir))
-	script := mariadbRefusal(database, user)
-	if script == "" {
-		script = fmt.Sprintf(`set -euo pipefail
-SRC=%[1]s
-DB=%[2]s
-MARIADB=(%[5]s)
-: > /tmp/restored
-: > /tmp/pairs
+	refusal := mariadbRefusal(database, user)
+	script := func(s string) string {
+		if refusal != "" {
+			return refusal
+		}
+		return s
+	}
+	names := fmt.Sprintf("SRC=%s\nDB=%s\n", shellSingleQuote(source), shellSingleQuote(database))
+
+	// Every name is settled and every database checked before any is
+	// replaced: the name each is loaded under, one a line, in TARGETS, and
+	// "<name in the bundle>=<name here>" in PAIRS for the report.
+	prepare := mariadbContainer("mariadb-restore-owned-prepare", script(fmt.Sprintf(`set -euo pipefail
+%[1]s
+MARIADB=(%[2]s)
+: > %[3]s/owned/TARGETS
+: > %[3]s/owned/PAIRS
 n=0
 while IFS= read -r name; do
   [ -n "${name}" ] || continue
@@ -483,50 +740,69 @@ while IFS= read -r name; do
 DELIMITER //
 BEGIN NOT ATOMIC
   DECLARE why VARCHAR(512);
-  IF %[6]s THEN
+  IF %[4]s THEN
     SET why = CONCAT('refused: ', @db, ' is a database another account holds rights on');
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = why;
   END IF;
-  EXECUTE IMMEDIATE CONCAT('DROP DATABASE IF EXISTS `+"`', REPLACE(@db, '`', '``'), '`"+`');
-  EXECUTE IMMEDIATE CONCAT('CREATE DATABASE `+"`', REPLACE(@db, '`', '``'), '`"+`');
 END//
 SQL
   } | "${MARIADB[@]}"
-  gunzip "%[3]s/owned/${n}.sql.gz"
-  "${MARIADB[@]}" "${target}" < "%[3]s/owned/${n}.sql"
-  rm -f "%[3]s/owned/${n}.sql"
-  printf '%%s\n' "${target}" >> /tmp/restored
-  printf '%%s=%%s\n' "${name}" "${target}" >> /tmp/pairs
-  echo "restored ${name} as ${target}"
+  printf '%%s\n' "${target}" >> %[3]s/owned/TARGETS
+  printf '%%s=%%s\n' "${name}" "${target}" >> %[3]s/owned/PAIRS
   n=$((n + 1))
 done < %[3]s/owned/INDEX
-echo "restored ${n} database(s) that were ${SRC}'s besides itself"
-%[7]s
+%[5]s
+while IFS= read -r target; do
+  hex="$(printf '%%s' "${target}" | od -An -v -tx1 | tr -d ' \n')"
+  {
+  printf "SET @db = CONVERT(UNHEX('%%s') USING utf8mb4);\n" "${hex}"
+  cat <<'SQL'
+EXECUTE IMMEDIATE CONCAT('DROP DATABASE IF EXISTS `+"`', REPLACE(@db, '`', '``'), '`"+`');
+EXECUTE IMMEDIATE CONCAT('CREATE DATABASE `+"`', REPLACE(@db, '`', '``'), '`"+`');
+SQL
+  } | "${MARIADB[@]}"
+done < %[3]s/owned/TARGETS
+echo "${n} database(s) to restore"`, names, mariadbClient, workDir, mariadbHeldByAnother("@db", user), mariadbMakeLogin(user))), MariaDBAdminEnv())
+
+	load := mariadbContainer("mariadb-restore-owned", script(restoreLoadScript("bash", fmt.Sprintf(`set -o pipefail
+%[1]s
+n=0
+while IFS= read -r target; do
+  gunzip "%[2]s/owned/${n}.sql.gz"
+  %[3]s "%[2]s/owned/${n}.sql" > "%[2]s/owned/${n}.load.sql"
+  rm -f "%[2]s/owned/${n}.sql"
+  "${LOADER[@]}" "${target}" < "%[2]s/owned/${n}.load.sql"
+  rm -f "%[2]s/owned/${n}.load.sql"
+  echo "loaded ${target}"
+  n=$((n + 1))
+done < %[2]s/owned/TARGETS`, mariadbLoader, workDir, mariadbAnyDefiner))), mariadbLoaderEnv())
+
+	finish := mariadbContainer("mariadb-restore-owned-finish", script(fmt.Sprintf(`set -euo pipefail
+%[1]s
+MARIADB=(%[2]s)
+%[3]s
+%[4]s
+cp %[5]s/owned/PAIRS /tmp/pairs
+while IFS= read -r pair; do echo "restored ${pair%%%%=*} as ${pair#*=}"; done < /tmp/pairs
+echo "restored $(wc -l < /tmp/pairs | tr -d ' ') database(s) that were ${SRC}'s besides itself"
+%[6]s
 
 "${MARIADB[@]}" -N -s --raw > /tmp/now <<'SQL'
-%[4]s ORDER BY s.schema_name;
+%[7]s ORDER BY s.schema_name;
 SQL
 while IFS= read -r name; do
   [ -n "${name}" ] || continue
-  if ! grep -qxF -- "${name}" /tmp/restored; then
+  if ! grep -qxF -- "${name}" %[5]s/owned/TARGETS; then
     echo "NOTE: ${name} is ${DB}'s and the bundle does not hold it; it was left as it is"
   fi
-done < /tmp/now`,
-			shellSingleQuote(source), shellSingleQuote(database), workDir,
-			mariadbOwnedSQL(database, user), mariadbClient, mariadbHeldByAnother("@db", user), reportOwnedNames)
-	}
-	restore := corev1.Container{
-		Name:         "mariadb-restore-owned",
-		Image:        kernel.MariaDBProvisionerImage(),
-		Command:      []string{"/bin/bash", "-c"},
-		Args:         []string{script},
-		Env:          MariaDBAdminEnv(),
-		VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: workDir}},
-	}
+done < /tmp/now`, names, mariadbClient, mariadbEndLogin(user), restoreLoadFailed, workDir, reportOwnedNames, mariadbOwnedSQL(database, user))), MariaDBAdminEnv())
+
 	return restoreJob(p, []corev1.Container{
 		fetchAndDecrypt(d, p, artefact, "owned.tar.gz"),
 		unpack,
-	}, restore, nil)
+		prepare,
+		load,
+	}, finish, nil)
 }
 
 // restoreRole is the role a restore gives the objects to.

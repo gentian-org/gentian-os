@@ -27,9 +27,11 @@
 # all outside what the template asserts, so they are ignored by construction
 # rather than by a list of exceptions that would need maintaining.
 #
-# Usage: bootstrap-app-drift.py <rendered.yaml> <live.json> [name]
-#        bootstrap-app-drift.py --names <rendered.yaml>
-#   <rendered.yaml> is the chart's output as rendered, not passed through
+# Usage: bootstrap-app-drift.py <rendered.jsonl> <live.json> [name]
+#        bootstrap-app-drift.py --names <rendered.jsonl>
+#   <rendered.jsonl> is the chart's output as rendered, one document a line
+#   as JSON (yq_json, scripts/lib/yq.sh): only the standard library reads it,
+#   and macOS's python3 has no PyYAML. Not passed through
 #   `kubectl apply --dry-run=client`: for an object that already exists, that
 #   merges in the live values, and a changed value then compares as unchanged.
 #   [name] picks one Application where the file renders several; --names
@@ -123,20 +125,14 @@ def main() -> int:
     args = sys.argv[1:]
     names_only = args[:1] == ["--names"]
     if not (len(args) == 2 and names_only) and len(args) not in (2, 3):
-        print("usage: bootstrap-app-drift.py <rendered.yaml> <live.json> [name]\n"
-              "       bootstrap-app-drift.py --names <rendered.yaml>", file=sys.stderr)
-        return 2
-    try:
-        import yaml
-    except ImportError:
-        # PyYAML is not a declared installer dependency. Without it this cannot
-        # tell, which is not the same as no drift -- the caller decides, and
-        # decides conservatively.
+        print("usage: bootstrap-app-drift.py <rendered.jsonl> <live.json> [name]\n"
+              "       bootstrap-app-drift.py --names <rendered.jsonl>", file=sys.stderr)
         return 2
 
     try:
         with open(args[1] if names_only else args[0], encoding="utf-8") as fh:
-            want = [d for d in yaml.safe_load_all(fh) if d]
+            docs = [json.loads(line) for line in fh if line.strip() not in ("", "---")]
+            want = [d for d in docs if isinstance(d, dict)]
         if names_only:
             for d in want:
                 if d.get("kind") == "Application":

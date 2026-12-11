@@ -223,14 +223,19 @@ On the Mac:
 brew install helm jq yq git gnupg python age qrencode
 ```
 
-Then, on either, get Gentian OS and let it install the Crossplane command-line
-tool, which is the one tool left:
+Then, on either, get the latest release of Gentian OS and let it install the
+Crossplane command-line tool, which is the one tool left:
 
 ```bash
-git clone https://github.com/gentian-org/gentian-os.git
+RELEASE="$(curl -fsSL https://api.github.com/repos/gentian-org/gentian-os/releases/latest | jq -r .tag_name)"
+echo "${RELEASE}"
+git -c advice.detachedHead=false clone --branch "${RELEASE}" https://github.com/gentian-org/gentian-os.git
 cd gentian-os
 make install-tools
 ```
+
+The second command prints the latest release, for example `v0.5.5`; the
+clone is that release.
 
 The installer's pre-flight checks every tool again and names any that is
 missing.

@@ -31,9 +31,9 @@ import (
 func TestAppSecretsAreSealedToTheBundlesOwnKey(t *testing.T) {
 	doc := &bundle.AppSecrets{App: "wiki", Secrets: map[string]string{"encryption_key": "0123456789abcdef"},
 		Extensions: map[string]map[string]string{"search": {"index_key": "fedcba9876543210"}}}
-	one, _ := age.GenerateX25519Identity()
-	two, _ := age.GenerateX25519Identity()
-	stranger, _ := age.GenerateX25519Identity()
+	one, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
+	two, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
+	stranger, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 
 	sealed, err := SealAppSecrets(Encryption{Mode: gentianov1alpha1.ExportEncryptionRecipient,
 		Recipients: []string{one.Recipient().String(), two.Recipient().String()}}, "ignored", doc)
@@ -104,7 +104,7 @@ func TestHybridRecipientsSealAndAreNotMixedWithX25519(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	classic, _ := age.GenerateX25519Identity()
+	classic, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if r := hybrid.Recipient().String(); !strings.HasPrefix(r, HybridRecipientPrefix) || len(r) != 1959 {
 		t.Fatalf("a hybrid recipient is %d characters and starts %.8s", len(r), r)
 	}

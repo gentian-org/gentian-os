@@ -1,3 +1,5 @@
+{{- $hosted := eq .Values.mailboxes "hosted" }}
+{{- $provider := eq .Values.lastHop "provider" }}
 # Helm values for the public bokysan/mail chart (Pattern B).
 # Namespace {{ .Values.servicesNamespace }} → Service postfix-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local:587
 ---
@@ -56,8 +58,20 @@ data:
     {{- if .Values.egressHost }}
       {{ .Values.egressNodeLabel }}: "true"
     {{- end }}
+    # The queue, on the claim of this chart's own (templates/queue-pvc.yaml).
     persistence:
-      enabled: false
+      enabled: true
+      existingClaim: postfix-{{ .Values.env }}-queue
+    {{- if not $hosted }}
+    # The logins are checked by the container loginCheck in this pod, and
+    # Dovecot reads which passwd-files there are once, when it starts: a
+    # workspace added later has a file it has never read. Restarted when the
+    # operator changes the Secret -- as Dovecot's own Deployment is, where
+    # mailboxes are hosted. The queue is on its volume, so nothing is lost.
+    deployment:
+      annotations:
+        secret.reloader.stakater.com/reload: dovecot-app-passwords
+    {{- end }}
     # The chart mounts this Secret at /var/run/certs and runs its own
     # _enable_tls.sh, which points smtpd_tls_cert_file and smtpd_tls_key_file at
     # the tls.crt and tls.key inside it — exactly the layout cert-manager writes,
@@ -99,13 +113,14 @@ data:
         # a TXT record. Keys therefore only cover the domains named above — a
         # placeholder there yields a key nobody can verify.
         #
-        # kernel mode only. Relaying through a smarthost means the smarthost
-        # signs — Gmail signs as gmail.com — and a second signature from a key
+        # Where the cluster sends as itself: mailboxes hosted here, or mail
+        # handed directly to each recipient. Relaying through a provider for a
+        # cluster with no mailboxes means the provider signs — Gmail signs as gmail.com — and a second signature from a key
         # whose TXT record nobody published verifies for no one. Generating it
         # anyway cost an hour of crash-looping when the tables it writes were
         # mounted read-only, for a signature that was never going to be checked.
         #
-        # Omitted entirely outside kernel mode, rather than set to "0". The image asks
+        # Omitted entirely where it is off, rather than set to "0". The image asks
         # [[ -n "${DKIM_AUTOGENERATE}" ]] — whether the variable is NON-EMPTY, not
         # whether it says yes — so "0" enabled it exactly as "1" does. The switch read
         # as off while signing ran, and the only reason that was harmless here is that
@@ -113,7 +128,7 @@ data:
         #
         # An unset variable is the only value that reads as absent to a -n test, so the
         # key has to disappear rather than say no.
-        {{- if eq (.Values.mailServiceMode | default "relay") "internal" }}
+        {{- if or $hosted (not $provider) }}
         DKIM_AUTOGENERATE: "1"
         {{- end }}
       postfix:
@@ -177,9 +192,17 @@ data:
         # (user, app) for IMAP, so submission is another app rather than a second
         # identity store. inet: because the two run in separate Pods and share no
         # socket — see the auth service in the Dovecot manifests.
+        #
+        # Where no Dovecot runs (no mailboxes hosted here), the same check is
+        # made by Dovecot's authentication service alone, in a container of
+        # this pod (loginCheck), against the same passwd-files.
         smtpd_sasl_auth_enable: "yes"
         smtpd_sasl_type: "dovecot"
+        {{- if $hosted }}
         smtpd_sasl_path: "inet:dovecot-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local:12345"
+        {{- else }}
+        smtpd_sasl_path: "inet:127.0.0.1:{{ .Values.loginCheck.port }}"
+        {{- end }}
         # noanonymous, because an anonymous mechanism would make
         # permit_sasl_authenticated grant relaying to anyone who asks for it.
         smtpd_sasl_security_options: "noanonymous"
@@ -267,6 +290,23 @@ data:
         # makes the worst-case memory a property of the config rather than of
         # however much mail happens to be queued.
         default_process_limit: "20"
+        # Bounces (docs/concepts/mail.md §9).
+        #
+        # A message Postfix cannot deliver goes back to its sender, as always.
+        # Postfix sends a copy of the headers of each such bounce to
+        # bounce_notice_recipient; that address is the counter below
+        # (postfix-{{ .Values.env }}-observe), which reads nothing of it and adds
+        # one. The platform administrator sees how many bounced, never to whom.
+        # A bounce that itself cannot be delivered (2bounce) and Postfix's own
+        # faults (resource, software) are sent whole to postmaster@ of the
+        # cluster's domain, which the operator forwards to mail.adminContact.
+        notify_classes: "bounce, 2bounce, resource, software"
+        bounce_notice_recipient: "count@gentian-bounces.invalid"
+        {{- if .Values.kernelDomain }}
+        2bounce_notice_recipient: "postmaster@{{ .Values.kernelDomain }}"
+        error_notice_recipient: "postmaster@{{ .Values.kernelDomain }}"
+        {{- end }}
+        transport_maps: "texthash:/etc/gentian-observe/transport"
         # The networks Postfix exempts from its hygiene checks and its limits
         # per client address: the cluster's own pods. Rendered from
         # .Values.trustedNetworks. It grants no relay: see below.
@@ -289,9 +329,27 @@ data:
         # not relay through me" is temporary. A spam run that is merely
         # deferred comes back. This answers 554 and ends it.
         smtpd_relay_restrictions: "permit_sasl_authenticated, reject_unauth_destination"
+        {{- if $hosted }}
         # Inbound tenant mail: hand every message for a registered tenant domain
         # to Dovecot over LMTP, which files it into /var/mail/<domain>/<user>.
+        # Where no mailboxes are hosted the operator writes no mailbox domain,
+        # so nothing is ever handed here.
         virtual_transport: "lmtp:[dovecot-{{ .Values.env }}.{{ .Values.servicesNamespace }}.svc.cluster.local]:24"
+        {{- end }}
+        {{- if $provider }}
+        # The last hop is a provider (values.yaml, lastHop): RELAYHOST, from
+        # postfix-sensitive-values, names it, and the login goes only inside
+        # TLS -- STARTTLS, or TLS from the first byte where the claim says
+        # mail.ssl. Until the claim names the provider, mail for the rest of
+        # the world stays in the queue: deferred, not sent directly.
+        smtp_tls_security_level: "encrypt"
+        {{- if eq (toString .Values.relaySSL) "true" }}
+        smtp_tls_wrappermode: "yes"
+        {{- end }}
+        {{- if not .Values.relayHost }}
+        defer_transports: "smtp"
+        {{- end }}
+        {{- end }}
         # Both maps are texthash: files, not lmdb:.
         #
         # The files come from a ConfigMap mount, so they are read-only and can
@@ -306,8 +364,15 @@ data:
         # kubelet swaps the mounted files, and gentian-maps-reload has Postfix
         # reload, after which every new process sees the new domain (see
         # postfix-{{ .Values.env }}-maps-reload).
+        #
+        # Only where the mailboxes are hosted. Elsewhere the workspaces'
+        # domains are somebody else's to deliver: a message from an app to a
+        # colleague goes out to the domain's mail server like any other, and
+        # is not kept as a mailbox inside Postfix's container.
+        {{- if $hosted }}
         virtual_mailbox_domains: "texthash:/etc/postfix/kernel-maps/virtual_mailbox_domains"
         virtual_mailbox_maps: "texthash:/etc/postfix/kernel-maps/virtual_mailbox_maps"
+        {{- end }}
         # abuse@ and postmaster@, rewritten to an address that has a reader.
         #
         # Consulted in cleanup, BEFORE virtual_mailbox_maps, so a hit replaces
@@ -520,7 +585,86 @@ data:
           - name: kernel-maps
             mountPath: /etc/mail-policy
             readOnly: true
+      {{- if not $hosted }}
+      # Who a login is (values.yaml, loginCheck), where no Dovecot runs:
+      # Dovecot's authentication service alone, on 127.0.0.1, which Postfix
+      # asks at AUTH (smtpd_sasl_path). It serves no protocol, holds no mail
+      # and reaches nothing: the passwd-files are hashes, mounted read-only.
+      - name: login-check
+        image: {{ .Values.loginCheck.image }}
+        command: ["/dovecot/sbin/dovecot"]
+        args: ["-F", "-c", "/etc/dovecot/gentian/dovecot.conf"]
+        # No capabilities key, as in Dovecot's own pod: Dovecot's anvil
+        # binary carries the file capability cap_sys_chroot, and with every
+        # capability dropped the kernel refuses to run it, so every login
+        # would be refused (make test-mail-send-lab). An ordinary user that
+        # cannot escalate holds no capability either way, and anvil does not
+        # chroot (dovecot.conf below). Kyverno's capabilities rule engages
+        # only on a key that is present.
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 5m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        volumeMounts:
+          - name: login-check-config
+            mountPath: /etc/dovecot/gentian
+            readOnly: true
+          - name: login-check-passwords
+            mountPath: /etc/dovecot/apppw
+            readOnly: true
+          - name: login-check-run
+            mountPath: /run/gentian-login-check
+          # doveconf writes the configuration it compiled to /tmp before
+          # Dovecot starts, and on a read-only root filesystem it cannot
+          # (make test-mail-send-lab).
+          - name: login-check-tmp
+            mountPath: /tmp
+      {{- end }}
     extraVolumes:
+      # The queue numbers and the bounce counter -- see
+      # postfix-{{ .Values.env }}-observe below.
+      # The default mode, not executable: the image sources an executable
+      # script in /docker-init.d into its own start script, where this one's
+      # set -u stopped the start (make test-mail-send-lab); one that is not
+      # executable it runs with bash. The two programs are called through
+      # their interpreters.
+      - name: observe
+        configMap:
+          name: postfix-{{ .Values.env }}-observe
+      {{- if not $hosted }}
+      - name: login-check-config
+        configMap:
+          name: postfix-{{ .Values.env }}-login-check
+      # The passwd-files the operator writes, one per workspace and kind of
+      # login. optional: a cluster with no workspace yet has none, and Postfix
+      # starts regardless; every AUTH then fails, which is right.
+      - name: login-check-passwords
+        secret:
+          secretName: dovecot-app-passwords
+          optional: true
+          # Read by Dovecot's auth process, which runs as the image's own
+          # user (1000) and is the only process of its container. Hashes.
+          defaultMode: 0444
+      - name: login-check-run
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+      - name: login-check-tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+      {{- end }}
       # The two listeners the mail edge connects to, added to master.cf when
       # the container starts -- see postfix-{{ .Values.env }}-edge-listeners below.
       - name: edge-listeners
@@ -566,6 +710,13 @@ data:
       # /docker-init.d is where the image looks for scripts to run after it
       # has written its own configuration and before it starts Postfix. One
       # file, by subPath, beside the upstream chart's own _enable_tls.sh.
+      - name: observe
+        mountPath: /etc/gentian-observe
+        readOnly: true
+      - name: observe
+        mountPath: /docker-init.d/gentian-observe.sh
+        subPath: observe-setup.sh
+        readOnly: true
       - name: edge-listeners
         mountPath: /docker-init.d/gentian-edge-listeners.sh
         subPath: edge-listeners.sh
@@ -808,4 +959,189 @@ data:
     /^Message-ID:\s*<([^@>]+)@[^>]*\.svc\.cluster\.local>\s*$/ REPLACE Message-ID: <$1@{{ .Values.kernelDomain }}>
   smtp_header_checks.pcre: |
     /^Received:\s+from\s.*\.svc\.cluster\.local.*\bby {{ .Values.egressHost | default (printf "mail.%s" .Values.kernelDomain) | regexQuoteMeta }} \(Postfix\)/ IGNORE
+{{- end }}
+---
+# What Postfix's queue holds, and how many messages bounced.
+#
+# observe-setup.sh runs before supervisord starts (/docker-init.d, as the edge
+# listeners do) and adds two things:
+#
+#   - the program gentian-queue-metrics, which serves on :{{ .Values.metrics.port }}
+#     /metrics, for a monitoring stack: per queue (maildrop, incoming, active,
+#     deferred, hold) how many messages and the age of the oldest, from
+#     `postqueue -j` on every scrape; and the bounces counted since start.
+#   - the service gentian-bounce-count, a pipe the transport map below sends
+#     count@gentian-bounces.invalid to. Postfix sends that address a copy of
+#     the headers of each bounce (bounce_notice_recipient above); the program
+#     discards it unread and adds one to a number. Nobody reads a bounce of
+#     a workspace's mail.
+#
+# The counts are in the pod's /tmp and start at nothing with it, as the
+# sending limit's do.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postfix-{{ .Values.env }}-observe
+  namespace: {{ .Values.servicesNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  transport: |
+    gentian-bounces.invalid gentian-bounce-count:
+  observe-setup.sh: |
+    #!/usr/bin/env bash
+    # Run by the image's start script, before supervisord starts.
+    set -euo pipefail
+    install -d -m 1777 /tmp/gentian-observe
+    postconf -M "gentian-bounce-count/unix=gentian-bounce-count unix - n n - 1 pipe flags=q user=nobody argv=/bin/bash /etc/gentian-observe/count-bounce.sh"
+    conf=/etc/supervisord.conf
+    grep -q '^\[program:gentian-queue-metrics\]' "${conf}" || cat >> "${conf}" <<'PROGRAM'
+
+    [program:gentian-queue-metrics]
+    command         = /usr/bin/python3 /etc/gentian-observe/queue-metrics.py
+    autostart       = true
+    autorestart     = true
+    startsecs       = 0
+    stdout_logfile  = /dev/stdout
+    stderr_logfile  = /dev/stderr
+    stdout_logfile_maxbytes = 0
+    stderr_logfile_maxbytes = 0
+    PROGRAM
+    echo "observe: queue metrics on :{{ .Values.metrics.port }}, bounces counted"
+  count-bounce.sh: |
+    #!/usr/bin/env bash
+    # Postfix's copy of one bounce, on stdin: discarded unread, counted.
+    set -u
+    cat >/dev/null
+    dir=/tmp/gentian-observe
+    exec 9>>"${dir}/bounces.lock"
+    flock 9
+    n="$(cat "${dir}/bounces" 2>/dev/null || echo 0)"
+    echo "$(( ${n:-0} + 1 ))" > "${dir}/bounces.new"
+    mv "${dir}/bounces.new" "${dir}/bounces"
+  queue-metrics.py: |
+    """The queue of this Postfix, as Prometheus text, on every scrape."""
+    import json
+    import subprocess
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    QUEUES = ("maildrop", "incoming", "active", "deferred", "hold")
+    BOUNCES = "/tmp/gentian-observe/bounces"
+
+
+    def render():
+        counts = dict.fromkeys(QUEUES, 0)
+        oldest = dict.fromkeys(QUEUES, 0.0)
+        up = 1
+        try:
+            out = subprocess.run(["postqueue", "-j"], capture_output=True,
+                                 text=True, timeout=20, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            up, out = 0, ""
+        now = time.time()
+        for line in out.splitlines():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            queue = msg.get("queue_name", "unknown")
+            counts[queue] = counts.get(queue, 0) + 1
+            age = max(0.0, now - float(msg.get("arrival_time", now)))
+            oldest[queue] = max(oldest.get(queue, 0.0), age)
+        try:
+            with open(BOUNCES, encoding="ascii") as f:
+                bounces = int(f.read().strip() or 0)
+        except (OSError, ValueError):
+            bounces = 0
+        lines = [
+            "# HELP postfix_queue_up Whether postqueue answered.",
+            "# TYPE postfix_queue_up gauge",
+            f"postfix_queue_up {up}",
+            "# HELP postfix_queue_messages Messages in each of Postfix's queues.",
+            "# TYPE postfix_queue_messages gauge",
+        ]
+        lines += ['postfix_queue_messages{queue="%s"} %d' % (q, n) for q, n in sorted(counts.items())]
+        lines += [
+            "# HELP postfix_queue_oldest_seconds Age of the oldest message in each queue.",
+            "# TYPE postfix_queue_oldest_seconds gauge",
+        ]
+        lines += ['postfix_queue_oldest_seconds{queue="%s"} %.0f' % (q, a) for q, a in sorted(oldest.items())]
+        lines += [
+            "# HELP postfix_bounces_total Messages bounced to their sender since Postfix started.",
+            "# TYPE postfix_bounces_total counter",
+            f"postfix_bounces_total {bounces}",
+        ]
+        return ("\n".join(lines) + "\n").encode()
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/metrics":
+                self.send_error(404)
+                return
+            body = render()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+
+    ThreadingHTTPServer(("0.0.0.0", {{ .Values.metrics.port }}), Handler).serve_forever()
+{{- if ne .Values.mailboxes "hosted" }}
+---
+# The login check's configuration (values.yaml, loginCheck): Dovecot's
+# authentication service and nothing else, as the image's own user, on
+# 127.0.0.1. The passdb blocks are the operator's, one per workspace and kind
+# of login, in the dovecot-app-passwords Secret -- the files a Dovecot reads
+# where mailboxes are hosted. The empty passwd-file at the end is the final
+# deny, as there.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postfix-{{ .Values.env }}-login-check
+  namespace: {{ .Values.servicesNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  users: ""
+  dovecot.conf: |
+    dovecot_config_version = 2.4.0
+    dovecot_storage_version = 2.4.0
+    # No protocol: the authentication service is the only one, and it is
+    # served on the listener below.
+    protocols =
+    listen = 127.0.0.1
+    base_dir = /run/gentian-login-check
+    state_dir = /run/gentian-login-check
+    default_internal_user = vmail
+    default_login_user = vmail
+    default_internal_group = vmail
+    log_path = /dev/stderr
+    info_log_path = /dev/stderr
+    # The connection never leaves the pod. Postfix offers AUTH only inside
+    # TLS (smtpd_tls_auth_only), which is what protects the password.
+    ssl = no
+    auth_allow_cleartext = yes
+    auth_mechanisms = plain login
+    !include_try /etc/dovecot/apppw/*.inc
+    passdb deny {
+      driver = passwd-file
+      passwd_file_path = /etc/dovecot/gentian/users
+    }
+    service auth {
+      inet_listener sasl {
+        listen = 127.0.0.1
+        port = {{ .Values.loginCheck.port }}
+      }
+    }
+    # anvil counts failed logins. It chroots by default, which an ordinary
+    # user cannot.
+    service anvil {
+      chroot =
+    }
 {{- end }}

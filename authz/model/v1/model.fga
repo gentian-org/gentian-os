@@ -225,7 +225,7 @@ type contract
     # (G8) there is nothing sitting on an app-to-app call, so the tuple
     # records the tenant's consent and bounds what the director will bind —
     # it does not intercept traffic. What revoking therefore costs today is
-    # in design/authorization.md §3 and design/security.md §3.4; the one thing
+    # in docs/security/design.md §3.4; the one thing
     # it is not is free.
 
 type shared_instance
@@ -234,7 +234,7 @@ type shared_instance
     # Tenants the platform administrator has made this instance available to.
     # Availability is not visibility: a tenant sees the app only once its own
     # administrator installs it, which creates the tenant's own app object
-    # bound to this backend (component-profile.md §6.1).
+    # bound to this backend (docs/concepts/app-catalog.md §13.5).
     define offered_to: [tenant]
     define can_bind: offered_to
 

@@ -214,6 +214,8 @@ type RunsReconciler struct {
 	Namespace string
 	// Now is the time grants are read at; nil means time.Now.
 	Now func() time.Time
+	// Builds checks the actions tenants built themselves. Nil runs none.
+	Builds *WorkspaceBuilds
 }
 
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;delete
@@ -342,6 +344,7 @@ func (r *RunsReconciler) gather(ctx context.Context) (map[string]*tenantRuns, er
 		image := profile.Spec.Package.Images[0]
 		runnable := runnableOf(comp.Name, profile.Spec.Version, image.Repository, image.Digest,
 			profile.Spec.Action.Command, profile.Spec.Action.DeadlineSeconds, profile.Spec.Action.Resources)
+		workspaceBuiltLabel(&runnable, profile)
 		if runnable.PullSecrets, err = pulledWith(holder.Name, profile); err != nil {
 			return nil, err
 		}
@@ -352,6 +355,18 @@ func (r *RunsReconciler) gather(ctx context.Context) (map[string]*tenantRuns, er
 		// its credentials is installed and not in the table.
 		if !meta.IsStatusConditionTrue(comp.Status.Conditions, "Ready") {
 			continue
+		}
+		// One its tenant built runs only at a build found signed with the
+		// key the tenant trusts now (workspace_builds.go), whatever the
+		// Component said when it became Ready.
+		if isWorkspaceBuilt(profile) {
+			refusal, err := r.Builds.Refusal(ctx, r.Client, holder, profile)
+			if err != nil {
+				return nil, err
+			}
+			if refusal != "" {
+				continue
+			}
 		}
 		// The hosts outside it was granted, for its runs' host table and
 		// their policy. A Ready action's hosts are all carried: its install
@@ -634,6 +649,9 @@ func (r *RunsReconciler) ensureRunNamespace(ctx context.Context, runs *tenantRun
 		return err
 	}
 
+	if err := r.ensureWorkspaceBuildsList(ctx, runs, namespace, labels); err != nil {
+		return fmt.Errorf("ensure ConfigMap %s: %w", WorkspaceBuildsConfigMap, err)
+	}
 	if err := ensureSpec(ctx, r.Client, runImagesPolicy(namespace, r.allowedImages(runs))); err != nil {
 		return fmt.Errorf("ensure Policy %s: %w", runsImagesPolicy, err)
 	}

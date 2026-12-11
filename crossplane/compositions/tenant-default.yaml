@@ -1874,7 +1874,7 @@ spec:
               forProvider:
                 realmId: {{ $realm }}
                 alias: gentian-door-devices
-                description: A device password at the tenant's door, and nothing else
+                description: A device password at the tenant's door, and nothing else; never for a service identity
                 providerId: basic-flow
               providerConfigRef:
                 name: keycloak
@@ -1893,6 +1893,71 @@ spec:
                 authenticator: gentian-device-password
                 requirement: REQUIRED
                 priority: 10
+              providerConfigRef:
+                name: keycloak
+            {{- /* Then the refusal the browser and password grant flows
+                 have: an account marked gentianAccount: service is denied,
+                 even holding a device password. The registrar refuses to
+                 give it one; this is the realm's own refusal besides. */}}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Subflow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-door-devices-service
+              name: {{ $tenant }}-door-devices-service
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: gentian-door-devices
+                alias: gentian-door-devices-service
+                providerId: basic-flow
+                requirement: CONDITIONAL
+                priority: 20
+              providerConfigRef:
+                name: keycloak
+            {{- range $e := (list
+                  (dict "id" "is" "authenticator" "conditional-user-attribute" "priority" 10)
+                  (dict "id" "deny" "authenticator" "deny-access-authenticator" "priority" 20)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Execution
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-door-devices-service-{{ $e.id }}
+              name: {{ $tenant }}-door-devices-service-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: gentian-door-devices-service
+                authenticator: {{ $e.authenticator }}
+                requirement: REQUIRED
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-door-devices-service-config
+              name: {{ $tenant }}-door-devices-service-config
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-door-devices-service-is
+                alias: gentian-door-devices-service-is
+                config:
+                  attribute_name: gentianAccount
+                  attribute_expected_value: service
+                  include_group_attributes: "false"
+                  not: "false"
               providerConfigRef:
                 name: keycloak
             {{- /* Confidential, the direct grant on and bound to the flow
@@ -2555,8 +2620,8 @@ spec:
             {{- /*
             Dovecot's OIDC client, on clusters that run Dovecot.
 
-            Gated on mail.serviceMode the same way the operator gates Dovecot
-            provisioning: on a cluster without its own mail stack there is no
+            Gated on hosted mailboxes the same way the operator gates Dovecot
+            provisioning: on a cluster that hosts no mailboxes there is no
             IMAP server, and a client nothing authenticates as would sit in every
             tenant realm suggesting otherwise.
 
@@ -2571,9 +2636,15 @@ spec:
             omitted clientSecretSecretRef would have Keycloak generate a new one
             and IMAP would stop validating tokens.
             */}}
-            {{- /* "system" is what internal was called, and what the cluster's
-                 config says until its claim is moved (#1338). */}}
-            {{- if has (dig "mail.serviceMode" "" $ccData) (list "internal" "system") }}
+            {{- /* Mailboxes hosted: the cluster's config says so (mail.mailboxes),
+                 or, from a Cluster composition older than that key, its
+                 serviceMode is internal -- or "system", what internal was
+                 called, until its claim is moved (#1338). */}}
+            {{- $ccMailboxes := dig "mail.mailboxes" "" $ccData }}
+            {{- if not $ccMailboxes }}
+            {{- $ccMailboxes = ternary "hosted" "none" (has (dig "mail.serviceMode" "" $ccData) (list "internal" "system")) }}
+            {{- end }}
+            {{- if eq $ccMailboxes "hosted" }}
             ---
             apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
             kind: Client
@@ -2706,13 +2777,18 @@ spec:
             {{- if not $adoptsKernelRealm }}
 
             {{- /* ── the sign-in flow ──────────────────────────────────────────
-                 Keycloak's stock browser flow, with one rule added: an account
+                 Keycloak's stock browser flow, with two rules added. An account
                  marked gentianRequiresMFA gives a second factor at every
                  sign-in, and enrolls first if it has none. The operator writes
                  the mark from the rights store onto whoever administers the
                  tenant, and takes it off anybody else; the person cannot
                  change it (the user profile below). Everybody else is asked
-                 only if they set a second factor up. */}}
+                 only if they set a second factor up.
+                 An account marked gentianAccount: service is a service
+                 identity, which nobody signs in as: once the form has named
+                 it, the flow denies access, whatever it was given to sign in
+                 with. The registrar refuses every write that would give it
+                 a way to; this is the realm's own refusal besides. */}}
             ---
             apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
             kind: Flow
@@ -2725,12 +2801,13 @@ spec:
               forProvider:
                 realmId: {{ $realm }}
                 alias: gentian-browser
-                description: The stock browser flow, with a second factor required of administrators
+                description: The stock browser flow, with a second factor required of administrators and no sign-in as a service identity
                 providerId: basic-flow
               providerConfigRef:
                 name: keycloak
             {{- range $e := (list
                   (dict "id" "forms" "parent" "gentian-browser" "alias" "gentian-browser-forms" "requirement" "ALTERNATIVE" "priority" 30)
+                  (dict "id" "service" "parent" "gentian-browser-forms" "alias" "gentian-browser-service" "requirement" "CONDITIONAL" "priority" 15)
                   (dict "id" "admin" "parent" "gentian-browser-forms" "alias" "gentian-browser-admin" "requirement" "CONDITIONAL" "priority" 20)
                   (dict "id" "other" "parent" "gentian-browser-forms" "alias" "gentian-browser-other" "requirement" "CONDITIONAL" "priority" 30)
                ) }}
@@ -2757,6 +2834,8 @@ spec:
                   (dict "id" "cookie" "parent" "gentian-browser" "authenticator" "auth-cookie" "requirement" "ALTERNATIVE" "priority" 10)
                   (dict "id" "redirector" "parent" "gentian-browser" "authenticator" "identity-provider-redirector" "requirement" "ALTERNATIVE" "priority" 20)
                   (dict "id" "password" "parent" "gentian-browser-forms" "authenticator" "auth-username-password-form" "requirement" "REQUIRED" "priority" 10)
+                  (dict "id" "service-is" "parent" "gentian-browser-service" "authenticator" "conditional-user-attribute" "requirement" "REQUIRED" "priority" 10 "not" "false" "attribute" "gentianAccount" "value" "service")
+                  (dict "id" "service-deny" "parent" "gentian-browser-service" "authenticator" "deny-access-authenticator" "requirement" "REQUIRED" "priority" 20)
                   (dict "id" "admin-is" "parent" "gentian-browser-admin" "authenticator" "conditional-user-attribute" "requirement" "REQUIRED" "priority" 10 "not" "false")
                   (dict "id" "admin-otp" "parent" "gentian-browser-admin" "authenticator" "auth-otp-form" "requirement" "REQUIRED" "priority" 20)
                   (dict "id" "other-configured" "parent" "gentian-browser-other" "authenticator" "conditional-user-configured" "requirement" "REQUIRED" "priority" 10)
@@ -2796,10 +2875,107 @@ spec:
                   name: {{ $tenant }}-browser-exec-{{ $e.id }}
                 alias: gentian-browser-{{ $e.id }}
                 config:
-                  attribute_name: gentianRequiresMFA
-                  attribute_expected_value: "true"
+                  attribute_name: {{ $e.attribute | default "gentianRequiresMFA" }}
+                  attribute_expected_value: {{ $e.value | default "true" | quote }}
                   include_group_attributes: "false"
                   not: {{ $e.not | quote }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- end }}
+
+            {{- /* ── the password grant ────────────────────────────────────────
+                 Keycloak's stock direct grant flow, step for step, with the
+                 browser flow's refusal added: once the username has named an
+                 account marked gentianAccount: service, access is denied
+                 before its password is looked at. Only a client with direct
+                 grants on reaches this flow, and the platform's own either
+                 have them off or bind a flow of their own; this is for any
+                 other. */}}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Flow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-flow
+              name: {{ $tenant }}-direct-grant-flow
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-direct-grant
+                description: The stock direct grant flow, with no password grant for a service identity
+                providerId: basic-flow
+              providerConfigRef:
+                name: keycloak
+            {{- range $e := (list
+                  (dict "id" "service" "parent" "gentian-direct-grant" "alias" "gentian-direct-grant-service" "priority" 15)
+                  (dict "id" "otp" "parent" "gentian-direct-grant" "alias" "gentian-direct-grant-otp" "priority" 30)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Subflow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-exec-{{ $e.id }}
+              name: {{ $tenant }}-direct-grant-exec-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: {{ $e.parent }}
+                alias: {{ $e.alias }}
+                providerId: basic-flow
+                requirement: CONDITIONAL
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- range $e := (list
+                  (dict "id" "username" "parent" "gentian-direct-grant" "authenticator" "direct-grant-validate-username" "priority" 10)
+                  (dict "id" "password" "parent" "gentian-direct-grant" "authenticator" "direct-grant-validate-password" "priority" 20)
+                  (dict "id" "service-is" "parent" "gentian-direct-grant-service" "authenticator" "conditional-user-attribute" "priority" 10 "config" true)
+                  (dict "id" "service-deny" "parent" "gentian-direct-grant-service" "authenticator" "deny-access-authenticator" "priority" 20)
+                  (dict "id" "otp-configured" "parent" "gentian-direct-grant-otp" "authenticator" "conditional-user-configured" "priority" 10)
+                  (dict "id" "otp-validate" "parent" "gentian-direct-grant-otp" "authenticator" "direct-grant-validate-otp" "priority" 20)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Execution
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-exec-{{ $e.id }}
+              name: {{ $tenant }}-direct-grant-exec-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: {{ $e.parent }}
+                authenticator: {{ $e.authenticator }}
+                requirement: REQUIRED
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- if hasKey $e "config" }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-direct-grant-config-{{ $e.id }}
+              name: {{ $tenant }}-direct-grant-config-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-direct-grant-exec-{{ $e.id }}
+                alias: gentian-direct-grant-{{ $e.id }}
+                config:
+                  attribute_name: gentianAccount
+                  attribute_expected_value: service
+                  include_group_attributes: "false"
+                  not: "false"
               providerConfigRef:
                 name: keycloak
             {{- end }}
@@ -2965,6 +3141,16 @@ spec:
                     permissions:
                       - view: [admin]
                         edit: [admin]
+                  {{- /* The account's kind: "service" marks a service identity,
+                       an account that is nobody's and cannot sign in. The
+                       registrar writes it when it makes one and never again
+                       (internal/registrar/identity/services.go). */}}
+                  - name: gentianAccount
+                    displayName: Account kind
+                    multiValued: false
+                    permissions:
+                      - view: [admin]
+                        edit: [admin]
                   {{- /* A consent given at sign-up (spec.signUp.consents):
                        version and time, written by the registration flow.
                        Administrators alone see and change it. */}}
@@ -3077,7 +3263,7 @@ spec:
                  (single use, at most two minutes old, ten seconds of clock
                  skew). Hidden on the login page, maps nothing. What a
                  first arrival becomes is accept.accounts: link
-                 (gentian-link-existing), create (gentian-create-account) or
+                 (gentian-link-existing), create (gentian-partner-account) or
                  organization (a member of an organization with the domain
                  given). Only organization trusts the partner's address
                  (trustEmail): Keycloak grants membership by domain only to
@@ -3166,21 +3352,19 @@ spec:
             {{- end }}
             {{- /* A partner that accepts with accounts: create (a registration
                  through the partner's realm) makes the account at the first
-                 arrival through it: gentian-create-account below. The
-                 partner gives a pairwise subject and no address, and the
-                 realm's profile requires an address of every account (a
-                 realm with sign-up even names accounts by it), so the
-                 arrival is first asked what the profile requires and the
-                 provider did not give (idp-review-profile, on missing
-                 attributes only): the person tells this realm their
-                 address, the partner's realm never does. Without that page
-                 Keycloak resets the flow for the missing name and the
-                 brokered context is lost ("Not found serialized context").
-                 Then idp-create-user-if-unique makes the account; one whose
-                 address has an account already is linked as
-                 gentian-link-existing links it: they sign in to it once,
-                 with its second factor. Nothing is linked by address
-                 alone. */}}
+                 arrival through it, and the person is asked nothing:
+                 gentian-partner-account below, one step of the platform's own
+                 (gentian-partner-account, kernel/extensions/keycloak-event-listener).
+                 The partner gives a pairwise subject and no address, so the
+                 account is named by the provider and that subject and holds no
+                 address and no name. Keycloak's own step
+                 (idp-create-user-if-unique) cannot make it: a realm with sign-up
+                 names accounts by their address, and without one it starts the
+                 flow again behind the profile form. The realm asks such an
+                 account for an address at no later sign-in either
+                 (VERIFY_PROFILE is off above). Nothing is linked by this flow: a
+                 person who has an account here links their arrival to it signed
+                 in to it (kc_action=idp_link). */}}
             {{- $createAccounts := false }}
             {{- range $b := (dig "partners" list $spec) }}
             {{- if eq (dig "accept" "accounts" "" $b) "create" }}{{- $createAccounts = true }}{{- end }}
@@ -3191,14 +3375,14 @@ spec:
             kind: Flow
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-flow
-              name: {{ $tenant }}-create-account-flow
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-partner-account-flow
+              name: {{ $tenant }}-partner-account-flow
             spec:
               deletionPolicy: Orphan
               forProvider:
                 realmId: {{ $realm }}
-                alias: gentian-create-account
-                description: First sign-in through a provider makes the account, or links an existing one
+                alias: gentian-partner-account
+                description: First arrival through a partner makes the account, nothing asked
                 providerId: basic-flow
               providerConfigRef:
                 name: keycloak
@@ -3207,125 +3391,18 @@ spec:
             kind: Execution
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-review
-              name: {{ $tenant }}-create-account-review
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-partner-account-create
+              name: {{ $tenant }}-partner-account-create
             spec:
               deletionPolicy: Orphan
               forProvider:
                 realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account
-                authenticator: idp-review-profile
-                requirement: REQUIRED
-                priority: 5
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: ExecutionConfig
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-review-config
-              name: {{ $tenant }}-create-account-review-config
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                executionIdRef:
-                  name: {{ $tenant }}-create-account-review
-                alias: gentian-create-account-review
-                config:
-                  update.profile.on.first.login: missing
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Execution
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-create
-              name: {{ $tenant }}-create-account-create
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account
-                authenticator: idp-create-user-if-unique
-                requirement: ALTERNATIVE
-                priority: 10
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Subflow
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-link
-              name: {{ $tenant }}-create-account-link
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                alias: gentian-create-account-link
-                parentFlowAlias: gentian-create-account
-                providerId: basic-flow
-                requirement: ALTERNATIVE
-                priority: 20
-              providerConfigRef:
-                name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Execution
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-password
-              name: {{ $tenant }}-create-account-password
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account-link
-                authenticator: auth-username-password-form
+                parentFlowAlias: gentian-partner-account
+                authenticator: gentian-partner-account
                 requirement: REQUIRED
                 priority: 10
               providerConfigRef:
                 name: keycloak
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Subflow
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-otp
-              name: {{ $tenant }}-create-account-otp
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                alias: gentian-create-account-otp
-                parentFlowAlias: gentian-create-account-link
-                providerId: basic-flow
-                requirement: CONDITIONAL
-                priority: 20
-              providerConfigRef:
-                name: keycloak
-            {{- range $i, $auth := (list "conditional-user-configured" "auth-otp-form") }}
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Execution
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-create-account-exec-{{ $auth }}
-              name: {{ $tenant }}-create-account-exec-{{ $auth }}
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                parentFlowAlias: gentian-create-account-otp
-                authenticator: {{ $auth }}
-                requirement: REQUIRED
-                priority: {{ add 10 (mul $i 10) }}
-              providerConfigRef:
-                name: keycloak
-            {{- end }}
             {{- end }}
             {{- $ownIssuer := printf "https://id.%s/auth/realms/%s" $kd $realm }}
             {{- range $b := (dig "partners" list $spec) }}
@@ -3567,7 +3644,7 @@ spec:
                 userInfoUrl: {{ printf "%s/protocol/openid-connect/userinfo" $issuer | quote }}
                 logoutUrl: {{ printf "%s/protocol/openid-connect/logout" $issuer | quote }}
                 {{- if eq $accounts "create" }}
-                firstBrokerLoginFlowAlias: gentian-create-account
+                firstBrokerLoginFlowAlias: gentian-partner-account
                 {{- else if eq $accounts "link" }}
                 firstBrokerLoginFlowAlias: gentian-link-existing
                 {{- else }}
@@ -4063,7 +4140,7 @@ spec:
             {{- /* ── the tenant realm, observed ──────────────────────────────
                  The realm every other Keycloak object here lives in. The realm
                  script creates it and keeps it enabled, sets its display name and
-                 its browser security headers; the tenant SMTP Job sets its mail
+                 its browser security headers; this resource declares its mail
                  server. All of that is realm state, and this resource can hold it.
 
                  Observed first, and with almost nothing declared, because reading
@@ -4293,6 +4370,9 @@ spec:
                      the stock flow and moves once the last of the sign-in flow's
                      steps has been observed. */}}
                 browserFlow: {{ ternary "gentian-browser" "browser" (not (empty (dig "keycloak-browser-exec-other-otp" "resource" "status" "atProvider" "id" "" $obsRes))) }}
+                {{- /* The same for the password grant, once its last step is
+                     observed. */}}
+                directGrantFlow: {{ ternary "gentian-direct-grant" "direct grant" (not (empty (dig "keycloak-direct-grant-exec-otp-validate" "resource" "status" "atProvider" "id" "" $obsRes))) | quote }}
                 {{- /* The provider does not observe these: status.atProvider reports
                      securityDefenses as null while the realm plainly carries the
                      headers. So they cannot be confirmed by reading the resource
@@ -4329,8 +4409,8 @@ spec:
                         xRobotsTag: "none"
                         xXssProtection: "1; mode=block"
                         referrerPolicy: "no-referrer"
-                {{- /* The realm's mail server, declared rather than left to the Job
-                     alone, in every mail mode.
+                {{- /* The realm's mail server, declared here, the only writer of
+                     it, in every mail mode.
 
                      Left undeclared, the field does not stay unmanaged. The
                      provider removes a block it finds and was not given, then
@@ -4340,20 +4420,19 @@ spec:
                      only as passwordSecretRef -- and the provider's next write
                      of the realm carries the login and no password. Keycloak
                      stores that, and the realm cannot send. Declaring every
-                     field, the password by reference, makes the provider a
-                     writer that agrees with the Job.
+                     field, the password by reference, has the provider write
+                     the password with the login every time.
 
                      What is declared is spec.realmMail, which the operator
-                     states: on a cluster with its own mail, the login it
-                     minted for this realm; on a cluster that relays, the
-                     relay's host and login, which are in one Secret a
-                     Composition cannot read. It states it only once the
-                     Secret holding the password exists, because the provider
-                     does not wait for a Secret it is pointed at: a realm
-                     declared before it is written with the login and no
-                     password. Not stated -- a relay not supplied yet, a tenant
-                     the cluster's own mail mints no login for -- the realm is
-                     declared with no mail server. */}}
+                     states: the cluster's Postfix at submission.<kernel
+                     domain> and the login it minted for this realm, on every
+                     cluster. The provider's login is Postfix's alone and
+                     never reaches a realm. The operator states it only once
+                     the Secret holding the password exists, because the
+                     provider does not wait for a Secret it is pointed at: a
+                     realm declared before it is written with the login and no
+                     password. Not stated -- a tenant the operator mints no
+                     login for -- the realm is declared with no mail server. */}}
                 {{- $rm := dig "realmMail" dict $spec }}
                 {{- if $rm }}
                 smtpServer:
@@ -4364,10 +4443,8 @@ spec:
                     ssl: {{ dig "ssl" false $rm }}
                     starttls: {{ dig "starttls" false $rm }}
                     auth:
-                      {{- /* Same Secret and key the Job reads, so the two
-                           writers cannot present different credentials --
-                           and beside Keycloak, never in the namespace that
-                           faces the internet. */}}
+                      {{- /* The realm's own Secret, beside Keycloak, never
+                           in the namespace that faces the internet. */}}
                       - username: {{ $rm.username | quote }}
                         passwordSecretRef:
                           name: {{ $rm.passwordSecretRef.name | quote }}
@@ -4467,10 +4544,20 @@ spec:
                  flow, with no profile page: an address this realm already has
                  is linked once its owner confirms it.
 
+                 Asks for openid and profile, not email: the platform's client
+                 sends the address and email_verified itself, as verified, so
+                 a realm that demands verified addresses (sign-up) does not
+                 send the administrator to verify one. Keycloak takes
+                 email_verified from the token when trustEmail is on.
+
                  Hidden on the sign-in page: the way in is the platform
                  console's "Enter tenant", which is the desktop's address with
-                 kc_idp_hint=kernel. Delete and not Orphan: a switch turned off
-                 ends the way in. */}}
+                 kc_idp_hint=kernel. On a single-tenancy cluster it is shown, as
+                 the button "Sign in as the administrator": there the cluster's
+                 administrator is who administers the one user tenant, and
+                 signs in on its page. Delete and not Orphan: a switch turned
+                 off ends the way in. */}}
+            {{- $kernelIdPShown := eq (lower (trim (dig "tenancyMode" "" $ccData))) "single" }}
             ---
             apiVersion: kubernetes.crossplane.io/v1alpha2
             kind: Object
@@ -4508,18 +4595,18 @@ spec:
               forProvider:
                 realm: {{ $realm }}
                 alias: kernel
-                displayName: {{ printf "%s administrators" $brandName | quote }}
+                displayName: {{ ternary "Sign in as the administrator" (printf "%s administrators" $brandName) $kernelIdPShown | quote }}
                 providerId: oidc
                 enabled: true
                 trustEmail: true
                 storeToken: false
-                hideOnLoginPage: true
+                hideOnLoginPage: {{ not $kernelIdPShown }}
                 linkOnly: false
                 authenticateByDefault: false
                 addReadTokenRoleOnCreate: false
                 syncMode: FORCE
                 validateSignature: true
-                defaultScopes: openid profile email
+                defaultScopes: openid profile
                 issuer: {{ printf "https://id.%s/auth/realms/%s" $kd $kernelRealm | quote }}
                 authorizationUrl: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/auth" $kd $kernelRealm | quote }}
                 logoutUrl: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/logout" $kd $kernelRealm | quote }}
@@ -4556,6 +4643,22 @@ spec:
                  broker-to-<tenant>: authenticated by the JWT that realm
                  signs, checked against its published keys, and carrying the
                  gentian_cluster_roles claim the provider reads the role off.
+
+                 The address goes as verified. The kernel realm's
+                 administrator account has no confirmed address, often none at
+                 all (it is made with a username; an email is its recovery
+                 address), and a tenant realm that demands verified addresses
+                 would otherwise ask the administrator for one on entering. So
+                 the client leaves out the scope email and sends email and
+                 email_verified from one mapper of its own,
+                 gentian-enter-address: the account's email when it has one,
+                 otherwise its username, the administrator's address on the
+                 platform's domain; verified. One mapper, so no order among
+                 mappers decides the claims.
+                 This vouches only toward tenants, only for the cluster's
+                 administrators, whom those tenants already trust for who
+                 they are. The list is replaced wholesale, so it names the
+                 other defaults.
                  Realm state of the kernel realm, which this Composition
                  otherwise leaves alone -- made here because nothing else
                  composes that realm. The resource names keep their earlier
@@ -4616,6 +4719,56 @@ spec:
                 protocolMapper: gentian-cluster-roles
                 config:
                   claim.name: gentian_cluster_roles
+                  id.token.claim: "true"
+                  access.token.claim: "true"
+                  userinfo.token.claim: "true"
+                  introspection.token.claim: "false"
+              providerConfigRef:
+                name: keycloak
+            ---
+            apiVersion: openidclient.keycloak.crossplane.io/v1alpha1
+            kind: ClientDefaultScopes
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-default-scopes
+              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-default-scopes
+            spec:
+              deletionPolicy: Delete
+              managementPolicies: ["Observe", "Create", "Update", "Delete"]
+              forProvider:
+                realmId: {{ $realm }}
+                clientIdRef:
+                  name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
+                  policy:
+                    resolve: Always
+                defaultScopes:
+                  - acr
+                  - basic
+                  - profile
+                  - roles
+                  - web-origins
+              providerConfigRef:
+                name: keycloak
+            ---
+            apiVersion: client.keycloak.crossplane.io/v1alpha1
+            kind: ProtocolMapper
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-hub-enter-{{ $e.tenant }}-address-mapper
+              name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-address-mapper
+            spec:
+              deletionPolicy: Delete
+              managementPolicies: ["Observe", "Create", "Update", "Delete"]
+              forProvider:
+                realmId: {{ $realm }}
+                clientIdRef:
+                  name: {{ $tenant }}-hub-enter-{{ $e.tenant }}-client
+                  policy:
+                    resolve: Always
+                name: address
+                protocol: openid-connect
+                protocolMapper: gentian-enter-address
+                config:
                   id.token.claim: "true"
                   access.token.claim: "true"
                   userinfo.token.claim: "true"

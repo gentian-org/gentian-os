@@ -61,6 +61,16 @@ sed_inplace() {
 to_upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 to_lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
+# curl_retry <curl args...> — curl for a download, retried on a network error.
+#
+# One dropped connection used to end a run that could be an hour in
+# (#1751). Three more tries, two seconds apart, on any error: a reset
+# connection (56) is not among the errors plain --retry counts as transient.
+# --retry-all-errors needs curl 7.71; macOS and every supported Linux have it.
+curl_retry() {
+    curl --retry 3 --retry-delay 2 --retry-all-errors "$@"
+}
+
 # xargs_r <command...> — run only when stdin is non-empty.
 #
 # GNU xargs has -r for this; BSD xargs makes it the default and older BSD

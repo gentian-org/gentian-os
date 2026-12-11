@@ -61,7 +61,7 @@ func unitJobs(t *testing.T) map[string]*batchv1.Job {
 				"bundle delete":          BundleDeleteJob(p),
 				"postgres restore":       PostgresRestoreJob(p, d, PostgresArtefact("old_wiki"), "demo_wiki"),
 				"postgres owned restore": PostgresOwnedRestoreJob(p, d, PostgresOwnedArtefact("old_wiki"), "old_wiki", "demo_wiki"),
-				"mariadb restore":        MariaDBRestoreJob(p, d, MariaDBArtefact("old_shop"), "demo_shop"),
+				"mariadb restore":        MariaDBRestoreJob(p, d, MariaDBArtefact("old_shop"), "demo_shop", "demo_shop"),
 				"mariadb owned restore":  MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("old_shop"), "old_shop", "demo_shop", "demo_shop"),
 				"bucket restore":         S3RestoreJob(p, d, S3Artefact("old-wiki"), "demo-wiki", ObjectStorageProvisionContainer("provision-bucket", "demo-wiki", "key-secret")),
 				"volume restore":         VolumeRestoreJob(p, d, VolumeArtefact("data"), "data"),
@@ -959,15 +959,27 @@ exit 0
 	}
 	p := params()
 	p.Tenant, p.App = "acme2", "wiki"
-	script := containerByName(PostgresOwnedRestoreJob(p, recipientDecryption(), "postgres/x.owned.tar.gz", source, database), "pg-restore-owned").Args[0]
-	script = strings.ReplaceAll(script, "/tmp/", "@TMP@/")
-	script = strings.ReplaceAll(script, workDir+"/", work+"/")
-	script = strings.ReplaceAll(script, "@TMP@/", dir+"/")
-	cmd := exec.Command("sh", "-c", script)
-	cmd.Stdin = strings.NewReader("")
-	cmd.Env = []string{"PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "STUB=" + dir,
-		"TERMINATION_LOG=" + filepath.Join(dir, "reported")}
-	out, err := cmd.CombinedOutput()
+	job := PostgresOwnedRestoreJob(p, recipientDecryption(), "postgres/x.owned.tar.gz", source, database)
+	var all []byte
+	var err error
+	// The database steps in order: prepare, load, finish.
+	for _, step := range []string{"pg-restore-owned-prepare", "pg-restore-owned", "pg-restore-owned-finish"} {
+		script := containerByName(job, step).Args[0]
+		script = strings.ReplaceAll(script, "/tmp/", "@TMP@/")
+		script = strings.ReplaceAll(script, workDir+"/", work+"/")
+		script = strings.ReplaceAll(script, "@TMP@/", dir+"/")
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Stdin = strings.NewReader("")
+		cmd.Env = []string{"PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "STUB=" + dir,
+			"TERMINATION_LOG=" + filepath.Join(dir, "reported")}
+		var out []byte
+		out, err = cmd.CombinedOutput()
+		all = append(all, out...)
+		if err != nil {
+			break
+		}
+	}
+	out := all
 	log, _ := os.ReadFile(filepath.Join(dir, "log"))
 	reported, _ := os.ReadFile(filepath.Join(dir, "reported"))
 	return string(out) + "\n--- log\n" + string(log) + "\n--- reported\n" + string(reported), err

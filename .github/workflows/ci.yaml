@@ -317,6 +317,16 @@ jobs:
           # driver's own logic.
           /bin/bash ./install.sh --explain
 
+      # The stock awk refuses a -v value that holds a newline: the installer
+      # hands multi-line values over through the environment.
+      - name: multi-line values reach the stock awk
+        run: /bin/bash scripts/tests/test-awk-environ.sh
+
+      # bash 3.2 fires an inherited ERR trap inside a substitution that is part
+      # of a condition: the abort report stays silent in a subshell.
+      - name: no abort report for a handled failure on stock bash 3.2
+        run: /bin/bash scripts/tests/test-abort-report-subshell.sh
+
   # The image is built beside the checks and not after them, so a run takes as
   # long as its slowest job and not as long as two of them end to end. What
   # waits for the checks is the NAME: see the publish job below.
@@ -730,6 +740,23 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           ignore-unfixed: true
+
+  # The mail servers in local containers, as the charts render them: the
+  # mail edge in front of Postfix and Dovecot, Postfix and its login check in
+  # front of a provider, the realms' mail in Keycloak, and an agent bridge's
+  # token in Dovecot. docker, helm, jq and openssl are on the runner; the labs
+  # pull their images and the upstream chart.
+  mail-labs:
+    name: Mail labs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Run the mail labs
+        run: make test-mail-labs
 
   crossplane-unit:
     name: Crossplane — unit tests (render + functions + schema)

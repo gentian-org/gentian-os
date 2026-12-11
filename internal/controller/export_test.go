@@ -14,7 +14,6 @@ import (
 	"context"
 	"testing"
 
-	batchv1 "k8s.io/api/batch/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -121,12 +120,6 @@ func (r *TenantReconciler) TenantRealmMailForTest(ctx context.Context, tenant *g
 // written to another.
 func (r *TenantReconciler) SyncKernelRealmSubmissionIdentityForTest(ctx context.Context) error {
 	return r.syncKernelRealmSubmissionIdentity(ctx)
-}
-
-// TenantSMTPJobForTest is the Job that configures a tenant realm's mail, for
-// the namespace it runs in and the Secrets it reads there.
-func TenantSMTPJobForTest(tenant string) *batchv1.Job {
-	return makeTenantSMTPJob(tenant, tenant, "mail.example.test", "Example")
 }
 
 // KernelMailAddressesForTest are the addresses the operator publishes for

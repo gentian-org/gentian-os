@@ -28,21 +28,8 @@ GENTIAN_VERSIONS_LOADED=1
 # Resolve the repo root from this file, not from the caller's cwd.
 GENTIAN_VERSIONS_FILE="${GENTIAN_VERSIONS_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/versions.yaml}"
 
-# _gentian_yq <filter> <file> — tolerate either yq flavor (mikefarah's `eval`
-# subcommand, or kislyuk's jq-style filter); both are seen in the wild as `yq`.
-# -N: mikefarah's prints a `---` between the results of different documents,
-# which a caller would read as a value. kislyuk's does not know the option
-# and, having failed on it, waits for standard input: hence </dev/null.
-_gentian_yq() {
-    local filter="$1" file="$2" out
-    if out=$(yq eval -N "${filter}" "${file}" 2>/dev/null </dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        echo "${out}"; return 0
-    fi
-    if out=$(yq -r "${filter}" "${file}" 2>/dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        echo "${out}"; return 0
-    fi
-    return 1
-}
+# shellcheck source=scripts/lib/yq.sh
+source "$(dirname "${BASH_SOURCE[0]}")/yq.sh"
 
 # gentian_pin <component> <field> — echo the pin, or fail loudly.
 #
@@ -59,7 +46,7 @@ gentian_pin() {
         echo "versions.yaml not found at ${GENTIAN_VERSIONS_FILE}" >&2
         return 1
     fi
-    if ! value="$(_gentian_yq ".\"${component}\".${field}" "${GENTIAN_VERSIONS_FILE}")"; then
+    if ! value="$(yq_get ".\"${component}\".${field}" "${GENTIAN_VERSIONS_FILE}")"; then
         echo "No pin for '${component}.${field}' in ${GENTIAN_VERSIONS_FILE}" >&2
         return 1
     fi
@@ -69,8 +56,8 @@ gentian_pin() {
 # gentian_pin_components — every component name, for the mirror inventory and
 # for the `# pins:` lint.
 gentian_pin_components() {
-    _gentian_yq 'keys | .[]' "${GENTIAN_VERSIONS_FILE}" 2>/dev/null ||
-        _gentian_yq 'keys[]' "${GENTIAN_VERSIONS_FILE}" 2>/dev/null
+    yq_get 'keys | .[]' "${GENTIAN_VERSIONS_FILE}" 2>/dev/null ||
+        yq_get 'keys[]' "${GENTIAN_VERSIONS_FILE}" 2>/dev/null
 }
 
 # Executed rather than sourced: print one pin and exit.

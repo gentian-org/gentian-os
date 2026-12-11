@@ -15,6 +15,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -64,11 +65,20 @@ func run(log *slog.Logger) error {
 	}
 
 	service := liaison.NewService(liaison.NewOAuth(nil), confidant, name)
-	server := liaison.NewServer(service, auth.NewOIDC(issuer, audience, nil), chaperoneKey, log)
 	// The desktop calls with the person's own token, made out to the edge
 	// audience, and sends the person to the liaison's own host and back.
-	if edge := os.Getenv("OIDC_EDGE_AUDIENCE"); edge != "" {
-		server.Edge = auth.NewOIDC(issuer, edge, nil)
+	audiences := []string{audience}
+	edge := os.Getenv("OIDC_EDGE_AUDIENCE")
+	if edge != "" {
+		audiences = append(audiences, edge)
+	}
+	verifiers, err := auth.NewOIDC(issuer, nil, audiences...)
+	if err != nil {
+		return fmt.Errorf("OIDC_ISSUER %q: %w", issuer, err)
+	}
+	server := liaison.NewServer(service, verifiers[0], chaperoneKey, log)
+	if edge != "" {
+		server.Edge = verifiers[1]
 	}
 	server.Host, server.DesktopHost = os.Getenv("LIAISON_HOST"), os.Getenv("DESKTOP_HOST")
 	if server.Edge == nil || server.Host == "" || server.DesktopHost == "" {

@@ -143,7 +143,9 @@ checks = {
     "its own realm, not the kernel's": s["isolation"]["keycloakRealm"] == "user",
     "prefixes": s["isolation"]["databasePrefix"] == "user_" and s["isolation"]["s3Prefix"] == "user-",
     "display name": s["displayName"] == "User",
-    "second factor on": s["admin"]["requireMFA"] is True,
+    "no administrator account of its own": s["admin"] == {"account": False},
+    "the platform's administrators enter it, set at creation": s["platformAccess"]["adminsEnter"] is True
+        and s["platformAccess"]["setAtCreation"] is True and bool(s["platformAccess"]["setAt"]),
     "retain": s["deletionPolicy"] == "Retain",
     "no apps": s["apps"] == [],
     "no perimeter switch": "perimeter" not in s,
@@ -240,8 +242,11 @@ run "${CO}" TENANCY_MODE=single -- 'scaffold_user_tenant c1' >/dev/null
 out="$(run "${CO}" TENANCY_MODE=single -- 'print_roles_summary')"
 expect "single: the platform admin and where" "${out}" "platform admin — in charge of the platform"
 expect "single: the platform admin's address" "${out}" "https://platform.k.example/"
-expect "single: the user admin and what of" "${out}" "user admin — in charge of the users and the user tenant"
-expect "single: the user admin's address and login" "${out}" "https://desktop.k.example/      user-admin@k.example"
+expect "single: no user admin" "${out}" "the platform admin administers it too" "user-admin@"
+expect "single: what to do next starts at the bare domain's administrator button" "${out}" \
+    'Open https://k.example/ and choose "Sign in as the administrator"'
+expect "single: inviting people is linked" "${out}" "https://docs.gentian.org/invite-people"
+expect "single: installing apps is linked" "${out}" "https://docs.gentian.org/install-apps"
 expect "single: no tenant admin, and nothing about creating tenants" "${out}" "single-tenancy cluster" "tenants create <name>"
 new_checkout "${CO}"
 # shellcheck disable=SC2016

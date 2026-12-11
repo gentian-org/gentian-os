@@ -84,8 +84,10 @@ and one for the cluster (`alerts-cluster`), from its actions, which
 | `…/actions/unsubscribe-alerts` with `{"person": "<account id>"}` | as above | |
 | `GET …/alert-subscriptions` | as above | |
 
-A person is told of the severity named and of every more urgent one, at the
-address of their account. The cluster's list is told of every tenant's
+Only critical alerts are mailed, to the address of each person's account.
+Warnings and info are not mailed, whatever severity a person was put on the
+list with: they are read where alerts are listed (`kubectl gentian alerts`,
+Grafana), and mail that repeats them teaches people to ignore mail. The cluster's list is told of every tenant's
 alerts as well. Whoever loses the right, or the account, is taken off within
 ten minutes. Do not edit the objects by hand: the registrar renders them
 from the list it keeps on each, again at every look. A tenant's list is part
@@ -96,15 +98,35 @@ An alert that is about one tenant carries the label `tenant`, and one with a
 `severity` of `critical`, `warning` or `info` is routed by it: a rule that
 sets neither reaches the cluster's list alone, or nobody.
 
+## A test alert
+
+Whoever keeps a list can check that its people are told, and see what an
+alert mail looks like, by sending a test alert at the director:
+
+| Request | Who may ask | Who is told |
+|---|---|---|
+| `POST /v1/clusters/{c}/actions/send-test-alert` | `can_configure` on the cluster | the cluster's list |
+| `POST /v1/tenants/{t}/actions/send-test-alert` | `can_administer` on the tenant | the tenant's list, and the cluster's |
+
+The operator posts one alert to Alertmanager's API, where Prometheus posts
+its own, so it takes the routes, the mail template and the channels a real
+critical alert takes. Its labels are `alertname="TestAlert"` and
+`severity="critical"`, and for a tenant's test `tenant="<t>"` as well; its
+`summary` is "Test alert" and its `description` names the person who sent
+it. It fires for five minutes from when it was
+sent and then resolves on its own; a mail follows the route's grouping, so
+it arrives within a few minutes. Until it resolves it is listed with the
+alerts that fire, and a silence that matches it keeps it from being sent.
+The answer is `202` with the alert as it was posted, and `409` on a cluster
+that runs no monitoring.
+
 ## The mail login
 
-A stack that mails through the cluster's mail server logs in as the platform
-does, with a login it reads from the vault:
-
-| Mail mode | Login | Vault path |
-|---|---|---|
-| `internal` | `gentian-system@<kernelDomain>`, the platform's own sender | `gentian-os/kernel/mail/system-submission`, written by the installer |
-| `relay`, `external` | the relay's or the external mail server's | `gentian-os/kernel/mail/postfix`, the `smtp-relay` credential |
+A stack that mails sends through the cluster's Postfix, at
+`submission.<kernelDomain>` port 587 with STARTTLS, and logs in as the
+platform does: `gentian-system@<kernelDomain>`, the platform's own sender,
+read from the vault at `gentian-os/kernel/mail/system-submission`, which the
+installer writes on every cluster. The provider's login is Postfix's alone.
 
 ## Where they are shown
 

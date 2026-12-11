@@ -162,8 +162,8 @@ composition against it. The decisions behind the layout are AD-7 to AD-11
 | Category | Contains | Created by | Authority | Compromise is bounded by |
 | --- | --- | --- | --- | --- |
 | `kernel-<function>` | the services the OS is made of, including the operators: GitOps, provisioning, secrets, seal, data, authentication, authorization, control, edge, admission, observability | `install.sh`, before anything else exists; then Argo CD | break-glass platform administrator only | nothing: this is the trust root |
-| `system-<function>` | one engine per namespace, named by the function a component's `requires.services` entry asks for: `system-postgresql`, `system-mariadb`, `system-cache` (Valkey), `system-s3` (SeaweedFS), `system-authorization` (the app instance of OpenFGA and the arbiter), `system-mail` (Postfix with the DKIM signer and the per-tenant keys, Dovecot), `system-llm`; no public route | the Cluster claim; the unconditional ones on every cluster, the rest on demand (§7) | platform administrator | other system functions; every tenant boundary |
-| `system-<function>-dmz` | the internet-facing edge of a system service whose protocol needs one: a stateless listener holding one credential to its backend and no data. `system-mail-dmz` is a proxy on `:25`, `:587` and `:993` (`kernel/services/mail-edge`) in front of Postfix and Dovecot; `system-turn-dmz` is the TURN relay, all edge, no inner part | the Cluster claim | platform administrator | the service's backend; every tenant |
+| `system-<function>` | one engine per namespace, named by the function a component's `requires.services` entry asks for: `system-postgresql`, `system-mariadb`, `system-cache` (Valkey), `system-s3` (SeaweedFS), `system-authorization` (the app instance of OpenFGA and the arbiter), `system-mail` (Postfix with the DKIM signer and the per-tenant keys, on every cluster; Dovecot where mailboxes are hosted), `system-llm`; no public route | the Cluster claim; the unconditional ones on every cluster, the rest on demand (§7) | platform administrator | other system functions; every tenant boundary |
+| `system-<function>-dmz` | the internet-facing edge of a system service whose protocol needs one: a stateless listener holding one credential to its backend and no data. `system-mail-dmz` is a proxy on `:25`, `:587` and `:993` (`kernel/services/mail-edge`) in front of Postfix and Dovecot, where mailboxes are hosted; `system-turn-dmz` is the TURN relay, all edge, no inner part | the Cluster claim | platform administrator | the service's backend; every tenant |
 | `tenant-<t>` | the tenant's instances of class `app` and `bridge`, its desktop and administration console, and what the operator creates around them: quota, network policies, Services, ExternalSecrets, Jobs, HTTPRoutes | the operator, per tenant | tenant administrator through the director | every other tenant; the kernel; system services beyond declared requirements |
 | `tenant-<t>-dmz` | the tenant's perimeter: one publishing proxy per `surface: perimeter` or `surface: inside` entry a perimeter approver has enabled ([app-catalog.md §17.5](app-catalog.md)) | the operator, from the tenant's enabled entries | perimeter approver through the director ([security/design.md §2.14](../security/design.md)) | the tenant's own instances |
 
@@ -253,6 +253,8 @@ set of engines something declares in `requires.services`, the composition
 composes each one the set names, and a component that declared an engine waits
 until it answers. An engine is never taken out of the set because the last
 component that declared it went: its data may be all that is left of a removed
-app. A person asks for it to go, and the engine is purged. Mail and LLM are
-switched on by the claim (`mail.serviceMode: internal`, `llm.enabled`), and a
-cluster that relays mail through a provider composes no mail namespace at all.
+app. A person asks for it to go, and the engine is purged. Postfix, in
+`system-mail`, runs on every cluster: every app and realm sends mail through
+it. Dovecot and the mail edge (`system-mail-dmz`) are switched on by the claim
+where it hosts mailboxes (`mail.mailboxes: hosted`, or `mail.serviceMode:
+internal`), and the model gateway by `llm.enabled`.

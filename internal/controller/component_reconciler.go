@@ -96,6 +96,9 @@ type ComponentReconciler struct {
 	// Recorder writes the events a person should see on a Component without
 	// reading its conditions. Nil writes none.
 	Recorder record.EventRecorder
+	// Builds checks the actions tenants built themselves. Nil holds every
+	// one short of Ready.
+	Builds *WorkspaceBuilds
 	// UsageStatisticsEnabled is whether this cluster reports what it runs: half of
 	// whether it offers an App Store, which decides what a component that
 	// asked where the store is gets told and may reach.
@@ -570,6 +573,17 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		if len(ways.waiting) > 0 {
 			return r.status(ctx, comp, metav1.ConditionFalse, "OutgoingGatewayPending", outgoingGatewayPending(ways.waiting), componentRequeue)
+		}
+		// One its tenant built runs only once its image is found signed
+		// with the key the tenant trusts (workspace_builds.go).
+		if isWorkspaceBuilt(profile) {
+			refusal, err := r.Builds.Refusal(ctx, r.Client, tenant, profile)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			if refusal != "" {
+				return r.status(ctx, comp, metav1.ConditionFalse, "BuildUnverified", refusal, componentRequeue)
+			}
 		}
 		return r.status(ctx, comp, metav1.ConditionTrue, "Ready", actionInstalled(profile), 0)
 	}
@@ -1304,8 +1318,8 @@ func componentReports(comp *gentianov1alpha1.Component, reason, message string) 
 
 func (r *ComponentReconciler) status(ctx context.Context, comp *gentianov1alpha1.Component, st metav1.ConditionStatus, reason, message string, requeue time.Duration) (ctrl.Result, error) {
 	setStatusCondition(&comp.Status.Conditions, comp.Generation, conditionComponentReady, st, reason, message)
-	if comp.Status.Fulfilment == "" {
-		comp.Status.Fulfilment = "dedicated"
+	if comp.Status.Fulfillment == "" {
+		comp.Status.Fulfillment = "dedicated"
 	}
 	if err := r.Status().Update(ctx, comp); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -2298,6 +2312,12 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// (tenant_country.go).
 		Watches(&gentianov1alpha1.Tenant{}, componentsToldTheCountry(mgr.GetClient()),
 			builder.WithPredicates(countryChanged())).
+		// A tenant's size, and the cluster's default for tenants that name
+		// none, which every component is rendered at (tenant_size_watch.go).
+		Watches(&gentianov1alpha1.Tenant{}, componentsOfResizedTenant(mgr.GetClient()),
+			builder.WithPredicates(sizeChanged())).
+		Watches(&corev1.ConfigMap{}, componentsFollowingTheDefaultSize(mgr.GetClient()),
+			builder.WithPredicates(defaultSizeChanged())).
 		// Which desktops may frame a tenant's apps turns on the sign-ins the
 		// tenant takes part in, declared on both tenants (signin_framers.go).
 		// The tenants that name a component as one that gives their positions

@@ -74,7 +74,7 @@ spec:
 # The same two values under the name the OPERATOR reads.
 #
 # dovecot-sensitive-values above is the chart's own, merged into the Helm
-# release. keycloak_dovecot_tenant_client.go and mail_reconciler.go read
+# release. keycloak_dovecot_tenant_client.go and mail_dovecot.go read
 # `dovecot-admin` instead — the doveadm password to provision a tenant's
 # mailboxes, and the OIDC client secret to declare the tenant's Dovecot client
 # in Keycloak. The operator addresses mail by function
@@ -248,7 +248,7 @@ data:
 
     # The token check: one oauth2 block for every Keycloak realm whose people
     # have mailboxes, written by the operator's mail reconciler into the
-    # dovecot-realm-auth Secret (dovecotOAuth2Conf, mail_reconciler.go). Dovecot
+    # dovecot-realm-auth Secret (dovecotOAuth2Conf, mail_dovecot.go). Dovecot
     # checks a token itself, against the realm's signing keys in the same
     # Secret: the issuer, gentian-dovecot in the audience, the scope "mailbox"
     # and the expiry. A token signs in by mechanism, without a passdb.
@@ -386,7 +386,10 @@ metadata:
   name: dovecot-{{ .Values.env }}-mail
   namespace: {{ .Values.servicesNamespace }}
   annotations:
-    argocd.argoproj.io/sync-wave: "8"
+    # The workload's wave: a claim on a storage class that binds on first use
+    # stays Pending until a pod mounts it, and Argo CD would wait for it
+    # before applying that pod.
+    argocd.argoproj.io/sync-wave: "9"
 spec:
   accessModes:
     - ReadWriteOnce

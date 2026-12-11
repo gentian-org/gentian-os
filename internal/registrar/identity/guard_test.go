@@ -182,13 +182,16 @@ func TestAWriteWithNoRuleIsRefused(t *testing.T) {
 
 func TestClassifyReadsEveryWriteThisPackageMakes(t *testing.T) {
 	for rel, want := range map[string]change{
-		"/admin/realms/kernel/users":                          {},
-		"/admin/realms/kernel/users/u1":                       {user: "u1"},
-		"/admin/realms/kernel/users/u1/execute-actions-email": {user: "u1"},
-		"/admin/realms/kernel/users/u1/credentials/c1":        {user: "u1", credential: "c1"},
-		"/realms/kernel/gentian-device-passwords/users/u1":    {user: "u1"},
-		"/realms/kernel/gentian-activation/users/u1/link":     {user: "u1"},
-		"/admin/realms/kernel/sessions/s1":                    {session: "s1"},
+		"/admin/realms/kernel/users":                                       {},
+		"/admin/realms/kernel/users/u1":                                    {user: "u1"},
+		"/admin/realms/kernel/users/u1/execute-actions-email":              {user: "u1", signIn: true},
+		"/admin/realms/kernel/users/u1/credentials/c1":                     {user: "u1", credential: "c1", signIn: true},
+		"/realms/kernel/gentian-device-passwords/users/u1":                 {user: "u1", signIn: true},
+		"/realms/kernel/gentian-activation/users/u1/link":                  {user: "u1", signIn: true},
+		"/admin/realms/kernel/users/u1/reset-password":                     {user: "u1", signIn: true},
+		"/admin/realms/kernel/users/u1/federated-identity/google":          {user: "u1", signIn: true},
+		"/admin/realms/kernel/users/u1/federated-identity/vouch-chaperone": {user: "u1", vouching: true},
+		"/admin/realms/kernel/sessions/s1":                                 {session: "s1"},
 	} {
 		got, ok := classify("kernel", rel)
 		if !ok || got != want {

@@ -93,6 +93,8 @@ type Identity interface {
 	Sessions(ctx context.Context, r identity.Realm, id string) ([]identity.Session, error)
 	EndSession(ctx context.Context, r identity.Realm, id, sessionID string) error
 	CommissionAccount(ctx context.Context, r identity.Realm, req identity.Commission) (identity.Commissioned, error)
+	CreateServiceIdentity(ctx context.Context, r identity.Realm, name, displayName string) (identity.ServiceIdentity, error)
+	ServiceIdentities(ctx context.Context, r identity.Realm) ([]identity.ServiceIdentity, error)
 }
 
 // ConsentVerifier verifies a person's token that is made out to a component
@@ -450,6 +452,15 @@ func (s *Server) routes() {
 	s.linkHolders("GET /v1/tenants/{t}/vouching/{profile}/people", s.vouchingPeople)
 	s.linkReaders("GET /v1/tenants/{t}/vouching/{profile}/people/{id}", s.vouchingLinked)
 	s.linkHolders("DELETE /v1/tenants/{t}/vouching/{profile}/people/{id}", s.unlinkVouching)
+
+	// A service identity (service_identities.go): made, given positions and
+	// linked to the component that vouches for it, in one call, by whoever
+	// manages the tenant's people, from this API or the component's consent
+	// page. Listed for them. Removed like anybody's account.
+	s.serviceLinking("POST /v1/tenants/{t}/vouching/{profile}/service-identities", s.createServiceIdentity)
+	s.serviceLinking("GET /v1/tenants/{t}/vouching/{profile}/service-identities", s.vouchedServiceIdentities)
+	s.serviceLinking("GET /v1/tenants/{t}/vouching/{profile}/service-identities/{id}", s.vouchedServiceIdentity)
+	s.guarded("GET /v1/tenants/{t}/service-identities", "can_manage_users", tenantObject, s.listServiceIdentities)
 
 	// Positions a tenant lets a component give its people and take again
 	// (spec.positionGivers), by the component's own key and by nothing

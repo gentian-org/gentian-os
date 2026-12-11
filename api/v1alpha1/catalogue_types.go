@@ -130,13 +130,20 @@ func (e Edition) Local() bool {
 
 // TrustTier describes platform certification / review level for a catalog entry.
 //
-// +kubebuilder:validation:Enum=platform;certified;experimental
+// "workspace-built" is an action a tenant's own build server built and
+// signed with the tenant's key (Tenant spec.builds): it runs only once its
+// image is found signed with that key, and it is given nothing a reviewed
+// tier is.
+//
+// +kubebuilder:validation:Enum=platform;certified;experimental;workspace-built
 type TrustTier string
 
 const (
 	TrustTierPlatform     TrustTier = "platform"
 	TrustTierCertified    TrustTier = "certified"
 	TrustTierExperimental TrustTier = "experimental"
+	// TrustTierWorkspaceBuilt is an action built and signed by its tenant.
+	TrustTierWorkspaceBuilt TrustTier = "workspace-built"
 )
 
 // ProfileIdentity uniquely identifies an immutable ComponentProfile catalog revision

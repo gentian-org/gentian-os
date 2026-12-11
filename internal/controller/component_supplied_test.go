@@ -419,3 +419,59 @@ func TestASuppliedCredentialTheCompositionDeclaredIsNotTakenOver(t *testing.T) {
 		t.Fatalf("the Composition's requirement was written over: %+v", got)
 	}
 }
+
+// A supplied credential the app goes without is not read by the app's
+// sensitive-values ExternalSecret, which would then make no Secret until it
+// is set: it has an ExternalSecret of its own, <app>-supplied-<credential>,
+// whose Secret holds one values document per field, and the release reads
+// each as an optional valuesFrom. Its requirement says the app goes without
+// it.
+func TestAnOptionalSuppliedCredentialKeepsNothingWaiting(t *testing.T) {
+	profile := suppliedProfile()
+	profile.Spec.Secrets.Supplied[0].Optional = true
+	objs := suppliedRender(t, profile)
+
+	data, set := sensitiveOf(t, objs, "wiki")
+	for _, d := range data {
+		if strings.HasPrefix(d["secretKey"].(string), "supplied-") {
+			t.Fatalf("the sensitive values read an optional credential: %v", d)
+		}
+	}
+	for _, s := range set {
+		if strings.HasPrefix(s["name"].(string), "mail.") {
+			t.Fatalf("the release sets an optional credential's value: %v", s)
+		}
+	}
+
+	es := renderedNamed(objs, "ExternalSecret", "wiki-supplied-smtp")
+	if es == nil || es.GetNamespace() != "tenant-acme" {
+		t.Fatalf("no ExternalSecret of its own for the optional credential: %v", es)
+	}
+	entries, _, _ := unstructured.NestedSlice(es.Object, "spec", "data")
+	if len(entries) != 2 {
+		t.Fatalf("data = %v, want the two mapped fields", entries)
+	}
+	for i, key := range []string{"password", "account"} {
+		d := entries[i].(map[string]interface{})
+		ref := d["remoteRef"].(map[string]interface{})
+		if d["secretKey"] != key || ref["key"] != "gentian-os/tenants/acme/apps/wiki/supplied/smtp" || ref["property"] != key {
+			t.Fatalf("data[%d] = %v", i, d)
+		}
+	}
+	documents, _, _ := unstructured.NestedMap(es.Object, "spec", "target", "template", "data")
+	if doc, _ := documents["values-password"].(string); !strings.Contains(doc, `{"mail":{"password":`) {
+		t.Fatalf("documents = %v, want one that sets mail.password", documents)
+	}
+
+	release := renderedOfKind(objs, "Release")[0]
+	keys := optionalReadsOf(t, release, "wiki-supplied-smtp")
+	if strings.Join(keys, ",") != "values-password,values-account" {
+		t.Fatalf("optional reads = %v", keys)
+	}
+
+	req := &gentianov1alpha1.CredentialRequirement{}
+	convertYAML(t, renderedNamed(objs, "CredentialRequirement", "app-acme-wiki-smtp").Object, req)
+	if !strings.HasSuffix(req.Spec.Description, "The app wiki goes without it until it is set here.") {
+		t.Fatalf("description = %q", req.Spec.Description)
+	}
+}

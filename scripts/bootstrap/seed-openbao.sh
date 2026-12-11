@@ -154,7 +154,7 @@ kv_put() {
         --data-binary @<(printf '{"data": %s}' "${json_data}") \
         "${BAO_ADDR}/v1/${full_path}")
     http_code=$(echo "$result" | tail -1)
-    body=$(echo "$result" | head -n -1)
+    body=$(echo "$result" | sed '$d')
     if [[ "$http_code" -lt 200 || "$http_code" -ge 300 ]]; then
         echo "    ERROR (HTTP $http_code): $body" >&2
         return 1
@@ -349,8 +349,8 @@ case "${MAIL_SERVICE_MODE}" in
     ;;
 esac
 
-if [ "${MAIL_SERVICE_MODE}" != "internal" ] && [ -z "${EXTERNAL_SMTP_HOST}" ]; then
-  echo "  MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE} but EXTERNAL_SMTP_HOST is empty; SMTP delivery will be broken."
+if [ "${MAIL_SERVICE_MODE}" != "internal" ] && [ "${MAIL_LAST_HOP:-}" != "direct" ] && [ -z "${EXTERNAL_SMTP_HOST}" ]; then
+  echo "  MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE} but EXTERNAL_SMTP_HOST is empty; Postfix holds outbound mail until the claim names the provider (mail.host)."
 fi
 
 kv_put "mail/smtp" "$(jq -n \
@@ -369,14 +369,15 @@ kv_put "mail/smtp" "$(jq -n \
     "username": $username
   }')"
 
-# --- The platform's own sender, on a cluster with its own mail ---
-# gentian-system@<kernel domain> is the login the kernel realm sends with
-# (D-03, _keycloak_smtp_settings), and what else of the platform sends mail
-# logs in as: Alertmanager reads it from here. Derived, under secretMode
-# random too, because D-03 asks for the same value in the same run and both
-# must hold one. Written on every run, for the same reason: it is that value
-# or it is wrong.
-if [ "${MAIL_SERVICE_MODE}" = "internal" ] && [ -n "${KERNEL_DOMAIN:-}" ]; then
+# --- The platform's own sender ---
+# gentian-system@<kernel domain> is the login the kernel realm submits to the
+# cluster's Postfix with (D-03, _keycloak_smtp_settings), and what else of the
+# platform sends mail logs in as: Alertmanager reads it from here. On every
+# cluster: Postfix runs on every cluster, and only Postfix holds the
+# provider's login. Derived, under secretMode random too, because D-03 asks
+# for the same value in the same run and both must hold one. Written on every
+# run, for the same reason: it is that value or it is wrong.
+if [ -n "${KERNEL_DOMAIN:-}" ]; then
   kv_put "mail/system-submission" "$(jq -n \
     --arg username "gentian-system@${KERNEL_DOMAIN}" \
     --rawfile password <(printf '%s' "$(_derived smtp password)") \
@@ -459,7 +460,7 @@ if [ "${SECRET_MODE}" = "random" ]; then
         "${BAO_ADDR}/v1/secret/data/gentian-os/kernel/llm" 2>/dev/null || true)
     _llm_code=$(echo "${_llm_read}" | tail -1)
     case "${_llm_code}" in
-        200) _llm_have=$(echo "${_llm_read}" | head -n -1 | jq -c '.data.data // {}') ;;
+        200) _llm_have=$(echo "${_llm_read}" | sed '$d' | jq -c '.data.data // {}') ;;
         404) _llm_have='{}' ;;
         *)
             echo "Error: gentian-os/kernel/llm could not be read (HTTP ${_llm_code:-none})." >&2

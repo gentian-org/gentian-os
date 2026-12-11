@@ -20,6 +20,9 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/gentian-org/gentian-os/internal/kernel"
 )
 
@@ -95,6 +98,47 @@ func (m *liveMariaDB) script(shell, script string, env ...string) (string, error
 	args = append(args, kernel.DefaultMariaDBProvisionerImage, shell, "-c", script)
 	out, err := exec.Command("docker", args...).CombinedOutput()
 	return string(out), err
+}
+
+// restore runs a restore Job's database steps as the Job would, in order:
+// those that are the admin's with its credential, the load with the host and
+// port alone. The bundle's artifact is in the scratch directory already.
+func (m *liveMariaDB) restore(job *batchv1.Job, env ...string) (string, error) {
+	var all strings.Builder
+	for _, c := range append(append([]corev1.Container{}, job.Spec.Template.Spec.InitContainers...), job.Spec.Template.Spec.Containers...) {
+		if !strings.HasPrefix(c.Name, "mariadb-restore") {
+			continue
+		}
+		admin := false
+		for _, e := range c.Env {
+			admin = admin || e.Name == "MYSQL_PWD"
+		}
+		var out string
+		var err error
+		if admin {
+			out, err = m.script(c.Command[0], c.Args[0], env...)
+		} else {
+			args := []string{"run", "--rm", "-i", "--network", "container:" + m.server, "-v", m.work + ":" + workDir,
+				"-e", "MYSQL_HOST=127.0.0.1", "-e", "MYSQL_TCP_PORT=3306", kernel.DefaultMariaDBProvisionerImage, c.Command[0], "-c", c.Args[0]}
+			var b []byte
+			b, err = exec.Command("docker", args...).CombinedOutput()
+			out = string(b)
+		}
+		all.WriteString(out)
+		if err != nil {
+			return all.String(), fmt.Errorf("%s: %w", c.Name, err)
+		}
+	}
+	return all.String(), nil
+}
+
+func (m *liveMariaDB) mustRestore(job *batchv1.Job, env ...string) string {
+	m.t.Helper()
+	out, err := m.restore(job, env...)
+	if err != nil {
+		m.t.Fatalf("the restore failed: %v\n%s", err, out)
+	}
+	return out
 }
 
 func (m *liveMariaDB) mustScript(shell, script string, env ...string) string {
@@ -265,6 +309,9 @@ func TestMariaDBAgainstAServer(t *testing.T) {
 	// --- export: the provisioned database and the archive of the others
 	p := JobParams{Namespace: "system-mariadb", Name: "x", Tenant: "demo", App: "crm", Bucket: "b", Prefix: "p"}
 	d := Decryption{}
+	// A view and a trigger, which the dump names their definer in:
+	// demo_crm, an account the server the bundle is restored to does not have.
+	m.allowed("demo_crm", "USE demo_crm; CREATE VIEW v AS SELECT i FROM t; CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.i = NEW.i * 10")
 	m.mustScript("sh", containerByName(MariaDBDumpJob(p, "demo_crm"), "mariadb-dump").Args[0])
 	m.mustScript("bash", containerByName(MariaDBOwnedDumpJob(p, "demo_crm", "demo_crm"), "mariadb-dump-owned").Args[0])
 	if index := m.mustScript("sh", "cat "+workDir+"/owned/INDEX"); index != "demo_crm_a-b `c\ndemo_crm_reports\n" {
@@ -280,9 +327,18 @@ func TestMariaDBAgainstAServer(t *testing.T) {
 	must(m.setup("other_crm", "other_crm", true))
 	m.allowed("other_crm", "CREATE DATABASE other_crm_reports; CREATE TABLE other_crm_reports.stale (i INT)")
 	m.allowed("other_crm", "CREATE DATABASE other_crm_kept")
-	m.mustScript("sh", containerByName(MariaDBRestoreJob(p, d, MariaDBArtefact("demo_crm"), "other_crm"), "mariadb-restore").Args[0])
-	out := m.mustScript("bash", containerByName(
-		MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("demo_crm"), "demo_crm", "other_crm", "other_crm"), "mariadb-restore-owned").Args[0], "TERMINATION_LOG=/tmp/reported")
+	m.mustRestore(MariaDBRestoreJob(p, d, MariaDBArtefact("demo_crm"), "other_crm", "other_crm"))
+	// The view and the trigger are the app's here, and work.
+	m.allowed("other_crm", "INSERT INTO other_crm.t VALUES (2)")
+	if got := m.asUser("other_crm", "SELECT i FROM other_crm.v ORDER BY i"); got != "1\n20" {
+		t.Errorf("the restored view and trigger give %q", got)
+	}
+	if got := m.root("SELECT DEFINER FROM information_schema.views WHERE table_schema = 'other_crm' UNION ALL SELECT DEFINER FROM information_schema.triggers WHERE trigger_schema = 'other_crm'"); got != "other_crm@%\nother_crm@%" {
+		t.Errorf("the definers after the restore: %q", got)
+	}
+	m.allowed("other_crm", "DELETE FROM other_crm.t WHERE i = 20")
+	out := m.mustRestore(
+		MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("demo_crm"), "demo_crm", "other_crm", "other_crm"), "TERMINATION_LOG=/tmp/reported")
 	if !strings.Contains(out, "NOTE: other_crm_kept is other_crm's and the bundle does not hold it") {
 		t.Errorf("a database the bundle does not hold was not named:\n%s", out)
 	}
@@ -292,11 +348,37 @@ func TestMariaDBAgainstAServer(t *testing.T) {
 	if got := m.root("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'other_crm_reports' AND table_name = 'stale'"); got != "0" {
 		t.Error("a restored database was loaded into, not replaced")
 	}
+	// A dump's SQL is the app's to run and no more: the client's own commands
+	// are not run, what only the admin may do is refused, and the app's
+	// account comes out of the restore as it went in.
+	for _, hostile := range []string{
+		"CREATE TABLE t2 (i INT);\nSET PASSWORD = PASSWORD('chosen');\nCREATE USER 'made'@'%' IDENTIFIED BY 'made';\n",
+		"CREATE TABLE t2 (i INT);\n\\! touch " + workDir + "/client-command-ran\n",
+		"CREATE TABLE t2 (i INT);\nsystem touch " + workDir + "/client-command-ran\n",
+	} {
+		m.mustScript("sh", "printf '%s' \"$HOSTILE\" | gzip > "+workDir+"/dump.sql.gz", "HOSTILE="+hostile)
+		if out, err := m.restore(MariaDBRestoreJob(p, d, MariaDBArtefact("demo_crm"), "other_crm", "other_crm")); err == nil {
+			t.Errorf("a restore of %q succeeded:\n%s", hostile, out)
+		}
+	}
+	if got := m.mustScript("sh", "ls "+workDir); strings.Contains(got, "client-command-ran") || strings.Contains(got, "login") || strings.Contains(got, "account") {
+		t.Errorf("after the restore the scratch directory holds: %s", got)
+	}
+	if got := m.root("SELECT COUNT(*) FROM mysql.global_priv WHERE User = 'made'"); got != "0" {
+		t.Error("the dump made an account")
+	}
+	if _, err := m.try("other_crm", "chosen", "SELECT 1"); err == nil {
+		t.Error("the dump's password for the app's account signs in")
+	}
+	m.allowed("other_crm", "SELECT 1")
+	if got := m.root("SELECT JSON_LENGTH(Priv, '$.auth_or') > 1 FROM mysql.global_priv WHERE User = 'other_crm'"); got == "1" {
+		t.Error("the app's account was left with a second password")
+	}
 	// A restore does not write over a database that is another account's.
 	m.root("CREATE DATABASE held_crm; CREATE DATABASE held_crm_reports; CREATE USER 'held_crm_reports'@'%'; GRANT ALL PRIVILEGES ON `held\\_crm\\_reports`.* TO 'held_crm_reports'@'%'")
 	m.mustScript("bash", containerByName(MariaDBOwnedDumpJob(p, "demo_crm", "demo_crm"), "mariadb-dump-owned").Args[0])
-	if out, err := m.script("bash", containerByName(
-		MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("demo_crm"), "demo_crm", "held_crm", "held_crm"), "mariadb-restore-owned").Args[0], "TERMINATION_LOG=/tmp/reported"); err == nil || !strings.Contains(out, "refused") {
+	if out, err := m.restore(
+		MariaDBOwnedRestoreJob(p, d, MariaDBOwnedArtefact("demo_crm"), "demo_crm", "held_crm", "held_crm"), "TERMINATION_LOG=/tmp/reported"); err == nil || !strings.Contains(out, "refused") {
 		t.Errorf("a restore wrote over another account's database: %v\n%s", err, out)
 	}
 

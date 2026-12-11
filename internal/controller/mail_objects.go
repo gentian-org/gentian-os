@@ -50,8 +50,13 @@ var (
 )
 
 // dovecotAppPasswordsSecret holds the passwd-files Dovecot verifies an app
-// password and a submission credential against.
+// password and a submission credential against: Dovecot where mailboxes are
+// hosted, and the login check beside Postfix where they are not.
 const dovecotAppPasswordsSecret = "dovecot-app-passwords"
+
+// keycloakSMTPCredentialsSecret holds the kernel realm's submission login,
+// written by the installer beside Keycloak.
+const keycloakSMTPCredentialsSecret = "keycloak-smtp-credentials"
 
 // postfixAcceptsDomain reports whether the map Postfix mounts names the
 // domain, which is the difference between a registered tenant and one whose

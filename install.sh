@@ -532,6 +532,12 @@ prepare_run() {
     # is there and commits an edit the operator made by hand -- or, under
     # --dry-run, says which edits an install would commit and leaves them.
     require_cluster_deployment
+    # Step 0 may have written to the claim -- the monitoring chart, the
+    # release, the store's catalog -- after it was read above. Read it again,
+    # or B-01 renders from the claim as it was before this run: the gentian
+    # project then never admits a chart named on this run. claim_setting
+    # only fills what is still unset, so an exported value still wins.
+    load_deployments_cluster_settings
 
     resolve_kernel_domain_from_claim   # already-bootstrapped cluster reads its Claim
     prompt_kernel_domain
@@ -637,6 +643,11 @@ _ensure_bao() {
     if command -v bao >/dev/null 2>&1; then
         return 0
     fi
+    # Installed by an earlier run, on a shell whose PATH lacks ~/.local/bin.
+    if [[ -x "${HOME}/.local/bin/bao" ]]; then
+        export PATH="${HOME}/.local/bin:${PATH}"
+        return 0
+    fi
     local _asset _sums _base _tmp _install_dir _want _have
     # Downloading a binary into ~/.local/bin is a change to this host.
     if gentian_read_only; then
@@ -653,8 +664,8 @@ _ensure_bao() {
     _install_dir="${HOME}/.local/bin"
     _tmp="$(mktemp -d)"
     info "Installing the OpenBao CLI ${OPENBAO_CLI_VERSION} to ${_install_dir}..."
-    if ! curl -fsSL --connect-timeout 30 --max-time 300 "${_base}/${_asset}" -o "${_tmp}/${_asset}" \
-        || ! curl -fsSL --connect-timeout 30 --max-time 60 "${_base}/${_sums}" -o "${_tmp}/${_sums}"; then
+    if ! curl_retry -fsSL --connect-timeout 30 --max-time 300 "${_base}/${_asset}" -o "${_tmp}/${_asset}" \
+        || ! curl_retry -fsSL --connect-timeout 30 --max-time 60 "${_base}/${_sums}" -o "${_tmp}/${_sums}"; then
         error "Could not download ${_base}/${_asset} and its checksums (${_sums})."
         rm -rf "${_tmp}"
         return 1

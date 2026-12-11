@@ -2,8 +2,8 @@
 # step: E-04-user-tenant
 # phase: handover
 # requires: E-03-revoke-bootstrap-token
-# provides: on a single-tenancy cluster, the user tenant Ready and its administrator's activation link issued; nothing on a multi-tenancy cluster
-# mutates: an Argo CD sync request for Application tenant-user; in Keycloak, the user admin's required actions (through issue_admin_activation)
+# provides: on a single-tenancy cluster, the user tenant Ready; nothing on a multi-tenancy cluster
+# mutates: an Argo CD sync request for Application tenant-user
 
 # The one tenant an install creates, and only under tenancyMode single.
 #
@@ -26,15 +26,16 @@
 #      sync exactly then, and leaves a running or healthy one alone.
 #   2. Wait for the operator's verdict, as D-03 waits for the platform
 #      tenant's.
-#   3. Hand the tenant's administrator account -- the user admin's -- over the
-#      same way the platform admin's was: a single-use link, mailed when the
-#      tenant's realm can send mail and shown here once when it cannot.
+#
+# There is no account to hand over: the user tenant has no administrator
+# account of its own (spec.admin.account false). The platform admin enters it
+# through its realm's provider "kernel" -- the button "Sign in as the
+# administrator" on its sign-in page -- and holds the position Tenant
+# administrator there (iam.md §1.1c).
 #
 # It needs nothing the handover took away. E-03 revokes the installer's
 # OpenBao token and deletes the init file; this step reads the cluster and
-# asks Argo CD through the kubeconfig, and reaches Keycloak with the
-# keycloak-idp-credentials Secret the same kubeconfig can read -- the credential
-# ./install.sh --activate-admin uses on any cluster after its handover.
+# asks Argo CD through the kubeconfig.
 #
 # No destroy(): the tenant is removed with every other by E-01's.
 
@@ -78,9 +79,6 @@ apply() {
         return 0
     fi
 
-    # shellcheck source=scripts/lib/portal-login-bootstrap.sh
-    source "${SCRIPT_DIR}/scripts/lib/portal-login-bootstrap.sh"
-
     local timeout="${GENTIAN_USER_TENANT_WAIT_SECS:-900}" gitops_ns deadline
     gitops_ns="$(ns_kernel gitops)"
     echo ""
@@ -102,9 +100,7 @@ apply() {
                 warn "    Tenant/${tenant} does not exist: is clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-<cluster>}/tenants/${tenant} pushed to gentian-deployments, and what does Argo CD say about Application tenant-${tenant}?"
             warn "  To check:   kubectl get tenant ${tenant}"
             warn "              kubectl get application tenant-${tenant} -n ${gitops_ns}"
-            warn "  Once it is Ready, issue the user admin's activation link with either of:"
-            warn "    ./install.sh --only E-04"
-            warn "    kubectl gentian login && kubectl gentian tenants activate-admin ${tenant}"
+            warn "  To wait for it again:  ./install.sh --only E-04"
             echo ""
             print_roles_summary
             return 0
@@ -112,17 +108,5 @@ apply() {
         request_argo_sync_if_stalled "${gitops_ns}" "tenant-${tenant}" 2>/dev/null || true
         sleep 10
     done
-    success "Tenant/${tenant} is Ready."
-
-    echo ""
-    warn "  THE USER ADMIN — in charge of the users and the user tenant"
-    warn "  https://desktop.${domain}/"
-    # What to run instead is said where it gave up, with the address that was
-    # typed: issue_admin_activation knows it and this does not.
-    issue_tenant_admin_activation "${tenant}" ||
-        warn "  The user admin's account is not activated yet. The install is finished all the same."
-    info "  That account is the tenant's, in the tenant's own realm, and is another"
-    info "  person's than the platform admin's unless you are both. Nothing here waits"
-    info "  for it to be activated."
-    echo ""
+    success "Tenant/${tenant} is Ready: https://${domain}/ leads to its desktop."
 }

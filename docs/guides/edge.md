@@ -226,13 +226,13 @@ approve it.
 **A rule by address.**
 
 ```yaml
-      - name: smtp-relay
+      - name: ldap-directory
         rule:
           to:
             - ipBlock: {cidr: 203.0.113.25/32}
           ports:
-            - {protocol: TCP, port: 587}
-        reason: "Hands outgoing mail to the organization's own relay."
+            - {protocol: TCP, port: 636}
+        reason: "Reads the organization's own directory."
 ```
 
 A `NetworkPolicyEgressRule`. It goes into the component's own NetworkPolicy,

@@ -135,6 +135,8 @@ spec:
         mail.egressHost: ""
         mail.imapHost: ""
         mail.imapPort: ""
+        mail.lastHop: direct
+        mail.mailboxes: hosted
         mail.sendingLimits: ""
         mail.serviceMode: internal
         mail.smtpHost: ""
@@ -567,7 +569,7 @@ spec:
   forProvider:
     chart:
       name: seaweedfs
-      repository: https://raw.githubusercontent.com/gentian-org/gentian-os/v0.5.5/charts/infra/packages
+      repository: https://raw.githubusercontent.com/gentian-org/gentian-os/v0.5.6/charts/infra/packages
       version: 4.48.0-gentian.1
     namespace: system-s3
     set:
@@ -1362,12 +1364,12 @@ spec:
     enforceHostnames: true
     keyBits: 256
     keyType: ec
-    maxTtl: 2160h
+    maxTtl: "7776000"
     name: platform-services
     noStore: true
     requireCn: false
     serverFlag: true
-    ttl: 2160h
+    ttl: "7776000"
   providerConfigRef:
     name: openbao
 ---

@@ -461,6 +461,7 @@ func TestEveryReconcilerThatWritesIsBehindTheCheck(t *testing.T) {
 		"turn_edge.go":                     "writes the TURN edge's workload, policy, certificate and address record",
 		"externalsecret_retry.go":          "writes one annotation on an ExternalSecret",
 		"model_gateway_database_egress.go": "writes the model gateway database's egress policy",
+		"load_balancer_nodes.go":           "writes one annotation on a LoadBalancer Service",
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

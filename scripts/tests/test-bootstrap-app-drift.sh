@@ -30,8 +30,8 @@ echo ""
 echo "bootstrap drift: a value changed in an existing Application is drift"
 echo ""
 
-if ! python3 -c 'import yaml' 2>/dev/null; then
-    echo "  skipped: python3 with PyYAML is not on this host"
+if ! command -v yq >/dev/null 2>&1; then
+    echo "  skipped: yq is not on this host"
     exit 0
 fi
 
@@ -114,13 +114,16 @@ rm "${SB}/live/dns-records.json"
 out="$(verdict)"
 check "dns-records rendered and not on the cluster: drift" '[[ "${out}" == "rc=1" ]]' "${out}"
 
-out="$(python3 scripts/lib/bootstrap-app-drift.py --names "${SB}/rendered.yaml" | tr '\n' ' ')"
+# The script as the installer hands it the render: JSON, one document a
+# line. -S: without site-packages, so no PyYAML either (#1758).
+bash -c 'source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; yq_json "$1"' _ "${SB}/rendered.yaml" >"${SB}/rendered.jsonl"
+out="$(python3 -S scripts/lib/bootstrap-app-drift.py --names "${SB}/rendered.jsonl" | tr '\n' ' ')"
 check "--names lists the rendered Applications only" '[[ "${out}" == "external-dns dns-records " ]]' "${out}"
 
 live_app dns-records '[]' >"${SB}/live/dns-records.json"
-python3 scripts/lib/bootstrap-app-drift.py "${SB}/rendered.yaml" "${SB}/live/dns-records.json" dns-records >/dev/null; rc=$?
+python3 -S scripts/lib/bootstrap-app-drift.py "${SB}/rendered.jsonl" "${SB}/live/dns-records.json" dns-records >/dev/null; rc=$?
 check "a named Application is compared with its own live object" '[[ "${rc}" == 1 ]]' "rc=${rc}"
-python3 scripts/lib/bootstrap-app-drift.py "${SB}/rendered.yaml" "${SB}/live/dns-records.json" >/dev/null 2>&1; rc=$?
+python3 -S scripts/lib/bootstrap-app-drift.py "${SB}/rendered.jsonl" "${SB}/live/dns-records.json" >/dev/null 2>&1; rc=$?
 check "several rendered Applications and no name: cannot tell" '[[ "${rc}" == 2 ]]' "rc=${rc}"
 
 finish

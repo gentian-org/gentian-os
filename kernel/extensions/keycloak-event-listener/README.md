@@ -193,3 +193,26 @@ asked. Two marks the platform writes decide it:
 
 Only vouching entries are linked, only while they carry the mark, and not for
 a disabled person. A person already linked is left as they are.
+
+## A partner's person at their first arrival
+
+The authenticator `gentian-partner-account` is the one step of the
+first-broker-login flow of a partner accepted with `accounts: create`
+(`gentian-partner-account`, declared per realm that has such a partner). It
+makes the account of a person who arrives through the partner for the first
+time and asks them nothing:
+
+| | |
+|---|---|
+| user name | `<provider alias>.<subject at the provider>`, in lower case |
+| address, first and last name | none: the partner's realm sends none, and the person is not asked |
+| attributes | what the provider's mappers set, without address and name |
+
+Keycloak's own step (`idp-create-user-if-unique`) names an account by its
+address in a realm with sign-up; without one it starts the flow again behind
+the profile form.
+
+Nothing is linked by it. Where an account of that name exists and the
+arriving person is not linked to it, the arrival is refused. A person who has
+an account in the realm links their arrival to it signed in to it
+(`kc_action=idp_link:<provider alias>`).

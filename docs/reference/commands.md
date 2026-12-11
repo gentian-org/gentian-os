@@ -202,9 +202,10 @@ for users, named `user`, which the install creates after the handover (step
 names the mode, and `user` itself is refused only because it exists. Nothing
 in this section has to be run there. `tenants import` follows the same rule.
 
-A tenant's administrator — the **tenant admin**, `admin@<tenant domain>`; on a
-single-tenancy cluster the **user admin**, `user-admin@<kernel-domain>` — has
-**no password**. Hand the
+A tenant's administrator — the **tenant admin**, `admin@<tenant domain>` — has
+**no password**. (The user tenant of a single-tenancy cluster has no
+administrator account of its own: the platform admin enters it, and
+`activate-admin` is refused for it.) Hand the
 account over with a single-use, expiring activation link — mailed to a recovery
 address, or printed once without one:
 
@@ -1084,8 +1085,7 @@ hand stays unpublished until the hand-made one is removed.
 
 No administrator is given a password. The **platform admin**
 (`admin@<kernel-domain>`, who signs in at `https://platform.<kernel-domain>/`)
-and every **tenant admin** — on a single-tenancy cluster, the one **user
-admin**, `user-admin@<kernel-domain>` — are created without
+and every **tenant admin** are created without
 one and handed over through a single-use, expiring link that sets it — and
 enrols a second factor unless that was switched off — mailed to a recovery
 address or shown once to whoever issued it. There is nothing to retrieve.
@@ -1261,14 +1261,23 @@ address mailed is the account's own.
 kubectl gentian alerts                                                  # SEVERITY ALERT TENANT SINCE SUMMARY, most urgent first
 kubectl gentian alerts --tenant acme                                    # the alerts about acme
 kubectl gentian alerts subscriptions [--tenant acme]                    # ADDRESS FROM SEVERITY NAME BY SINCE
-kubectl gentian alerts subscribe ops@<kernel-domain> --severity critical   # mailed the cluster's critical alerts
-kubectl gentian alerts subscribe it@acme.example --tenant acme          # mailed acme's alerts from warning upward
+kubectl gentian alerts subscribe ops@<kernel-domain>                   # mailed the cluster's critical alerts
+kubectl gentian alerts subscribe it@acme.example --tenant acme          # mailed acme's critical alerts
 kubectl gentian alerts unsubscribe it@acme.example --tenant acme
 ```
 
-A list has no default: nobody is mailed until somebody is subscribed. A
+Only critical alerts are mailed; `--severity` is kept and no longer widens
+mail to warnings or info. A list has no default: nobody is mailed until
+somebody is subscribed. A
 person who loses the right over what the alerts are about is taken off
 within ten minutes.
+
+A test alert, one synthetic critical alert that resolves on its own after
+five minutes, shows whether the people on a list are mailed. It is sent from
+a console, or at the director with
+`POST /v1/clusters/{c}/actions/send-test-alert` (`can_configure` on the
+cluster) or `POST /v1/tenants/{t}/actions/send-test-alert` (`can_administer`
+on the tenant) ([alerts.md](../guides/alerts.md#a-test-alert)).
 
 ### Reaching OpenBao with the `bao` CLI
 
@@ -1460,7 +1469,9 @@ The key is a hybrid key, ML-KEM-768 with X25519 (`age-keygen -pq`), which age
 1.3 and newer make and open. `./install.sh --new-backup-key` replaces the key
 in force by a new one: it takes the identity of the old key from escrow or from
 `BACKUP_AGE_IDENTITY`, puts the new public half in force, and writes a kit
-that carries both identities, the new one first. Bundles written before the
+that carries both identities, the new one first. The new public half goes in
+force only once that kit is written: a run that fails before then leaves the
+cluster on the key it had. Bundles written before the
 change open with the old identity and those after it with the new; `age -d -i`
 and `scripts/recovery.sh --key-file` take a file that holds both. A run that
 cannot supply the old identity, or is given another key's, changes nothing. A
@@ -1542,7 +1553,15 @@ objects from the bucket — a deleted backup is gone from storage, not merely
 from this list. Deleting a **Running** export is the abort mechanism: paused
 apps are resumed and outstanding capture Jobs are stopped first. If the
 cleanup Job itself fails, the export is released anyway and the operator log
-names the bucket and prefix left behind.
+names the bucket and prefix left behind, and what the Job said.
+
+**A write-protected (WORM) bucket is waited for.** A bucket with S3 Object
+Lock refuses to delete an object before its lock ends. The cleanup Job reads
+the locks first and, while one holds, deletes nothing: the export stays,
+being deleted, and the cleanup runs again a minute after the latest lock
+ends; the operator log says until when, and the finished cleanup Job stays
+until then. A legal hold, which has no end, is looked at again once a day. This is how backup software treats a locked
+store: retention decides what goes, the lock decides when.
 
 **Retiring a tenant keeps its bundles; deleting it destroys them, unless it
 was told to keep them.** These resources live in the tenant's namespace, so a

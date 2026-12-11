@@ -257,36 +257,39 @@ func TestModelSettingsTheSchemaWouldRefuseAreRefused(t *testing.T) {
 		break_ func(*gitops.ModelSettings)
 		says   string
 	}{
-		"an instance name that is no Kubernetes name": {func(m *gitops.ModelSettings) { m.Instances[0].Name = "Qwen_1" }, "spec.llm.instances[0].name"},
-		"an instance with no model id":                {func(m *gitops.ModelSettings) { m.Instances[0].ModelID = "" }, "spec.llm.instances[0].modelId is empty"},
-		"a provider reached without TLS":              {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "http://models.example.org/v1" }, "spec.llm.providers[0].apiBase"},
+		"an instance name that is no Kubernetes name": {func(m *gitops.ModelSettings) { m.Instances[0].Name = "Qwen_1" }, "model 1 of this cluster (Qwen_1): the instance name may hold only lowercase letters, digits and dashes"},
+		"an instance with no model id":                {func(m *gitops.ModelSettings) { m.Instances[0].ModelID = "" }, "model 1 of this cluster (qwen): the model id is empty"},
+		"a provider reached without TLS":              {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "http://models.example.org/v1" }, "provider 1 (infomaniak): the address must start with https://"},
 		"a provider name too long for its credential": {func(m *gitops.ModelSettings) {
 			m.Providers[0].Name = strings.Repeat("a", 41)
 			m.Providers[0].APIKeyProperty = gitops.ProviderKeyProperty(m.Providers[0].Name)
-		}, "spec.llm.providers[0].name"},
-		"a provider name with a slash":       {func(m *gitops.ModelSettings) { m.Providers[0].Name = "a/b" }, "spec.llm.providers[0].name"},
-		"a key property that is no property": {func(m *gitops.ModelSettings) { m.Providers[0].APIKeyProperty = "Key-1" }, "spec.llm.providers[0].apiKeyProperty"},
-		"a mode the gateway has none of":     {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Mode = "vision" }, "spec.llm.providers[0].models[0].mode"},
-		"a model name with a space":          {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Name = "gemma 4" }, "spec.llm.providers[0].models[0].name"},
-		"a model id over two lines":          {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Model = "a\n    apiBase: https://elsewhere" }, "spec.llm.providers[0].models[0].model must be one line"},
-		"another provider's token":           {func(m *gitops.ModelSettings) { m.Providers[1].APIKeyProperty = "infomaniak_api_key" }, "spec.llm.providers[1].apiKeyProperty must be staged_api_key"},
-		"an api the gateway does not speak":  {func(m *gitops.ModelSettings) { m.Providers[0].API = "anthropic" }, "spec.llm.providers[0].api must be one of openai, mistral"},
-		"a property of its own choosing":     {func(m *gitops.ModelSettings) { m.Providers[0].APIKeyProperty = "token" }, "spec.llm.providers[0].apiKeyProperty must be infomaniak_api_key"},
+		}, "the provider name is too long"},
+		"a provider name with a slash":       {func(m *gitops.ModelSettings) { m.Providers[0].Name = "a/b" }, "provider 1 (a/b): the provider name may hold only"},
+		"a key property that is no property": {func(m *gitops.ModelSettings) { m.Providers[0].APIKeyProperty = "Key-1" }, "provider 1 (infomaniak): the token property may hold only lowercase letters, digits and underscores"},
+		"a mode the gateway has none of":     {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Mode = "vision" }, "provider 1 (infomaniak), model 1 (gemma-4-31b): the mode must be one of chat, completion, embedding"},
+		"a model name with a space":          {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Name = "gemma 4" }, "provider 1 (infomaniak), model 1 (gemma 4): the model name may hold only"},
+		"a model id over two lines":          {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].Model = "a\n    apiBase: https://elsewhere" }, "provider 1 (infomaniak), model 1 (gemma-4-31b): the model id at the provider must be one line"},
+		"another provider's token":           {func(m *gitops.ModelSettings) { m.Providers[1].APIKeyProperty = "infomaniak_api_key" }, "provider 2 (staged): the token property must be staged_api_key"},
+		"an api the gateway does not speak":  {func(m *gitops.ModelSettings) { m.Providers[0].API = "anthropic" }, "provider 1 (infomaniak): the API must be one of openai, mistral"},
+		"a property of its own choosing":     {func(m *gitops.ModelSettings) { m.Providers[0].APIKeyProperty = "token" }, "provider 1 (infomaniak): the token property must be infomaniak_api_key"},
 		"a Service of the cluster": {func(m *gitops.ModelSettings) {
 			m.Providers[0].APIBase = "https://litellm.system-llm.svc.cluster.local/v1"
-		}, "spec.llm.providers[0].apiBase is refused: its host litellm.system-llm.svc.cluster.local is a name inside a cluster"},
-		"a single name":                      {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://openbao/v1" }, "apiBase is refused: its host openbao is a single name"},
-		"a private address":                  {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://10.0.0.7/v1" }, "apiBase is refused: its host is 10.0.0.7"},
+		}, "provider 1 (infomaniak): the address is refused: its host litellm.system-llm.svc.cluster.local is a name inside a cluster"},
+		"a single name":                      {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://openbao/v1" }, "address is refused: its host openbao is a single name"},
+		"a private address":                  {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://10.0.0.7/v1" }, "address is refused: its host is 10.0.0.7"},
 		"the node's metadata":                {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://169.254.169.254/latest" }, "which is not a public address"},
-		"another port":                       {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://models.example.org:8200/v1" }, "apiBase is refused: it names port 8200"},
-		"credentials in the address":         {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://user:pw@models.example.org/v1" }, "apiBase is refused"},
-		"a query in the address":             {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://models.example.org/v1?key=1" }, "apiBase is refused"},
-		"no tokens at all":                   {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].MaxTokens = tokens(0) }, "maxTokens must be at least 1"},
-		"one provider twice":                 {func(m *gitops.ModelSettings) { m.Providers[1].Name = "infomaniak" }, "repeats the provider name"},
-		"one model name twice at a provider": {func(m *gitops.ModelSettings) { m.Providers[0].Models[1].Name = "gemma-4-31b" }, "repeats the gateway model"},
+		"another port":                       {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://models.example.org:8200/v1" }, "address is refused: it names port 8200"},
+		"credentials in the address":         {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://user:pw@models.example.org/v1" }, "address is refused"},
+		"a query in the address":             {func(m *gitops.ModelSettings) { m.Providers[0].APIBase = "https://models.example.org/v1?key=1" }, "address is refused"},
+		"no tokens at all":                   {func(m *gitops.ModelSettings) { m.Providers[0].Models[0].MaxTokens = tokens(0) }, "context window must be at least 1"},
+		"one provider twice":                 {func(m *gitops.ModelSettings) { m.Providers[1].Name = "infomaniak" }, "provider 2 (infomaniak): the provider name gives the provider name \"infomaniak\", which provider 1 (infomaniak) already has"},
+		"one model name twice at a provider": {func(m *gitops.ModelSettings) { m.Providers[0].Models[1].Name = "gemma-4-31b" }, "provider 1 (infomaniak), model 2 (gemma-4-31b): the model name gives the gateway model name \"infomaniak/gemma-4-31b\", which provider 1 (infomaniak), model 1 (gemma-4-31b) already has"},
 		"two instances of one model": {func(m *gitops.ModelSettings) {
 			m.Instances = append(m.Instances, gitops.ModelInstance{Name: "again", ModelID: "qwen/qwen2.5-7b-instruct"})
-		}, "repeats the gateway model"},
+		}, "model 2 of this cluster (again): the model id gives the gateway model name \"qwen-qwen2.5-7b-instruct\", which model 1 of this cluster (qwen) already has"},
+		"a blank model of this cluster": {func(m *gitops.ModelSettings) {
+			m.Instances = append(m.Instances, gitops.ModelInstance{})
+		}, "model 2 of this cluster: the instance name is empty; model 2 of this cluster: the model id is empty"},
 	} {
 		m := someModels()
 		c.break_(&m)

@@ -21,7 +21,8 @@ A bridge is a component of class `bridge`. It is a class of its own: nobody
 opens it, it exposes, provides and integrates nothing of its own, it never
 vouches for people, and it is never placed. A tenant's administrator installs
 it beside the app it connects. What the platform opens for it is read from its
-**ways**, and nothing else is opened for it.
+**ways**, and nothing else is opened for it. It needs that app: once the app is
+uninstalled, the bridge is uninstalled too ([app-catalog.md §14.4](app-catalog.md#144-needs-what-a-component-is-kept-for)).
 
 ## 2. Ways
 
@@ -224,6 +225,14 @@ spec:
 - **Whom a call is for.** The app the bridge connects, or, for a bridge that
   connects none, the bridge itself: the rights check asks `can_use` on it, and
   the token the bridge is handed is for it (scope `app-<app>`).
+- **A bridge to a home.** A home (the provider of `file-store`,
+  `calendar-store` or `contacts-store`) takes a token as its own sign-in
+  makes it: its sign-in client as the audience and the claims it finds a
+  person by. So the list entry of a bridge to a home names the home's scope
+  (`home-<app>`) under `scopes`, and the caller asks for it beside the app's.
+  While the tenant has such a bridge, the components that vouch for people
+  with the platform's trust are given that scope; one that vouches narrowly
+  is given only the homes granted to it.
 - **Callee `outside`.** The bridge may be packaged as `api` with a `baseUrl`:
   a tool server outside the cluster, reached where it is. It runs nothing in
   the tenant; the egress granted to it is given to its callers: a granted

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -193,5 +194,37 @@ func containsPEMCN(pemData []byte, cn string) bool {
 		if cert.Subject.CommonName == cn {
 			return true
 		}
+	}
+}
+
+// The same certificates make the same Secret, so a second pass writes
+// nothing: it runs on every tenant's reconcile, and every write reaches each
+// watcher of Secrets.
+func TestEnsureTrustAnchorSecretLeavesAnUnchangedSecretAlone(t *testing.T) {
+	_, leafPEM := testIssuerChainServer(t)
+	c := fake.NewClientBuilder().WithObjects(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultLeafSecret, Namespace: "kernel-edge"},
+		Data:       map[string][]byte{"tls.crt": leafPEM},
+	}).Build()
+	ctx := context.Background()
+	key := client.ObjectKey{Name: SecretName, Namespace: "kernel-edge"}
+
+	if _, err := EnsureTrustAnchorSecret(ctx, c, "kernel-edge", "kernel-edge", DefaultLeafSecret); err != nil {
+		t.Fatal(err)
+	}
+	first := &corev1.Secret{}
+	if err := c.Get(ctx, key, first); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond) // a store dated now would differ
+	if _, err := EnsureTrustAnchorSecret(ctx, c, "kernel-edge", "kernel-edge", DefaultLeafSecret); err != nil {
+		t.Fatal(err)
+	}
+	second := &corev1.Secret{}
+	if err := c.Get(ctx, key, second); err != nil {
+		t.Fatal(err)
+	}
+	if second.ResourceVersion != first.ResourceVersion {
+		t.Fatal("the trust anchor Secret was written again with the same certificates")
 	}
 }

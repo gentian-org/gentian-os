@@ -2403,7 +2403,7 @@ const AppSecretFormatECP256 AppSecretFormat = "ec-p256"
 // Stored at gentian-os/tenants/{tenant}/apps/{app}/supplied/{name}, one
 // property per field, with the app's other credentials: purging the app
 // removes it. Not in a tenant's bundle, like every credential a person typed
-// in (security.md §6.4): the issuer has it, and a restore asks for it again.
+// in (docs/security/design.md §6.4): the issuer has it, and a restore asks for it again.
 type SuppliedSecret struct {
 	// Name identifies the credential within the app: the last part of its
 	// vault path and of the requirement's name, app-{tenant}-{app}-{name}.
@@ -2427,6 +2427,15 @@ type SuppliedSecret struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
 	Fields []SuppliedField `json:"fields"`
+
+	// Optional marks a credential the app goes without until a person sets
+	// it. The release does not wait for it: its fields are read by an
+	// ExternalSecret of their own and reach the chart as optional values,
+	// which the release takes on its next reconcile once they are set. Not
+	// for an action, which reads its credentials as files and waits for
+	// each one.
+	// +optional
+	Optional bool `json:"optional,omitempty"`
 }
 
 // SuppliedField is one value of a supplied credential and where it goes.
@@ -2503,6 +2512,17 @@ type VolumeValueMapping struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$`
 	VolumeMountsPath string `json:"volumeMountsPath,omitempty"`
+}
+
+// ComponentNeed is a contract a component needs another component of its
+// tenant to provide (ComponentProfile spec.needs).
+type ComponentNeed struct {
+	// Contract is the contract's name, as its providers list it under
+	// spec.provides.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9-]+$`
+	Contract string `json:"contract"`
 }
 
 // ContractRef identifies an integration contract this app provides.

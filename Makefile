@@ -23,7 +23,7 @@ CROSSPLANE_IMAGE ?= xpkg.crossplane.io/crossplane/crossplane:$(CROSSPLANE_CLI_VE
 KUBEBUILDER_ASSETS ?= /tmp/envtest-bins/k8s/1.32.0-linux-amd64
 export KUBEBUILDER_ASSETS
 
-.PHONY: verify lint-chart-schemas install-kubeconform install-tools all build generate manifests gen-platform-version gen-docs test lint docker-build clean install-plugin uninstall-plugin validate-steps gen-credentials gen-authz-model check-credentials lint-cluster-config-keys lint-rbac-coverage lint-marker-ascii test-bootstrap-token-classification test-stale-bao-token test-derived-key-check test-cert-manager-dns01-args test-lb-annotations test-edge-key-exchange test-gardener-dns-provider test-api-service-host-opt-out test-director-deployments-branch test-step0-sync test-in-cluster-git test-user-tenant-scaffold test-stage-values-scaffold test-catalogue-default test-platform-role-groups test-kubectl-gentian test-bootstrap-switches test-operator-network-policy test-store-network-policies test-llm-models test-kernel-network-policies gen-kernel-network-policies test-wildcard-cache test-internal-ca test-bundle-signing test-dns-credential-single-writer lint-composed-resource-names lint-sequencer-targets lint-eso-readable-paths lint-template-placeholders lint-portability lint-image-digests check-render-fixtures lint-resolvable lint-unreachable lint-bootstrap-apps lint-step-contracts lint-job-scripts lint-claim-defaults lint-live-identifiers lint-password-schemes test-policy test-policy-openbao test-policy-authz verify-authz-vocabulary test-director-contract run-director-dev lint-namespace-layout lint-retired-namespaces verify-claim-applied verify-argocd-config verify-image-updates gen-provider-rbac lint-provider-rbac lint-provider-activation lint-composed-provider-fields test-provider-activation test-vault-provider-signin refresh-provider-types test-default-profile-digest test-initial-install-approvals test-store-catalogues lint-credential-validators lint-credential-catalogue test-openbao-cli-download test-openbao-storage-switch test-openbao-snapshot verify-openbao-cli-release lint-image-pins lint-listener-tag lint-mail-policy-tag lint-version-pins test-argocd-repo-credentials test-signing-key-lookup test-secret-mode test-dry-run-changes-nothing test-install-settings test-mail-egress test-mail-listeners test-secrets-at-rest test-log-forwarding test-activation-token test-realm-smtp-settings test-realm-smtp-lab test-admin-api-scope-lab test-object-storage-lab test-build-pin test-bootstrap-app-drift test-one-cluster test-namespace-teardown test-teardown-lock test-release-helpers test-operator-objects test-argo-stale-operation test-claims-kinds test-build-images test-cache-auth test-yq-documents test-sizes test-identity-mail-mode test-ui-charts-from-release-index
+.PHONY: verify lint-chart-schemas install-kubeconform install-tools all build generate manifests gen-platform-version gen-docs test lint docker-build clean install-plugin uninstall-plugin validate-steps gen-credentials gen-authz-model check-credentials lint-cluster-config-keys lint-rbac-coverage lint-marker-ascii test-bootstrap-token-classification test-stale-bao-token test-derived-key-check test-cert-manager-dns01-args test-lb-annotations test-edge-key-exchange test-gardener-dns-provider test-api-service-host-opt-out test-director-deployments-branch test-step0-sync test-in-cluster-git test-user-tenant-scaffold test-stage-values-scaffold test-catalogue-default test-platform-role-groups test-kubectl-gentian test-bootstrap-switches test-operator-network-policy test-store-network-policies test-llm-models test-kernel-network-policies gen-kernel-network-policies test-wildcard-cache test-internal-ca test-scratch-storage-class test-credential-catalogue-wanted test-abort-report-subshell test-bundle-signing test-dns-credential-single-writer lint-infra-packages test-kernel-chart-single-writer lint-composed-resource-names lint-sequencer-targets lint-eso-readable-paths lint-template-placeholders lint-portability lint-image-digests check-render-fixtures lint-resolvable lint-unreachable lint-bootstrap-apps lint-step-contracts lint-job-scripts lint-claim-defaults lint-live-identifiers lint-password-schemes test-policy test-policy-openbao test-policy-authz verify-authz-vocabulary test-director-contract run-director-dev lint-namespace-layout lint-retired-namespaces verify-claim-applied verify-argocd-config verify-image-updates gen-provider-rbac lint-provider-rbac lint-provider-activation lint-composed-provider-fields test-provider-activation test-vault-provider-signin refresh-provider-types test-default-profile-digest test-initial-install-approvals test-store-catalogues lint-credential-validators lint-credential-catalogue test-openbao-cli-download test-openbao-storage-switch test-openbao-snapshot verify-openbao-cli-release lint-image-pins lint-listener-tag lint-mail-policy-tag lint-version-pins lint-pvc-sync-wave test-argocd-repo-credentials test-signing-key-lookup test-secret-mode test-dry-run-changes-nothing test-install-settings test-mail-egress test-mail-listeners test-secrets-at-rest test-log-forwarding test-activation-token test-realm-smtp-settings test-realm-smtp-lab test-mail-edge-lab test-mail-send-lab test-mailbox-exchange-lab test-mail-labs test-admin-api-scope-lab test-service-identity-signin-lab test-object-storage-lab test-build-pin test-bootstrap-app-drift test-one-cluster test-namespace-teardown test-teardown-lock test-release-helpers test-operator-objects test-argo-stale-operation test-interrupted-helm-install test-claims-kinds test-build-images test-cache-auth test-yq-documents test-sizes test-identity-mail-mode test-realm-mail-secret-check test-edge-spread test-ui-charts-from-release-index
 
 all: generate build test
 
@@ -184,11 +184,18 @@ lint-go: lint-result-with-error
 lint-yaml:
 	yamllint -c .yamllint.yml .
 
+## Every chart under charts/infra (and the vendored OpenFGA chart) is what its
+## committed package in charts/infra/packages holds. provider-helm upgrades a
+## Release only when the chart version changes, so a changed source needs a new
+## version and a new package (scripts/tools/publish-infra-charts.sh).
+lint-infra-packages:
+	@bash scripts/tools/publish-infra-charts.sh --check
+
 ## Run shellcheck over every tracked shell script, as .github/workflows/ci.yaml does.
 ## The file list and flags must match CI exactly: -x follows sourced files, and no
 ## -S filter means info/style findings fail the build too. Hand-rolling a narrower
 ## invocation is how an SC2153 reached develop green-looking.
-lint-shell: validate-steps lint-result-with-error lint-step-contracts lint-resolvable lint-unreachable lint-bootstrap-apps lint-credential-fields lint-credential-validators lint-credential-catalogue lint-claim-defaults lint-live-identifiers lint-cluster-config-keys lint-template-placeholders lint-provider-rbac lint-provider-activation lint-composed-provider-fields lint-password-schemes lint-rbac-coverage lint-composed-resource-names lint-sequencer-targets lint-eso-readable-paths lint-marker-ascii lint-scaffold-schemas lint-plan-defaults lint-legacy-profile-fields lint-step-order test-bootstrap-token-classification test-stale-bao-token test-derived-key-check test-cert-manager-dns01-args test-lb-annotations test-edge-key-exchange test-gardener-dns-provider test-api-service-host-opt-out test-director-deployments-branch test-step0-sync test-in-cluster-git test-user-tenant-scaffold test-stage-values-scaffold test-catalogue-default test-platform-role-groups test-kubectl-gentian test-bootstrap-switches test-operator-network-policy test-store-network-policies test-llm-models test-kernel-network-policies test-wildcard-cache test-internal-ca test-bundle-signing test-dns-credential-single-writer test-openbao-cli-download test-openbao-storage-switch test-openbao-snapshot lint-image-pins lint-listener-tag lint-mail-policy-tag lint-version-pins test-argocd-repo-credentials test-signing-key-lookup test-secret-mode test-dry-run-changes-nothing test-one-cluster test-install-settings test-mail-egress test-mail-listeners test-secrets-at-rest test-log-forwarding test-activation-token test-realm-smtp-settings test-provider-activation test-vault-provider-signin test-default-profile-digest test-initial-install-approvals test-store-catalogues test-build-pin test-bootstrap-app-drift test-namespace-teardown test-teardown-lock test-release-helpers test-operator-objects test-argo-stale-operation test-claims-kinds test-build-images test-cache-auth test-yq-documents test-sizes test-identity-mail-mode test-ui-charts-from-release-index
+lint-shell: validate-steps lint-result-with-error lint-step-contracts lint-resolvable lint-unreachable lint-bootstrap-apps lint-credential-fields lint-credential-validators lint-credential-catalogue lint-claim-defaults lint-live-identifiers lint-cluster-config-keys lint-template-placeholders lint-provider-rbac lint-provider-activation lint-composed-provider-fields lint-password-schemes lint-rbac-coverage lint-composed-resource-names lint-sequencer-targets lint-eso-readable-paths lint-marker-ascii lint-scaffold-schemas lint-plan-defaults lint-legacy-profile-fields lint-step-order test-bootstrap-token-classification test-stale-bao-token test-derived-key-check test-cert-manager-dns01-args test-lb-annotations test-edge-key-exchange test-gardener-dns-provider test-api-service-host-opt-out test-director-deployments-branch test-step0-sync test-in-cluster-git test-user-tenant-scaffold test-stage-values-scaffold test-catalogue-default test-platform-role-groups test-kubectl-gentian test-bootstrap-switches test-operator-network-policy test-store-network-policies test-llm-models test-kernel-network-policies test-wildcard-cache test-internal-ca test-scratch-storage-class test-credential-catalogue-wanted test-abort-report-subshell test-bundle-signing test-dns-credential-single-writer lint-infra-packages test-kernel-chart-single-writer test-openbao-cli-download test-openbao-storage-switch test-openbao-snapshot lint-image-pins lint-listener-tag lint-mail-policy-tag lint-version-pins lint-pvc-sync-wave test-argocd-repo-credentials test-signing-key-lookup test-secret-mode test-dry-run-changes-nothing test-one-cluster test-install-settings test-mail-egress test-mail-listeners test-secrets-at-rest test-log-forwarding test-activation-token test-realm-smtp-settings test-provider-activation test-vault-provider-signin test-default-profile-digest test-initial-install-approvals test-store-catalogues test-build-pin test-bootstrap-app-drift test-namespace-teardown test-teardown-lock test-release-helpers test-operator-objects test-argo-stale-operation test-interrupted-helm-install test-claims-kinds test-build-images test-cache-auth test-yq-documents test-sizes test-identity-mail-mode test-realm-mail-secret-check test-edge-spread test-ui-charts-from-release-index
 	@git ls-files -z -- '*.sh' | xargs -0 shellcheck -x scripts/kubectl-gentian
 
 ## Round-trip the recovery kit: export one, load it back, prove every value
@@ -269,6 +276,12 @@ test-operator-objects:
 ## person asked for, or on the current sources, is left alone. No cluster.
 test-argo-stale-operation:
 	@bash scripts/tests/test-argo-stale-operation.sh
+
+## test-interrupted-helm-install: a Release whose install a provider-helm
+## restart cut off is installed again; one still installing, or with a recorded
+## outcome, is left alone. No cluster.
+test-interrupted-helm-install:
+	@bash scripts/tests/test-interrupted-helm-install.sh
 
 ## test-claims-kinds: step 0 commits a claim only of a kind crossplane/xrds/
 ## or the operator chart's CRDs define, the seeded PlatformSecurityPolicy
@@ -357,13 +370,35 @@ gen-kernel-network-policies:
 test-mail-edge-lab:
 	@bash scripts/tests/test-mail-edge-lab.sh
 
+## The Postfix of a cluster that hosts no mailboxes, with its login check,
+## in front of a provider that demands a login: a workspace's login submits
+## and the provider sees Postfix's, the provider's login is refused, a bounce
+## is counted and a deferred message shows in the queue metrics. Needs docker,
+## helm and the network, so it is its own target and not part of verify.
+test-mail-send-lab:
+	@bash scripts/tests/test-mail-send-lab.sh
+
 ## A realm asked to send mail sends it: the Keycloak the chart pins beside a
 ## mail server that demands a login, the kernel realm written by the
-## installer's request and a tenant realm by the operator's Job script, with
-## the cluster's own mail and with a relay. Needs docker, go and the network,
-## so it is its own target and not part of verify.
+## installer's request in every mail mode and a tenant realm as the
+## Composition declares it, each with a login of its own. Needs docker and the
+## network, so it is its own target and not part of verify.
 test-realm-smtp-lab:
 	@bash scripts/tests/test-realm-smtp-lab.sh
+
+## An agent bridge opens a person's mailbox with the token it is handed for a
+## call, and nothing else does: Keycloak's token exchange and Dovecot's token
+## check. Needs docker and the network, so it is its own target and not part
+## of verify.
+test-mailbox-exchange-lab:
+	@bash scripts/tests/test-mailbox-exchange-lab.sh
+
+## Every mail lab, as the CI job Mail labs runs them. Each runs even when one
+## before it failed, and the target fails if any did.
+test-mail-labs:
+	@rc=0; for t in test-mail-edge-lab test-mail-send-lab test-realm-smtp-lab test-mailbox-exchange-lab; do \
+		echo "== $$t"; $(MAKE) --no-print-directory $$t || rc=1; \
+	done; exit $$rc
 
 ## The master realm's service accounts keep the Admin REST API across the
 ## upgrade to Keycloak 26.8.2, which refuses a token without the kc-admin-api
@@ -372,6 +407,15 @@ test-realm-smtp-lab:
 ## part of verify.
 test-admin-api-scope-lab:
 	@bash scripts/tests/test-admin-api-scope-lab.sh
+
+## Nobody signs in as a service identity: the tenant realm's browser,
+## password grant and device door flows, as the composition renders them,
+## built in the Keycloak the chart pins with the platform's extension, deny an
+## account marked gentianAccount: service even with the right password or a
+## device password. Needs docker and the network, so it is its own target and
+## not part of verify.
+test-service-identity-signin-lab:
+	@bash scripts/tests/test-service-identity-signin-lab.sh
 
 ## The Jobs that move a tenant's objects -- bucket, capture, upload, manifest,
 ## restore, bundle deletion, purge -- run container by container against the
@@ -403,6 +447,15 @@ test-sizes:
 test-identity-mail-mode:
 	@bash scripts/tests/test-identity-mail-mode.sh
 
+## D-03's check tells the keycloak-smtp-credentials the step writes from one an
+## earlier install left, and one apply settles it.
+test-realm-mail-secret-check:
+	@bash scripts/tests/test-realm-mail-secret-check.sh
+
+## A-05's check sees an edge EnvoyProxy without the chart's spread rule.
+test-edge-spread:
+	@bash scripts/tests/test-edge-spread.sh
+
 ## A purge deletes a namespace's contents itself and finalizes the namespace
 ## only once it is empty, and fails naming what is left; A-01 warns about
 ## objects older than their namespace; A-02..A-05 check() want running
@@ -425,6 +478,21 @@ test-release-helpers:
 test-internal-ca:
 	@bash scripts/tests/test-internal-ca.sh
 
+## A-10's scratch StorageClass: the default class with reclaimPolicy Delete,
+## replaced only while no volume uses it. No cluster.
+test-scratch-storage-class:
+	@bash scripts/tests/test-scratch-storage-class.sh
+
+## A PersistentVolumeClaim syncs in the wave of the workload that mounts it (#1802)
+lint-pvc-sync-wave:
+	@python3 scripts/lint/lint-pvc-sync-wave.py
+
+test-credential-catalogue-wanted:
+	@bash scripts/tests/test-credential-catalogue-wanted.sh
+
+test-abort-report-subshell:
+	@bash scripts/tests/test-abort-report-subshell.sh
+
 ## The bundle signing key is seeded once, from the recovery kit or at random,
 ## the kit carries it, and the Cluster claim is given its id once. Stubs bao;
 ## needs no cluster.
@@ -433,6 +501,10 @@ test-bundle-signing:
 
 test-dns-credential-single-writer:
 	@bash scripts/tests/test-dns-credential-single-writer.sh
+
+# One writer per kernel object: the bootstrap chart or the operator's chart.
+test-kernel-chart-single-writer:
+	@bash scripts/tests/test-kernel-chart-single-writer.sh
 
 ## Argo CD's credential for the repositories it reads before the vault can
 ## serve one (gentian-os, deployments): what A-06 registers and for which auth

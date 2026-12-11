@@ -64,6 +64,9 @@ var alertmanagerConfigGVK = schema.GroupVersionKind{Group: "monitoring.coreos.co
 // is told of the one they name and of every one more urgent.
 var alertSeverities = []string{"critical", "warning", "info"}
 
+// mailedSeverity is the one severity that is mailed.
+const mailedSeverity = "critical"
+
 // AlertSubscription is one person on a list.
 type AlertSubscription = gentianov1alpha1.AlertSubscriber
 
@@ -208,9 +211,12 @@ func (c *ClusterAlertSubscriptions) Scopes(ctx context.Context) ([]string, error
 	return scopes, nil
 }
 
-// alertmanagerConfigSpec renders a list for Alertmanager: one route per
-// severity somebody is told of, to a receiver that mails each of them
-// separately, so that no person's mail names another's address.
+// alertmanagerConfigSpec renders a list for Alertmanager: one route for
+// the critical alerts, to a receiver that mails every person on the list
+// separately, so that no person's mail names another's address. Warnings
+// and info are not mailed: they are read where alerts are listed, and mail
+// that repeats them teaches people to ignore mail. A person's minSeverity
+// is kept, and does not widen mail beyond critical.
 //
 // A tenant's object matches the alerts labeled with the tenant. The
 // cluster's matches every alert, the tenants' among them: whoever may audit
@@ -219,20 +225,17 @@ func alertmanagerConfigSpec(scope string, list []AlertSubscription) map[string]a
 	const nobody = "nobody"
 	receivers := []any{map[string]any{"name": nobody}}
 	routes := []any{}
-	for rank, severity := range alertSeverities {
-		mails := []any{}
-		for _, sub := range list {
-			if severityRank(sub.MinSeverity) >= rank {
-				mails = append(mails, map[string]any{"to": sub.Address, "sendResolved": true})
-			}
+	mails := []any{}
+	for _, sub := range list {
+		if severityRank(sub.MinSeverity) >= 0 {
+			mails = append(mails, map[string]any{"to": sub.Address, "sendResolved": true})
 		}
-		if len(mails) == 0 {
-			continue
-		}
-		receivers = append(receivers, map[string]any{"name": severity, "emailConfigs": mails})
+	}
+	if len(mails) > 0 {
+		receivers = append(receivers, map[string]any{"name": mailedSeverity, "emailConfigs": mails})
 		routes = append(routes, map[string]any{
-			"receiver": severity,
-			"matchers": []any{map[string]any{"name": "severity", "matchType": "=", "value": severity}},
+			"receiver": mailedSeverity,
+			"matchers": []any{map[string]any{"name": "severity", "matchType": "=", "value": mailedSeverity}},
 		})
 	}
 	route := map[string]any{

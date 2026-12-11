@@ -103,6 +103,16 @@ spec:
                   activating it gives one and otherwise shown, once, to them. The address
                   is not here: a person's address committed to git outlives the account.
                 properties:
+                  account:
+                    description: |-
+                      Account false says the tenant has no administrator account of its
+                      own: no account is made in its realm and nobody is given the position
+                      Tenant administrator at creation. Its administrators are the
+                      cluster's, who enter through spec.platformAccess.adminsEnter, until
+                      they give the position to a person of the tenant. Written for the
+                      user tenant of a single-tenancy cluster, by the installer and by the
+                      director alike. Defaults to true.
+                    type: boolean
                   requireMFA:
                     default: true
                     description: |-
@@ -394,6 +404,61 @@ spec:
                   - message: either profile or profileRef is required
                     rule: has(self.profile) || has(self.profileRef)
                 type: array
+              builds:
+                description: |-
+                  Builds is the key the tenant's own build server signs its actions
+                  with, and the repository they come from: what a profile at trustTier
+                  workspace-built is held to before it runs.
+                properties:
+                  proposed:
+                    description: |-
+                      Proposed is a key the tenant's administrator set that waits for the
+                      perimeter approver. It is trusted for nothing.
+                    properties:
+                      publicKey:
+                        description: |-
+                          PublicKey is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the
+                          signatures are made with, as cosign's key pair writes it.
+                        maxLength: 4096
+                        minLength: 1
+                        type: string
+                      repository:
+                        description: |-
+                          Repository is the name of an OCI repository declared for this
+                          tenant. An action's image must lie inside its address, and its
+                          signature is read with its credential.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - publicKey
+                    - repository
+                    type: object
+                  trusted:
+                    description: |-
+                      Trusted is the key and repository an action at trustTier
+                      workspace-built is checked against. Unset, no such action runs.
+                    properties:
+                      publicKey:
+                        description: |-
+                          PublicKey is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the
+                          signatures are made with, as cosign's key pair writes it.
+                        maxLength: 4096
+                        minLength: 1
+                        type: string
+                      repository:
+                        description: |-
+                          Repository is the name of an OCI repository declared for this
+                          tenant. An action's image must lie inside its address, and its
+                          signature is read with its credential.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - publicKey
+                    - repository
+                    type: object
+                type: object
               catalogue:
                 description: |-
                   Catalogue is where this tenant may install from beside the catalogs

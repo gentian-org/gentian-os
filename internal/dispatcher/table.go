@@ -47,6 +47,11 @@ const (
 	// LabelAction is the installed action a run is of. The egress granted to
 	// that action is selected by it. A run of the caller's own has none.
 	LabelAction = "gentianos.io/run-action"
+	// LabelTrustTier is the trust tier of the action a run is of, on a run
+	// of an action its tenant built (workspace-built). Admission holds such a
+	// pod to the builds found signed with the tenant's key
+	// (kernel/security/kyverno/policies/gentian-workspace-builds.yaml).
+	LabelTrustTier = "gentianos.io/trust-tier"
 
 	// URLKey and KeyKey are the entries of the Secret a component that
 	// declares requires.services.runs is given.
@@ -94,6 +99,9 @@ type Runnable struct {
 	// host's Service on the gateway for outgoing connections. A caller's own
 	// run never has one.
 	HostAliases []HostAlias `json:"hostAliases,omitempty"`
+	// TrustTier is the trust tier of an installed action whose pods are
+	// labeled with it: workspace-built, or empty.
+	TrustTier string `json:"trustTier,omitempty"`
 }
 
 // HostAlias is one line of a run's host table.

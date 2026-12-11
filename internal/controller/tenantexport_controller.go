@@ -181,7 +181,9 @@ func (r *TenantExportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if !export.DeletionTimestamp.IsZero() {
 		return r.finalize(ctx, export, tenantName)
 	}
-	recordExportDue(export)
+	if err := r.recordTenantExportDue(ctx, export.Namespace); err != nil {
+		return ctrl.Result{}, err
+	}
 	if !controllerutil.ContainsFinalizer(export, exportFinalizer) {
 		controllerutil.AddFinalizer(export, exportFinalizer)
 		if err := r.Update(ctx, export); err != nil {
@@ -1534,12 +1536,15 @@ func (r *TenantExportReconciler) finalize(
 		return ctrl.Result{}, r.Update(ctx, export)
 	}
 
-	done, err := r.ensureBundleDeleted(ctx, export, tenantName, logger)
+	done, retryAfter, err := r.ensureBundleDeleted(ctx, export, tenantName, logger)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if !done {
-		return ctrl.Result{RequeueAfter: exportRequeueAfter}, nil
+		if retryAfter <= 0 {
+			retryAfter = exportRequeueAfter
+		}
+		return ctrl.Result{RequeueAfter: retryAfter}, nil
 	}
 	controllerutil.RemoveFinalizer(export, exportFinalizer)
 	return ctrl.Result{}, r.Update(ctx, export)
@@ -1669,24 +1674,33 @@ func deleteRunJobs(ctx context.Context, c client.Client, tenantNamespace, runNam
 }
 
 // ensureBundleDeleted runs the bundle-cleanup Job and reports when the
-// bundle is gone. A cleanup Job that exhausts its retries releases the CR
-// anyway: an undeletable object is the worse failure, and the log names the
-// bucket and prefix the leftover objects can be removed from by hand.
+// bundle is gone.
+//
+// A write-protected (WORM) bucket refuses to delete an object before its lock
+// ends. The Job reads the locks first and, while one holds, deletes nothing
+// and says until when; the export then stays, being deleted, and this comes
+// back after that date (retryAfter), as backup software does with a locked
+// store. A legal hold has no end: it is looked at again once a day.
+//
+// A cleanup Job that exhausts its retries releases the CR anyway: an
+// undeletable object is the worse failure, and the log names the bucket and
+// prefix the leftover objects can be removed from by hand, and what the Job
+// said.
 func (r *TenantExportReconciler) ensureBundleDeleted(
 	ctx context.Context,
 	export *gentianov1alpha1.TenantExport,
 	tenantName string,
 	logger logr.Logger,
-) (bool, error) {
+) (done bool, retryAfter time.Duration, err error) {
 	bundle := export.Status.Bundle
 	if bundle == nil || bundle.Bucket == "" || bundle.Prefix == "" {
 		// Nothing was ever written; there is nothing to clean.
-		return true, nil
+		return true, 0, nil
 	}
 
 	name := bundleDeleteJobName(tenantName, export.Name)
 	existing := &batchv1.Job{}
-	err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: s3Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: name, Namespace: s3Namespace}, existing)
 	switch {
 	case apierrors.IsNotFound(err):
 		// Deleting a bundle must address the storage it was written to. A
@@ -1711,26 +1725,102 @@ func (r *TenantExportReconciler) ensureBundleDeleted(
 		}
 		job := backup.BundleDeleteJob(deleteParams)
 		if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
-			return false, fmt.Errorf("create bundle cleanup Job %s: %w", name, err)
+			return false, 0, fmt.Errorf("create bundle cleanup Job %s: %w", name, err)
 		}
-		return false, nil
+		return false, 0, nil
 	case err != nil:
-		return false, err
+		return false, 0, err
 	}
 
+	done = true
 	switch {
 	case meta.JobComplete(existing):
+		if until, held := r.bundleLock(ctx, name); held {
+			// The finished Job is the record that the bundle is held, and
+			// until when. It stays until then: deleting it is an event that
+			// reconciles this export at once, which would find no Job and
+			// run a new one, again and again for as long as the lock lasts.
+			//
+			// A minute past the lock's end: the store's clock and ours need
+			// not agree to the second. A legal hold has no end; it is looked
+			// at again a day after the Job said so.
+			rerun := until.Add(time.Minute)
+			if until.IsZero() {
+				rerun = jobFinishedAt(existing).Add(bundleLegalHoldRecheck)
+			}
+			if wait := time.Until(rerun); wait > 0 {
+				if until.IsZero() {
+					logger.Info("bundle is under a legal hold; looking again in a day",
+						"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix)
+				} else {
+					logger.Info("bundle is locked by its bucket; deleting it when the lock ends",
+						"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix, "lockedUntil", until.UTC().Format(time.RFC3339))
+				}
+				return false, wait, nil
+			}
+			// The hold has ended: this Job goes, and the next pass runs a new one.
+			done = false
+		}
 	case meta.JobFailed(existing):
 		logger.Error(nil, "bundle cleanup failed; releasing the export anyway - remove the objects by hand",
-			"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix, "job", name)
+			"export", export.Name, "bucket", bundle.Bucket, "prefix", bundle.Prefix, "job", name,
+			"reason", r.captureFailureReason(ctx, s3Namespace, name))
 	default:
-		return false, nil
+		return false, 0, nil
 	}
 	if err := r.Delete(ctx, existing,
 		client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil && !apierrors.IsNotFound(err) {
-		return false, err
+		return false, 0, err
 	}
-	return true, nil
+	return done, retryAfter, nil
+}
+
+// jobFinishedAt is when job finished, or when it was made if it does not
+// say; a Job that says neither is taken as finished now.
+func jobFinishedAt(job *batchv1.Job) time.Time {
+	switch {
+	case job.Status.CompletionTime != nil:
+		return job.Status.CompletionTime.Time
+	case !job.CreationTimestamp.IsZero():
+		return job.CreationTimestamp.Time
+	}
+	return time.Now()
+}
+
+// bundleLegalHoldRecheck is how often a bundle under a legal hold, which has
+// no end date, is looked at again.
+const bundleLegalHoldRecheck = 24 * time.Hour
+
+// bundleLock reads what a completed bundle-delete Job said about the
+// bucket's locks: held, with the lock's end (zero for a legal hold), when it
+// deleted nothing because the bucket would have refused. A pod that cannot
+// be read says nothing held, and the export is released as before.
+func (r *TenantExportReconciler) bundleLock(ctx context.Context, jobName string) (until time.Time, held bool) {
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods, client.InNamespace(s3Namespace),
+		client.MatchingLabels{"job-name": jobName}); err != nil {
+		return time.Time{}, false
+	}
+	for i := range pods.Items {
+		for _, cs := range pods.Items[i].Status.ContainerStatuses {
+			t := cs.State.Terminated
+			if t == nil || t.ExitCode != 0 {
+				continue
+			}
+			msg := strings.TrimSpace(t.Message)
+			if msg == backup.BundleLegalHold {
+				return time.Time{}, true
+			}
+			if rest, ok := strings.CutPrefix(msg, backup.BundleLockedUntil+" "); ok {
+				// Held even when the date has passed since: nothing was
+				// deleted, and the next Job deletes it.
+				if at, err := time.Parse(time.RFC3339, strings.TrimSpace(rest)); err == nil {
+					return at, true
+				}
+			}
+		}
+	}
+	return time.Time{}, false
 }
 
 func (r *TenantExportReconciler) failApp(

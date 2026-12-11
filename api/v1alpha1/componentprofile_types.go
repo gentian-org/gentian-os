@@ -253,6 +253,7 @@ type ComponentPlacement struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || self.launch == 'none'",message="an action has launch none: nobody opens it"
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || ((!has(self.expose) || self.expose.size() == 0) && (!has(self.provides) || self.provides.size() == 0) && (!has(self.integrations) || self.integrations.size() == 0))",message="an action exposes, provides and integrates nothing: a run reaches the component that started it and nothing else"
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || (!has(self.__package__.chart) && !has(self.__package__.composition) && !has(self.__package__.api) && !has(self.__package__.addon) && has(self.__package__.images) && self.__package__.images.size() == 1)",message="an action's package is exactly one pinned image (package.images) and nothing else: no chart, composition, api or addon"
+// +kubebuilder:validation:XValidation:rule="self.trustTier != 'workspace-built' || has(self.action)",message="trustTier workspace-built is for an action: one image its tenant built and signed, and nothing else"
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || !has(self.requires) || !has(self.requires.services)",message="an action requires no service: what a run needs it asks of the component that started it"
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || !has(self.requires) || !has(self.requires.privileges) || ((!has(self.requires.privileges.podSecurity) || self.requires.privileges.podSecurity.size() == 0) && (!has(self.requires.privileges.clusterRoles) || self.requires.privileges.clusterRoles.size() == 0) && (!has(self.requires.privileges.apiExtensions) || self.requires.privileges.apiExtensions.size() == 0))",message="an action asks for egress and no other privilege: a run holds no right at the Kubernetes API and runs under the restricted pod security standard"
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || (!has(self.placement) && !((has(self.defaultForTenants) && self.defaultForTenants) || (has(self.defaultForPlatform) && self.defaultForPlatform) || (has(self.defaultWhereStoreOffered) && self.defaultWhereStoreOffered)))",message="an action is never placed: a tenant's administrator installs it"
@@ -308,6 +309,18 @@ type ComponentProfileSpec struct {
 	// tenant otherwise.
 	// +optional
 	Provides []ContractRef `json:"provides,omitempty"`
+
+	// Needs are contracts another component of the tenant has to provide for
+	// this one to be worth keeping. Unlike an integration, whose absent peer
+	// is normal, a need is a reason to be there: once no installed component
+	// of the tenant provides a need's contract, the director uninstalls this
+	// component, whatever installed it. A bridge needs the app it connects
+	// besides (spec.bridge.app), which is not written here.
+	// +optional
+	// +listType=map
+	// +listMapKey=contract
+	// +kubebuilder:validation:MaxItems=8
+	Needs []ComponentNeed `json:"needs,omitempty"`
 
 	// Bridge is what a bridge connects and the ways its calls go. Present
 	// exactly when the class is bridge.
@@ -1256,7 +1269,7 @@ const (
 // Three cases need the second form and only one of them is new: an addon has
 // no Service of its own and its tile points into its base; a shared-app
 // binding routes into shared-<app>, which is required today and is implied by
-// fulfilment rather than declared; and everything else routes to itself.
+// fulfillment rather than declared; and everything else routes to itself.
 type BackendRef struct {
 	// Component names another component whose Service this entry routes to.
 	// Empty means this component's own. Admission bounds it to a component

@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 
@@ -44,7 +45,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/meta"
 )
 
-// The TURN edge (networking.md §9): the relay that real-time media takes
+// The TURN edge (networking.md §7.1): the relay that real-time media takes
 // through NAT, for a cluster on which a component declares
 // requires.services.turn.
 //
@@ -571,7 +572,13 @@ func (r *TURNEdgeReconciler) apply(ctx context.Context, desired client.Object) e
 			e.Spec = desired.(*appsv1.Deployment).Spec
 		case *corev1.Service:
 			d := desired.(*corev1.Service)
-			e.Annotations = d.Annotations
+			// Only its own annotations: the others, such as the node digest
+			// (LoadBalancerNodesAnnotation), are written by someone else,
+			// and taking them away wakes that writer to put them back.
+			if e.Annotations == nil {
+				e.Annotations = map[string]string{}
+			}
+			maps.Copy(e.Annotations, d.Annotations)
 			e.Spec.Type, e.Spec.ExternalTrafficPolicy = d.Spec.Type, d.Spec.ExternalTrafficPolicy
 			e.Spec.Selector, e.Spec.Ports = d.Spec.Selector, d.Spec.Ports
 			if d.Spec.ClusterIP == corev1.ClusterIPNone {

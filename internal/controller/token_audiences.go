@@ -19,14 +19,15 @@ import (
 	"strings"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/apprender"
 )
 
 // What an app's own sign-in client puts in its tokens beyond what Keycloak
 // does: requires.services.identity.oidc.audiences and .requestParameter, and
 // the audiences of an extension's client. apprender renders them onto the
 // clients and holds the rest of the rules itself (identity_rules.go); this is
-// the half that needs to know more than the one profile. Its lists have to
-// stay equal to the two below.
+// the half that needs to know more than the one profile. Both read the lists
+// of reserved names there.
 //
 // An audience is a grant. A service that checks its name in aud accepts every
 // token that carries it, whichever client it was issued to, so a name given to
@@ -40,35 +41,6 @@ import (
 // reasonSignInClientRefused is the condition reason of an install held by the
 // rules here.
 const reasonSignInClientRefused = "SignInClientRefused"
-
-// reservedAudiences are names no profile's tokens may carry: the clients
-// Keycloak makes in every realm, the platform's services that check an
-// audience, and every kernel service (kernel/services). The prefix "gentian"
-// is refused besides.
-var reservedAudiences = []string{
-	"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console",
-	"director", "keycloak", "openbao", "vault",
-	"dovecot", "gitserver", "infra-cache", "infra-mariadb", "infra-seaweedfs", "keycloak-config", "keycloak-idp",
-	"llm", "mail-edge", "openbao-config", "openfga", "postfix",
-}
-
-// protocolParameters are the authorization-request parameters of OAuth, OpenID
-// Connect and Keycloak: none is an app's to bind, and Keycloak keeps none of
-// them where the request-parameter mapper reads.
-var protocolParameters = []string{
-	"acr_values", "authorization_details", "claims", "client_id", "code_challenge", "code_challenge_method",
-	"display", "dpop_jkt", "id_token_hint", "kc_action", "kc_idp_hint", "login_hint", "max_age", "nonce",
-	"prompt", "redirect_uri", "registration", "request", "request_uri", "resource", "response_mode",
-	"response_type", "scope", "state", "ui_locales",
-}
-
-// reservedClaims are claims Keycloak or JWT already gives a meaning.
-var reservedClaims = []string{
-	"acr", "address", "allowed-origins", "amr", "at_hash", "aud", "auth_time", "azp", "c_hash", "client_id",
-	"cnf", "email", "email_verified", "exp", "family_name", "given_name", "groups", "iat", "iss", "jti",
-	"name", "nbf", "nonce", "phone_number", "preferred_username", "realm_access", "resource_access",
-	"scope", "sid", "session_state", "sub", "typ",
-}
 
 // redirectGroup is a ${group} of a request parameter's redirect address.
 var redirectGroup = regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9]*)\}`)
@@ -100,7 +72,7 @@ func signInClientRefusal(profile *gentianov1alpha1.ComponentProfile, others []ge
 			if !strings.HasPrefix(name, profile.Name+"-") || len(name) == len(profile.Name)+1 {
 				return refuse("audiences names %q: an audience is the profile's own, its name, a dash and a label", name)
 			}
-			if strings.HasPrefix(name, "gentian") || slices.Contains(reservedAudiences, name) {
+			if strings.HasPrefix(name, "gentian") || slices.Contains(apprender.ReservedAudiences, name) {
 				return refuse("audiences names %q, which is the name of a service of the platform's or a client of every realm", name)
 			}
 			for i := range others {
@@ -152,10 +124,10 @@ func declaredOIDCClients(profile *gentianov1alpha1.ComponentProfile) []declaredC
 // The pattern is matched in Keycloak, by Java: it is held to the syntax Go and
 // Java share, which is also what keeps it free of back-references.
 func requestParameterProblem(p *gentianov1alpha1.OIDCRequestParameterSpec) string {
-	if slices.Contains(protocolParameters, p.Name) {
+	if slices.Contains(apprender.ProtocolParameters, p.Name) {
 		return fmt.Sprintf("names the parameter %q, which is the protocol's own", p.Name)
 	}
-	if p.Claim != "" && slices.Contains(reservedClaims, p.Claim) {
+	if p.Claim != "" && slices.Contains(apprender.ReservedClaims, p.Claim) {
 		return fmt.Sprintf("names the claim %q, which Keycloak or JWT already gives a meaning", p.Claim)
 	}
 	if strings.Contains(p.Pattern, "(?P<") {

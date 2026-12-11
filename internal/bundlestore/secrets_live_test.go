@@ -198,7 +198,7 @@ func TestAppSecretsAgainstAnObjectStoreAndAVault(t *testing.T) {
 
 	// The cluster's backup key: the public half encrypts, the private half
 	// is the recovery kit's.
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestAppSecretsAgainstAnObjectStoreAndAVault(t *testing.T) {
 	}
 
 	// --- restored ---
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: classic X25519 keys stay supported alongside hybrid ones
 	if _, err := store.AppSecrets(ctx, ref, path, Key{Identity: other.String()}); err == nil {
 		t.Error("the secrets opened with a key that is not the backup key")
 	}

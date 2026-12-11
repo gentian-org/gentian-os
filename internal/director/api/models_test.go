@@ -126,7 +126,7 @@ func TestModelSettingsAreHeldToTheSchemaBeforeAnythingIsWritten(t *testing.T) {
 	before := h.tip(t)
 
 	code, out := h.do(t, "PUT", clusterModels, alice, strings.Replace(modelsBody, "https://api.infomaniak.com", "http://api.infomaniak.com", 1))
-	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "spec.llm.providers[0].apiBase") {
+	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "the address") {
 		t.Errorf("no TLS: %d %v", code, out)
 	}
 	code, out = h.do(t, "PUT", clusterModels, alice, strings.Replace(modelsBody, `"apiKeyProperty"`, `"apiKey": "sk-secret", "apiKeyProperty"`, 1))
@@ -134,11 +134,11 @@ func TestModelSettingsAreHeldToTheSchemaBeforeAnythingIsWritten(t *testing.T) {
 		t.Errorf("a token in the body: %d %v", code, out)
 	}
 	code, out = h.do(t, "PUT", clusterModels, alice, strings.Replace(modelsBody, `"infomaniak_api_key"`, `"other_api_key"`, 1))
-	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "apiKeyProperty must be infomaniak_api_key") {
+	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "token property must be infomaniak_api_key") {
 		t.Errorf("another provider's token: %d %v", code, out)
 	}
 	code, out = h.do(t, "PUT", clusterModels, alice, strings.Replace(modelsBody, "https://api.infomaniak.com/2/ai/12345/openai/v1", "https://keycloak.kernel-authentication.svc/v1", 1))
-	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "apiBase is refused") {
+	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "address is refused") {
 		t.Errorf("a Service of the cluster: %d %v", code, out)
 	}
 	if h.tip(t) != before {
@@ -170,7 +170,7 @@ func TestANewProviderAddressMustResolvePublicly(t *testing.T) {
 	refuse = address
 	before := h.tip(t)
 	code, out := h.do(t, "PUT", clusterModels, alice, modelsBody)
-	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "spec.llm.providers[0].apiBase is refused: its host resolves to 10.0.0.7") {
+	if code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "the address is refused: its host resolves to 10.0.0.7") {
 		t.Fatalf("an address that resolves inside: %d %v", code, out)
 	}
 	if h.tip(t) != before {

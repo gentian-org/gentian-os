@@ -102,6 +102,7 @@ var platformLabels = []Reserved{
 // The list is what writes a host under the cluster's domain:
 // kernel_gateway_routes.go (id, www, argocd, headlamp, monitoring, llm),
 // mail_dnsendpoint.go and the mail egress record (mail, imap, mail-egress),
+// the CoreDNS hairpin (submission, inside the cluster only),
 // and the platform tenant's zone
 // (platform, and admin.platform below it). The object store, the secret
 // store and the registry publish no host.
@@ -119,6 +120,7 @@ var kernelLabels = []Reserved{
 	{Label: "mail-egress", Why: "the address the cluster's mail leaves from"},
 	{Label: "monitoring", Why: "the platform's metrics dashboards, where monitoring is on"},
 	{Label: gentianov1alpha1.PlatformTenantName, Why: "the platform administrator's desktop, and the platform tenant's zone below it"},
+	{Label: "submission", Why: "the cluster's mail host for sending, inside the cluster"},
 	{Label: "www", Why: "an alias of the cluster's main address"},
 }
 

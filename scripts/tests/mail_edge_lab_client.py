@@ -25,7 +25,15 @@ def smtp(host, port, sender, rcpt, user=None, pw=None, starttls=True):
 
 def imaps(host, port, user, pw):
     m = imaplib.IMAP4_SSL(host, int(port), ssl_context=ctx, timeout=20)
-    print("login:", m.login(user, pw)[0]); typ, data = m.select("INBOX"); print("inbox messages:", data[0].decode()); m.logout()
+    print("login:", m.login(user, pw)[0]); typ, data = m.select("INBOX"); print("inbox messages:", data[0].decode())
+    # Who each message is from: the inbox can also hold a bounce of a message
+    # the lab sent out, which only some runners' DNS turns into one.
+    if data[0] != b"0":
+        typ, data = m.fetch("1:*", "(BODY.PEEK[HEADER.FIELDS (FROM)])")
+        for part in data:
+            if isinstance(part, tuple):
+                print("message from:", part[1].decode().split(":", 1)[1].strip())
+    m.logout()
 
 def raw(host, port, header=None, wait=8):
     s = socket.create_connection((host, int(port)), timeout=wait)

@@ -3,7 +3,7 @@
 # phase: secrets
 # requires: B-04-vault-auth
 # provides: the activation policy naming the provider resource types the platform uses, from this checkout, and those types as established CRDs; Crossplane providers kubernetes, helm and vault with their ProviderConfigs, in the provisioning namespace; provider-helm's second ProviderConfig tenant-apps, acting as the narrow account tenant apps are installed as
-# mutates: the ManagedResourceActivationPolicy gentian-platform, Provider packages, cluster-scoped RBAC for the providers, the ServiceAccount provider-helm-tenant-apps and the Secret provider-helm-tenant-apps (a kubeconfig holding no credential) in the provisioning namespace, ProviderConfigs
+# mutates: the ManagedResourceActivationPolicy gentian-platform, Provider packages, cluster-scoped RBAC for the providers, the ServiceAccount provider-helm-tenant-apps and the Secret provider-helm-tenant-apps (a kubeconfig holding no credential) in the provisioning namespace, ProviderConfigs, and a Release whose install a provider-helm restart cut off (its pending-install Helm record and its create-pending mark)
 
 # The CRDs the three providers install, which their ProviderConfigs are
 # instances of. Named rather than discovered: a list that is written down is
@@ -24,13 +24,13 @@ _B05_ACTIVATION_FILE="${SCRIPT_DIR}/crossplane/providers/activation.yaml"
 _B05_ACTIVATION_KIND="managedresourceactivationpolicies.apiextensions.crossplane.io"
 
 _b05_activation_names() {
-    _gentian_yq 'select(.kind == "ManagedResourceActivationPolicy") | .metadata.name' "${_B05_ACTIVATION_FILE}"
+    yq_get 'select(.kind == "ManagedResourceActivationPolicy") | .metadata.name' "${_B05_ACTIVATION_FILE}"
 }
 
 # The types the policy names that have to turn up as CRDs. A wildcard entry
 # names no single CRD and is not waited for.
 _b05_activated_types() {
-    _gentian_yq 'select(.kind == "ManagedResourceActivationPolicy") | .spec.activate[]' "${_B05_ACTIVATION_FILE}" \
+    yq_get 'select(.kind == "ManagedResourceActivationPolicy") | .spec.activate[]' "${_B05_ACTIVATION_FILE}" \
         | grep -v '[*?[]' || true
 }
 
@@ -98,7 +98,7 @@ _b05_wait_activated_types() {
 # The functions declared in crossplane/providers/providers.yaml, read from the
 # file so the wait cannot fall behind what is installed.
 _v5_function_names() {
-    _gentian_yq 'select(.kind == "Function") | .metadata.name' \
+    yq_get 'select(.kind == "Function") | .metadata.name' \
         "${SCRIPT_DIR}/crossplane/providers/providers.yaml"
 }
 
@@ -127,8 +127,9 @@ _b05_sized() {
         memory="$(gentian_size "provider-${name}" memory)" || return 1
         sizes+="${name} ${cpu} ${memory}"$'\n'
     done < <(_b05_runtime_configs "${file}")
-    awk -v sizes="${sizes}" '
-        BEGIN { n = split(sizes, row, "\n"); for (i = 1; i <= n; i++) { split(row[i], f, " "); if (f[1] != "") { cpu[f[1]] = f[2]; mem[f[1]] = f[3] } } }
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    B05_SIZES="${sizes}" awk '
+        BEGIN { sizes = ENVIRON["B05_SIZES"]; n = split(sizes, row, "\n"); for (i = 1; i <= n; i++) { split(row[i], f, " "); if (f[1] != "") { cpu[f[1]] = f[2]; mem[f[1]] = f[3] } } }
         /^---/ { config = ""; kind = ""; in_requests = 0 }
         /^kind: / { kind = $2 }
         kind == "DeploymentRuntimeConfig" && config == "" && /^  name: .*-config$/ { config = $2; sub(/-config$/, "", config) }
@@ -264,6 +265,49 @@ _b05_sizes_current() {
     done < <(_b05_runtime_configs "${SCRIPT_DIR}/crossplane/providers/providers.yaml")
 }
 
+# _b05_wait_helm_rolled -- provider-helm's pod runs with its runtime config.
+#
+# A Provider stays Healthy through the restart a changed runtime config causes,
+# so waiting for Healthy can return before Crossplane has even rolled the pod.
+# This waits until the provider's Deployment carries the runtime config's
+# requests, the rollout is done and the pod it replaced is gone, so what comes
+# after sees only the pod that stays.
+_b05_wait_helm_rolled() {
+    local ns rev want have i
+    local c='.spec.template.spec.containers[0].resources.requests'
+    ns="$(ns_kernel provisioning)"
+    want="$(kubectl get deploymentruntimeconfig.pkg.crossplane.io helm-config \
+        -o jsonpath="{.spec.deploymentTemplate${c}.cpu} {.spec.deploymentTemplate${c}.memory}" 2>/dev/null </dev/null)"
+    for ((i = 0; i < 60; i++)); do
+        rev="$(kubectl get provider.pkg.crossplane.io provider-helm -o jsonpath='{.status.currentRevision}' 2>/dev/null </dev/null)"
+        if [[ -n "${rev}" ]]; then
+            have="$(kubectl get deployment "${rev}" -n "${ns}" -o jsonpath="{${c}.cpu} {${c}.memory}" 2>/dev/null </dev/null)"
+            if [[ "${have}" == "${want}" ]]; then
+                kubectl rollout status deployment "${rev}" -n "${ns}" --timeout=300s >/dev/null || return 1
+                _b05_wait_helm_old_pods_gone "${ns}"
+                return
+            fi
+        fi
+        sleep 5
+    done
+    warn "  provider-helm's Deployment did not take its runtime config within 5 minutes."
+    return 1
+}
+
+# _b05_wait_helm_old_pods_gone <namespace> -- a rollout is done once the new
+# pod is available; the one it replaces may still be shutting down, and may
+# still finish what it was doing.
+_b05_wait_helm_old_pods_gone() {
+    local i
+    for ((i = 0; i < 36; i++)); do
+        [[ -z "$(kubectl get pods -n "$1" -l pkg.crossplane.io/provider=provider-helm \
+            -o jsonpath='{.items[?(@.metadata.deletionTimestamp)].metadata.name}' 2>/dev/null </dev/null)" ]] && return 0
+        sleep 5
+    done
+    warn "  An old provider-helm pod was still shutting down after 3 minutes."
+    return 1
+}
+
 check() {
     local p pc fn crd
     _b05_activation_current || return 1
@@ -332,6 +376,11 @@ apply() {
     _b05_tenant_apps_apply || return 1
     _v5_providers_apply provider-configs.yaml
     _b05_drop_vault_token
+    # A Release provider-helm was installing when this step rolled it is left
+    # pending for good; it is installed again once the new pod runs.
+    info "waiting for provider-helm's rollout"
+    _b05_wait_helm_rolled || return 1
+    clear_interrupted_helm_installs
     # The functions the Compositions call, before B-06 applies any of them.
     # A Composition whose function is not installed yet renders nothing, and
     # nothing downstream says so.

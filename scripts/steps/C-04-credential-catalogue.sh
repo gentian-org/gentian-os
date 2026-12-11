@@ -55,10 +55,20 @@ _cc_render() {
 # the installer's prompts use), and not when a composed requirement -- a
 # Repository claim's -- already declares the same OpenBao path, which listed
 # the deployments credential twice.
+#
+# The paths the Repository claims declare count as well, composed or not: the
+# claim composes its requirement only once the CRD exists, and this step is
+# what installs the CRD. Counting only the composed ones applied the
+# deployments credential here on a fresh install, and the check found it
+# unwanted moments later, once Crossplane had caught up (#1750).
 _cc_composed_paths() {
-    kubectl get credentialrequirements -o json 2>/dev/null \
-        | jq -r '.items[] | select((.metadata.ownerReferences // []) | length > 0) | .spec.vaultPath' \
-        2>/dev/null || true
+    {
+        kubectl get credentialrequirements -o json 2>/dev/null \
+            | jq -r '.items[] | select((.metadata.ownerReferences // []) | length > 0) | .spec.vaultPath' \
+            2>/dev/null || true
+        kubectl get repositories.gentianos.io -A -o json 2>/dev/null \
+            | jq -r '.items[].spec.credential.vaultPath // empty' 2>/dev/null || true
+    } | sort -u
 }
 
 _cc_wanted() {
@@ -78,9 +88,10 @@ _cc_wanted() {
 # _cc_select <names> — the rendered catalog, reduced to these requirements
 # and their probes. A probe is named credreq-<requirement>.
 _cc_select() {
+    # Through the environment: macOS awk refuses a -v value with a newline.
     # shellcheck disable=SC2016 # awk's own fields
-    awk -v keep="$1" '
-        BEGIN { n = split(keep, k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") want[k[i]] = 1 }
+    CC_KEEP="$1" awk '
+        BEGIN { keep = ENVIRON["CC_KEEP"]; n = split(keep, k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") want[k[i]] = 1 }
         function flush() {
             if (doc != "" && (name in want)) printf "---\n%s", doc
             doc = ""; name = ""; meta = 0

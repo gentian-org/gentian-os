@@ -197,7 +197,7 @@ Jobs, a second release) belongs in a Composition the app's bundle brings.
 ## 4. Trust tiers
 
 `spec.trustTier` is required and states the review level of an entry:
-`platform`, `certified` or `experimental`. The schema uses it for the rules in
+`platform`, `certified`, `experimental` or `workspace-built`. The schema uses it for the rules in
 §3.1. Only a catalog of the whole cluster, which the cluster's administrator
 adds, may publish a profile at `platform`: the director refuses one from a
 tenant's own catalog, and the operator holds a Component whose profile
@@ -207,6 +207,10 @@ profiles the chart ships.
 
 Nothing refuses an `experimental` entry, and no admission policy
 restricts chart registries by tier.
+
+`workspace-built` is an action a workspace built itself (§13.2). It is given
+nothing the schema keeps for `certified` or `platform`, and it runs only once
+its image is found signed with the key the workspace trusts.
 
 ---
 
@@ -301,7 +305,6 @@ spec:
   consumer: { app: openproject-ce, namespace: tenant-demo }
   capabilities: [webdav:read, webdav:write]
   auth:
-    method: api-key
     vaultPath: gentian-os/tenants/demo/contracts/file-store
 status:
   state: Ready
@@ -384,7 +387,7 @@ catalog.
 |---|---|---|
 | profile | `metadata.name` | The profile's name; the same app keeps it across builds |
 | profile | `spec.version` | Version of the catalog entry, not of the upstream project |
-| profile | `spec.trustTier` | Review level (`platform`, `certified`, `experimental`); required |
+| profile | `spec.trustTier` | Review level (`platform`, `certified`, `experimental`, `workspace-built`); required |
 | profile | `spec.package.chart.version` | The Helm chart pin, distinct from `spec.version` |
 | profile | `spec.requires.platform` | The oldest platform line the build runs on (`>=0.5`); a cluster on an older line refuses the install |
 | catalog index | `edition` | `ce`, `me`, `ie`, `pe` or `ee`; absent means `ce` |
@@ -488,6 +491,25 @@ exposes, provides and integrates nothing, requires no service, is never
 placed, and asks for no privilege but egress. Installing it deploys nothing:
 the Component is `Ready` once its profile is the one the install names, and
 its status names the image.
+
+**An action a workspace built.** A workspace's own build server may build an
+action, sign its image with the workspace's key (cosign, legacy
+`sha256-<digest>.sig` form) and push it to a repository the workspace
+declared. Its profile states `trustTier: workspace-built`, which is for an
+action only. The workspace trusts one key, for one declared OCI repository,
+in Tenant `spec.builds.trusted`: its administrator proposes the key
+(`PUT /v1/tenants/{t}/builds/proposed`, `can_administer`), and its perimeter
+approver approves exactly that key by its fingerprint
+(`POST /v1/tenants/{t}/builds/approve`, `can_approve_privilege`); removing it
+takes the administrator alone (`DELETE /v1/tenants/{t}/builds`). The operator
+reads the image's signature with the repository's credential. Until it is
+found, the Component stays short of `Ready` with reason `BuildUnverified`,
+and the action is not in the dispatcher's table. The builds found under the
+key trusted now are listed in the ConfigMap `workspace-builds` of the
+namespace for runs, and the dispatcher labels the run's pod
+`gentianos.io/trust-tier: workspace-built`. The ClusterPolicy
+`gentian-workspace-builds` refuses such a pod whose image is not listed, and
+refuses it when the list cannot be read.
 
 A component runs an action through the dispatcher, and declares that it does:
 `requires.services.runs`, at trust tier `certified` or `platform`, with the
@@ -661,6 +683,24 @@ the pair (§8); what a consumer may use is the tenant administrator's
 `AppGrant` ([multi-tenancy.md §4](multi-tenancy.md)). The scope of `provides`
 follows the class (§13.4).
 
+### 14.4 `needs`: what a component is kept for
+
+An integration's absent peer is normal; a **need** is a reason to be there.
+A component that is only of use beside another says so, and is uninstalled
+once that other is gone:
+
+- **A bridge needs the app it connects** (`spec.bridge.app.profile`, [bridges.md](bridges.md)). Nothing more is written for it.
+- **A component needs a contract** it lists under `spec.needs` (`- contract: <name>`, at most eight). The need is met while another installed component of the tenant lists that contract under `provides`; any provider will do, and a component never meets its own need.
+
+The director's periodic pass, after the work of `comesWith`, uninstalls each
+component of a tenant whose needs are gone, by the path an uninstall takes
+(what came with it goes with it), and repeats until nothing more goes, so a
+chain unwinds. It acts on what git holds, whatever installed or uninstalled
+it. A component the platform placed, or one that came with another app, is
+left to whoever put it there; nothing goes for a missing contract while a
+profile installed in the tenant cannot be read, since it might provide it.
+Data stays, as after any uninstall.
+
 ---
 
 ## 15. Privileges: asking, and being granted
@@ -684,9 +724,9 @@ spec:
         - name: microsoft-graph
           hosts: [graph.microsoft.com]  # by name, through the outgoing gateway
           reason: "Reads the calendars of people who connected their account."
-        - name: smtp-relay
+        - name: ldap-directory
           rule: {...}                 # a NetworkPolicyEgressRule, by address
-          reason: "Outbound mail to the tenant's relay."
+          reason: "Reads the organization's directory."
       clusterRoles:
         - name: read-nodes
           serviceAccount: dashboard
@@ -719,7 +759,7 @@ reviews.
 ```yaml
 spec:
   privileges:
-    - privilege: egress/smtp-relay
+    - privilege: egress/ldap-directory
       approver: <keycloak subject>
       approvedAt: 2026-09-25T09:00:00Z
       reason: "In the approver's words, not the profile's."
@@ -1110,9 +1150,9 @@ spec:
         s3: {...}
     privileges:
       egress:
-        - name: smtp-relay
+        - name: ldap-directory
           rule: {...}
-          reason: "Outbound mail to the tenant's relay."
+          reason: "Reads the organization's directory."
 
   provides:
     - name: project-management
@@ -1188,10 +1228,10 @@ spec:
       owner: <keycloak subject>
       reviewAt: 2026-11-24T00:00:00Z
   privileges:
-    - privilege: egress/smtp-relay
+    - privilege: egress/ldap-directory
       approver: <keycloak subject>
       approvedAt: 2026-09-25T09:00:00Z
-      reason: "The tenant relays through its provider."
+      reason: "The tenant's people are in its own directory."
 status:
   fulfillment: dedicated
   pendingPrivileges: []

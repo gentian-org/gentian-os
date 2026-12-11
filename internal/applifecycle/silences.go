@@ -19,12 +19,6 @@ import (
 	"net/http"
 	"sort"
 	"time"
-
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/gentian-org/gentian-os/internal/layout"
 )
 
 // The silences in force, read for a console, as Alertmanager holds them.
@@ -69,20 +63,15 @@ func (s *Service) Silences(ctx context.Context, tenant string) (*SilencesView, e
 		return nil, ErrAlertTenant
 	}
 	view := &SilencesView{Tenant: tenant, Silences: []Silence{}}
-	namespace := layout.Namespace(layout.Observability)
-	err := s.client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: alertmanagerService}, &corev1.Service{})
-	if apierrors.IsNotFound(err) {
+	base, err := s.alertmanager(ctx)
+	if errors.Is(err, ErrNoMonitoring) {
 		return view, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("look for Alertmanager: %w", err)
+		return nil, err
 	}
 	view.Monitoring = true
 
-	base := s.opts.AlertmanagerURL
-	if base == "" {
-		base = "http://" + alertmanagerService + "." + namespace + ".svc:" + alertmanagerPort
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v2/silences", nil)

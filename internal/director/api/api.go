@@ -148,6 +148,10 @@ type Repository interface {
 	AddTenantTrustedDomain(ctx context.Context, tenant, domain string, meta gitops.Meta) (gitops.Result, error)
 	RemoveTenantTrustedDomain(ctx context.Context, tenant, domain string, meta gitops.Meta) (gitops.Result, error)
 	SetTenantTrustedDomainsDelegation(ctx context.Context, tenant string, delegated bool, meta gitops.Meta) (gitops.Result, error)
+	TenantBuilds(ctx context.Context, tenant string) (gitops.TenantBuilds, error)
+	ProposeTenantBuildKey(ctx context.Context, tenant, repository, publicKey string, meta gitops.Meta) (gitops.Result, error)
+	ApproveTenantBuildKey(ctx context.Context, tenant, fingerprint string, meta gitops.Meta) (gitops.Result, error)
+	RemoveTenantBuildKeys(ctx context.Context, tenant string, meta gitops.Meta) (gitops.Result, error)
 	RoleHolders(ctx context.Context) ([]gitops.RoleHolder, error)
 	SetRoleHolder(ctx context.Context, h gitops.RoleHolder, meta gitops.Meta) (gitops.Result, error)
 	LastAccessReview(ctx context.Context) (*gitops.AccessReview, error)
@@ -862,6 +866,14 @@ func (s *Server) routes() {
 	s.guarded("PUT /v1/tenants/{t}/trusted-domains/{domain}", "can_approve_privilege", tenantObject, s.addTrustedDomain)
 	s.guarded("DELETE /v1/tenants/{t}/trusted-domains/{domain}", "can_approve_privilege", tenantObject, s.removeTrustedDomain)
 
+	// The key the tenant's own builds are signed with (builds.go). The
+	// administrator proposes it, the perimeter approver trusts exactly that
+	// key, and the administrator alone may stop trusting any.
+	s.guarded("GET /v1/tenants/{t}/builds", "can_view", tenantObject, s.tenantBuilds)
+	s.guarded("PUT /v1/tenants/{t}/builds/proposed", "can_administer", tenantObject, s.proposeBuildKey)
+	s.guarded("POST /v1/tenants/{t}/builds/approve", "can_approve_privilege", tenantObject, s.approveBuildKey)
+	s.guarded("DELETE /v1/tenants/{t}/builds", "can_administer", tenantObject, s.removeBuildKeys)
+
 	// No reads of live state here. What the cluster made of a tenant -- the
 	// state of its apps, its ceiling and usage, the plans it may move to, its
 	// backups and their schedules, the policy in force, its integrations and
@@ -961,6 +973,14 @@ func (s *Server) routes() {
 		// can_administer: it is not a statement about how the cluster should
 		// be, it happens once, and nothing reconciles it.
 		s.action("POST /v1/tenants/{t}/actions/notify", "can_administer", tenantObject, s.publishNotification)
+		// A test alert, sent through Alertmanager to whoever is told of the
+		// tenant's alerts (test_alert.go): whoever administers the tenant,
+		// who keeps that list. The cluster's, to whoever is told of the
+		// cluster's, is whoever configures the cluster, who keeps that one.
+		s.action("POST /v1/tenants/{t}/actions/send-test-alert", "can_administer", tenantObject, s.sendTenantTestAlert)
+		if s.cfg.Cluster != "" {
+			s.action("POST /v1/clusters/{c}/actions/send-test-alert", "can_configure", s.clusterObject, s.sendTestAlert)
+		}
 
 		// What changed, who changed it, and what allowed them to. The
 		// audit evidence the platform already had: every change to declared
@@ -2265,7 +2285,8 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request, c call) {
 		return
 	}
 	answer := map[string]any{"status": res.Status, "signUp": body.SignUp, "country": body.Country,
-		"adminsEnter": body.PlatformAccess != nil && body.PlatformAccess.AdminsEnter}
+		"adminsEnter":  res.NoAdminAccount || (body.PlatformAccess != nil && body.PlatformAccess.AdminsEnter),
+		"adminAccount": !res.NoAdminAccount}
 	if res.Warning != "" {
 		answer["warning"] = res.Warning
 	}

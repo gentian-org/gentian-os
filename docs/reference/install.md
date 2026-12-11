@@ -339,11 +339,11 @@ The template carries one line per setting; the reasoning is here.
 | `KERNEL_NETWORK_POLICIES` | **On by default.** Step `A-01` first checks that the CNI enforces NetworkPolicy and stops if it does not, then gives every kernel namespace the NetworkPolicies of `kernel/security/network-policies` -- ingress is refused unless listed, and the namespaces whose pods need no internet reach only the cluster, DNS and the API server, whose endpoints the step reads from the `kubernetes` EndpointSlice in `default` and writes into that rule, failing when it can read none ([security/design.md §2.13](../security/design.md)) -- and `B-01` tells the operator, which then narrows what tenants and publishing proxies admit from the edge namespace. Anything but `true` removes them: §9. |
 | `STORE_NETWORK_POLICIES` | `true` (default) or `false`. The policies on the shared stores, the kernel's PostgreSQL, the mail servers and the model gateway ([security/design.md §2.7](../security/design.md)). |
 | `GENTIAN_NO_EXTRA_SERVICES` | Whether the cluster has the store's extra services. Unset keeps what the claim records, and a claim that records nothing has them: step 0 places them among the default profiles, declares the store's vendor as every tenant's partner, and records `spec.catalogue.extraServices: true` on the Cluster claim. `1`, which `--no-extra-services` sets, takes away the ones an earlier run placed and records `false`; `0`, which `--extra-services` sets, brings them back. The operator removes the Components it placed of them once their profiles leave the catalog. |
-| `GENTIAN_NO_ENTERPRISE_SERVICES` | Whether the extra services include the enterprise ones: the Operations Console, its backup scheduler and the operations sync, and the store's monitoring chart (`spec.monitoring.chart`, named on a claim that says nothing about monitoring). Unset keeps what the claim records, and a claim that records nothing has them. `1`, which `--no-enterprise-services` and `--lite` set, takes away the ones an earlier run placed and records `spec.catalogue.enterpriseServices: false`; the App Store app and the Aluvian Center stay. `0`, which `--enterprise-services` sets, brings them back. |
+| `GENTIAN_NO_ENTERPRISE_SERVICES` | Whether the extra services include the enterprise ones: the Operations Console, its backup scheduler, the operations sync and the alert router, and the store's monitoring chart (`spec.monitoring.chart`, named on a claim that says nothing about monitoring). Unset keeps what the claim records, and a claim that records nothing has them. `1`, which `--no-enterprise-services` and `--lite` set, takes away the ones an earlier run placed and records `spec.catalogue.enterpriseServices: false`; the App Store app and the Aluvian Center stay. `0`, which `--enterprise-services` sets, brings them back. |
 | `GENTIAN_MONITORING_CHART_REPOSITORY`, `GENTIAN_MONITORING_CHART_NAME`, `GENTIAN_MONITORING_CHART_VERSION` | The monitoring chart step 0 names on the Cluster claim with the enterprise services: `ghcr.io/aluvian-hq/charts` and `monitoring`, at the current version of the store's released branch, which step 0 asks the registry for: the highest `X.Y.Z-main`. The store raises `X.Y.Z` with every change of the chart, so a version never names other content than it did; `X.Y.Z-main.<commit>` names one build. `GENTIAN_MONITORING_CHART_VERSION`, set, is named instead; a chart on another registry than ghcr.io needs it. On a later run a section step 0 wrote, which nobody changed but its `X.Y.Z-main` version, is moved to the current version, never back; a section changed otherwise or pinned to a build stays as it is. When the registry does not answer, the claim stays as it is, with a warning, and a claim without a section is given one by a later run. `--no-enterprise-services` (or `--no-extra-services`) takes out a section step 0 wrote and nobody changed. Step B-01 has the cluster's Argo CD project admit the repository the claim names. Without the enterprise services a cluster names a chart of its own on the claim, or none ([alerts.md](../guides/alerts.md)). |
 | `GENTIAN_USAGE_STATISTICS_URL` | Where the usage statistics report goes, instead of the default address in `kernel/bootstrap/chart/values.yaml`. `https` only. |
 | `OPENBAO_CLI_VERSION` | Which `bao` to fetch when none is on `PATH`. Defaults to the pin in `versions.yaml`, which is where component versions are declared. The archive is fetched from the OpenBao release for Linux or macOS on x86_64 or arm64, compared with that release's checksum list, and installed to `~/.local/bin` only when it matches; on any other host install `bao` yourself. |
-| `GENTIAN_DEFAULT_PROFILES` | The profiles step 0 places in `clusters/<cluster>/catalogue/`, on every install run: https addresses of profiles in a catalog (`<catalogue>/profiles/<name>.yaml`), comma separated, each optionally pinned as `<address>@sha256:<digest>`. Unset, and with the extra services asked for (`--extra-services`), it is the store's extra services from `https://catalogue.aluvian.io/profiles/`: `operations-console-ee.yaml`, `backup-scheduler-ee.yaml`, `operations-sync-ee.yaml`, `app-store-pe.yaml` and `aluvian-center-pe.yaml` (`GENTIAN_STORE_CATALOGUE_URL` replaces the address before `/profiles/`); one the catalog's index does not list is skipped with a warning. Each profile says where it runs: the Operations Console, its backup scheduler and the operations sync in the platform tenant, the App Store app and the Aluvian Center in every other tenant, those made later included, while the cluster offers a store (`defaultWhereStoreOffered`). Set, the value is used as it stands, and set empty places none; `--disable-api-extensions` places none. A profile is written only when it hashes to a stated digest — see *The default profile* below. A local file or an `http` address is refused. Remove a line an earlier install left here. |
+| `GENTIAN_DEFAULT_PROFILES` | The profiles step 0 places in `clusters/<cluster>/catalogue/`, on every install run: https addresses of profiles in a catalog (`<catalogue>/profiles/<name>.yaml`), comma separated, each optionally pinned as `<address>@sha256:<digest>`. Unset, and with the extra services asked for (`--extra-services`), it is the store's extra services from `https://catalogue.aluvian.io/profiles/`: `operations-console-ee.yaml`, `backup-scheduler-ee.yaml`, `operations-sync-ee.yaml`, `alert-router-ee.yaml`, `app-store-pe.yaml` and `aluvian-center-pe.yaml` (`GENTIAN_STORE_CATALOGUE_URL` replaces the address before `/profiles/`); one the catalog's index does not list is skipped with a warning. Each profile says where it runs: the Operations Console, its backup scheduler, the operations sync and the alert router in the platform tenant, the App Store app and the Aluvian Center in every other tenant, those made later included, while the cluster offers a store (`defaultWhereStoreOffered`). Set, the value is used as it stands, and set empty places none; `--disable-api-extensions` places none. A profile is written only when it hashes to a stated digest — see *The default profile* below. A local file or an `http` address is refused. Remove a line an earlier install left here. |
 | `CROSSPLANE_ACTIVATE_ALL` | `true` installs every resource type of every Crossplane provider, as installs did before; unset, only the types `crossplane/providers/activation.yaml` names exist. The way back if a fresh install waits on a type that list lacks — see *Provider resource types* below. |
 | `GENTIAN_OS_IMAGE_TAG` | Leave it unset — see *Image tags* below. |
 
@@ -547,31 +547,35 @@ is in both and is never counted.
 |---|---|---|
 | Tenants for users | any number, created after the install by the platform admin | exactly one, named `user`, created by the install after the handover; any other is refused |
 | **Platform admin** — in charge of the platform | `https://platform.<kernel-domain>/` as `admin@<kernel-domain>`, kernel realm; admin console `admin.platform.<kernel-domain>` | the same, with the admin console at `cluster-admin.<kernel-domain>` |
-| In charge of a tenant and its users | a **tenant admin** per tenant: `https://desktop.<tenant>.<kernel-domain>/` as `admin@<tenant>.<kernel-domain>`, the tenant's realm | the **user admin**: `https://desktop.<kernel-domain>/` as `user-admin@<kernel-domain>`, realm `user` |
+| In charge of a tenant and its users | a **tenant admin** per tenant: `https://desktop.<tenant>.<kernel-domain>/` as `admin@<tenant>.<kernel-domain>`, the tenant's realm | the platform admin: `https://<kernel-domain>/`, **Sign in as the administrator** (the provider `kernel` of realm `user`); the tenant has no administrator account of its own |
 | A tenant's admin console and apps | `admin.<tenant>.<kernel-domain>`, `<app>.<tenant>.<kernel-domain>` | `admin.<kernel-domain>`, `<app>.<kernel-domain>` |
 | `https://<kernel-domain>/`, `www.` | the page that asks for an e-mail address | the user tenant's desktop |
 | `desktop.<kernel-domain>` | redirects to the bare domain | the user tenant's desktop |
 | Identity provider | `id.<kernel-domain>` | the same |
-| Account handed over by | platform admin: the handover's activation link, `./install.sh --activate-admin` for a new one. Tenant admin: the admin console, or `kubectl gentian tenants activate-admin <tenant>` | platform admin: the same. User admin: `E-04`'s activation link, `kubectl gentian tenants activate-admin user` for a new one |
+| Account handed over by | platform admin: the handover's activation link, `./install.sh --activate-admin` for a new one. Tenant admin: the admin console, or `kubectl gentian tenants activate-admin <tenant>` | platform admin: the same; the only account an install hands over |
 
 **How the user tenant of a single-tenancy cluster comes to exist.** Step 0
 scaffolds `clusters/<cluster-id>/tenants/user` beside the platform tenant's
-and commits both, signed. The manifest is the one the director writes for any
-new tenant. Nothing in it admits the tenant early. The cluster refuses it
+and commits both, signed. The manifest is the one the director writes for a new
+tenant created with `--admins-enter`, plus `spec.admin.account: false`: no
+administrator account of its own. Nothing in it admits the tenant early. The cluster refuses it
 until the platform admin has signed in once (the handover gate), so through
 the whole install the Argo CD Application `tenant-user` fails and, after ten
 retries over about a quarter of an hour, stops retrying. `E-03` ends the
 handover as on any cluster. `E-04-user-tenant` then asks Argo CD for a new
-sync, waits for `Tenant/user` to be Ready, and issues the user admin's
-activation link. It uses the kubeconfig and the `keycloak-admin` Secret, as
-`--activate-admin` does, and nothing the handover revoked.
+sync and waits for `Tenant/user` to be Ready. It uses the kubeconfig and
+nothing the handover revoked. The install closes by telling the platform
+admin to open `https://<kernel-domain>/`, choose **Sign in as the
+administrator**, invite people and install apps.
 
 Step 0 writes no user tenant when the definition already holds one, when it
 holds another tenant for users (a single-tenancy cluster carries exactly one,
 and which stays is yours to decide), or when `tenants/user` was there before
 and was removed (a retired tenant keeps its data, and the install does not
 bring it back; `kubectl gentian tenants create user` does, and that is the
-one use `tenants create` has on a single-tenancy cluster). If the tenant is
+one use `tenants create` has on a single-tenancy cluster. The director makes
+it as step 0 does, without an administrator account and with the platform's
+administrators let in, whatever the command asked for). If the tenant is
 not Ready within the wait, the install warns, says how to check, and does not
 fail; `--status` reports `E-04` as outstanding until it is.
 
@@ -603,13 +607,14 @@ claim ([routing.md §5](../concepts/routing.md#5-redirects-and-url-control)).
 
 Who approves in the user tenant, its public addresses and its egress: the
 platform admin, and whoever the platform admin names its perimeter approver
-on the Cluster claim -- the user admin, or a person of the platform tenant.
+on the Cluster claim -- a person of the user tenant who holds Tenant
+administrator, or a person of the platform tenant.
 Adding catalogs is off here as everywhere. Both are the platform admin's
 to change after the handover:
 
 ```bash
-kubectl gentian platform-roles holders add perimeterApprover user user-admin@<kernel-domain> --reason <why>
-kubectl gentian tenants set user --admins-add-catalogues=true             # the user admin adds catalogues
+kubectl gentian platform-roles holders add perimeterApprover user <their address> --reason <why>
+kubectl gentian tenants set user --admins-add-catalogues=true             # its administrators add catalogs
 kubectl gentian tenants show user
 ```
 

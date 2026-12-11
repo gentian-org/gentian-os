@@ -70,11 +70,12 @@ grep -q "tls_eecdh_auto_curves: \"${GENTIAN_EDGE_HYBRID_GROUP} X25519 " "${ROOT}
     ok "Postfix prefers the group the installer asks for" || bad "Postfix's curve list does not start with the hybrid group"
 : > "${ASKED}"
 o="$(verify_own_mail_key_exchange)" && [[ "${o}" == *"submission agrees"* ]] && ok "an agreeing mail server passes" || bad "agreeing mail: ${o}"
-grep -q -- "-connect 127.0.0.1:4443 -servername mail.example.test -groups ${GENTIAN_EDGE_HYBRID_GROUP} -starttls smtp\$" "${ASKED}" &&
+grep -q -- "-connect 127.0.0.1:4443 -servername submission.example.test -groups ${GENTIAN_EDGE_HYBRID_GROUP} -starttls smtp\$" "${ASKED}" &&
     ok "the mail handshake is STARTTLS with the hybrid group alone" || bad "asked: $(cat "${ASKED}")"
-o="$(REFUSING_HOST=mail.example.test verify_own_mail_key_exchange)" && bad "a refusing mail server passes" || ok "a refusing mail server fails"
+o="$(REFUSING_HOST=submission.example.test verify_own_mail_key_exchange)" && bad "a refusing mail server passes" || ok "a refusing mail server fails"
 : > "${ASKED}"
-o="$(MAIL_MODE=relay verify_own_mail_key_exchange)" && [[ -z "${o}" && ! -s "${ASKED}" ]] && ok "no own mail, nothing asked" || bad "relay mode: ${o}"
+# Postfix runs on every cluster, so a cluster that relays is asked as well.
+o="$(MAIL_MODE=relay verify_own_mail_key_exchange)" && [[ "${o}" == *"submission agrees"* && -s "${ASKED}" ]] && ok "relay mode: Postfix is asked too" || bad "relay mode: ${o}"
 o="$(GROUPS_OFFERED="x25519" verify_own_mail_key_exchange)" && [[ "${o}" == *"not checked"* ]] && ok "mail: an OpenSSL without the group skips and says so" || bad "mail, old OpenSSL: ${o}"
 o="$(ADDR="" verify_own_mail_key_exchange)" && bad "unreachable mail passes" || ok "an unreachable mail Service fails"
 grep -q "verify_own_mail_key_exchange" "${ROOT}/scripts/steps/D-03-portal-login.sh" && ok "D-03 asks" || bad "D-03 does not ask"

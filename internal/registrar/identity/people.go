@@ -110,6 +110,9 @@ type Person struct {
 	// the realm: it is what tells a screen that removing this person comes
 	// with a question about their mail.
 	Mailbox string `json:"mailbox,omitempty"`
+	// Service reports a service identity (services.go): an account that is
+	// nobody's and cannot sign in. Filled by the call that reads one person.
+	Service bool `json:"service,omitempty"`
 }
 
 // configureTOTP is Keycloak's required action for enrolling an authenticator.
@@ -150,7 +153,11 @@ func (c *Client) People(ctx context.Context, r Realm, search string, limit int) 
 		if r.subjects != nil && !in[u.ID] {
 			continue
 		}
-		people = append(people, u.person())
+		person := u.person()
+		if err := c.notInvitedIfSignedInThrough(ctx, r, &person); err != nil {
+			return nil, err
+		}
+		people = append(people, person)
 	}
 	sort.Slice(people, func(i, j int) bool { return people[i].Username < people[j].Username })
 	return people, nil
@@ -184,6 +191,10 @@ func (c *Client) Person(ctx context.Context, r Realm, id string) (Person, error)
 		return Person{}, err
 	}
 	p := u.person()
+	if err := c.notInvitedIfSignedInThrough(ctx, r, &p); err != nil {
+		return Person{}, err
+	}
+	p.Service = u.service()
 	p.TOTPRequired = containsString(u.RequiredActions, configureTOTP)
 	var creds []struct {
 		Type string `json:"type"`
@@ -537,7 +548,11 @@ func (c *Client) FindUser(ctx context.Context, r Realm, username string) (Person
 	}
 	for _, u := range raw {
 		if strings.EqualFold(u.Username, username) {
-			return u.person(), nil
+			p := u.person()
+			if err := c.notInvitedIfSignedInThrough(ctx, r, &p); err != nil {
+				return Person{}, err
+			}
+			return p, nil
 		}
 	}
 	return Person{}, fmt.Errorf("%w: user %q", ErrNotFound, username)
@@ -797,6 +812,9 @@ type userRep struct {
 	Enabled         bool     `json:"enabled"`
 	EmailVerified   bool     `json:"emailVerified"`
 	RequiredActions []string `json:"requiredActions"`
+	// Attributes are read where the representation is not brief: the
+	// account's kind (services.go) is one.
+	Attributes map[string][]string `json:"attributes,omitempty"`
 }
 
 func (u userRep) person() Person {
@@ -815,6 +833,31 @@ func (u userRep) person() Person {
 		Pending:      !u.EmailVerified || containsString(u.RequiredActions, "UPDATE_PASSWORD"),
 		TOTPRequired: containsString(u.RequiredActions, configureTOTP),
 	}
+}
+
+// notInvitedIfSignedInThrough clears Pending on a person whose account a
+// sign-in provider made: somebody who arrived from another realm, the
+// cluster's administrators included, was never invited, and has neither a
+// password of their own nor, always, an address the realm counts as
+// verified. A link the registrar made for a profile's component to vouch for
+// the person (vouching.go) is not a way they came in and does not count.
+// Only a pending person is asked about, so a list costs one call for each of
+// those and none for anybody else.
+func (c *Client) notInvitedIfSignedInThrough(ctx context.Context, r Realm, p *Person) error {
+	if !p.Pending {
+		return nil
+	}
+	var links []federatedIdentityRep
+	if err := c.call(ctx, r, http.MethodGet, "/users/"+url.PathEscape(p.ID)+"/federated-identity", nil, nil, &links); err != nil {
+		return err
+	}
+	for _, l := range links {
+		if !strings.HasPrefix(l.IdentityProvider, vouchingAliasPrefix) {
+			p.Pending = false
+			return nil
+		}
+	}
+	return nil
 }
 
 // plainID rejects anything that is not a Keycloak id, before it reaches a

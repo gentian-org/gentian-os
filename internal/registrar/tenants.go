@@ -81,6 +81,10 @@ type Tenant struct {
 	// AdminRequiresMFA says whether activating its administrator account
 	// includes enrolling a second factor.
 	AdminRequiresMFA bool
+	// NoAdminAccount says the tenant has no administrator account of its
+	// own (spec.admin.account false): the cluster's administrators enter it,
+	// and there is nothing to activate.
+	NoAdminAccount bool
 	// SignUp says people make their own accounts in its realm, where the
 	// address of an account is its login.
 	SignUp bool
@@ -194,6 +198,7 @@ func (c *ClusterTenants) facts(t *gentianov1alpha1.Tenant) Tenant {
 		LoginDomain:      domain,
 		AdminLogin:       adminLogin(t, realm, domain),
 		AdminRequiresMFA: t.AdminRequiresMFA(),
+		NoAdminAccount:   !t.HasAdminAccount(),
 		SignUp:           t.SignUpEnabled(),
 		SignUpPositions:  signUpPositions(t),
 		MailboxDomain:    strings.ToLower(strings.TrimSpace(t.Status.MailboxDomain)),

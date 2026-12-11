@@ -92,9 +92,10 @@ realm):
   - `link`: the person signs in to their existing account at Y once and the
     two are linked; no account is made through the provider;
   - `create`: an account is made at Y at the first arrival (registration),
-    with no page of the provider's; what Y's own profile rules require more
-    of is asked for by Y. An existing account is linked as with `link` when
-    the person proves it;
+    and the person is asked nothing: it is named by the provider and the
+    pairwise subject and holds no address and no name. A person who has an
+    account at Y links their arrival to it signed in to it
+    (`kc_action=idp_link:partner-<name>`);
   - `organization`: every arrival is a member of an organization of Y's realm
     for X, with the domain given; for a partner whose people are a customer
     organization. Keycloak grants membership by domain only to a verified
@@ -341,5 +342,8 @@ Observed against Keycloak 26.8 with two realms:
 - Federated client authentication takes a service account token whose
   audience is the realm's issuer, more than once, and refuses another
   audience or another account.
-- A first broker login with `create` makes the account with the pairwise
-  subject as its user name and no address.
+- A first broker login with `create` makes the account with the provider
+  and the pairwise subject as its user name (`partner-<name>.<subject>`) and
+  no address, by the platform's own step `gentian-partner-account`: Keycloak's
+  `idp-create-user-if-unique` names an account by its address in a realm with
+  sign-up and shows the profile form where there is none.

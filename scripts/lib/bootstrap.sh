@@ -404,7 +404,7 @@ create_crossplane_secrets() {
              + (if $user != "" then {relay_username:$user} else {} end)
              + (if $pass != "" then {relay_password:$pass} else {} end)')"
 
-    # ── mail/dovecot (HMAC-derived; only active when MAIL_SERVICE_MODE=internal) ─
+    # ── mail/dovecot (HMAC-derived; used only where mailboxes are hosted) ──────
     # The Cluster XR creates a SecretV2 MR for this path and will seed OpenBao
     # on first apply. The doveadm_password shares its derivation namespace with
     # the object store's secret for cross-service derivation consistency.
@@ -414,14 +414,15 @@ create_crossplane_secrets() {
             --rawfile oidc <(printf '%s' "$(_derive dovecot oidcClientSecret)") \
             '{doveadm_password:$doveadm,oidc_client_secret:$oidc}')"
 
-    # ── mail/system-submission (the platform's own sender, on its own mail) ───
-    # gentian-system@<kernel domain>, the login the kernel realm sends with
-    # (D-03, _keycloak_smtp_settings), for what else of the platform sends
-    # mail: a monitoring stack's Alertmanager reads it from the vault. Derived
-    # under secretMode random too, as D-03 derives it: both hold one value.
-    # Seeded through the composition like the paths above, so that a cluster
-    # whose bootstrap token is gone still gets the path.
-    if [[ "$(gentian_mail_service_mode)" == "internal" && -n "${KERNEL_DOMAIN:-}" ]]; then
+    # ── mail/system-submission (the platform's own sender) ───────────────────
+    # gentian-system@<kernel domain>, the login the kernel realm submits to
+    # the cluster's Postfix with (D-03, _keycloak_smtp_settings), for what else
+    # of the platform sends mail: a monitoring stack's Alertmanager reads it
+    # from the vault. On every cluster, as Postfix is. Derived under
+    # secretMode random too, as D-03 derives it: both hold one value. Seeded
+    # through the composition like the paths above, so that a cluster whose
+    # bootstrap token is gone still gets the path.
+    if [[ -n "${KERNEL_DOMAIN:-}" ]]; then
         _kv_secret "gentian-os-kernel-mail-system-submission" \
             "$(jq -nc \
                 --arg user "gentian-system@${KERNEL_DOMAIN}" \
@@ -2126,7 +2127,7 @@ _initial_install_approvals() {
     for profile in ${_INITIAL_INSTALL_APPROVED_PROFILES}; do
         placed="${GENTIAN_DEPLOYMENTS_PATH}/clusters/${cluster}/catalogue/${profile}.yaml"
         [[ -f "${placed}" ]] || continue
-        json="$(_yaml_docs_json "${placed}" | jq -c 'select(.kind == "ComponentProfile")' | head -1)"
+        json="$(yq_json "${placed}" | jq -c 'select(.kind == "ComponentProfile")' | head -1)"
         if [[ -z "${json}" ]]; then
             error "${placed} holds no ComponentProfile to approve."
             return 1
@@ -2486,7 +2487,9 @@ _claim_record_enterprise_services() {
     grep -qE '^  catalogue: *$' "${claim}" || return 0
     lines="$(_claim_enterprise_services_lines "${want}")"
     tmp="$(mktemp)"
-    awk -v lines="${lines}" '
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    CLAIM_LINES="${lines}" awk '
+        BEGIN { lines = ENVIRON["CLAIM_LINES"] }
         /^    # The enterprise services: the Operations Console with what comes with it,$/ { next }
         /^    # and the monitoring chart\.$/ { next }
         /^    # No Operations Console or monitoring chart from the store \(--no-enterprise-services\);$/ { next }
@@ -2517,7 +2520,9 @@ _claim_record_extra_services() {
     grep -qE '^  catalogue: *$' "${claim}" || return 0
     lines="$(_claim_extra_services_lines "${want}")"
     tmp="$(mktemp)"
-    awk -v lines="${lines}" '
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    CLAIM_LINES="${lines}" awk '
+        BEGIN { lines = ENVIRON["CLAIM_LINES"] }
         /^    # No Operations Console, App Store app or (Aluvian|Subscription) Center from the$/ { next }
         /^    # store.s catalogue \(--no-extra-services\)\. Remove to have them again\.$/ { next }
         /^    # The store.s extra services from its catalogue: the Operations Console$/ { next }
@@ -2720,7 +2725,9 @@ _claim_record_partners() {
     # The block as this wrote it, and only that: the whole file read as one
     # string, so a section somebody changed does not match.
     tmp="$(mktemp)"
-    if ! awk -v block="${section}" '
+    # Through the environment: macOS awk refuses a -v value with a newline.
+    if ! CLAIM_BLOCK="${section}" awk '
+        BEGIN { block = ENVIRON["CLAIM_BLOCK"] }
         { s = s $0 "\n" }
         END {
             i = index(s, block "\n")
@@ -3619,16 +3626,23 @@ scaffold_user_tenant() {
         return 1
     fi
 
+    local now
+    now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     mkdir -p "${dir}"
     cat > "${dir}/tenant.yaml" <<EOF
 # Tenant ${name}: the user tenant of this single-tenancy cluster, written by
 # the install.
 #
 # The cluster's users live here, in a realm of their own, on the cluster's
-# own addresses: the desktop at desktop.<domain>, the administration console
-# at admin.<domain>, each app at <app>.<domain>. The platform tenant beside
-# it holds the platform admin and takes no apps; its desktop is at
-# platform.<domain>.
+# own addresses: the desktop at desktop.<domain> (the bare domain leads there),
+# the administration console at admin.<domain>, each app at <app>.<domain>.
+# The platform tenant beside it holds the platform admin and takes no apps;
+# its desktop is at platform.<domain>.
+#
+# It has no administrator account of its own. The platform admin administers
+# it, signing in on its page with the button "Sign in as the administrator",
+# and gives the position Tenant administrator to a person of the tenant when
+# somebody else should.
 #
 # The cluster admits no tenant but the platform's until the platform admin
 # has signed in once, and nothing here asks for an exception: this file waits
@@ -3641,11 +3655,15 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   displayName: "User"
-  # The user admin's account has no password until its holder sets one,
-  # through a single-use link the install issues after the handover
-  # (afterwards: kubectl gentian tenants activate-admin ${name}).
+  # No account of its own: its administrators are the cluster's.
   admin:
-    requireMFA: true
+    account: false
+  # The cluster's administrators enter it, through the identity provider
+  # "kernel" of its realm, and hold the position Tenant administrator there.
+  platformAccess:
+    adminsEnter: true
+    setAt: "${now}"
+    setAtCreation: true
   isolation:
     # A namespace and a realm of its own. The realm is what keeps this
     # tenant's people apart from the platform admin's.
@@ -3678,7 +3696,8 @@ EOF
 
 # print_roles_summary — who is in charge of what on this cluster, and where
 # each signs in. The closing words of an install, in the terms the docs use:
-# platform admin; user admin (single-tenancy); tenant admin (multi-tenancy).
+# platform admin; tenant admin (multi-tenancy). On a single-tenancy cluster the
+# platform admin administers the user tenant too, and is told what to do next.
 print_roles_summary() {
     local domain="${KERNEL_DOMAIN:-<kernel-domain>}"
     echo -e "${GREEN}  Who is in charge of what:${NC}"
@@ -3686,15 +3705,21 @@ print_roles_summary() {
     echo -e "${GREEN}      https://platform.${domain}/     admin@${domain}${NC}"
     echo -e "${GREEN}      A new activation link: ./install.sh --activate-admin${NC}"
     if [[ "$(gentian_tenancy_mode)" == "single" ]]; then
-        echo -e "${GREEN}    user admin — in charge of the users and the user tenant:${NC}"
-        echo -e "${GREEN}      https://desktop.${domain}/      user-admin@${domain}${NC}"
-        echo -e "${GREEN}      A new activation link: kubectl gentian tenants activate-admin ${USER_TENANT_NAME}${NC}"
         echo -e "${GREEN}    This is a single-tenancy cluster: the user tenant is its one tenant for${NC}"
-        echo -e "${GREEN}    users, and https://${domain}/ leads to its desktop.${NC}"
+        echo -e "${GREEN}    users, and the platform admin administers it too. No second account.${NC}"
         if [[ -z "$(gentian_user_tenant)" ]]; then
             echo -e "${YELLOW}    The user tenant is not in this cluster's definition. As the platform admin:${NC}"
             echo -e "${YELLOW}      kubectl gentian login && kubectl gentian tenants create ${USER_TENANT_NAME}${NC}"
         fi
+        echo ""
+        echo -e "${GREEN}  What to do next:${NC}"
+        echo -e "${GREEN}    1. Open https://${domain}/ and choose \"Sign in as the administrator\".${NC}"
+        echo -e "${GREEN}       That is your workspace's desktop; https://platform.${domain}/ is${NC}"
+        echo -e "${GREEN}       needed only for work on the platform itself.${NC}"
+        echo -e "${GREEN}    2. Invite the people who work there:${NC}"
+        echo -e "${GREEN}       https://docs.gentian.org/invite-people${NC}"
+        echo -e "${GREEN}    3. Install apps from the App Store on the desktop:${NC}"
+        echo -e "${GREEN}       https://docs.gentian.org/install-apps${NC}"
     else
         echo -e "${GREEN}    tenant admin — in charge of one tenant and its users; one per tenant.${NC}"
         echo -e "${GREEN}    This is a multi-tenancy cluster, and the install creates no tenant for users.${NC}"

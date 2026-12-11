@@ -10,7 +10,7 @@
 #   {{ .Values.kernelDomain }}           — single platform-wide DNS suffix (e.g. platform.example.com)
 #   {{ .Values.dns01ClusterIssuer }}    — ClusterIssuer name (production or staging DNS-01)
 #
-# See docs/overview/architecture.md §2.5.
+# See docs/overview/architecture.md §6.1.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

@@ -27,10 +27,12 @@ has the format and a worked example.
 ## How do I contribute?
 
 Open a pull request on GitHub and sign off each commit with `git commit -s`,
-which states the Developer Certificate of Origin. There is no contributor
-agreement and no copyright to assign: a contribution is licensed under the
-license of the files it touches, and you keep the copyright in what you
-write. [CONTRIBUTING.md](../../CONTRIBUTING.md) has the process,
+which states the Developer Certificate of Origin. A contribution is licensed
+under the license of the files it touches, and you keep the copyright in
+what you write. On your first pull request you accept the
+[Contributor License Agreement](../../CLA.md) in a comment: it grants the
+project a license that includes the right to license your contribution
+under other terms. [CONTRIBUTING.md](../../CONTRIBUTING.md) has the process,
 [LICENSING.md](../../LICENSING.md) the licenses.
 
 ## What state is it in?
@@ -46,6 +48,14 @@ can name another for kernel workloads on the Cluster claim,
 `clusters/<cluster>/kernel/claims/cluster.yaml` in the deployments repository
 (`spec.storageClass`; empty means the cluster's default). The installer asks
 for it on the first run.
+
+The installer also creates the StorageClass `gentian-scratch` (step
+`A-10-scratch-storage-class`): a copy of the default class with
+`reclaimPolicy: Delete`, never the default itself. An app names it for scratch
+volumes that must vanish with the pod, so a default class that reclaims with
+`Retain` does not keep one disk per pod replacement. When the default class
+changes, the next installer run replaces `gentian-scratch` if no volume uses
+it, and otherwise names the volumes that still do and leaves it as it is.
 
 Quick checks:
 

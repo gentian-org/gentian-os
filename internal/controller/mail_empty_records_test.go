@@ -97,7 +97,7 @@ func TestMail_RealRecordReplacesEmptyAndIsNotEmptiedAgain(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(componentDatabaseScheme(t)).
 		WithObjects(mailingProfile(), tenant).Build()
 	vault := memVault{}
-	r := &TenantReconciler{Client: c, Seeder: secrets.NewSeeder(vault, nil), KernelDomain: "example.org"}
+	r := &TenantReconciler{Client: c, Seeder: secrets.NewSeeder(vault, nil), KernelDomain: "example.org", MailServiceMode: mailServiceModeInternal}
 
 	if err := mailPass(ctx, r, tenant); err != nil {
 		t.Fatal(err)

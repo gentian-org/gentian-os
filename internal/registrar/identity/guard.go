@@ -87,6 +87,11 @@ type change struct {
 	credential string
 	// session is the id of a sign-in session the write ends (sessions.go).
 	session string
+	// signIn marks a write that gives a person a way to sign in: an
+	// activation link, a device password, a credential, a mailed action,
+	// a link to an identity provider people sign in with. A service
+	// identity is given none (services.go).
+	signIn bool
 }
 
 // classify reads a request path as a write. ok is false for a path this
@@ -99,13 +104,13 @@ func classify(realm, rel string) (w change, ok bool) {
 	case strings.HasPrefix(rel, devices):
 		rest := strings.TrimPrefix(rel, devices)
 		if rest != "" && !strings.Contains(rest, "/") {
-			return change{user: unescape(rest)}, true
+			return change{user: unescape(rest), signIn: true}, true
 		}
 		return change{}, false
 	case strings.HasPrefix(rel, activation):
 		rest := strings.Split(strings.TrimPrefix(rel, activation), "/")
 		if len(rest) == 2 && rest[0] != "" && rest[1] == "link" {
-			return change{user: unescape(rest[0])}, true
+			return change{user: unescape(rest[0]), signIn: true}, true
 		}
 		return change{}, false
 	case !strings.HasPrefix(rel, admin+"/"):
@@ -129,7 +134,10 @@ func classify(realm, rel string) (w change, ok bool) {
 		case len(seg) == 4 && seg[2] == "federated-identity" && strings.HasPrefix(unescape(seg[3]), vouchingAliasPrefix):
 			return change{user: unescape(seg[1]), vouching: true}, true
 		case len(seg) == 4 && seg[2] == "credentials":
-			return change{user: unescape(seg[1]), credential: unescape(seg[3])}, true
+			return change{user: unescape(seg[1]), credential: unescape(seg[3]), signIn: true}, true
+		case len(seg) >= 3 && (seg[2] == "federated-identity" || seg[2] == "reset-password" ||
+			seg[2] == "execute-actions-email" || seg[2] == "send-verify-email" || seg[2] == "credentials"):
+			return change{user: unescape(seg[1]), signIn: true}, true
 		default:
 			return change{user: unescape(seg[1])}, true
 		}
@@ -208,7 +216,113 @@ func (c *Client) guard(ctx context.Context, r Realm, method, rel string, body an
 			return fmt.Errorf("%w: user %q", ErrOutOfScope, w.user)
 		}
 	}
+	if err := c.serviceRule(ctx, r, w, method, body); err != nil {
+		return err
+	}
 	return c.refuseHolder(ctx, w)
+}
+
+// ErrServiceSignIn is a write that would give a service identity a way to
+// sign in, or change whether an account is one.
+var ErrServiceSignIn = errors.New("a service identity cannot sign in, and an account's kind does not change")
+
+// serviceRule keeps a service identity one (services.go). The mark is
+// written at creation only, on an account that has nothing to sign in
+// with; a write to an account that carries it is refused where it would
+// give it a way to sign in; and no write adds the mark to a person or
+// takes it off a service identity.
+func (c *Client) serviceRule(ctx context.Context, r Realm, w change, method string, body any) error {
+	fields, err := fieldsOf(body)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnguarded, err)
+	}
+	marked, hasAttrs := fields.mark()
+	if w.user == "" {
+		// Making an account: one that carries the mark has nothing to sign
+		// in with.
+		if marked && fields.signsIn() {
+			return fmt.Errorf("%w: a service identity is made without an address, a credential or a required action", ErrServiceSignIn)
+		}
+		return nil
+	}
+	// Taking something away gives nothing: a device password removed, a
+	// link to a vouching component taken away, a session ended.
+	if method == http.MethodDelete {
+		return nil
+	}
+	if !w.signIn && !hasAttrs && !fields.signsIn() {
+		return nil
+	}
+	// The account this very call made: an invitation's or a commission's,
+	// which is a person's. A service identity's maker writes nothing more
+	// to it.
+	if made, _ := ctx.Value(madeKey{}).(string); made != "" && made == w.user && !marked {
+		return nil
+	}
+	service, err := c.IsServiceIdentity(ctx, r, w.user)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !service && marked:
+		return fmt.Errorf("%w: a person's account is not made a service identity", ErrServiceSignIn)
+	case service && hasAttrs && !marked:
+		return fmt.Errorf("%w: a service identity's mark stays", ErrServiceSignIn)
+	case service && (w.signIn && !w.vouching || fields.signsIn()):
+		return fmt.Errorf("%w: this write would give it a way to sign in", ErrServiceSignIn)
+	}
+	return nil
+}
+
+// accountFields is the part of a body serviceRule reads.
+type accountFields struct {
+	Email               string              `json:"email"`
+	Credentials         []json.RawMessage   `json:"credentials"`
+	RequiredActions     []string            `json:"requiredActions"`
+	FederatedIdentities []json.RawMessage   `json:"federatedIdentities"`
+	Attributes          map[string][]string `json:"attributes"`
+	attributesPresent   bool
+}
+
+// signsIn is a body that would give the account something to sign in with.
+func (a accountFields) signsIn() bool {
+	return strings.TrimSpace(a.Email) != "" || len(a.Credentials) > 0 || len(a.RequiredActions) > 0 || len(a.FederatedIdentities) > 0
+}
+
+// mark says whether the body marks the account a service identity, and
+// whether it sends attributes at all: Keycloak replaces them whole.
+func (a accountFields) mark() (marked, present bool) {
+	for _, v := range a.Attributes[AccountKindAttribute] {
+		if v == ServiceKind {
+			marked = true
+		}
+	}
+	return marked, a.attributesPresent
+}
+
+// fieldsOf reads a request body's account fields. A body that is not an
+// object -- the list of actions a mail carries -- has none.
+func fieldsOf(body any) (accountFields, error) {
+	var out accountFields
+	if body == nil {
+		return out, nil
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return out, err
+	}
+	if len(raw) == 0 || raw[0] != '{' {
+		return out, nil
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return accountFields{}, err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return accountFields{}, err
+	}
+	_, out.attributesPresent = keys["attributes"]
+	return out, nil
 }
 
 // refuseHolder is the rule itself: a person of the platform tenant the

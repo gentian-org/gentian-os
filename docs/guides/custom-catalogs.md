@@ -239,7 +239,7 @@ How a catalog is produced, with gentian-apps as the example:
    `profile.yaml`, optionally `listing.yaml`, and the sources of its companions: `composition.yaml`,
    `oidc-catalog.yaml`, `customizations/<record>.yaml`, files under `assets/`. The directory's
    `kustomization.yaml` says which of them go into the bundle.
-2. `scripts/build-catalogue-source.py` turns that into the served shape. For every
+2. `scripts/build-catalogue-source.py` turns that into the served shape. For every <!-- not in this repository -->
    `profiles/**/profile.yaml` it assembles `dist/catalogue/profiles/<metadata.name>.yaml`: the bytes
    of `profile.yaml` unchanged, then one document for each companion the `kustomization.yaml` lists
    — each file under `resources`, unchanged, and one `ConfigMap` for each `configMapGenerator` entry,
@@ -252,7 +252,7 @@ How a catalog is produced, with gentian-apps as the example:
    without a name, two profiles with the same name, a kind other than `ComponentProfile`, a
    companion of a kind that is not allowed or not named after its profile, a pack or an object
    two bundles both hold, a bundle over 180 KiB.
-3. The workflow `.github/workflows/apps-ci.yaml` runs the script with `--check` on every push. On
+3. The workflow `.github/workflows/apps-ci.yaml` runs the script with `--check` on every push. On <!-- not in this repository -->
    a push to `main` or to `develop` it builds both catalogs into one site — `main`'s at the root,
    `develop`'s under `develop/` — and the job `publish-catalogue` publishes that site to GitHub
    Pages (`actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages`). A
@@ -438,7 +438,9 @@ of a service outside the cluster — declares it under `spec.secrets.supplied`: 
 name, a description saying where it is obtained, and its fields, each with the Helm value that
 receives it. The platform asks for it rather than makes it: once the app is installed, the
 tenant's Admin Console lists it under Credentials, grouped under the app, and the app waits until
-it is set there. A field that is not secret (`public: true`, a publishable key) is shown as typed;
+it is set there. A credential the app can go without says `optional: true`: the app is installed
+without it, its fields reach the chart as values it may go without, and the release takes them
+on its next reconcile once a person sets them. An action's credentials are never optional. A field that is not secret (`public: true`, a publishable key) is shown as typed;
 every other is never shown again. The value is purged with the app and is not in a tenant's
 bundle: a restore asks for it again, as it does for every credential a person typed in. An app
 that waits for one names it in its state (`awaitingCredentials`), and so does an import that waits
@@ -597,6 +599,31 @@ component's to decide:
   person's, an administrator's of the tenant's people, and the component's own, presenting its key
   (`RIGHTS_CHECK_KEY`, which a vouching component is given as well) as the bearer. A component
   removes the links to its own issuer and no other.
+
+- **A service identity is linked by whoever manages the tenant's people.** A service identity is
+  an account of the tenant's realm that is nobody's: an agent that acts for the tenant itself, with
+  nobody present, acts as it. `POST /v1/tenants/<t>/vouching/<profile>/service-identities` with
+  `{"name": "<label>", "displayName": "...", "positions": [...]}` makes the account
+  (`service-<label>`), gives it `user` and the positions named, and links it to the component, in
+  one call; `201` answers `{"serviceIdentity", "positions", "linked"}`. It takes the token of
+  someone who may manage the tenant's people, or the token the front door hands the component's
+  named consent page, when that token's person manages them. A component that vouches for nobody
+  here gets `404`, and the account and its positions are taken away again. A person is never
+  linked this way. `GET /v1/tenants/<t>/service-identities` lists them for whoever manages the
+  tenant's people; one is removed, and unlinked, like anybody's account. Under the same two
+  tokens, `GET .../vouching/<profile>/service-identities` lists them, each with whether it is
+  linked to the component, and `GET .../vouching/<profile>/service-identities/<id>` answers one,
+  or `404` for an id that is a person's: the consent page asks it before it takes an
+  administrator's yes on a service identity's behalf.
+- **A service identity cannot sign in.** It carries the realm attribute `gentianAccount: service`,
+  which the registrar writes when it makes the account and never afterwards. It has no password,
+  address, second factor or device password, and the registrar refuses every write that would
+  give it one: a credential, an activation or mailed link, an address, a link to an identity
+  provider people sign in with. The registrar also refuses any write that marks a person's
+  account, or takes the mark off a service identity. The tenant realm's browser, password grant and
+  device door flows deny access to an account with the mark besides, even one that somehow holds a
+  password or a device password. Its tokens come
+  only from the components it is linked to.
 
 So the people a component can speak for are the people who said so, for as long as nobody took it
 back.
@@ -1015,7 +1042,7 @@ Any web server that serves the directory over **https, on port 443, at a public 
 login and without a redirect** will do.
 
 **GitHub Pages.** In the repository's settings set Pages → Source to "GitHub Actions", and add
-`.github/workflows/catalogue.yaml`:
+`.github/workflows/catalogue.yaml`: <!-- not in this repository -->
 
 ```yaml
 name: Catalogue
@@ -1444,7 +1471,7 @@ artifact was read with a credential earns its bytes nothing.
 - **A profile's own types are installed only once break-glass granted them.** An entry under
   `requires.privileges.apiExtensions` writes out the definitions; the chart's own are never
   installed. They must be new, namespaced types of the profile's own group, without a conversion
-  webhook ([security/design.md §3.4b](../security/design.md)).
+  webhook ([security/design.md §3.4](../security/design.md#3b-api-extensions--a-components-own-types-approved-by-break-glass), step 3b).
 - **Nothing here is a license check.** Whether an app arrives is decided where its chart and images
   are pulled.
 

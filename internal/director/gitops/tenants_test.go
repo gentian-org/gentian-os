@@ -508,9 +508,13 @@ func TestUnderMultiATenantNamedUserIsOrdinary(t *testing.T) {
 	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
 	ctx := context.Background()
 	for _, name := range []string{"user", "beta"} {
-		if res, err := g.CreateTenant(ctx, gitops.NewTenant{Name: name}, tenantMeta()); err != nil || !res.Changed {
+		if res, err := g.CreateTenant(ctx, gitops.NewTenant{Name: name}, tenantMeta()); err != nil || !res.Changed || res.NoAdminAccount {
 			t.Fatalf("%s: %+v %v", name, res, err)
 		}
+	}
+	// With an administrator account of its own, and nobody let in.
+	if doc := dt.RemoteFile(t, remote, dt.TenantPath("user")); strings.Contains(doc, "account: false") || strings.Contains(doc, "platformAccess") {
+		t.Fatalf("under multi the tenant named user was made as a single-tenancy one:\n%s", doc)
 	}
 	kernel, err := g.KernelDomain(ctx)
 	if err != nil {
@@ -865,10 +869,15 @@ func TestThePlatformTenantsManifestRefusesAppsAndAddons(t *testing.T) {
 // cluster (scripts/lib/bootstrap.sh, scaffold_user_tenant), committed with
 // the cluster's definition before there is a director to ask. What it writes
 // is the manifest CreateTenant writes for the tenant of that name on such a
-// cluster when nothing is said of its switches: its administrators may
-// approve public addresses -- the one switch that is on for this tenant, by
-// the install and by the director alike -- and nothing more: in particular no annotation that would admit
-// the tenant ahead of the handover, and no catalogs of its own. Two templates
+// cluster created with the platform's administrators let in (--admins-enter):
+// its administrators may approve public addresses -- the one other switch
+// that is on for this tenant, by the install and by the director alike --
+// and nothing more: in particular no annotation that would admit the tenant
+// ahead of the handover, and no catalogs of its own. On a single-tenancy
+// cluster both make it with no administrator account of its own
+// (spec.admin.account false) and the cluster's administrators let in, whoever
+// asks the director for it (#1785). One difference is the install's own:
+// nobody to name in platformAccess.setBy. Two templates
 // in two languages would drift apart silently, so the shell's output is
 // produced here and compared with the director's as data.
 func TestTheInstallsUserTenantIsTheManifestTheDirectorWrites(t *testing.T) {
@@ -905,8 +914,12 @@ func TestTheInstallsUserTenantIsTheManifestTheDirectorWrites(t *testing.T) {
 	remote := dt.Remote(t)
 	dt.Commit(t, remote, map[string]string{dt.ClaimPath: singleTenancyClaim})
 	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
-	if _, err := g.CreateTenant(context.Background(), gitops.NewTenant{Name: "user", DisplayName: "User"}, tenantMeta()); err != nil {
+	res, err := g.CreateTenant(context.Background(), gitops.NewTenant{Name: "user", DisplayName: "User"}, tenantMeta())
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !res.NoAdminAccount {
+		t.Fatal("the director does not report the user tenant as having no administrator account of its own")
 	}
 
 	var theirs, ours map[string]any
@@ -919,6 +932,21 @@ func TestTheInstallsUserTenantIsTheManifestTheDirectorWrites(t *testing.T) {
 	annotations, _ := theirs["metadata"].(map[string]any)["annotations"].(map[string]any)
 	if _, overridden := annotations["gentianos.io/handover-override"]; overridden {
 		t.Fatal("the install's user tenant asks to be admitted before the handover; it is created after it")
+	}
+	// No account of its own, in both; nobody to name, in the install's.
+	theirSpec, ourSpec := theirs["spec"].(map[string]any), ours["spec"].(map[string]any)
+	for who, spec := range map[string]map[string]any{"install": theirSpec, "director": ourSpec} {
+		if !reflect.DeepEqual(spec["admin"], map[string]any{"account": false}) {
+			t.Fatalf("the %s's user tenant has an administrator account of its own: %v", who, spec["admin"])
+		}
+	}
+	for _, spec := range []map[string]any{theirSpec, ourSpec} {
+		access, _ := spec["platformAccess"].(map[string]any)
+		if access == nil || access["adminsEnter"] != true || access["setAtCreation"] != true || access["setAt"] == nil {
+			t.Fatalf("the platform's administrators are not let in at creation: %v", spec["platformAccess"])
+		}
+		delete(access, "setAt")
+		delete(access, "setBy")
 	}
 	if !reflect.DeepEqual(theirs, ours) {
 		t.Fatalf("the install's user tenant is not the manifest the director writes.\ninstall:\n%s\ndirector:\n%s",

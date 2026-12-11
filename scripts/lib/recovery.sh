@@ -380,7 +380,15 @@ _kit_make_backup_key() {
     # The public half first. If this fails there is no key on the cluster and no
     # identity in the kit, which is the state we started in — better than a kit
     # holding an identity for a recipient nothing uses.
-    if ! bao kv put -mount=secret gentian-os/kernel/backup/recipients \
+    #
+    # A key that replaces one is the other way round: its public half waits
+    # until the kit that carries its identity is written
+    # (_kit_commit_backup_key). The cluster has a working key meanwhile, and a
+    # kit that fails to be written must not leave bundles encrypted to a key
+    # nobody holds.
+    if [[ -n "${keep}" ]]; then
+        _KIT_PENDING_RECIPIENT="${recipient}"
+    elif ! bao kv put -mount=secret gentian-os/kernel/backup/recipients \
         "recipients=${recipient}" >/dev/null 2>&1; then
         warn "  Could not store the backup recipient in OpenBao; no key configured."
         rm -rf "${dir}"
@@ -469,11 +477,31 @@ _kit_change_backup_key() {
         return 1
     fi
     info "  Replacing the backup key ${existing:0:16}... The new kit carries its identity too."
+    _KIT_PENDING_RECIPIENT=""
     _kit_make_backup_key "${old}" || return 1
-    if [[ "$(_kit_recipient)" == "${existing}" ]]; then
-        error "  The backup key was not replaced; see the lines above."
+    if [[ -z "${_KIT_PENDING_RECIPIENT}" ]]; then
+        error "  No new backup key was made; see the lines above."
         return 1
     fi
+    info "  The new key comes into force once the kit that carries it is written."
+}
+
+# The public half of a key that replaces one, between its making and the kit.
+_KIT_PENDING_RECIPIENT=""
+
+# _kit_commit_backup_key — put the replacing key in force, the kit that carries
+# its identity being written. Nothing to do on a run that replaced no key.
+_kit_commit_backup_key() {
+    [[ -n "${_KIT_PENDING_RECIPIENT:-}" ]] || return 0
+    if ! bao kv put -mount=secret gentian-os/kernel/backup/recipients \
+        "recipients=${_KIT_PENDING_RECIPIENT}" >/dev/null 2>&1; then
+        error "The new backup key is NOT in force: OpenBao did not take its public half."
+        error "  The cluster encrypts to the key it had. The kit just written carries"
+        error "  the new identity as well, which nothing uses; run this again."
+        return 1
+    fi
+    _KIT_PENDING_RECIPIENT=""
+    success "The new backup key is in force."
     warn "  Bundles written until now open with the old identity, the ones from now on"
     warn "  with the new one. Keep this kit; an earlier kit opens only the old ones."
 }
@@ -705,6 +733,10 @@ export_recovery_kit() {
         return 1
     fi
     rm -f "${tmp}"
+
+    # The kit holds the identity of a key that replaces one: now its public
+    # half goes in force.
+    _kit_commit_backup_key || return 1
 
     success "Wrote ${out} (${#present[@]} values, mode 0600, $(_kit_cipher))."
     info "  Included: ${present[*]}"

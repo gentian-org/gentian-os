@@ -1,10 +1,12 @@
 ---
-# The platform's own mail stack: Postfix and Dovecot, in the system tier.
+# The platform's own mail stack, in the system tier.
 #
-# Skipped entirely unless mail.serviceMode is `internal` — the wrapper drops this
-# file by name, because raw files are copied verbatim and a Helm conditional
-# cannot live inside one. A cluster that relays through a provider, or whose
-# mail is on a server outside it, runs neither and composes neither namespace.
+# Postfix on every cluster: every app and realm submits to it, and it hands mail
+# on directly or through a provider (mail.lastHop). Dovecot and the mail edge
+# only where mailboxes are hosted (mail.mailboxes hosted): the selector below
+# leaves the two out elsewhere, since a raw file is copied verbatim and a Helm
+# conditional cannot live inside one. The wrapper sets mail.needs.placeholder to
+# "mailboxes" where they are hosted and to "always" where they are not.
 #
 # Postfix and Dovecot land in system-mail and have no load balancer. What the
 # internet reaches is the proxy in system-mail-dmz (kernel/services/mail-edge):
@@ -42,12 +44,21 @@ spec:
           elements:
           - app: dovecot
             namespace: sys.mail.placeholder
+            needs: mailboxes
           - app: postfix
             namespace: sys.mail.placeholder
+            needs: always
           # The proxy that faces the internet, in the DMZ: the only chart of
           # the three with a load balancer.
           - app: mail-edge
             namespace: sys.mail-dmz.placeholder
+            needs: mailboxes
+    # Postfix always; Dovecot and the edge where mailboxes are hosted.
+    selector:
+      matchExpressions:
+      - key: needs
+        operator: In
+        values: [always, mail.needs.placeholder]
   template:
     metadata:
       name: '{{.app}}-{{.env}}'
@@ -82,15 +93,35 @@ spec:
               value: 'sys.mail.placeholder'
             - name: kernelDomain
               value: 'kernel.domain.placeholder'
-            - name: mailServiceMode
-              value: 'internal'
+            # Where mailboxes are (none, hosted, outside) and where Postfix
+            # hands mail on (provider, direct), from the claim. Postfix asks
+            # Dovecot for logins and hands it mail only where they are hosted;
+            # elsewhere it checks logins itself and sends only.
+            - name: mailboxes
+              value: 'mail.mailboxes.placeholder'
+            - name: lastHop
+              value: 'mail.lasthop.placeholder'
             - name: storageClass
               value: 'storage.class.placeholder'
-            # Direct delivery, not a relay: a cluster running its own stack
-            # needs no upstream, and an empty host IS direct delivery. Set
-            # only when the claim also names a smarthost.
+            # The provider, when the last hop is one: the claim's mail.host,
+            # mail.port and mail.ssl. Postfix reads them only then.
             - name: relayHost
               value: 'mail.relay.placeholder'
+            - name: relayPort
+              value: 'mail.relayport.placeholder'
+              forceString: true
+            - name: relaySSL
+              value: 'mail.relayssl.placeholder'
+              forceString: true
+            # The kernel namespaces whose components submit to Postfix by
+            # name: Keycloak (the realms' invitations and resets), the
+            # operator (its own notices) and a monitoring stack's Alertmanager.
+            - name: submitters.authentication
+              value: 'ns.authentication.placeholder'
+            - name: submitters.control
+              value: 'ns.control.placeholder'
+            - name: submitters.observability
+              value: 'ns.observability.placeholder'
             - name: egressHost
               value: 'mail.egress.placeholder'
             # The ports the edge serves to mail clients, from the claim's

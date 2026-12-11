@@ -258,7 +258,7 @@ Component is an installed instance of a ComponentProfile.
 | `spec.exposures[].signInCookies` | object |  | `SignInCookies` are the cookies and paths of the app's own sign-in that were approved with the entry, copied from the Tenant's entry. |
 | `spec.exposures[].signInCookies.names` | []string | yes | `Names` are the cookies passed to the app, by exact name. |
 | `spec.exposures[].signInCookies.paths` | []string | yes | `Paths` are the path prefixes, by whole segments, where the cookies pass: the app's sign-in and its return from the identity provider. |
-| `spec.fulfilment` | string |  | `Fulfilment` pins how a tenant install is backed. |
+| `spec.fulfillment` | string |  | `Fulfillment` pins how a tenant install is backed. |
 | `spec.movedAt` | string |  | `MovedAt` and MovedBy are the request behind the current pin, as the tenant's manifest records them (TenantApp.MovedAt, MovedBy): when the pin was last moved… |
 | `spec.movedBy` | string |  |  |
 | `spec.privileges` | []object |  | `Privileges` are the profile's privilege requests that a person granted. |
@@ -280,7 +280,7 @@ Component is an installed instance of a ComponentProfile.
 | `status.conditions[].reason` | string | yes | `reason` contains a programmatic identifier indicating the reason for the condition's last transition. |
 | `status.conditions[].status` | string | yes | `status` of the condition, one of True, False, Unknown. |
 | `status.conditions[].type` | string | yes | `type` of condition in CamelCase or in foo.example.com/CamelCase. |
-| `status.fulfilment` | string |  | `Fulfilment` is "dedicated" or "shared". |
+| `status.fulfillment` | string |  | `Fulfillment` is "dedicated" or "shared". |
 | `status.outgoingHosts` | []string |  | `OutgoingHosts` are the hosts outside the cluster this component was granted, each a name with its port where it is not 443. |
 | `status.pendingPrivileges` | []string |  | `PendingPrivileges` are requests of the profile that nobody has granted yet, as \<kind>/\<name>. |
 | `status.rollout` | object |  | `Rollout` is which build this instance actually runs, and how the last move to the pinned build went. |
@@ -629,6 +629,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.integrations[].dialog` | []string |  | `Dialog` says the app's pages ask the platform's file dialog (the porter) for files, and what for: pick, open, save. |
 | `spec.integrations[].provider` | string |  | `Provider` is the expected provider app by profile name. |
 | `spec.launch` | string | yes | `Launch` is how a person reaches this component. |
+| `spec.needs` | []object |  | `Needs` are contracts another component of the tenant has to provide for this one to be worth keeping. |
+| `spec.needs[].contract` | string | yes | `Contract` is the contract's name, as its providers list it under spec.provides. |
 | `spec.package` | object | yes | `Package` is how the component is deployed. |
 | `spec.package.addon` | object |  | `Addon` describes a component the platform does not deploy at all: it flips a switch inside another component's own addon system. |
 | `spec.package.addon.id` | string | yes | `ID` is what the hosting component's own addon system calls this addon: an Odoo module name, a Nextcloud app id, an XWiki extension. |
@@ -934,6 +936,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].fields[].public` | boolean |  | `Public` marks a value that is not secret -- a publishable key, an account id -- which the form then shows as typed. |
 | `spec.secrets.supplied[].fields[].valuePath` | string | yes | `ValuePath` is the Helm value key that receives the value, as for a generated secret. |
 | `spec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
+| `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `spec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
@@ -1575,6 +1578,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.integrations[].dialog` | []string |  | `Dialog` says the app's pages ask the platform's file dialog (the porter) for files, and what for: pick, open, save. |
 | `status.profileSpec.integrations[].provider` | string |  | `Provider` is the expected provider app by profile name. |
 | `status.profileSpec.launch` | string | yes | `Launch` is how a person reaches this component. |
+| `status.profileSpec.needs` | []object |  | `Needs` are contracts another component of the tenant has to provide for this one to be worth keeping. |
+| `status.profileSpec.needs[].contract` | string | yes | `Contract` is the contract's name, as its providers list it under spec.provides. |
 | `status.profileSpec.package` | object | yes | `Package` is how the component is deployed. |
 | `status.profileSpec.package.addon` | object |  | `Addon` describes a component the platform does not deploy at all: it flips a switch inside another component's own addon system. |
 | `status.profileSpec.package.addon.id` | string | yes | `ID` is what the hosting component's own addon system calls this addon: an Odoo module name, a Nextcloud app id, an XWiki extension. |
@@ -1880,6 +1885,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].fields[].public` | boolean |  | `Public` marks a value that is not secret -- a publishable key, an account id -- which the form then shows as typed. |
 | `status.profileSpec.secrets.supplied[].fields[].valuePath` | string | yes | `ValuePath` is the Helm value key that receives the value, as for a generated secret. |
 | `status.profileSpec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
+| `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `status.profileSpec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
@@ -1937,6 +1943,7 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.accountCommissioners[].profile` | string | yes | `Profile` is the profile it runs. |
 | `spec.accountCommissioners[].tenant` | string | yes | `Tenant` is the tenant the component runs in. |
 | `spec.admin` | object |  | `Admin` is how the tenant's administrator account is handed over. |
+| `spec.admin.account` | boolean |  | `Account` false says the tenant has no administrator account of its own: no account is made in its realm and nobody is given the position Tenant administrator… |
 | `spec.admin.requireMFA` | boolean |  | `RequireMFA` makes enrolling a second factor part of activating the account. |
 | `spec.apps` | []object |  | `Apps` lists the applications to install for this tenant. |
 | `spec.apps[].addonGrants` | []object |  | `AddonGrants` is accepted and has no effect, as defaultGrant has none. |
@@ -1969,6 +1976,13 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.apps[].profileRef.identity.family` | string | yes | `Family` is the stable logical application id (e.g. |
 | `spec.apps[].profileRef.name` | string |  | `Name` is the ComponentProfile metadata.name. |
 | `spec.apps[].updateMode` | string |  | `UpdateMode` overrides, for this tenant and this app, how the app moves to newer builds: latest (the platform moves it), manual (the cluster's administrator… |
+| `spec.builds` | object |  | `Builds` is the key the tenant's own build server signs its actions with, and the repository they come from: what a profile at trustTier workspace-built is held… |
+| `spec.builds.proposed` | object |  | `Proposed` is a key the tenant's administrator set that waits for the perimeter approver. |
+| `spec.builds.proposed.publicKey` | string | yes | `PublicKey` is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the signatures are made with, as cosign's key pair writes it. |
+| `spec.builds.proposed.repository` | string | yes | `Repository` is the name of an OCI repository declared for this tenant. |
+| `spec.builds.trusted` | object |  | `Trusted` is the key and repository an action at trustTier workspace-built is checked against. |
+| `spec.builds.trusted.publicKey` | string | yes | `PublicKey` is the PEM-encoded public key (ECDSA, Ed25519 or RSA) the signatures are made with, as cosign's key pair writes it. |
+| `spec.builds.trusted.repository` | string | yes | `Repository` is the name of an OCI repository declared for this tenant. |
 | `spec.catalogue` | object |  | `Catalogue` is where this tenant may install from beside the catalogs the whole cluster offers: the catalogs only this tenant sees, and whether its own… |
 | `spec.catalogue.delegated` | boolean |  | `Delegated` says the tenant's own administrators may add and remove catalogs for this tenant. |
 | `spec.catalogue.sources` | []object |  | `Sources` are the catalogs only this tenant sees. |

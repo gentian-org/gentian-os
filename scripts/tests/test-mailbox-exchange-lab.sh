@@ -23,8 +23,9 @@
 # for another bridge, a token of a client it does not know, and another
 # person's mailbox.
 #
-# Needs docker, curl, jq, openssl and python3. Not part of CI: it pulls and
-# boots Keycloak and Dovecot.
+# Needs docker, curl, jq, openssl and python3; pulls and boots Keycloak and
+# Dovecot. Run by CI's job Mail labs (make test-mail-labs), not by
+# `make verify`.
 # =============================================================================
 # Each check is a condition check evaluates later, and the functions and
 # variables it names are used from there, invisibly to shellcheck.

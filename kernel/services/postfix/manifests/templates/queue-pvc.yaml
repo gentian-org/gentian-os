@@ -1,0 +1,35 @@
+# The mail queue: every message Postfix has accepted and not yet handed on.
+#
+# Postfix answers 250 to a sender once a message is on disk here, and from
+# then on the message is its to deliver. Without a volume the queue was the
+# container's filesystem, so a restart lost every deferred message -- an
+# invitation waiting for a provider that was down, a reset waiting for a
+# greylisting receiver -- with the sender already told it was sent.
+#
+# A claim of this chart's, handed to the upstream chart as existingClaim,
+# rather than the upstream chart's own volumeClaimTemplates: a StatefulSet's
+# claim templates cannot be changed once it exists, so turning them on would
+# need the StatefulSet deleted on every cluster that has one. existingClaim
+# changes the pod template only.
+#
+# Kept when the chart goes, like the DKIM keys: a queue may hold mail.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postfix-{{ .Values.env }}-queue
+  namespace: {{ .Values.servicesNamespace }}
+  annotations:
+    # The workload's wave: a claim on a storage class that binds on first use
+    # stays Pending until a pod mounts it, and Argo CD would wait for it
+    # before applying that pod.
+    argocd.argoproj.io/sync-wave: "9"
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.queue.size | default "1Gi" }}
+  {{- if .Values.storageClass }}
+  storageClassName: {{ .Values.storageClass }}
+  {{- end }}

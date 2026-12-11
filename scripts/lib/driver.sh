@@ -788,7 +788,7 @@ validate_pins() {
         file="${_STEP_FILES[$i]}"
         # A step may pull more than one pinned component: `# pins: a b`.
         for c in $(step_header "$file" pins); do
-            if ! _gentian_yq ".\"${c}\"" "${GENTIAN_VERSIONS_FILE}" >/dev/null 2>&1; then
+            if ! yq_get ".\"${c}\"" "${GENTIAN_VERSIONS_FILE}" >/dev/null 2>&1; then
                 error "$(step_id_of "$file"): pins '${c}', which is not in versions.yaml"
                 rc=1
             fi

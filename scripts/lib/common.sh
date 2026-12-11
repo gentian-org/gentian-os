@@ -663,18 +663,18 @@ validate_config() {
         [[ -z "${_renamed}" ]] || echo "             ${_renamed}"
         (( errors++ )) || true
     else
-        echo "  [OK]       MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}  (install-time; invitation mail uses in-cluster Postfix when internal)"
+        echo "  [OK]       MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}  (mailboxes $(gentian_mail_mailboxes), last hop $(gentian_mail_last_hop); every app and realm sends through the cluster's Postfix)"
     fi
-    if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}"; then
+    if mail_last_hop_is_provider; then
         _opt_from EXTERNAL_SMTP_HOST "where mail is submitted — mail.host on the Cluster claim" "claims/cluster.yaml"
         _opt_from EXTERNAL_SMTP_PORT "its port, default 587 — mail.port on the claim" "claims/cluster.yaml"
         echo "  [OK]       SMTP relay credentials  (runtime: supplied to the custodian after install)"
     else
-        echo "  [OK]       SMTP relay  (not used for MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE})"
+        echo "  [OK]       SMTP relay  (not used: Postfix delivers directly)"
     fi
-    if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
+    if [[ "$(gentian_mail_mailboxes)" == "outside" ]]; then
         if [[ -z "${MAIL_IMAP_HOST:-}" ]]; then
-            echo "  [INVALID]  MAIL_SERVICE_MODE=external needs mail.imap.host on the Cluster claim"
+            echo "  [INVALID]  mailboxes outside the cluster need mail.imap.host on the Cluster claim"
             echo "             Where the mail server outside the cluster is read."
             echo "             A cluster that only sends through a provider is 'relay', which is what 'external' used to mean."
             (( errors++ )) || true
@@ -685,11 +685,11 @@ validate_config() {
 
     NETWORK_MODE="${NETWORK_MODE:-tunnel}"
     if ! mail_network_mode_compatible "${MAIL_SERVICE_MODE}" "${NETWORK_MODE}"; then
-        echo "  [INVALID]  MAIL_SERVICE_MODE=internal with NETWORK_MODE=tunnel"
-        echo "             A cluster running its own mail stack needs a reachable SMTP ingress; use MAIL_SERVICE_MODE=relay with an SMTP relay on tunnel clusters."
+        echo "  [INVALID]  hosted mailboxes with NETWORK_MODE=tunnel"
+        echo "             Hosting mailboxes needs a reachable SMTP ingress; use MAIL_SERVICE_MODE=relay with an SMTP relay on tunnel clusters."
         (( errors++ )) || true
-    elif [[ "${MAIL_SERVICE_MODE}" == "internal" ]]; then
-        echo "  [OK]       MAIL_SERVICE_MODE=internal with NETWORK_MODE=${NETWORK_MODE}"
+    elif [[ "$(gentian_mail_mailboxes)" == "hosted" ]]; then
+        echo "  [OK]       hosted mailboxes with NETWORK_MODE=${NETWORK_MODE}"
     fi
 
     # KERNEL_DOMAIN has exactly one authored copy — the cluster's Crossplane
@@ -1098,7 +1098,7 @@ load_deployments_cluster_settings() {
     # it, and the install.env value won anyway with nothing said.
     local v
     for v in TENANCY_MODE CLUSTER_SIZE CLUSTER_REQUESTS NETWORK_MODE NODE_IP SECRET_MODE \
-             STORAGE_CLASS MAIL_SERVICE_MODE LB_PROVIDER LB_ANNOTATIONS \
+             STORAGE_CLASS MAIL_SERVICE_MODE MAIL_MAILBOXES MAIL_LAST_HOP LB_PROVIDER LB_ANNOTATIONS \
              PLATFORM PLATFORM_PARAMS EDGE_ADDRESS_REF DNS_PROVIDER DNS_PARAMS DNS_ZONES DNS_RECORDS \
              LLM_SUPPORT LLM_CONSOLE GPU_ACCELERATION \
              LETSENCRYPT_EMAIL KV_MOUNT OPENBAO_STORAGE ACME_ENV CERT_ISSUER_MODE \
@@ -1120,6 +1120,8 @@ load_deployments_cluster_settings() {
         claim_setting NODE_IP           nodeIp           "${claim_file}"
         claim_setting STORAGE_CLASS     storageClass     "${claim_file}"
         claim_setting MAIL_SERVICE_MODE mail.serviceMode "${claim_file}"
+        claim_setting MAIL_MAILBOXES    mail.mailboxes   "${claim_file}"
+        claim_setting MAIL_LAST_HOP     mail.lastHop     "${claim_file}"
         claim_setting MAIL_SUBMISSION   mail.listeners.submission "${claim_file}"
         claim_setting MAIL_IMAPS        mail.listeners.imaps "${claim_file}"
         claim_setting SECRETS_AT_REST   controlPlane.secretsAtRest "${claim_file}"
@@ -1415,8 +1417,17 @@ prompt_mail_mode() {
         error "mail.serviceMode '${MAIL_SERVICE_MODE}' is not one of relay, external, internal."
         exit 1
     fi
-    if [[ "${MAIL_SERVICE_MODE}" == "internal" && "${NETWORK_MODE:-tunnel}" != "static-ip" ]]; then
-        error "mail.serviceMode=internal requires networkMode=static-ip; this cluster is ${NETWORK_MODE:-tunnel}."
+    case "${MAIL_MAILBOXES:-}" in
+        ""|none|hosted|outside) ;;
+        *) error "mail.mailboxes '${MAIL_MAILBOXES}' is not one of none, hosted, outside."; exit 1 ;;
+    esac
+    case "${MAIL_LAST_HOP:-}" in
+        ""|provider|direct) ;;
+        *) error "mail.lastHop '${MAIL_LAST_HOP}' is not one of provider, direct."; exit 1 ;;
+    esac
+    # Hosted mailboxes need the mail edge, and the edge a reachable port 25.
+    if [[ "$(gentian_mail_mailboxes)" == "hosted" && "${NETWORK_MODE:-tunnel}" != "static-ip" ]]; then
+        error "Hosted mailboxes (mail.serviceMode=internal or mail.mailboxes=hosted) require networkMode=static-ip; this cluster is ${NETWORK_MODE:-tunnel}."
         error "  Choose relay or external, or re-run with NETWORK_MODE=static-ip."
         exit 1
     fi
@@ -1433,7 +1444,7 @@ prompt_mail_mode() {
     # the node that carries it, publishes the A record and pins Postfix there
     # (mail_dnsendpoint.go, mail_egress_node.go), and the pre-flight refuses a
     # cluster where no node does (check_mail_egress).
-    if [[ "${MAIL_SERVICE_MODE}" == "internal" && -z "${MAIL_EGRESS_HOST:-}" ]]; then
+    if [[ "$(gentian_mail_last_hop)" == "direct" && -z "${MAIL_EGRESS_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" ]]; then
             echo ""
             info "  The name outbound mail leaves from, e.g. mail-egress.${KERNEL_DOMAIN:-example.com}."
@@ -1470,7 +1481,7 @@ prompt_mail_mode() {
     # Not blank: 'external' without mail.imap.host is what a relay used to be
     # called, and the schema refuses it so that no claim written before the
     # rename silently means something else.
-    if [[ "${MAIL_SERVICE_MODE}" == "external" && -z "${MAIL_IMAP_HOST:-}" ]]; then
+    if [[ "$(gentian_mail_mailboxes)" == "outside" && -z "${MAIL_IMAP_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" ]]; then
             error "mail.serviceMode=external needs mail.imap.host (MAIL_IMAP_HOST): where the mail server outside the cluster is read."
             error "  A cluster that only sends through a provider is 'relay', which is what 'external' used to mean."
@@ -1489,7 +1500,7 @@ prompt_mail_mode() {
             break
         done
     fi
-    if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
+    if [[ "$(gentian_mail_mailboxes)" == "outside" ]]; then
         export MAIL_IMAP_HOST
     fi
 
@@ -1501,7 +1512,7 @@ prompt_mail_mode() {
     #
     # --lite does not ask: it starts without mail. Invitations are then shown
     # as links to whoever invites, and a relay is set on the claim later.
-    if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}" && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
+    if mail_last_hop_is_provider && [[ -z "${EXTERNAL_SMTP_HOST:-}" ]]; then
         if [[ "${GENTIAN_NONINTERACTIVE:-0}" != "1" && "${GENTIAN_LITE:-}" != "1" ]]; then
             echo ""
             if [[ "${MAIL_SERVICE_MODE}" == "external" ]]; then
@@ -1760,7 +1771,7 @@ apply_first_run_presets() {
     _preset TENANCY_MODE single
     _preset LLM_SUPPORT false
     # The quickstart's MicroK8s runs its API server with an encryption
-    # config for Secrets (docs/guides/quickstart-mac-mini.md §4), and the
+    # config for Secrets (docs/guides/quickstart.mdx §4), and the
     # claim records that.
     _preset SECRETS_AT_REST cluster
     # The App Store app and the Aluvian Center, without the enterprise
@@ -1873,7 +1884,8 @@ explain_tenancy_mode() {
         _decided "single: the platform tenant plus exactly one user tenant, named user."
         _decided "  Its desktop is desktop.${domain}, its admin console admin.${domain}, its apps"
         _decided "  <app>.${domain}; ${domain} itself leads to the desktop. The install creates it"
-        _decided "  after the handover and hands its administrator -- the user admin -- a link."
+        _decided "  after the handover; the platform admin administers it, signing in on its"
+        _decided "  page as the administrator. No second account."
     else
         _decided "multi: the platform tenant plus any number of user tenants, each at"
         _decided "  desktop.<tenant>.${domain}; ${domain} asks for an e-mail address. The install"
@@ -2120,6 +2132,59 @@ force_reconcile_failed_helm_releases() {
 }
 
 # =============================================================================
+# clear_interrupted_helm_installs — a Release whose install a provider-helm
+# restart cut off.
+#
+# Crossplane marks a create with crossplane.io/external-create-pending before
+# it calls the provider, and records the outcome afterwards. When provider-helm
+# restarts in between (B-05 rolls it whenever its requests change), no outcome
+# is recorded: Crossplane refuses the Release from then on ("cannot determine
+# creation result"), and Helm's own record stays at pending-install, which no
+# later `helm install` gets past.
+#
+# Only a create the running provider can no longer finish is cleared: the
+# pending mark is newer than any recorded outcome and older than every running
+# provider-helm pod, so the pod that started it is gone. A pod being deleted
+# still reports Running while it shuts down, and may still finish the install,
+# so nothing is judged while one exists. Clearing deletes the pending-install
+# Helm record and the mark; provider-helm installs again, and Helm adopts the
+# objects the cut-off install already made.
+# =============================================================================
+clear_interrupted_helm_installs() {
+    local pods started stuck name release ns
+    pods=$(kubectl get pods -A -l pkg.crossplane.io/provider=provider-helm -o json 2>/dev/null)
+    if jq -e 'any(.items[]; .metadata.deletionTimestamp != null)' <<<"${pods}" >/dev/null 2>&1; then
+        info "A provider-helm pod is shutting down; interrupted installs are looked at on the next run."
+        return 0
+    fi
+    started=$(jq -r '[.items[] | select(.status.phase == "Running") | .metadata.creationTimestamp] | min // empty' \
+        <<<"${pods}" 2>/dev/null)
+    [[ -z "${started}" ]] && return 0
+
+    stuck=$(kubectl get release.helm.crossplane.io -o json 2>/dev/null | jq -r --arg started "${started}" '
+        .items[]
+        | (.metadata.annotations // {}) as $a
+        | select($a["crossplane.io/external-create-pending"] != null)
+        | select($a["crossplane.io/external-create-pending"] > ($a["crossplane.io/external-create-succeeded"] // ""))
+        | select($a["crossplane.io/external-create-pending"] > ($a["crossplane.io/external-create-failed"] // ""))
+        | select($a["crossplane.io/external-create-pending"] < $started)
+        | [.metadata.name, ($a["crossplane.io/external-name"] // .metadata.name), (.spec.forProvider.namespace // "")]
+        | @tsv' 2>/dev/null || true)
+    [[ -z "${stuck}" ]] && return 0
+
+    while IFS=$'\t' read -r name release ns; do
+        [[ -z "${name}" ]] && continue
+        warn "Release ${name}: provider-helm restarted while installing it; installing it again."
+        if [[ -n "${ns}" ]]; then
+            gentian_run kubectl delete secret -n "${ns}" \
+                -l "owner=helm,name=${release},status=pending-install" --ignore-not-found || true
+        fi
+        gentian_run kubectl annotate release.helm.crossplane.io/"${name}" \
+            crossplane.io/external-create-pending- || true
+    done <<< "${stuck}"
+}
+
+# =============================================================================
 # 0. Pre-flight checks
 # =============================================================================
 # secrets_at_rest_verdict — one word for what is known about Secret encryption
@@ -2293,15 +2358,17 @@ check_prereqs() {
             success "Kubernetes ${k8s_major}.${k8s_minor} (1.${GENTIAN_MIN_KUBERNETES_MINOR} or newer required)"
         fi
         check_secrets_at_rest || missing=$((missing + 1))
-        # These two HEAL rather than check: they delete orphaned webhooks and
-        # re-reconcile failed Releases. Preflight runs before the --dry-run gate,
-        # so without this guard `--dry-run` would mutate the cluster — which is
-        # exactly the command someone runs to find out whether it is safe to.
+        # These HEAL rather than check: they delete orphaned webhooks, reset
+        # failed Releases and clear interrupted installs. Preflight runs before
+        # the --dry-run gate, so without this guard `--dry-run` would mutate the
+        # cluster — which is exactly the command someone runs to find out
+        # whether it is safe to.
         if gentian_read_only; then
             info "Dry run: skipping the self-heal hooks (they would mutate the cluster)."
         else
             cleanup_orphaned_kyverno_webhooks
             force_reconcile_failed_helm_releases
+            clear_interrupted_helm_installs
         fi
 
         # ── The tunnel, on a cluster that is reached through one ─────────────
@@ -2410,7 +2477,7 @@ check_prereqs() {
         # A cluster with no relay credential comes up and cannot send mail. That
         # is a reported gap, not a failed install: `make check-credentials` names
         # it, and the claim that needs it says so itself.
-        if mail_mode_sends_through_login "${MAIL_SERVICE_MODE}"; then
+        if mail_last_hop_is_provider; then
             if [[ -n "${SMTP_RELAY_USERNAME:-}" && -n "${SMTP_RELAY_PASSWORD:-}" ]]; then
                 success "SMTP relay credentials present; they will be seeded with the rest"
             else
@@ -2419,7 +2486,7 @@ check_prereqs() {
                 info "  the custodian. 'make check-credentials' lists what is open."
             fi
         else
-            info "MAIL_SERVICE_MODE=${MAIL_SERVICE_MODE}: relay credentials not used (in-cluster Postfix)"
+            info "mail.lastHop direct: relay credentials not used (Postfix delivers directly)"
         fi
     fi
 
@@ -2550,7 +2617,7 @@ except Exception:
 }
 
 check_mail_egress() {
-    [[ "$(gentian_mail_service_mode)" == "internal" ]] || return 0
+    [[ "$(gentian_mail_last_hop)" == "direct" ]] || return 0
     local host="${MAIL_EGRESS_HOST:-}"
     if [[ -z "${host}" ]]; then
         warn "mail.egressHost is not set: outbound mail leaves from the provider's shared address,"
@@ -2662,6 +2729,17 @@ resolve_storage_class() {
 gentian_report_abort() {
     local exit_code=$?
     local cmd="${BASH_COMMAND:-<unknown>}"
+
+    # Inside a subshell -- a $(...) above all -- say nothing: the shell that
+    # runs it decides whether the failure is handled. bash 3.2, macOS's
+    # /bin/bash, fires an inherited ERR trap inside a substitution that is
+    # part of a condition, where bash 5 does not, and every check reading a
+    # resource that did not exist yet printed an ABORT and went on (#1727).
+    # An unhandled one fails the command that holds the substitution, and
+    # that shell's own trap reports it, once.
+    if (( BASH_SUBSHELL > 0 )); then
+        return "${exit_code}"
+    fi
 
     # ERR fires again at every enclosing frame as the failure unwinds, so one
     # failed command printed the banner once per nesting level — three times for
@@ -3372,28 +3450,6 @@ gentian_os_revision() {
 }
 
 # =============================================================================
-# yq_get — read a YAML field, tolerant of either yq flavor (mikefarah/yq's
-# "eval" subcommand, or kislyuk/yq's jq-style filter) since both are seen in
-# the wild as `yq`. Echoes the value and returns 0, or returns 1 (nothing
-# echoed) if the field is absent/null or the file doesn't exist.
-# -N and </dev/null: as _gentian_yq (scripts/lib/versions.sh).
-# =============================================================================
-yq_get() {
-    local filter="$1" file="$2"
-    [[ -f "${file}" ]] || return 1
-    local out
-    if out=$(yq eval -N "${filter}" "${file}" 2>/dev/null </dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        echo "${out}"
-        return 0
-    fi
-    if out=$(yq -r "${filter}" "${file}" 2>/dev/null) && [[ -n "${out}" && "${out}" != "null" ]]; then
-        echo "${out}"
-        return 0
-    fi
-    return 1
-}
-
-# =============================================================================
 # resolve_kernel_domain_from_claim — an already-bootstrapped cluster's
 # KERNEL_DOMAIN lives solely in its Crossplane Cluster claim
 # (gentian-deployments/clusters/<cluster>/kernel/claims/cluster.yaml), not in
@@ -3669,7 +3725,7 @@ ghcr_tags() {
     # Locals named so no caller's variable is hidden from printf -v below.
     local _ghcr_repo="$1" _ghcr_out="$2" _ghcr_token _ghcr_url _ghcr_headers _ghcr_body _ghcr_tags="" _ghcr_pages=0
     GHCR_TAGS_ERROR=""
-    _ghcr_token="$(curl -sf --max-time 20 "https://ghcr.io/token?scope=repository:${_ghcr_repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
+    _ghcr_token="$(curl_retry -sf --max-time 20 "https://ghcr.io/token?scope=repository:${_ghcr_repo}:pull&service=ghcr.io" | jq -r '.token // empty')"
     if [[ -z "${_ghcr_token}" ]]; then
         GHCR_TAGS_ERROR="could not get a pull token for ${_ghcr_repo} from ghcr.io"
         return 1

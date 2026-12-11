@@ -407,17 +407,14 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"charts/gentian-os/templates/usher.yaml":      {{"kernel-authentication", 8080}, {"kernel-authorization", 8080}, {"kernel-control", 8082}},
 	// The registrar's database: kernel-postgres, by its own policy.
 	"charts/gentian-os/templates/externalsecret-registrar-database.yaml": {{"kernel-data", 5432}},
-	// Addresses handed on to compositions, not dialed from here.
-	"charts/gentian-os/templates/kernel-services-configmap.yaml": {},
 	// The webhook's certificate names, not a client.
 	"charts/gentian-os/templates/webhook-cert-manager.yaml": {},
 	// The log destination's certificate names, a Service of the platform
 	// tenant, not a client.
 	"internal/controller/argocd_backend_tls.go": {},
 	"internal/controller/log_destination.go":    {},
-	// The operator reads the alerts that fire and the silences in force from Alertmanager.
+	// The operator reads the alerts that fire and the silences in force from Alertmanager, and posts a test alert to it.
 	"internal/applifecycle/alerts.go": {{"kernel-observability", 9093}},
-	"internal/applifecycle/silences.go": {{"kernel-observability", 9093}},
 	// The snapshot job of the transit seal, in the seal's own namespace (the
 	// vault's job reads the vault's address from the values).
 	"charts/gentian-os/templates/openbao-snapshots.yaml": {{"kernel-seal", 8200}},
@@ -452,8 +449,9 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	// The operator to the desktop of a tenant, in that tenant.
 	"internal/controller/desktop_departures.go": {},
 	// The mail servers', in the mail namespaces.
-	"internal/controller/keycloak_tenant_smtp.go": {},
-	"internal/controller/mail_reconciler.go":      {{"kernel-authentication", 8080}},
+	"internal/controller/mail_reconciler.go": {{"kernel-authentication", 8080}},
+	// A comment on why an app is handed the public name, not this one.
+	"internal/controller/mail_credentials.go": {},
 	// The address of the bouncer's rights check, handed to a component.
 	"internal/controller/person_secrets.go": {{"kernel-control", 9446}},
 	"internal/controller/rights_check.go":   {{"kernel-edge", 8082}},

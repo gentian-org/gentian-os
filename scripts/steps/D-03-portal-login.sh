@@ -59,7 +59,7 @@ _d03_release_index() {
     local file="$1" ref
     ref="$(claim_release_ref || true)"
     [[ "${ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
-    curl -sfL --retry 3 --max-time 20 "${GENTIAN_RELEASE_FEED_URL:-${_D03_RELEASE_FEED_DEFAULT}}" -o "${file}" \
+    curl_retry -sfL --max-time 20 "${GENTIAN_RELEASE_FEED_URL:-${_D03_RELEASE_FEED_DEFAULT}}" -o "${file}" \
         || { error "could not read the release index ${GENTIAN_RELEASE_FEED_URL:-${_D03_RELEASE_FEED_DEFAULT}}"; return 1; }
 }
 
@@ -155,23 +155,16 @@ check() {
     *"${HEADLAMP_KUBECONFIG_PLACEHOLDER:-PLACEHOLDER_REPLACED_BY_THE_INSTALLER}"*)
         return "${CHECK_MISSING}" ;;
     esac
-    # The kernel realm's mail, where the cluster runs its own. This step
-    # derives the realm's mail login and leaves it in keycloak-smtp-credentials,
-    # which the operator registers the login from and waits for before it
-    # writes a tenant realm's mail server. A cluster installed while this step
-    # did not know the mode by its name has neither, and a re-run puts both
-    # there. With a relay the Secret is an ExternalSecret's and arrives with
-    # the credential, after the install: nothing to look for here.
-    # A Secret the relay's ExternalSecret wrote, on a cluster that has its
-    # own mail, is not this step's: it says relay, carries no login, and is
-    # what a cluster whose identity service was not told the mode was left
-    # with. It is replaced here.
-    if [[ "$(gentian_mail_service_mode)" == "internal" ]]; then
-        local said
-        said="$(kubectl get secret keycloak-smtp-credentials -n "${IDENTITY_NAMESPACE}" \
-            -o jsonpath='{.data.mail_service_mode}' 2>/dev/null)" || return "${CHECK_MISSING}"
-        [[ "$(printf '%s' "${said}" | base64 -d 2>/dev/null)" == "internal" ]] || return "${CHECK_MISSING}"
-    fi
+    # The kernel realm's mail, on every cluster. This step leaves the realm's
+    # login for the cluster's Postfix in keycloak-smtp-credentials, which the
+    # operator registers the login from and waits for before it writes a
+    # tenant realm's mail server. A Secret that is missing, that an
+    # ExternalSecret writes or owns, or that names another host, sender or
+    # mail mode than this step writes is not that Secret, and a re-run
+    # replaces it.
+    # shellcheck source=scripts/lib/portal-login-bootstrap.sh
+    source "${SCRIPT_DIR}/scripts/lib/portal-login-bootstrap.sh"
+    keycloak_smtp_secret_current "${IDENTITY_NAMESPACE}" || return "${CHECK_MISSING}"
     return 0
 }
 

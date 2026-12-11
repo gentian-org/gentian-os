@@ -90,18 +90,15 @@ func TestMailboxTokenSignInIsServedWhereTheTenantHasMailboxes(t *testing.T) {
 		cluster string
 		want    bool
 	}{
-		{"own mail server, tenant does not say", withMode(""), "internal", true},
-		{"own mail server, tenant says selfhosted", withMode(gentianov1alpha1.MailModeSelfhosted), "internal", true},
-		{"own mail server, tenant sends only", withMode(gentianov1alpha1.MailModeTransportOnly), "internal", false},
-		{"own mail server, tenant's mail is elsewhere", withMode(gentianov1alpha1.MailModeExternal), "internal", false},
-		{"own mail server, tenant has no mail", withMode(gentianov1alpha1.MailModeDisabled), "internal", false},
-		{"mail at a provider", withMode(""), "relay", false},
-		{"mail on a server outside the cluster", withMode(""), "external", false},
-		{"no mail", withMode(""), "none", false},
+		{"hosted mailboxes, tenant does not say", withMode(""), "hosted", true},
+		{"hosted mailboxes, tenant says selfhosted", withMode(gentianov1alpha1.MailModeSelfhosted), "hosted", true},
+		{"hosted mailboxes, tenant sends only", withMode(gentianov1alpha1.MailModeTransportOnly), "hosted", false},
+		{"hosted mailboxes, tenant's mail is elsewhere", withMode(gentianov1alpha1.MailModeExternal), "hosted", false},
+		{"hosted mailboxes, tenant has no mail", withMode(gentianov1alpha1.MailModeDisabled), "hosted", false},
+		{"mailboxes on a server outside the cluster", withMode(""), "outside", false},
+		{"no mailboxes", withMode(""), "none", false},
 		{"a cluster that cannot answer yet", withMode(""), "", false},
-		{"the name the mode had before, still the own mail server (#1338)", withMode(""), "system", true},
-		{"the name it had before that", withMode(""), "kernel", false},
-		{"the tenant that adopts the kernel realm", platformTenantFixture(), "internal", false},
+		{"the tenant that adopts the kernel realm", platformTenantFixture(), "hosted", false},
 	} {
 		if got := tenantHasTokenMailboxes(c.tenant, c.cluster, "kernel"); got != c.want {
 			t.Errorf("%s: served = %v, want %v", c.name, got, c.want)

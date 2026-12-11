@@ -1,0 +1,39 @@
+# A tenant whose realm sends mail: the operator states the cluster's Postfix
+# at submission.<kernel domain> and the login it minted for the realm, and the
+# realm is declared with them and with the password by reference to the
+# realm's own Secret. Left undeclared, the provider rewrote the mail server
+# without its password.
+apiVersion: gentianos.io/v1alpha1
+kind: XTenant
+metadata:
+  name: user
+  annotations:
+    crossplane.io/external-name: user
+spec:
+  displayName: User
+  adminEmail: user-admin@platform.example.test
+  kernelDomain: platform.example.test
+  domain: platform.example.test
+  isolation:
+    keycloakRealm: user
+    databasePrefix: user_
+    s3Prefix: user-
+  deletionPolicy: Retain
+  realmMail:
+    host: submission.platform.example.test
+    port: "587"
+    from: noreply@platform.example.test
+    username: noreply@user.platform.example.test
+    ssl: false
+    starttls: true
+    passwordSecretRef:
+      name: mail-submission-user
+      key: smtp_password
+  quotas:
+    requestsCpu: "4"
+    requestsMemory: 16Gi
+    cpu: "16"
+    memory: 32Gi
+    storage: 50Gi
+  compositeDeletePolicy: Background
+  resourceRefs: []

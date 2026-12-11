@@ -69,6 +69,9 @@ echo "written before the change" | age -r "${old_recipient}" -o "${W}/old-bundle
 
 BACKUP_AGE_IDENTITY=""
 GENTIAN_NEW_BACKUP_KEY=1 _kit_backup_identity >"${W}/out" 2>&1; rc=$?
+[[ ${rc} -eq 0 && "$(vault_get recipients.recipients)" == "${old_recipient}" ]] &&
+    ok "until the kit is written the old key stays in force" || bad "the key changed before the kit: rc=${rc} $(cat "${W}/out")"
+_kit_commit_backup_key >>"${W}/out" 2>&1; rc=$?
 new_recipient="$(vault_get recipients.recipients)"
 [[ ${rc} -eq 0 && "${new_recipient}" == age1pq1* && "${new_recipient}" != "${old_recipient}" ]] && ok "--new-backup-key puts a hybrid key in force" || bad "key change: rc=${rc} $(cat "${W}/out")"
 printf '%s\n' "${BACKUP_AGE_IDENTITY}" > "${W}/kit-identity.txt"
@@ -98,8 +101,16 @@ GENTIAN_NEW_BACKUP_KEY=1 _kit_backup_identity >"${W}/out" 2>&1; rc=$?
 # Supplied by hand, where the cluster does not escrow.
 BACKUP_AGE_IDENTITY="$(cat "${W}/old.txt")"
 GENTIAN_BACKUP_ESCROW_IDENTITY=false GENTIAN_NEW_BACKUP_KEY=1 _kit_backup_identity >"${W}/out" 2>&1; rc=$?
+_kit_commit_backup_key >>"${W}/out" 2>&1
 [[ ${rc} -eq 0 && "$(vault_get recipients.recipients)" == age1pq1* && -z "$(vault_get identity.identity)" ]] &&
     ok "an identity supplied by hand changes the key, and nothing is escrowed where escrow is off" || bad "by hand: rc=${rc} $(cat "${W}/out")"
+
+# A run that replaced no key commits nothing.
+before="$(vault_get recipients.recipients)"
+_kit_commit_backup_key >/dev/null 2>&1; rc=$?
+[[ ${rc} -eq 0 && "$(vault_get recipients.recipients)" == "${before}" ]] && ok "nothing pending, nothing committed" || bad "a commit without a pending key"
+awk '/^export_recovery_kit\(\) \{/{f=1} f&&/install -m 0600/{w=NR} f&&/_kit_commit_backup_key/{c=NR} END{exit !(w && c && c>w)}' "${ROOT}/scripts/lib/recovery.sh" &&
+    ok "the export puts the key in force after the kit is written" || bad "the export commits before the kit is written"
 
 grep -q -- '--new-backup-key)' "${ROOT}/install.sh" && ok "install.sh takes --new-backup-key" || bad "install.sh has no --new-backup-key"
 

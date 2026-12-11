@@ -543,20 +543,23 @@ the deployments repository and how a cluster follows a release are in
 
 Mail is **optional** and decided twice.
 
-**Per cluster**, the Cluster claim's `mail.serviceMode` says where the
-cluster's mail is. With `internal`, Postfix and Dovecot run in
-`system-mail` with no load balancer, and a proxy in `system-mail-dmz` takes
-ports 25, 587 and 993 from the internet and holds no mail, no user and no
-key. With `relay` the cluster sends through a provider and has no mailboxes;
-with `external` a mail server outside the cluster holds them, and the cluster
-sends through it and hands apps its IMAP address. In both, neither namespace
-exists. A cluster behind a tunnel cannot run its own stack.
+**Per cluster**, Postfix runs in `system-mail` on every cluster, with no load
+balancer: every app and realm submits to it with its workspace's login, and
+it alone holds the provider's. The Cluster claim says where the mailboxes are
+(`mail.mailboxes`) and how Postfix hands mail on (`mail.lastHop`), or both at
+once with the shorthand `mail.serviceMode`. Where the mailboxes are hosted
+(`internal`), Dovecot runs beside Postfix, and a proxy in `system-mail-dmz`
+takes ports 25, 587 and 993 from the internet and holds no mail, no user and
+no key. With `relay` Postfix sends through a provider and there are no
+mailboxes; with `external` a mail server outside the cluster holds them,
+Postfix sends through it, and apps are handed its IMAP address. A cluster
+behind a tunnel cannot host mailboxes.
 
 **Per tenant**, `Tenant.spec.mail.mode` says what the operator registers:
 
 - `selfhosted` — a domain and mailboxes on the cluster's shared stack.
 - `external` — the tenant's own provider, with its credential.
-- `transport-only` — outbound through the cluster's relay, no mailboxes.
+- `transport-only` — outbound through the cluster's Postfix, no mailboxes.
 - `disabled` — no mail.
 
 Configuration, isolation and DNS records are in
@@ -602,8 +605,10 @@ See [data-lifecycle.md](../concepts/data-lifecycle.md),
 
 ### 11.1 The platform's own image
 
-Operator, director, usher, custodian, confidant, registrar, bouncer and arbiter are one image
-and one chart, delivered by the `gentian-os` Argo CD Application
+The operator and the fifteen programs beside it (director, usher, custodian, confidant,
+registrar, bouncer, arbiter, dispatcher, the run program, vault-migrator, schema-check,
+homesync, porter, liaison, gitserver) are one image. The chart that installs the control
+plane is delivered by the `gentian-os` Argo CD Application
 (`kernel/bootstrap/chart/templates/gentian-os.yaml`). The installer pins the
 image to the build of the commit it is installing from
 (`<branch>-<short-sha>`, or the version for a release tag), so the manifests

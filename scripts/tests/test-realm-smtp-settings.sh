@@ -2,25 +2,21 @@
 # =============================================================================
 # scripts/tests/test-realm-smtp-settings.sh
 # =============================================================================
-# The kernel realm is given a mail server in every mail mode the claim allows.
+# The kernel realm is given a mail server in every mail mode the claim allows,
+# and it is always the cluster's Postfix.
 #
-# _keycloak_smtp_settings turns the mode into the realm's mail settings, and
-# D-03 writes keycloak-smtp-credentials from them -- the Secret the operator
-# registers the kernel realm's mail login from, and waits for before it writes
-# a tenant realm's mail server. The mode was renamed from "kernel" to "system"
-# and the case label here was not: no mode matched, the function answered
-# "cannot be configured", and a cluster running its own mail had a kernel
-# realm with no mail server, no Secret, and tenant realms nothing but their
-# Composition wrote. The operator's Job script compared against the old name
-# too, and would have handed a tenant realm the kernel realm's login.
+# _keycloak_smtp_settings gives the realm its mail settings, and D-03 writes
+# keycloak-smtp-credentials from them -- the Secret the operator registers the
+# kernel realm's mail login from. Postfix runs on every cluster and alone
+# holds the provider's login, so the settings are the same whatever the mode:
+# the platform sender's own login, at submission.<kernel domain>, with
+# STARTTLS.
 #
 # Held here:
-#   - each mode of the claim's schema yields complete settings, and the
-#     cluster's own mail yields the kernel realm's own login on the public
-#     name with STARTTLS;
-#   - a mode the schema does not know yields none;
-#   - the operator's Job script names the cluster's own mail by a mode the
-#     schema allows.
+#   - each mode of the claim's schema yields the platform sender's login at
+#     submission.<kernel domain>:587 with STARTTLS;
+#   - the provider's login never reaches the realm, even where one is set;
+#   - without a kernel domain there are no settings.
 #
 # No cluster and no network.
 # =============================================================================
@@ -54,7 +50,7 @@ MODE=""
 gentian_mail_service_mode() { printf '%s' "${MODE}"; }
 # shellcheck disable=SC2317,SC2329 # called by the library under test
 _derived() { printf 'derived-%s-%s' "$1" "$2"; }
-eval "$(sed -n '/^_keycloak_smtp_settings() {/,/^}/p' scripts/lib/portal-login-bootstrap.sh)"
+eval "$(sed -n '/^_keycloak_smtp_endpoint() {/,/^}/p; /^_keycloak_smtp_settings() {/,/^}/p' scripts/lib/portal-login-bootstrap.sh)"
 if ! declare -F _keycloak_smtp_settings >/dev/null; then
     bad "_keycloak_smtp_settings is not in scripts/lib/portal-login-bootstrap.sh"
     exit 1
@@ -65,48 +61,25 @@ EXTERNAL_SMTP_HOST=relay.example.org SMTP_RELAY_USERNAME=relay-user SMTP_RELAY_P
 
 for MODE in ${modes}; do
     if _keycloak_smtp_settings &&
-        [[ -n "${KC_SMTP_HOST}" && -n "${KC_SMTP_PORT}" && -n "${KC_SMTP_USER}" && -n "${KC_SMTP_PASSWORD}" && -n "${KC_SMTP_FROM}" ]]; then
-        ok "mail.serviceMode ${MODE}: host, port, login, password and sender"
+        [[ "${KC_SMTP_HOST}" == "submission.example.org" && "${KC_SMTP_PORT}" == "587" &&
+           "${KC_SMTP_STARTTLS}" == "true" && "${KC_SMTP_SSL}" == "false" &&
+           "${KC_SMTP_USER}" == "gentian-system@example.org" &&
+           "${KC_SMTP_PASSWORD}" == "derived-smtp-password" && "${KC_SMTP_FROM}" == "noreply@example.org" ]]; then
+        ok "mail.serviceMode ${MODE}: the platform sender's login, at the cluster's Postfix, over STARTTLS"
     else
-        bad "mail.serviceMode ${MODE}: no settings, so the kernel realm gets no mail server and keycloak-smtp-credentials is never written"
+        bad "mail.serviceMode ${MODE}: got ${KC_SMTP_USER:-}@${KC_SMTP_HOST:-}:${KC_SMTP_PORT:-} starttls=${KC_SMTP_STARTTLS:-} ssl=${KC_SMTP_SSL:-}"
+    fi
+    if [[ "${KC_SMTP_USER:-}" == "relay-user" || "${KC_SMTP_PASSWORD:-}" == "relay-secret" ]]; then
+        bad "mail.serviceMode ${MODE}: the provider's login reached the realm"
     fi
 done
 
-MODE=internal
-_keycloak_smtp_settings
-if [[ "${KC_SMTP_HOST}" == "mail.example.org" && "${KC_SMTP_PORT}" == "587" && "${KC_SMTP_STARTTLS}" == "true" &&
-      "${KC_SMTP_SSL}" == "false" && "${KC_SMTP_USER}" == "gentian-system@example.org" &&
-      "${KC_SMTP_PASSWORD}" == "derived-smtp-password" ]]; then
-    ok "the cluster's own mail: the realm's own login, on the public name, over STARTTLS"
-else
-    bad "the cluster's own mail: got ${KC_SMTP_USER}@${KC_SMTP_HOST}:${KC_SMTP_PORT} starttls=${KC_SMTP_STARTTLS} ssl=${KC_SMTP_SSL}"
-fi
-
 MODE=relay
-_keycloak_smtp_settings
-if [[ "${KC_SMTP_HOST}" == "relay.example.org" && "${KC_SMTP_USER}" == "relay-user" && "${KC_SMTP_PASSWORD}" == "relay-secret" ]]; then
-    ok "a relay: the relay's host and login"
-else
-    bad "a relay: got ${KC_SMTP_USER}@${KC_SMTP_HOST}"
-fi
-
-MODE=no-such-mode
+KERNEL_DOMAIN=""
 if _keycloak_smtp_settings; then
-    bad "a mode the schema does not know yields settings"
+    bad "no kernel domain yields settings"
 else
-    ok "a mode the schema does not know yields none"
-fi
-
-# The operator's Job script decides the same thing from the same word, read
-# from keycloak-smtp-credentials.
-script=internal/controller/keycloak_tenant_smtp.go
-own="$(sed -n 's/^  \([a-z|]*\)) OWN_MAIL="true" ;;$/\1/p' "${script}")"
-if [[ -z "${own}" ]]; then
-    bad "${script}: no case names the cluster's own mail"
-elif [[ " ${modes} " == *" ${own%%|*} "* ]]; then
-    ok "the operator's Job script takes the cluster's own mail by a mode of the schema (${own%%|*})"
-else
-    bad "the operator's Job script takes the cluster's own mail as '${own}', and the schema's modes are: ${modes}"
+    ok "no kernel domain yields none"
 fi
 
 finish

@@ -62,6 +62,10 @@ report "mapfile / readarray"     'mapfile |readarray '          "while IFS= read
 report 'case conversion ${v^^}'  '\$\{[A-Za-z_]+(\^\^|,,)\}'    "to_upper / to_lower from compat.sh"
 report "sed -i"                  'sed -i'                       "sed_inplace from compat.sh"
 report "xargs -r"                'xargs -r'                     "xargs_r from compat.sh"
+# GNU sed's escapes: BSD sed reads \s as a plain s and matches nothing.
+report "sed with GNU escapes"    '\bsed\b[^|]*\\[sSwWb+?<>]'  "[[:space:]], [[:alnum:]_] and the other POSIX classes"
+# GNU head's negative count, "all but the last N lines": BSD head refuses it.
+report "head -n -N"              'head -n *-[0-9]'              "sed '\$d' for the last line"
 report "timeout(1)"              '(^|[;&|(]|\bthen |\bdo )[[:space:]]*timeout[[:space:]]+[0-9]' "the tool's own --timeout flag"
 
 if [[ ${COUNT_ONLY} -eq 1 ]]; then

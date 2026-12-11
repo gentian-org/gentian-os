@@ -344,15 +344,40 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 		}
 	}
 	// The scope that opens mailboxes, where the tenant's realm has it.
-	mailMode := clusterMailServiceMode(ctx, r.Client, "")
+	mailboxes := clusterMailboxes(ctx, r.Client, "")
 	for tenant, profiles := range installed {
-		if !tenantHasTokenMailboxes(byName[tenant], mailMode, r.KernelRealm) {
+		if !tenantHasTokenMailboxes(byName[tenant], mailboxes, r.KernelRealm) {
 			continue
 		}
 		for _, name := range mailboxVouchers(profiles) {
 			if line, ok := vouching[tenant][name]; ok {
 				vouching[tenant][name] = withVouchingWord(line, vouchingMailboxWord)
 			}
+		}
+	}
+	// The homes the tenant's agent bridges connect: the vouchers that call
+	// those bridges are given each home's scope, and the realm holds it
+	// (agent_bridge_home.go).
+	for tenant, profiles := range installed {
+		homes := agentBridgeHomes(profiles, providers[tenant])
+		if len(homes) == 0 {
+			continue
+		}
+		if homeApps[tenant] == nil {
+			homeApps[tenant] = map[string]bool{}
+		}
+		for _, home := range homes {
+			homeApps[tenant][home] = true
+		}
+		for _, name := range trustedVouchers(profiles) {
+			line, ok := vouching[tenant][name]
+			if !ok {
+				continue
+			}
+			for _, home := range homes {
+				line = withVouchingHome(line, home)
+			}
+			vouching[tenant][name] = line
 		}
 	}
 	tenantNamespaces := make([]string, 0, len(byNamespace))
