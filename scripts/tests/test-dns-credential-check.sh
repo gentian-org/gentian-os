@@ -54,6 +54,7 @@ run() {
             '"$3" 2>&1
 }
 
+# shellcheck disable=SC2329 # called from the check conditions below
 rc() { run "$1" "$2" 'r=0; gentian_dns_credential_present || r=$?; echo "rc=${r}"' | tail -1; }
 
 echo ""
