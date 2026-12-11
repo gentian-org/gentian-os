@@ -128,7 +128,11 @@ configuration level:
   (`/var/mail/{domain}/{user}`); IMAP authenticates against per-user,
   per-client-app credentials (§7).
 - **DKIM signing** is done by OpenDKIM inside the Postfix image, from
-  operator-generated, per-domain keys mounted as a Secret — see §10. There is no
+  operator-generated, per-domain keys mounted as a Secret — see §10. Postfix
+  signs only where it delivers to each recipient itself (`mail.lastHop:
+  direct`). Behind a provider the keys are not mounted and the provider signs:
+  a signature made here would not survive a provider that rewrites `From:`,
+  as Gmail does. There is no
   Rspamd or other spam-filtering component in this stack; nothing here does
   spam scoring.
 

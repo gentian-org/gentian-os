@@ -147,6 +147,37 @@ check "the claim's mail.lastHop wins" '[[ "${got}" == "- open starttls" ]]' "${g
 got="$(postfix --set mailboxes=none --set spec.mail.lastHop=sideways)"
 check "a last hop that is neither is refused" '[[ "${got}" == "error" ]]' "${got}"
 
+# signing <args...> -- whether Postfix's chart lets the image sign: the key
+# generation switch, the seeding of the operator's keys, and the two key
+# mounts. The image signs whenever /etc/opendkim/keys holds a file, so all four
+# go together: "signs" or "unsigned", or "mixed" with the four if they disagree.
+signing() {
+    local out
+    out="$(helm template p "${REPO}/kernel/services/postfix/manifests" "$@" 2>/dev/null)" || { echo error; return; }
+    printf '%s' "${out}" | python3 -c '
+import re, sys
+text = sys.stdin.read()
+parts = [
+    bool(re.search(r"^\s*DKIM_AUTOGENERATE: ", text, re.M)),
+    "- name: seed-dkim-keys" in text,
+    bool(re.search(r"mountPath: /etc/opendkim/keys$", text, re.M)),
+    bool(re.search(r"mountPath: /etc/opendkim/tenant-keys$", text, re.M)),
+]
+print("signs" if all(parts) else "unsigned" if not any(parts) else "mixed %s" % parts)
+'
+}
+
+got="$(signing --set mailboxes=hosted)"
+check "hosted, delivered directly: Postfix signs" '[[ "${got}" == "signs" ]]' "${got}"
+got="$(signing --set mailboxes=none --set spec.mail.lastHop=direct)"
+check "no mailboxes, delivered directly: Postfix signs" '[[ "${got}" == "signs" ]]' "${got}"
+got="$(signing --set mailboxes=none --set spec.mail.host=smtp.example.org)"
+check "behind a provider: nothing signs, the provider does" '[[ "${got}" == "unsigned" ]]' "${got}"
+got="$(signing --set mailboxes=hosted --set spec.mail.host=smtp.example.org)"
+check "hosted behind a provider: nothing signs either" '[[ "${got}" == "unsigned" ]]' "${got}"
+got="$(signing --set mailboxes=none)"
+check "no provider named yet (the last hop is a provider): unsigned" '[[ "${got}" == "unsigned" ]]' "${got}"
+
 # The identity ApplicationSet passes no mail setting any more.
 got="$(appsets mailServiceMode=relay | python3 -c '
 import sys, yaml
