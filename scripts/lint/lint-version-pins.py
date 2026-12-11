@@ -136,7 +136,9 @@ def main():
 
     mailset = yaml.safe_load(MAIL_APPSET.read_text(encoding="utf-8"))
     mail_rel = MAIL_APPSET.relative_to(ROOT)
-    source = mailset["spec"]["template"]["spec"]["source"]
+    spec = mailset["spec"]["template"]["spec"]
+    # The charts' source: the one with a path (the other is the claim's repo).
+    source = spec.get("source") or next(s for s in spec.get("sources", []) if "path" in s)
     passed = {}
     for p in source.get("helm", {}).get("parameters", []):
         value = str(p.get("value", ""))
