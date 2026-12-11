@@ -497,6 +497,13 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "ProfileBuild")
 		os.Exit(1)
 	}
+	// The builds the catalog directory no longer declares and nothing runs
+	// are deleted: the Application that applies the directory does not
+	// prune.
+	if err := mgr.Add(&controller.ProfileBuildSweep{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
+		setupLog.Error(err, "unable to add the profile build sweep")
+		os.Exit(1)
+	}
 
 	if err := (&controller.PlatformSecurityPolicyReconciler{
 		Definitions:       held,

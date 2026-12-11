@@ -851,8 +851,12 @@ func TestTheOperatorMayDeleteTheResidueKindsAndWritesNoComposition(t *testing.T)
 		// mailbox. The operator removes one when the mailbox it is about is
 		// gone and the record has been readable for a while, and with a
 		// tenant that is deleted with its data.
-		"customizations", "integrationbindings", "mailboxremovals", "oidcpackcatalogs", "platformsecuritypolicies", "tenantexports",
-		"tenantrestores", "tenants", "xtenants",
+		"customizations", "integrationbindings", "mailboxremovals", "oidcpackcatalogs", "platformsecuritypolicies",
+		// profilebuilds: a build the catalog directory no longer declares
+		// and no tenant or component names (controller.ProfileBuildSweep);
+		// the catalog is synced without pruning.
+		"profilebuilds",
+		"tenantexports", "tenantrestores", "tenants", "xtenants",
 	}
 	if !reflect.DeepEqual(deletable, want) {
 		t.Errorf("the operator may delete %v of gentianos.io, want %v", deletable, want)
