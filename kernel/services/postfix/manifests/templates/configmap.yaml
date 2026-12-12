@@ -113,10 +113,11 @@ data:
         # a TXT record. Keys therefore only cover the domains named above — a
         # placeholder there yields a key nobody can verify.
         #
-        # Where the cluster sends as itself: mailboxes hosted here, or mail
-        # handed directly to each recipient. Relaying through a provider for a
-        # cluster with no mailboxes means the provider signs — Gmail signs as gmail.com — and a second signature from a key
-        # whose TXT record nobody published verifies for no one. Generating it
+        # Only where Postfix hands mail to each recipient itself. Behind a
+        # provider the provider signs, whether or not mailboxes are hosted
+        # here, and a signature made here first only breaks: Gmail rewrites
+        # From: to its account's address and refuses the result (see the
+        # dkim-keys mount below). Generating it
         # anyway cost an hour of crash-looping when the tables it writes were
         # mounted read-only, for a signature that was never going to be checked.
         #
@@ -128,7 +129,7 @@ data:
         #
         # An unset variable is the only value that reads as absent to a -n test, so the
         # key has to disappear rather than say no.
-        {{- if or $hosted (not $provider) }}
+        {{- if not $provider }}
         DKIM_AUTOGENERATE: "1"
         {{- end }}
       postfix:
@@ -509,6 +510,7 @@ data:
     # a template to render and fails type-checking on a list — "wrong type for
     # value" from the release, with the previous StatefulSet left running.
     extraInitContainers: |
+      {{- if not $provider }}
       - name: seed-dkim-keys
         image: busybox:1.36
         # The same two settings as the mail container above, for the same
@@ -542,6 +544,7 @@ data:
           - name: dkim-tenants
             mountPath: /tenant-keys
             readOnly: true
+      {{- end }}
     # What Postfix asks at DATA (smtpd_data_restrictions above), in the same
     # Pod so that the question never leaves it. A string for the same reason
     # as the init containers. It holds no credential and no mail: it hears a
@@ -734,8 +737,21 @@ data:
         mountPath: /etc/postfix/gentian
         readOnly: true
       {{- end }}
+      # The DKIM keys, only where this Postfix hands mail to the recipient
+      # itself. The image switches the OpenDKIM milter on whenever
+      # /etc/opendkim/keys holds a file -- DKIM_AUTOGENERATE above decides only
+      # whether it generates one -- and the seed-dkim-keys init container
+      # always has the kernel domain's key to copy. So behind a provider the
+      # keys are not mounted at all: the directory stays empty, nothing is
+      # signed, and the provider signs as itself. Gmail rewrites From: to its
+      # account's address, which breaks any signature made here, adds none of
+      # its own over it, and the recipient's Gmail refuses the message (550
+      # 5.7.30). The keys stay on their volume for a cluster that later
+      # delivers directly.
+      {{- if not $provider }}
       - name: dkim-keys
         mountPath: /etc/opendkim/keys
+      {{- end }}
       # Postfix warns about this mount on every start:
       #
       #   warning: group or other writable:
@@ -752,9 +768,11 @@ data:
         readOnly: true
       # The keys as a directory, so a tenant added later appears without a
       # restart. KeyTable references /etc/opendkim/tenant-keys/<domain>.private.
+      {{- if not $provider }}
       - name: dkim-tenants
         mountPath: /etc/opendkim/tenant-keys
         readOnly: true
+      {{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
