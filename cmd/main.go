@@ -876,6 +876,9 @@ func main() {
 		// Which placeable components go to which tenants, for the
 		// director's placement worker to write into their manifests.
 		lifecycle.Server.Placements = tenantReconciler.Placements
+		// The nodes' architectures, for the director to refuse an app with
+		// no build for one of them.
+		lifecycle.Server.Architectures = applifecycle.NodeArchitectures(mgr.GetAPIReader())
 		// The waiting accounts of sign-up tenants, listed and decided for
 		// the director.
 		if signUpAdmission != nil {

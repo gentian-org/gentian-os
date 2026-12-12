@@ -193,6 +193,7 @@ entries:
   edition: ie               # ce, me, ie, pe or ee; absent means ce
   digest: sha256:75b75bc45c9d3266a4ffd4eb78d286662bd3bfd870d50d9a9636c0f6b09d74be
   trustTier: experimental   # optional; repeats the profile's spec.trustTier
+  architectures: [amd64, arm64]  # optional; the CPU architectures every image has a build for
 ```
 
 - **`digest` is the sha256 of the bytes of `profiles/<name>.yaml` exactly as served** — the whole
@@ -202,6 +203,11 @@ entries:
   for your own apps; `pe` and `ee` (proprietary) entries are counted and left to the App Store.
 - An entry without a valid digest is listed and cannot be installed from the listing: there is
   nothing to pin the install to.
+- **`architectures`** are the CPU architectures (`amd64`, `arm64`) that every image the app runs
+  has a build for. A cluster whose nodes include an architecture the entry lacks lists it as not
+  installable ("has no build for arm64") and refuses to install or update to it; on nodes of
+  several architectures an entry needs all of them. An entry without `architectures` is not held to
+  any: say it only when you have read it from the images' manifests.
 - The index is at most 1 MiB. The director keeps a fetched index for five minutes
   (`director.catalogueCache` in the chart, a Go duration such as `30s`).
 - A catalog without an `index.yaml` works, but cannot be browsed: an entry is then installed by

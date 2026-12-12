@@ -136,6 +136,12 @@ type entryOut struct {
 	// its floor is not above this platform. False sends the person to the
 	// store, or says what the cluster lacks.
 	Installable bool `json:"installable"`
+	// Architectures are the CPU architectures the build has images for, as
+	// the index states them. Empty when it does not say.
+	Architectures []string `json:"architectures,omitempty"`
+	// MissingArchitectures are this cluster's nodes' architectures the build
+	// has no image for. An entry missing one is not installable.
+	MissingArchitectures []string `json:"missingArchitectures,omitempty"`
 }
 
 // visibleSource is one catalog as a tenant sees it.
@@ -337,9 +343,16 @@ func (s *Server) listCatalogueEntries(w http.ResponseWriter, r *http.Request, _ 
 		s.fail(w, r, http.StatusBadGateway, "the catalog source could not be read")
 		return
 	}
+	// The nodes' architectures, asked once for the whole list. Not knowing
+	// them leaves every entry as installable as its floor says.
+	nodes, _ := s.clusterArchitectures(r.Context())
 	entries := make([]entryOut, 0, len(listing.Entries))
 	for _, e := range listing.Entries {
 		unmet := platformversion.Unmet(e.Platform)
+		missing := missingArchitectures(e.Architectures, nodes)
+		if unmet == "" && len(missing) > 0 {
+			unmet = "has no build for " + strings.Join(missing, ", ")
+		}
 		entries = append(entries, entryOut{
 			Coordinate: name + "/" + e.Name,
 			Name:       e.Name,
@@ -352,7 +365,9 @@ func (s *Server) listCatalogueEntries(w http.ResponseWriter, r *http.Request, _ 
 			// Without a digest there is nothing to pin an install to, and
 			// the store is the route; a floor above this platform is said,
 			// and the install would be refused.
-			Installable: e.Digest != "" && unmet == "",
+			Installable:          e.Digest != "" && unmet == "",
+			Architectures:        e.Architectures,
+			MissingArchitectures: missing,
 		})
 	}
 	s.json(w, http.StatusOK, map[string]any{

@@ -1434,6 +1434,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 		if s.refusedByFloor(w, r, fetched, "app "+body.Coordinate) {
 			return
 		}
+		if s.refusedByArchitecture(w, r, source.Source, profile, body.Digest, "app "+body.Coordinate) {
+			return
+		}
 		if s.refusedAsAddon(w, r, tenant, profile, fetched.Definition) {
 			return
 		}
@@ -2113,6 +2116,9 @@ func (s *Server) setAddons(w http.ResponseWriter, r *http.Request, c call) {
 				return
 			}
 			if s.refusedByFloor(w, r, bundle, "add-on "+entry.Coordinate) {
+				return
+			}
+			if s.refusedByArchitecture(w, r, sources[i].Source, entry.Name, entry.Digest, "add-on "+entry.Coordinate) {
 				return
 			}
 			if why := fetchedTakesReservedAddress(bundle.Definition, sources[i].origin(tenant), zone); why != "" {
