@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/oidc"
 )
 
@@ -362,8 +363,8 @@ func TestABridgeIsRenderedNoClient(t *testing.T) {
 }
 
 // Who may ask for "mailbox" while a tenant has a bridge that opens
-// mailboxes: its components that vouch with the platform's trust, and
-// nobody while it has no such bridge.
+// mailboxes: the callers of its agent bridges that vouch with the platform's
+// trust, and nobody while it has no such bridge.
 func TestTheMailboxScopeIsForVouchersWhileABridgeOpensMailboxes(t *testing.T) {
 	profile := func(name string, change func(*gentianov1alpha1.ComponentProfile)) *gentianov1alpha1.ComponentProfile {
 		p := &gentianov1alpha1.ComponentProfile{ObjectMeta: metav1.ObjectMeta{Name: name}}
@@ -374,9 +375,16 @@ func TestTheMailboxScopeIsForVouchersWhileABridgeOpensMailboxes(t *testing.T) {
 	vouches := func(p *gentianov1alpha1.ComponentProfile) {
 		p.Spec.Requires.Services.Vouching = &gentianov1alpha1.VouchingRequirement{Exchange: true}
 	}
-	chaperone := profile("chaperone", vouches)
-	certified := profile("helper", func(p *gentianov1alpha1.ComponentProfile) {
+	calls := func(p *gentianov1alpha1.ComponentProfile) {
 		vouches(p)
+		p.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
+	}
+	chaperone := profile("chaperone", calls)
+	// Vouches with the platform's trust and calls no bridge: a component
+	// that opens a person's files, say.
+	editor := profile("editor", vouches)
+	certified := profile("helper", func(p *gentianov1alpha1.ComponentProfile) {
+		calls(p)
 		p.Spec.TrustTier = gentianov1alpha1.TrustTierCertified
 	})
 	mail := profile("mail-bridge", func(p *gentianov1alpha1.ComponentProfile) {
@@ -388,9 +396,9 @@ func TestTheMailboxScopeIsForVouchersWhileABridgeOpensMailboxes(t *testing.T) {
 	if got := mailboxVouchers([]*gentianov1alpha1.ComponentProfile{chaperone, certified, other}); got != nil {
 		t.Errorf("without a bridge that opens mailboxes, %v may ask for the scope", got)
 	}
-	got := mailboxVouchers([]*gentianov1alpha1.ComponentProfile{mail, chaperone, certified, other})
+	got := mailboxVouchers([]*gentianov1alpha1.ComponentProfile{mail, chaperone, certified, editor, other})
 	if !reflect.DeepEqual(got, []string{"chaperone"}) {
-		t.Errorf("mailboxVouchers = %v, want the one component of the platform's trust", got)
+		t.Errorf("mailboxVouchers = %v, want the one caller of the platform's trust", got)
 	}
 	if declaresMailboxTokenSignIn(mail) {
 		t.Error("a bridge counts as an app with a sign-in client")

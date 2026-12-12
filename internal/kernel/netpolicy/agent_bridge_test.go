@@ -64,7 +64,17 @@ func appProfile() *gentianov1alpha1.ComponentProfile {
 	}}
 }
 
+// chaperoneProfile is a caller of agent bridges: it provides the contract
+// tool calls are asked through and may speak as a person.
 func chaperoneProfile() *gentianov1alpha1.ComponentProfile {
+	p := vouchingProfile()
+	p.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
+	return p
+}
+
+// vouchingProfile is a component that may speak as a person and calls no
+// tool: one that opens a person's files, say.
+func vouchingProfile() *gentianov1alpha1.ComponentProfile {
 	p := appProfile()
 	p.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 		Vouching: &gentianov1alpha1.VouchingRequirement{},
@@ -97,7 +107,7 @@ func tenantWith(profiles map[string]*gentianov1alpha1.ComponentProfile, operator
 	return in
 }
 
-// An agent bridge is reached by the component that speaks as a person and by
+// An agent bridge is reached by the component that calls tools for a person and by
 // nothing else: out of the baseline, which admits the edge, the identity
 // provider and the operator to every pod, and into a floor of its own.
 func TestAgentBridgeIsReachedOnlyByTheComponentThatSpeaksAsAPerson(t *testing.T) {
@@ -168,7 +178,7 @@ func TestAgentBridgeIsReachedOnlyByTheComponentThatSpeaksAsAPerson(t *testing.T)
 	}
 }
 
-// With nothing installed that speaks as a person, nothing reaches an agent bridge.
+// With no caller installed, nothing reaches an agent bridge.
 func TestAgentBridgeWithNobodyToCallItAdmitsNobody(t *testing.T) {
 	t.Parallel()
 	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
@@ -185,6 +195,34 @@ func TestAgentBridgeWithNobodyToCallItAdmitsNobody(t *testing.T) {
 	}
 	if len(floor.Spec.Egress) != len(got["tenant-isolation"].Spec.Egress) {
 		t.Fatalf("an agent bridge whose app is absent reaches only what every pod does, got %+v", floor.Spec.Egress)
+	}
+}
+
+// Speaking as a person does not make a caller: a component that vouches for
+// people to open their files, and one that provides the contract and cannot
+// speak as anybody, are nobody to an agent bridge.
+func TestOnlyAComponentThatCallsToolsForAPersonIsACaller(t *testing.T) {
+	t.Parallel()
+	named := appProfile()
+	named.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
+	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
+		"openproject":         appProfile(),
+		"openproject-adapter": agentBridgeProfile("openproject", false),
+		"editor":              vouchingProfile(),
+		"named":               named,
+	})
+	got := byName(netpolicy.BuildDesired(in))
+	floor := got["agent-bridge-openproject-adapter"]
+	if floor == nil || len(floor.Spec.Ingress) != 0 {
+		t.Fatalf("the bridge must admit neither, got %+v", floor)
+	}
+	for _, name := range []string{"agent-bridge-callers-editor", "agent-bridge-callers-named"} {
+		if _, ok := got[name]; ok {
+			t.Errorf("%s: a component that is no caller was given the way to the bridge", name)
+		}
+	}
+	if bridges, callers := netpolicy.AgentBridgeRoles(in); len(bridges) != 1 || len(callers) != 0 {
+		t.Errorf("roles = %v, %v, want the one bridge and no caller", bridges, callers)
 	}
 }
 
@@ -259,10 +297,10 @@ func TestAnAPIAgentBridgeIsReachedThroughTheChaperonesGrantedEgress(t *testing.T
 	}
 }
 
-// A component the platform places that may speak as a person is a caller
+// A component the platform places that calls tools for a person is a caller
 // like an installed one: admitted by the bridge and given the way to it,
 // selected by the labels its release carries. A placed component that does
-// not speak as a person is nobody to an agent bridge.
+// not is nobody to an agent bridge.
 func TestAPlacedComponentThatSpeaksAsAPersonIsACallerToo(t *testing.T) {
 	t.Parallel()
 	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
@@ -287,7 +325,7 @@ func TestAPlacedComponentThatSpeaksAsAPersonIsACallerToo(t *testing.T) {
 		t.Fatalf("the placed caller must reach the bridge, got %+v", callers)
 	}
 	if _, ok := got["agent-bridge-callers-desktop"]; ok {
-		t.Fatal("a placed component that does not speak as a person was given the way to the bridge")
+		t.Fatal("a placed component that calls no tool was given the way to the bridge")
 	}
 	if _, ok := netpolicy.ManagedPolicyNames(in)["agent-bridge-callers-usher"]; !ok {
 		t.Error("agent-bridge-callers-usher is built and not kept: it would be deleted on the next pass")

@@ -40,8 +40,8 @@ import (
 // session, and relays to whatever it calls, does not open a mailbox.
 //
 // A bridge signs nobody in and has no client. Where a bridge declares it,
-// the scope is an optional scope of the clients of the tenant's components
-// that vouch for people (mailboxVouchers): one of them obtains the person's
+// the scope is an optional scope of the clients of the callers of the
+// tenant's agent bridges (mailboxVouchers): one of them obtains the person's
 // token for a call to the bridge, asks for "mailbox" with it because the
 // bridge's entry on its list says so (agentBridgeListEntry.Scopes), and the
 // bridge passes that token on to the mail server.
@@ -74,15 +74,15 @@ func asksForMailboxTokens(profile *gentianov1alpha1.ComponentProfile) bool {
 }
 
 // mailboxVouchers are, among the profiles of one tenant's components, the
-// ones whose client may ask for "mailbox": every component that vouches for
-// people with the platform's trust (vouchesNarrowly says which do not),
-// while the tenant has a bridge that opens mailboxes. Without such a bridge
+// ones whose client may ask for "mailbox": the callers of the tenant's agent
+// bridges (bridgeCallers), while the tenant has a bridge that opens
+// mailboxes. Without such a bridge
 // nobody is given the scope. Sorted.
 func mailboxVouchers(profiles []*gentianov1alpha1.ComponentProfile) []string {
 	if !slices.ContainsFunc(profiles, bridgeOpensMailboxes) {
 		return nil
 	}
-	return trustedVouchers(slices.DeleteFunc(slices.Clone(profiles), bridgeOpensMailboxes))
+	return bridgeCallers(slices.DeleteFunc(slices.Clone(profiles), bridgeOpensMailboxes))
 }
 
 // tenantHasTokenMailboxes reports whether a tenant's people have mailboxes on

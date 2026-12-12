@@ -37,8 +37,7 @@ const (
 	// store and DNS. The fetch's, owned by its Job and removed when it ends.
 	NetPolicyBundleFetch = "bundle-fetch"
 	// NetPolicyAgentBridge marks the policies that close an agent bridge to
-	// everything but the component that speaks as a person, and open its way
-	// to its app.
+	// everything but its callers, and open its way to its app.
 	NetPolicyAgentBridge = "agent-bridge"
 	// NetPolicyHomeSync marks the policies that open the tenant's home sync's
 	// way to the apps it keeps equal and to the homes, and theirs for it.

@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/layout"
 )
 
@@ -113,10 +114,11 @@ func TestAVouchingLineNamesAHomeOnce(t *testing.T) {
 	}
 }
 
-// While the tenant has an agent bridge to its home, the components that
-// vouch with the platform's trust are given the home's scope, and the realm
-// holds it. A component that vouches narrowly is not. Without the bridge,
-// nobody is.
+// While the tenant has an agent bridge to its home, the callers of its agent
+// bridges that vouch with the platform's trust are given the home's scope,
+// and the realm holds it. A caller that vouches narrowly is not, and neither
+// is a component that vouches with the platform's trust and calls no bridge.
+// Without the bridge, nobody is.
 func TestTheVouchersAreGivenTheHomeOfAnAgentBridge(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = gentianov1alpha1.AddToScheme(scheme)
@@ -127,6 +129,7 @@ func TestTheVouchersAreGivenTheHomeOfAnAgentBridge(t *testing.T) {
 	vouching := func(name string, tier gentianov1alpha1.TrustTier) *gentianov1alpha1.ComponentProfile {
 		p := &gentianov1alpha1.ComponentProfile{ObjectMeta: metav1.ObjectMeta{Name: name}}
 		p.Spec.TrustTier = tier
+		p.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
 		p.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 			Vouching: &gentianov1alpha1.VouchingRequirement{Exchange: true},
 		}}
@@ -138,10 +141,13 @@ func TestTheVouchersAreGivenTheHomeOfAnAgentBridge(t *testing.T) {
 		c.Spec.Class = gentianov1alpha1.ComponentClassApp
 		return c
 	}
+	scribe := vouching("scribe", gentianov1alpha1.TrustTierPlatform)
+	scribe.Spec.Provides = nil
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		tenant.DeepCopy(),
 		vouching("chaperone", gentianov1alpha1.TrustTierPlatform), comp("chaperone"),
 		vouching("helper", gentianov1alpha1.TrustTierCertified), comp("helper"),
+		scribe, comp("scribe"),
 		fileHome("nextcloud"), comp("nextcloud"),
 		agentBridgeTo("nextcloud-bridge", "nextcloud"), comp("nextcloud-bridge"),
 	).Build()
@@ -149,7 +155,7 @@ func TestTheVouchersAreGivenTheHomeOfAnAgentBridge(t *testing.T) {
 	if err := r.projectZoneHosts(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"chaperone - 0 - exchange,home=nextcloud", "helper - 0 - exchange,narrow"}
+	want := []string{"chaperone - 0 - exchange,home=nextcloud", "helper - 0 - exchange,narrow", "scribe - 0 - exchange"}
 	if got := vouchingProfilesOf(t, r, tenant.Name); !reflect.DeepEqual(got, want) {
 		t.Fatalf("vouching profiles = %q, want %q", got, want)
 	}
@@ -165,7 +171,7 @@ func TestTheVouchersAreGivenTheHomeOfAnAgentBridge(t *testing.T) {
 	if err := r.projectZoneHosts(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"chaperone - 0 - exchange", "helper - 0 - exchange,narrow"}
+	want = []string{"chaperone - 0 - exchange", "helper - 0 - exchange,narrow", "scribe - 0 - exchange"}
 	if got := vouchingProfilesOf(t, r, tenant.Name); !reflect.DeepEqual(got, want) {
 		t.Fatalf("without the bridge: %q, want %q", got, want)
 	}

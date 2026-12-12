@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 )
 
 // An agent bridge to a home (the provider of file-store, calendar-store or
@@ -31,13 +32,12 @@ import (
 //   - the bridge's entry on its callers' list names that scope
 //     (agentBridgeListEntry.Scopes), and a caller asks for it beside the
 //     app's when it obtains the person's token for a call to the bridge;
-//   - while the tenant has such a bridge, the clients of the components that
-//     vouch for people with the platform's trust (trustedVouchers) are given
-//     the scope (a "home=" word in their vouching line), and the realm holds
-//     it (homeScopes).
+//   - while the tenant has such a bridge, the clients of the bridges' callers
+//     (bridgeCallers) are given the scope (a "home=" word in their vouching
+//     line), and the realm holds it (homeScopes).
 //
-// A component that vouches narrowly is given no more than the homes granted
-// to it. No other app's token changes.
+// A component that vouches and calls no bridge is given no more than the
+// homes granted to it. No other app's token changes.
 
 // agentBridgeHomes are, among the profiles of one tenant's components, the
 // homes an agent bridge of the tenant connects: the apps of its agent
@@ -76,13 +76,16 @@ func providesHome(profile *gentianov1alpha1.ComponentProfile) bool {
 	return false
 }
 
-// trustedVouchers are, among the profiles of one tenant's components, the
-// ones that vouch for people with the platform's trust: vouchesNarrowly says
-// which do not. Sorted.
-func trustedVouchers(profiles []*gentianov1alpha1.ComponentProfile) []string {
+// bridgeCallers are, among the profiles of one tenant's components, the
+// callers of its agent bridges (netpolicy.CallsAgentBridges) that vouch for
+// people with the platform's trust: vouchesNarrowly says which do not. They
+// obtain the token a call to a bridge carries, so the scopes such a token
+// needs are theirs and nobody else's: a component that vouches for another
+// reason is given none of them. Sorted.
+func bridgeCallers(profiles []*gentianov1alpha1.ComponentProfile) []string {
 	var out []string
 	for _, p := range profiles {
-		if p != nil && wantsVouching(p) && !vouchesNarrowly(p) {
+		if p != nil && netpolicy.CallsAgentBridges(p) && !vouchesNarrowly(p) {
 			out = append(out, p.Name)
 		}
 	}

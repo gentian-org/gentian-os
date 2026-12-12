@@ -180,8 +180,11 @@ counts failures per username and per source address instead and answers
 
 A bridge with a way from `agents` (an Agent, Service or Partner Bridge) runs a
 tool server (MCP). Its callers are the tenant's components that check every
-tool call made for a person: those that declare
-`requires.services.vouching`. A bridge has at most one such way.
+tool call made for a person: those that provide the contract `tool-calls`,
+through which the tenant's agents ask for a tool to be called, and declare
+`requires.services.vouching`. A component that vouches for people for
+another reason, to open a person's files, say, is no caller. A bridge has at
+most one such way.
 
 ```yaml
 spec:
@@ -230,9 +233,9 @@ spec:
   makes it: its sign-in client as the audience and the claims it finds a
   person by. So the list entry of a bridge to a home names the home's scope
   (`home-<app>`) under `scopes`, and the caller asks for it beside the app's.
-  While the tenant has such a bridge, the components that vouch for people
-  with the platform's trust are given that scope; one that vouches narrowly
-  is given only the homes granted to it.
+  While the tenant has such a bridge, the bridges' callers that vouch for
+  people with the platform's trust are given that scope; any other component
+  that vouches is given only the homes granted to it.
 - **Callee `outside`.** The bridge may be packaged as `api` with a `baseUrl`:
   a tool server outside the cluster, reached where it is. It runs nothing in
   the tenant; the egress granted to it is given to its callers: a granted

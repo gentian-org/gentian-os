@@ -406,7 +406,7 @@ func (r *TenantReconciler) ensureDovecotRealmAuth(ctx context.Context, realmName
 // "mailbox", whose tokens the mail server is to accept: the sign-in clients
 // of the apps that declare it (mailboxTokenSignIn, which renders the scope
 // onto them), and, while the tenant has a bridge that opens mailboxes, the
-// clients of its components that vouch for people (mailboxVouchers).
+// clients of the callers of its agent bridges (mailboxVouchers).
 func (r *TenantReconciler) mailboxTokenClients(ctx context.Context, tenant *gentianov1alpha1.Tenant) ([]string, error) {
 	if !tenantHasTokenMailboxes(tenant, clusterMailboxes(ctx, r.Client, ""), r.KernelRealm) {
 		return nil, nil

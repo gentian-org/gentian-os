@@ -23,17 +23,19 @@ import (
 // An agent bridge turns one app's abilities, or an outside or partner's
 // service, into tools for a program that acts for a person, and is reached
 // by the component that checks every such call and by nothing else. That
-// component is the one of the tenant that may speak as a person
-// (requires.services.vouching): it is the only one with a reason to call a
-// tool, and a bridge called by anything else would act past the check. Three
-// rules follow, and all three are derived here from what the tenant has
-// installed, with no grant to give:
+// component says so itself: it provides the contract the tool calls are
+// asked through (ContractToolCalls), and it may speak as a person
+// (requires.services.vouching), without which it could carry no call. A
+// bridge called by anything else would act past the check, and a component
+// that speaks as a person for another reason (one that opens a person's
+// files, say) has none to call a tool. Three rules follow, and all three are
+// derived here from what the tenant has installed, with no grant to give:
 //
 //   - The bridge's pods are left out of the tenant's baseline, which admits
 //     the edge, the identity provider and the operator to every pod, and are
 //     given a floor of their own: the cluster's DNS and API server out, and in
-//     only from the components that speak as a person.
-//   - Those components may reach the bridges' pods, and, for a bridge that
+//     only from the callers.
+//   - The callers may reach the bridges' pods, and, for a bridge that
 //     is an API outside the cluster, whatever egress a person granted that
 //     bridge: nothing runs for it in the tenant, so the way out is the
 //     caller's.
@@ -42,6 +44,11 @@ import (
 //
 // A bridge with no way from the agents -- a sync bridge, reached at the
 // door -- is none of this file's.
+
+// ContractToolCalls is the contract a caller of the tenant's agent bridges
+// provides: where the tenant's agents ask for a tool to be called, and every
+// such call is checked.
+const ContractToolCalls = "tool-calls"
 
 const (
 	agentBridgePolicyPrefix        = "agent-bridge-"
@@ -80,17 +87,26 @@ func isAgentBridge(profile *gentianov1alpha1.ComponentProfile) bool {
 	return false
 }
 
-// speaksAsPerson reports whether a profile may speak as a person for the apps
-// of its tenant: the one kind of component an agent bridge admits.
-func speaksAsPerson(profile *gentianov1alpha1.ComponentProfile) bool {
-	return profile != nil && profile.Spec.Requires != nil && profile.Spec.Requires.Services != nil &&
-		profile.Spec.Requires.Services.Vouching != nil
+// callsAgentBridges reports whether a profile is a caller's, the one kind of
+// component an agent bridge admits: it provides ContractToolCalls and may
+// speak as a person for the apps of its tenant.
+func callsAgentBridges(profile *gentianov1alpha1.ComponentProfile) bool {
+	if profile == nil || profile.Spec.Requires == nil || profile.Spec.Requires.Services == nil ||
+		profile.Spec.Requires.Services.Vouching == nil {
+		return false
+	}
+	for _, c := range profile.Spec.Provides {
+		if c.Name == ContractToolCalls {
+			return true
+		}
+	}
+	return false
 }
 
 // agentBridgeRoles are the installed agent bridges and the components that
 // may call them, each by install name, sorted and without repeats. A caller
-// is installed or placed by the platform: what admits it is that it may
-// speak as a person, not who put it there. A bridge is always installed.
+// is installed or placed by the platform: what admits it is what it is
+// (callsAgentBridges), not who put it there. A bridge is always installed.
 func (in BuildInput) agentBridgeRoles() (bridges, callers []string) {
 	seen := map[string]struct{}{}
 	for _, app := range in.Apps {
@@ -102,7 +118,7 @@ func (in BuildInput) agentBridgeRoles() (bridges, callers []string) {
 		switch {
 		case isAgentBridge(profile):
 			bridges = append(bridges, app.Profile)
-		case speaksAsPerson(profile):
+		case callsAgentBridges(profile):
 			callers = append(callers, app.Profile)
 		}
 	}
@@ -111,7 +127,7 @@ func (in BuildInput) agentBridgeRoles() (bridges, callers []string) {
 			continue
 		}
 		seen[name] = struct{}{}
-		if speaksAsPerson(in.Profiles[name]) {
+		if callsAgentBridges(in.Profiles[name]) {
 			callers = append(callers, name)
 		}
 	}
@@ -234,8 +250,7 @@ func AgentBridgeNetworkPolicies(in BuildInput) []*networkingv1.NetworkPolicy {
 			Spec: networkingv1.NetworkPolicySpec{
 				PodSelector: pods,
 				PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
-				// Only the components that speak as a person. None installed,
-				// none admitted.
+				// Only the callers. None installed, none admitted.
 				Ingress: ingress,
 				Egress:  egress,
 			},
@@ -268,9 +283,12 @@ func IsAgentBridge(profile *gentianov1alpha1.ComponentProfile) bool {
 	return profile != nil && isAgentBridge(profile)
 }
 
-// SpeaksAsPerson is speaksAsPerson for the readers outside this package: a
-// component of this kind is a caller of the tenant's agent bridges.
-func SpeaksAsPerson(profile *gentianov1alpha1.ComponentProfile) bool { return speaksAsPerson(profile) }
+// CallsAgentBridges is callsAgentBridges for the readers outside this
+// package: a component of this kind is a caller of the tenant's agent
+// bridges.
+func CallsAgentBridges(profile *gentianov1alpha1.ComponentProfile) bool {
+	return callsAgentBridges(profile)
+}
 
 // DeploysPods is deploysPods for the readers outside this package: a bridge
 // that deploys none is reached where it is, by its callers.
