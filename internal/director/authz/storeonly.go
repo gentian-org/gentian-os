@@ -21,18 +21,19 @@ import (
 //
 // The store is a projection in part (AD-12). Which cluster a tenant is
 // attached to, which apps it has and the roles they declare, which positions
-// it has and the roles each holds follow from the tenant's entry in git, who
+// and teams it has and the roles each holds follow from the tenant's entry in git, who
 // approves its perimeter from the Cluster claim, and the operator
 // writes all of that again wherever the tenant is (ReconcileTenants,
-// ReconcileApps, ReconcilePositions). A backup that carried those would
+// ReconcileApps, ReconcilePositions, ReconcileTeamsTaking). A backup that carried those would
 // carry a second copy of git, and a restore that wrote them back would
 // overrule it.
 //
 // What a backup has to carry is the rest, and it is of two kinds:
 //
-//   - an entry on the tenant, on one of its apps, declared roles or
-//     positions that no projection would write: who holds a position, and a
-//     role somebody was given beside one;
+//   - an entry on the tenant, on one of its apps, declared roles,
+//     positions or teams that no projection would write: who holds a
+//     position, who is in a team or leads it, and a role somebody was
+//     given beside those;
 //   - a default the projection writes once and then leaves alone, which the
 //     store no longer holds: `operated_by`, the tenant's consent to being
 //     administered by its cluster. The missing entry is the tenant's answer,
@@ -50,8 +51,8 @@ type Reader interface {
 // StoreOnly is what a tenant has in the store that follows from nothing
 // else.
 type StoreOnly struct {
-	// Granted are entries on the tenant, its apps, their declared roles and
-	// its positions that no projection writes.
+	// Granted are entries on the tenant, its apps, their declared roles,
+	// its positions and its teams that no projection writes.
 	Granted []Tuple
 	// Withdrawn are entries the tenant started with that the store no longer
 	// holds.
@@ -76,9 +77,9 @@ func tenantDefaults(cluster, tenant string) (standing, once []Tuple) {
 // StoreOnlyOf reads what a tenant has in the store that follows from
 // nothing else.
 //
-// apps are the tenant's installed apps and positions its declared positions
-// (the four every tenant has among them), as the projections are given
-// them. held are further app names the tenant holds something of -- apps
+// apps are the tenant's installed apps, positions its declared positions
+// (the four every tenant has among them) and teams its declared teams, as
+// the projections are given them. held are further app names the tenant holds something of -- apps
 // that were uninstalled with their data kept -- whose objects are read too:
 // a right granted on such an app is still in the store.
 //
@@ -86,9 +87,9 @@ func tenantDefaults(cluster, tenant string) (standing, once []Tuple) {
 // the projections' alone: they remove every such entry they would not write
 // (ReconcileApps, ReconcilePositions), so one they would not write is not a
 // right somebody holds but one that is about to go, and is not carried. The
-// same holds for every role a position holds; what is carried of a position
-// is who holds it.
-func StoreOnlyOf(ctx context.Context, store Reader, cluster, tenant string, apps []InstalledApp, positions []PositionSpec, held []string) (StoreOnly, error) {
+// same holds for every role a position or a team holds; what is carried of
+// a position is who holds it, and of a team who is in it and who leads it.
+func StoreOnlyOf(ctx context.Context, store Reader, cluster, tenant string, apps []InstalledApp, positions []PositionSpec, teams []TeamSpec, held []string) (StoreOnly, error) {
 	var out StoreOnly
 	standing, once := tenantDefaults(cluster, tenant)
 	derived := map[string]bool{}
@@ -112,6 +113,12 @@ func StoreOnlyOf(ctx context.Context, store Reader, cluster, tenant string, apps
 	}
 	for _, p := range positions {
 		objects[Position(tenant, p.Name)] = true
+	}
+	if _, err := teamTuples(tenant, teams); err != nil {
+		return out, err
+	}
+	for _, team := range teams {
+		objects[Team(tenant, team.Name)] = true
 	}
 	for _, name := range held {
 		if name != "" && !strings.ContainsAny(name, "#/ \t\r\n") {
@@ -164,9 +171,9 @@ func StoreOnlyOf(ctx context.Context, store Reader, cluster, tenant string, apps
 			objects[t.Object] = true
 		}
 	}
-	// And every position, declared or not: one that is no longer declared
-	// loses its holders at the next projection, and until then they are
-	// about to go, not held -- so only declared positions are read, above.
+	// A position or a team that is no longer declared loses its people at
+	// the next projection, and until then they are about to go, not held --
+	// so only declared positions and teams are read, above.
 	// The declared roles of the apps read: whoever was given one directly.
 	for object := range objects {
 		if !strings.HasPrefix(object, "app:") {
@@ -208,8 +215,8 @@ func StoreOnlyOf(ctx context.Context, store Reader, cluster, tenant string, apps
 
 func plain(t Tuple) Tuple { return Tuple{User: t.User, Relation: t.Relation, Object: t.Object} }
 
-// structural reports whether an entry says what an app, a declared role or a
-// position is, as opposed to who holds something on it.
+// structural reports whether an entry says what an app, a declared role, a
+// position or a team is, as opposed to who holds something on it.
 func structural(t Tuple) bool {
 	switch {
 	case strings.HasPrefix(t.Object, "app:"):
@@ -218,15 +225,22 @@ func structural(t Tuple) bool {
 		return roleRelations[t.Relation]
 	case strings.HasPrefix(t.Object, "position:"):
 		return t.Relation != "holder"
+	case strings.HasPrefix(t.Object, "team:"):
+		return t.Relation != TeamMember && t.Relation != TeamLead
 	}
 	return false
 }
 
 // heldByPosition reports whether an entry is a role one of the tenant's
-// positions holds: declared, and so the projection's (ReconcilePositions).
+// positions or teams holds: declared, and so the projection's
+// (ReconcilePositions, ReconcileTeamsTaking).
 func heldByPosition(t Tuple, tenant string) bool {
 	object, relation, ok := strings.Cut(t.User, "#")
-	return ok && relation == "holder" && ofTenant(object, "position:", tenant)
+	if !ok {
+		return false
+	}
+	return (relation == "holder" && ofTenant(object, "position:", tenant)) ||
+		(relation == TeamMember && ofTenant(object, "team:", tenant))
 }
 
 // Rebase is an entry recorded on one cluster under the names of another:
@@ -250,10 +264,10 @@ func Rebase(t Tuple, fromCluster, toCluster string) Tuple {
 }
 
 // OnTenant reports whether an entry is held on the tenant itself or on one
-// of its apps, their declared roles or its positions: the only objects a
-// tenant's backup may write to.
+// of its apps, their declared roles, its positions or its teams: the only
+// objects a tenant's backup may write to.
 func OnTenant(t Tuple, tenant string) bool {
-	for _, kind := range []string{"tenant:", "app:", "role:", "position:"} {
+	for _, kind := range []string{"tenant:", "app:", "role:", "position:", "team:"} {
 		if ofTenant(t.Object, kind, tenant) {
 			return true
 		}

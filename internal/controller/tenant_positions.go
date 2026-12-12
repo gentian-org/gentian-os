@@ -24,7 +24,7 @@ import (
 )
 
 // What a tenant declares that the rights store is written from: its
-// installed apps and its positions. One reading of it, for the projection
+// installed apps, its positions and its teams. One reading of it, for the projection
 // that writes the store and for the backup that tells what the store holds
 // beyond it.
 
@@ -117,6 +117,20 @@ func positionsOf(tenant *gentianov1alpha1.Tenant, apps []authz.InstalledApp) []a
 			spec.Roles = append(spec.Roles, authz.RoleGrant{App: role.App, Role: role.Role})
 		}
 		out = append(out, authz.WithAppsGivenTo(spec, apps))
+	}
+	return out
+}
+
+// teamsOf is the tenant's teams as its spec declares them, each with the
+// roles its members hold.
+func teamsOf(tenant *gentianov1alpha1.Tenant) []authz.TeamSpec {
+	out := make([]authz.TeamSpec, 0, len(tenant.Spec.Teams))
+	for _, team := range tenant.Spec.Teams {
+		spec := authz.TeamSpec{Name: team.Name}
+		for _, role := range team.Roles {
+			spec.Roles = append(spec.Roles, authz.RoleGrant{App: role.App, Role: role.Role})
+		}
+		out = append(out, spec)
 	}
 	return out
 }

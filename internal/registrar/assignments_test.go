@@ -31,8 +31,9 @@ type fakeRights struct {
 	mu sync.Mutex
 	// held[tenant][subject] are the assignments, in the order given.
 	held map[string]map[string][]authz.Assignment
-	// positions are the positions every tenant has here.
+	// positions are the positions every tenant has here, teams its teams.
 	positions map[string]bool
+	teams     map[string]bool
 	// asked is every act, as "verb tenant subject what actor".
 	asked []string
 	fail  error
@@ -42,6 +43,7 @@ func newFakeRights() *fakeRights {
 	return &fakeRights{
 		held:      map[string]map[string][]authz.Assignment{},
 		positions: map[string]bool{"user": true, "tenant-administrator": true, "app-administrator": true, "sales-manager": true},
+		teams:     map[string]bool{"crm": true},
 	}
 }
 
@@ -102,9 +104,9 @@ func (f *fakeRights) Give(_ context.Context, actor, tenant, subject string, a au
 	switch {
 	case f.fail != nil:
 		return false, f.fail
-	case a.Position != "" && a.Role != "":
-		return false, fmt.Errorf("%w: an assignment is a position, or a role", registrar.ErrRefusedAssignment)
-	case a.Position != "" && !f.positions[a.Position], a.App == "ghost":
+	case a.Position != "" && a.Role != "", a.Team != "" && (a.Position != "" || a.Role != ""):
+		return false, fmt.Errorf("%w: an assignment is a position, a team, or a role", registrar.ErrRefusedAssignment)
+	case a.Position != "" && !f.positions[a.Position], a.App == "ghost", a.Team != "" && !f.teams[a.Team]:
 		return false, authz.ErrNoSuchThing
 	}
 	for _, have := range f.held[tenant][subject] {
@@ -171,6 +173,113 @@ func (f *fakeRights) Administrators(_ context.Context, tenant string) ([]string,
 		return nil, f.fail
 	}
 	return f.administrators(tenant), nil
+}
+
+// TeamPeople answers who was given a place in the team, and its lead.
+func (f *fakeRights) TeamPeople(_ context.Context, tenant, team string) (authz.TeamPeople, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := authz.TeamPeople{Members: []string{}, Leads: []string{}}
+	switch {
+	case f.fail != nil:
+		return out, f.fail
+	case !f.teams[team]:
+		return out, authz.ErrNoSuchThing
+	}
+	for subject, held := range f.held[tenant] {
+		for _, a := range held {
+			switch {
+			case a.Team == team && a.Lead:
+				out.Leads = append(out.Leads, subject)
+			case a.Team == team:
+				out.Members = append(out.Members, subject)
+			}
+		}
+	}
+	sort.Strings(out.Members)
+	sort.Strings(out.Leads)
+	return out, nil
+}
+
+// A team's members are added and removed by whoever manages the tenant's
+// people and by the team's lead; its lead is named by the former alone, and
+// leading a team opens nothing else of the tenant.
+func TestATeamsMembersAreManagedByItsLeadAndTheTenantsAdministrator(t *testing.T) {
+	f := newFakeIdentity("demo")
+	h := startWithIdentity(t, f)
+	tom, lars, mia := h.token(t, "tenant-demo", "tom"), h.token(t, "tenant-demo", "lars"), h.token(t, "tenant-demo", "mia")
+	give, take := "/v1/tenants/demo/actions/give", "/v1/tenants/demo/actions/take"
+	members, add, remove := "/v1/tenants/demo/teams/crm/members", "/v1/tenants/demo/teams/crm/actions/add-member", "/v1/tenants/demo/teams/crm/actions/remove-member"
+
+	// The administrator names the lead, on the route every assignment has.
+	status, body := h.do(t, http.MethodPost, give, tom, `{"person":"u1","team":"crm","lead":true}`)
+	if status != http.StatusOK || body["changed"] != true || body["team"] != "crm" || body["lead"] != true {
+		t.Fatalf("a lead named: %d %v", status, body)
+	}
+	if status, body := h.do(t, http.MethodPost, take, tom, `{"person":"u1","team":"crm","lead":true}`); status != http.StatusOK || body["changed"] != true {
+		t.Errorf("a lead taken: %d %v", status, body)
+	}
+
+	// The lead adds a member, reads the team, and removes them again; the
+	// operator is asked as the lead, for membership and nothing else.
+	status, body = h.do(t, http.MethodPost, add, lars, `{"person":"u1"}`)
+	if status != http.StatusOK || body["changed"] != true || body["team"] != "crm" || body["holds"] != true || body["lead"] != nil {
+		t.Fatalf("a member added by the lead: %d %v", status, body)
+	}
+	if last := h.rights.asked[len(h.rights.asked)-1]; !strings.HasPrefix(last, "give demo u1 {Position: Team:crm Lead:false ") || !strings.HasSuffix(last, " as lars") {
+		t.Errorf("the operator was asked %q", last)
+	}
+	status, body = h.do(t, http.MethodGet, members, lars, "")
+	list, _ := body["members"].([]any)
+	if status != http.StatusOK || len(list) != 1 {
+		t.Fatalf("the team's members: %d %v", status, body)
+	}
+	if one, _ := list[0].(map[string]any); one["id"] != "u1" || one["username"] != "ada@example.com" {
+		t.Errorf("a member as the lead reads them: %v", list[0])
+	}
+	// The body names a person and nothing more: a lead cannot name a lead.
+	if status, _ := h.do(t, http.MethodPost, add, lars, `{"person":"u1","lead":true}`); status != http.StatusBadRequest {
+		t.Errorf("a lead naming a lead on the member route: %d, want 400", status)
+	}
+	if status, body := h.do(t, http.MethodPost, remove, lars, `{"person":"u1"}`); status != http.StatusOK || body["changed"] != true || body["holds"] != false {
+		t.Errorf("a member removed by the lead: %d %v", status, body)
+	}
+
+	// Leading a team opens nothing else: not the routes every assignment
+	// has, not the tenant's people, not a team they do not lead.
+	for name, c := range map[string]struct{ method, path, body string }{
+		"giving a position":      {http.MethodPost, give, `{"person":"u1","position":"user"}`},
+		"naming a lead":          {http.MethodPost, give, `{"person":"u1","team":"crm","lead":true}`},
+		"reading the people":     {http.MethodGet, "/v1/tenants/demo/people", ""},
+		"reading assignments":    {http.MethodGet, "/v1/tenants/demo/people/u1/assignments", ""},
+		"another team's members": {http.MethodPost, "/v1/tenants/demo/teams/ops/actions/add-member", `{"person":"u1"}`},
+	} {
+		if status, _ := h.do(t, c.method, c.path, lars, c.body); status != http.StatusForbidden {
+			t.Errorf("a lead %s: %d, want 403", name, status)
+		}
+	}
+	// A person of the tenant who leads nothing manages no team.
+	for _, c := range []struct{ method, path, body string }{{http.MethodGet, members, ""}, {http.MethodPost, add, `{"person":"u1"}`}, {http.MethodPost, remove, `{"person":"u1"}`}} {
+		if status, _ := h.do(t, c.method, c.path, mia, c.body); status != http.StatusForbidden {
+			t.Errorf("a person who leads nothing, %s %s: %d, want 403", c.method, c.path, status)
+		}
+	}
+	// A person who is nobody's here is added to nothing, and the operator is
+	// not asked.
+	before := len(h.rights.asked)
+	if status, _ := h.do(t, http.MethodPost, add, lars, `{"person":"nobody"}`); status != http.StatusNotFound || len(h.rights.asked) != before {
+		t.Errorf("a person who is not the tenant's: %d", status)
+	}
+	// The administrator does the same on either route.
+	if status, body := h.do(t, http.MethodPost, give, tom, `{"person":"u1","team":"crm"}`); status != http.StatusOK || body["team"] != "crm" || body["changed"] != true {
+		t.Errorf("a member given by the administrator: %d %v", status, body)
+	}
+	if status, _ := h.do(t, http.MethodPost, give, tom, `{"person":"u1","team":"ghost"}`); status != http.StatusNotFound {
+		t.Errorf("a team the tenant has not: %d, want 404", status)
+	}
+	if status, _ := h.do(t, http.MethodPost, give, tom, `{"person":"u1","team":"crm","position":"user"}`); status != http.StatusBadRequest {
+		t.Errorf("a team and a position: %d, want 400", status)
+	}
 }
 
 // A position, or a role, is given to one of the tenant's people by whoever

@@ -2171,6 +2171,13 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |
 | `spec.storeTerms.version` | string | yes | `Version` is the version of the terms the store named when they were accepted. |
+| `spec.teams` | []object |  | `Teams` are the tenant's teams; see TenantTeam. |
+| `spec.teams[].description` | string |  | `Description` says what the team is for. |
+| `spec.teams[].name` | string | yes | `Name` is the team's name in the tenant. |
+| `spec.teams[].roles` | []object |  | `Roles` are the roles the team's members hold. |
+| `spec.teams[].roles[].app` | string | yes | `App` is the profile name of the app, or of the add-on, the role is held on. |
+| `spec.teams[].roles[].role` | string | yes | `Role` is user, or a role the app's profile declares. |
+| `spec.teams[].title` | string |  | `Title` is the team as people read it. |
 | `spec.tokenEntries` | object |  | `TokenEntries` is how this tenant's token entries come to be served: a component's address that takes a token of the tenant's realm in place of a session. |
 | `spec.tokenEntries.approval` | string |  | `Approval` says whether a token entry needs the perimeter approver's approval before it is served. |
 | `spec.tokenEntries.sessionMaxHours` | integer (int32) |  | `SessionMaxHours` is how long a sign-in through one of this tenant's token entries lasts before the person signs in again. |

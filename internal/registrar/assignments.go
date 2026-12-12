@@ -26,7 +26,8 @@ import (
 	"github.com/gentian-org/gentian-os/internal/registrar/identity"
 )
 
-// What a person holds in a tenant: their positions, and the roles beside.
+// What a person holds in a tenant: their positions, the teams they are in
+// or lead, and the roles beside.
 //
 // The registrar decides who may ask -- whoever manages the tenant's people,
 // as for every other change to a person -- and that the person is one of
@@ -50,6 +51,9 @@ type Rights interface {
 	// People reads the accounts that are tenant's people: the holders of
 	// its position user.
 	People(ctx context.Context, tenant string) ([]string, error)
+	// TeamPeople reads the accounts in a team of tenant, and the ones that
+	// lead it.
+	TeamPeople(ctx context.Context, tenant, team string) (authz.TeamPeople, error)
 }
 
 // ErrRefusedAssignment is an act the operator refused as not an assignment
@@ -159,6 +163,22 @@ func (o operatorRights) People(ctx context.Context, tenant string) ([]string, er
 	return answer.Subjects, nil
 }
 
+func (o operatorRights) TeamPeople(ctx context.Context, tenant, team string) (authz.TeamPeople, error) {
+	path := strings.NewReplacer("{tenant}", url.PathEscape(tenant), "{team}", url.PathEscape(team)).Replace(applifecycle.TeamPeoplePath)
+	status, raw, err := o.c.Get(ctx, path, nil)
+	if err != nil {
+		return authz.TeamPeople{}, err
+	}
+	if err := refusal(status, raw); err != nil {
+		return authz.TeamPeople{}, err
+	}
+	var answer applifecycle.TeamPeopleAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return authz.TeamPeople{}, fmt.Errorf("the operator's answer could not be read: %w", err)
+	}
+	return answer.TeamPeople, nil
+}
+
 // rights is the way to the operator, or the answer that there is none.
 func (s *Server) rights(w http.ResponseWriter, r *http.Request) Rights {
 	if s.cfg.Rights == nil {
@@ -174,7 +194,7 @@ func (s *Server) rightsError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, ErrRefusedAssignment):
 		s.fail(w, r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, authz.ErrNoSuchThing):
-		s.fail(w, r, http.StatusNotFound, "this tenant has no such position, app or role")
+		s.fail(w, r, http.StatusNotFound, "this tenant has no such position, team, app or role")
 	case errors.Is(err, authz.ErrLastAdministrator):
 		s.fail(w, r, http.StatusConflict,
 			"this is the tenant's last administrator of its own, who keeps the role: give it to somebody else first. Nothing was changed.")
@@ -211,16 +231,19 @@ func (s *Server) listAssignments(w http.ResponseWriter, r *http.Request, _ call)
 	s.json(w, http.StatusOK, map[string]any{"tenant": r.PathValue("t"), "person": person.ID, "assignments": held})
 }
 
-// assignmentBody is a position, or a role, and the person it is about.
+// assignmentBody is a position, a team or a role, and the person it is
+// about.
 type assignmentBody struct {
 	Person   string `json:"person"`
 	Position string `json:"position"`
+	Team     string `json:"team"`
+	Lead     bool   `json:"lead"`
 	App      string `json:"app"`
 	Role     string `json:"role"`
 }
 
 func (b assignmentBody) assignment() authz.Assignment {
-	return authz.Assignment{Position: b.Position, App: b.App, Role: b.Role}
+	return authz.Assignment{Position: b.Position, Team: b.Team, Lead: b.Lead, App: b.App, Role: b.Role}
 }
 
 // what names an assignment for the record.
@@ -228,14 +251,18 @@ func what(a authz.Assignment) string {
 	switch {
 	case a.Position != "":
 		return "position " + a.Position
+	case a.Team != "" && a.Lead:
+		return "lead of team " + a.Team
+	case a.Team != "":
+		return "member of team " + a.Team
 	case a.App != "":
 		return "role " + a.Role + " on " + a.App
 	}
 	return "role " + a.Role
 }
 
-// give gives one of the tenant's people a position, or a role beside their
-// positions.
+// give gives one of the tenant's people a position, a place in a team or
+// its lead, or a role beside those.
 func (s *Server) give(w http.ResponseWriter, r *http.Request, c call) {
 	s.assign(w, r, c, true)
 }
@@ -292,9 +319,15 @@ func (s *Server) assignTo(w http.ResponseWriter, r *http.Request, c call, give b
 		return
 	}
 	out := map[string]any{"person": person.ID, "changed": changed, "holds": give}
-	if a.Position != "" {
+	switch {
+	case a.Position != "":
 		out["position"] = a.Position
-	} else {
+	case a.Team != "":
+		out["team"] = a.Team
+		if a.Lead {
+			out["lead"] = true
+		}
+	default:
 		out["role"] = a.Role
 		if a.App != "" {
 			out["app"] = a.App

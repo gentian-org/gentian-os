@@ -93,6 +93,9 @@ type Repository interface {
 	TenantPositions(ctx context.Context, tenant string) ([]gentianov1alpha1.TenantPosition, error)
 	SetTenantPosition(ctx context.Context, tenant string, position gentianov1alpha1.TenantPosition, meta gitops.Meta) (gitops.Result, error)
 	RemoveTenantPosition(ctx context.Context, tenant, name string, meta gitops.Meta) (gitops.Result, error)
+	TenantTeams(ctx context.Context, tenant string) ([]gentianov1alpha1.TenantTeam, error)
+	SetTenantTeam(ctx context.Context, tenant string, team gentianov1alpha1.TenantTeam, meta gitops.Meta) (gitops.Result, error)
+	RemoveTenantTeam(ctx context.Context, tenant, name string, meta gitops.Meta) (gitops.Result, error)
 	TenantSignIn(ctx context.Context, tenant string) ([]gentianov1alpha1.TenantSignInFrom, []string, error)
 	SetTenantSignIn(ctx context.Context, target, source string, positions []string, remove bool, meta gitops.Meta) (gitops.Result, error)
 	SetTenantPartner(ctx context.Context, tenant string, entry gitops.Partner, commissioned bool, meta gitops.Meta) (gitops.Result, error)
@@ -554,6 +557,10 @@ func (s *Server) routes() {
 	s.guarded("GET /v1/tenants/{t}/positions", "can_manage_users", tenantObject, s.tenantPositions)
 	s.guarded("PUT /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.setTenantPosition)
 	s.guarded("DELETE /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.removeTenantPosition)
+	// A tenant's teams, declared by whoever manages its people (teams.go).
+	s.guarded("GET /v1/tenants/{t}/teams", "can_manage_users", tenantObject, s.tenantTeams)
+	s.guarded("PUT /v1/tenants/{t}/teams/{name}", "can_manage_users", tenantObject, s.setTenantTeam)
+	s.guarded("DELETE /v1/tenants/{t}/teams/{name}", "can_manage_users", tenantObject, s.removeTenantTeam)
 	// How a sign-up tenant receives the people who sign up: admission,
 	// seats, approvers, texts, consents, the nightly removal's time, the
 	// form's password and where its people are sent (tenant_sign_up.go).

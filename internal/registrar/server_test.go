@@ -59,6 +59,14 @@ var facts = dt.Table{
 	"user:tom can_expose tenant:demo":        true,
 	"user:alice can_expose tenant:demo":      true,
 	"user:tina can_manage_users tenant:solo": true,
+	// A team's members: whoever manages the tenant's people, and the team's
+	// lead, lars, who manages nobody else.
+	"user:tom can_manage_members team:demo/crm":   true,
+	"user:tom can_view_members team:demo/crm":     true,
+	"user:alice can_manage_members team:demo/crm": true,
+	"user:alice can_view_members team:demo/crm":   true,
+	"user:lars can_manage_members team:demo/crm":  true,
+	"user:lars can_view_members team:demo/crm":    true,
 }
 
 // fakeTenants is what the cluster says about its tenants.
@@ -237,6 +245,9 @@ func routes() []route {
 		{"POST", "/v1/tenants/demo/actions/remove-totp", `{"person":"u1"}`, "can_manage_users", tenant},
 		{"GET", "/v1/tenants/demo/removed-mailboxes", "", "can_manage_users", tenant},
 		{"POST", "/v1/tenants/demo/actions/delete-archived-mailbox", `{"mailbox":"demo-arch1"}`, "can_manage_users", tenant},
+		{"GET", "/v1/tenants/demo/teams/crm/members", "", "can_view_members", "team:demo/crm"},
+		{"POST", "/v1/tenants/demo/teams/crm/actions/add-member", `{"person":"u1"}`, "can_manage_members", "team:demo/crm"},
+		{"POST", "/v1/tenants/demo/teams/crm/actions/remove-member", `{"person":"u1"}`, "can_manage_members", "team:demo/crm"},
 		{"POST", c + "/tenants/demo/actions/activate-admin", "", "can_configure", cluster},
 		{"POST", c + "/tenants/demo/actions/request-admin-invitation", `{"recoveryEmail":"owner@example.org"}`, "can_configure", cluster},
 		{"GET", c + "/tenants/demo/admin-invitation", "", "can_configure", cluster},

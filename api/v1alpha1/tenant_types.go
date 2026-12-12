@@ -427,6 +427,59 @@ type TenantPositionRole struct {
 	Role string `json:"role"`
 }
 
+// TenantTeam is a team of the tenant: people who work together, whatever
+// position each holds, "CRM" or "Project Alpine". Its members hold the
+// roles named here beside what their positions hold, so two people with
+// one position differ by their teams. What a team is, is declared here; who
+// is in it and who leads it is not, and lives in the rights store.
+//
+// A team's lead adds and removes its members without administering the
+// tenant. So a team holds no role on the tenant itself and never admin, on
+// anything: administering is given through a position, or to a person.
+type TenantTeam struct {
+	// Name is the team's name in the tenant.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Title is the team as people read it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=80
+	Title string `json:"title,omitempty"`
+
+	// Description says what the team is for.
+	// +optional
+	// +kubebuilder:validation:MaxLength=400
+	Description string `json:"description,omitempty"`
+
+	// Roles are the roles the team's members hold.
+	// +optional
+	// +kubebuilder:validation:MaxItems=200
+	Roles []TenantTeamRole `json:"roles,omitempty"`
+}
+
+// TenantTeamRole is one role a team's members hold, on an app of the
+// tenant.
+// +kubebuilder:validation:XValidation:rule="self.role != 'admin'",message="a team does not administer: admin is given through a position, or to a person"
+type TenantTeamRole struct {
+	// App is the profile name of the app, or of the add-on, the role is
+	// held on.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	App string `json:"app"`
+
+	// Role is user, or a role the app's profile declares.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Role string `json:"role"`
+}
+
 // TenantSignInFrom is another tenant of this cluster whose people sign in to
 // this one with their account there, and the positions of this tenant they
 // are given for it. It takes both tenants: this one names the other here, and the
@@ -740,6 +793,13 @@ type TenantSpec struct {
 	// +listType=map
 	// +listMapKey=name
 	Positions []TenantPosition `json:"positions,omitempty"`
+
+	// Teams are the tenant's teams; see TenantTeam.
+	// +optional
+	// +kubebuilder:validation:MaxItems=200
+	// +listType=map
+	// +listMapKey=name
+	Teams []TenantTeam `json:"teams,omitempty"`
 
 	// SignInTo are other tenants of this cluster this tenant's people may
 	// sign in to with their account here: this tenant's half of the other's

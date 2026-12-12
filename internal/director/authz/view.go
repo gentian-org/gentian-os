@@ -38,8 +38,8 @@ type Binding struct {
 	// Relation is the role as the model names it: admin, auditor,
 	// security_officer.
 	Relation string `json:"relation"`
-	// Holders are who holds it: positions, people by themselves, and the
-	// cluster's groups.
+	// Holders are who holds it: positions, teams, people by themselves, and
+	// the cluster's groups.
 	Holders []Holder `json:"holders"`
 	// Grants are the permissions this role carries on this type, resolved
 	// through the model. The answer to "and what does that let them do".
@@ -53,6 +53,8 @@ type Binding struct {
 const (
 	// HolderPosition: a position of the tenant; Name is the position's.
 	HolderPosition = "position"
+	// HolderTeam: the members of a team of the tenant; Name is the team's.
+	HolderTeam = "team"
 	// HolderPerson: a person by themselves; Name is the account's subject,
 	// qualified by its realm for a role the Cluster claim gives by name.
 	HolderPerson = "person"
@@ -173,7 +175,8 @@ func parseModel(raw []byte) (*modelGraph, error) {
 				}
 				for _, d := range meta.DirectlyRelatedUserTypes {
 					if d.Type == "user" || (d.Type == "group" && d.Relation == "member") ||
-						(d.Type == "position" && d.Relation == "holder") {
+						(d.Type == "position" && d.Relation == "holder") ||
+						(d.Type == "team" && d.Relation == TeamMember) {
 						roles[name] = true
 						break
 					}
@@ -387,6 +390,7 @@ func appView(ctx context.Context, read readFunc, tenant, profile string) (View, 
 // screen knows it as.
 //
 // position:demo/sales-manager#holder is the position sales-manager,
+// team:demo/crm#member the team crm,
 // group:gentian/platform/admin#member the sign-in service's group
 // gentian:platform:admin (the mapping is reversible because the names it is
 // made from contain no '/'), and user:<id> a person by themselves. Anything
@@ -397,6 +401,10 @@ func holderOf(user string) Holder {
 	if rest, ok := strings.CutPrefix(object, "position:"); ok && relation == "holder" {
 		_, name, _ := strings.Cut(rest, "/")
 		return Holder{Kind: HolderPosition, Name: name}
+	}
+	if rest, ok := strings.CutPrefix(object, "team:"); ok && relation == TeamMember {
+		_, name, _ := strings.Cut(rest, "/")
+		return Holder{Kind: HolderTeam, Name: name}
 	}
 	if rest, ok := strings.CutPrefix(object, "group:"); ok {
 		return Holder{Kind: HolderGroup, Name: strings.ReplaceAll(rest, "/", ":")}
