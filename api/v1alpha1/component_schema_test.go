@@ -625,6 +625,11 @@ spec:
 			"    - {name: files, caller: device, callee: app, protocol: webdav, speaksAs: person, paths: [/dav/], endpoint: {service: x, port: 80, path: /}}\n" + chart, "only for a way whose caller is agents"},
 		{"add-ons told without an app", toOutside + "    addonsValuesPath: tools.active\n" + api, "it needs spec.bridge.app"},
 
+		// A home is worked in by the grant of the app the bridge connects.
+		{"an agent bridge that works in its app's file home", toApp + "    homes: [{contract: file-store, endpointKey: home.url}]\n" + chart, ""},
+		{"homes without an app", toOutside + "    homes: [{contract: file-store, endpointKey: home.url}]\n" + api, "they need a way from agents to app"},
+		{"a home of no contract of a home", toApp + "    homes: [{contract: project-management, endpointKey: home.url}]\n" + chart, "Unsupported value"},
+
 		// A bridge has no client of its own: one that opens mailboxes says
 		// so, and the token is obtained for it.
 		{"an agent bridge that opens mailboxes", toPlatform + chart + "  requires:\n    services:\n      mail: {imap: {tokenSignIn: true}}\n", ""},

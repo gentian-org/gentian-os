@@ -40,10 +40,19 @@ import (
 // homes granted to it. No other app's token changes.
 
 // agentBridgeHomes are, among the profiles of one tenant's components, the
-// homes an agent bridge of the tenant connects: the apps of its agent
-// bridges that provide a home's contract (providers, by contract, as the
-// projection collects them). Sorted.
-func agentBridgeHomes(profiles []*gentianov1alpha1.ComponentProfile, providers map[string][]string) []string {
+// homes a call to an agent bridge of the tenant needs a token for:
+//
+//   - the homes an agent bridge connects: the apps of its agent bridges that
+//     provide a home's contract (providers, by contract, as the projection
+//     collects them);
+//   - the homes an agent bridge works in by the grant of the app it connects
+//     (agent_bridge_app_homes.go): of those its profile names, the ones
+//     granted to that app as the person (granted, by consumer and contract).
+//
+// Sorted.
+func agentBridgeHomes(
+	profiles []*gentianov1alpha1.ComponentProfile, providers map[string][]string, granted map[string]map[string]string,
+) []string {
 	homes := map[string]bool{}
 	for _, names := range providers {
 		for _, name := range names {
@@ -55,8 +64,17 @@ func agentBridgeHomes(profiles []*gentianov1alpha1.ComponentProfile, providers m
 		if p == nil {
 			continue
 		}
-		if app := agentBridgeApp(p.Name, p); app != "" && app != p.Name && homes[app] {
+		app := agentBridgeApp(p.Name, p)
+		if app == "" || app == p.Name {
+			continue
+		}
+		if homes[app] {
 			out = append(out, app)
+		}
+		for _, home := range p.Spec.Bridge.Homes {
+			if provider := granted[app][home.Contract]; provider != "" {
+				out = append(out, provider)
+			}
 		}
 	}
 	sort.Strings(out)

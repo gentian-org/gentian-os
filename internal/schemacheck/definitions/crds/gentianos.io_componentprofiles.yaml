@@ -396,6 +396,45 @@ spec:
                     required:
                     - profile
                     type: object
+                  homes:
+                    description: |-
+                      Homes are the homes of the tenant an agent bridge works in, as the
+                      person a call is made for and by the grant of the app it connects:
+                      each only while that app is granted the home's contract as the person
+                      (its integration marked asPerson, granted by the tenant's
+                      administrator). While it is, the bridge's entry on its callers' list
+                      names the home's scope, the bridge is told the home's address, and its
+                      pods reach the home's. Without the grant, and once it is withdrawn or
+                      the app uninstalled, none of the three. Absent, the bridge works in no
+                      home, whatever its app is granted.
+                    items:
+                      description: BridgeHome is one home an agent bridge works in
+                        by its app's grant.
+                      properties:
+                        contract:
+                          description: Contract is the home's contract.
+                          enum:
+                          - file-store
+                          - calendar-store
+                          - contacts-store
+                          type: string
+                        endpointKey:
+                          description: |-
+                            EndpointKey is the dot-separated Helm values path at which the bridge
+                            is told the home's address inside the tenant, while the grant stands.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$
+                          type: string
+                      required:
+                      - contract
+                      - endpointKey
+                      type: object
+                    maxItems: 3
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - contract
+                    x-kubernetes-list-type: map
                   ways:
                     description: |-
                       Ways are the directions the bridge's calls go, each in one protocol
@@ -731,6 +770,10 @@ spec:
                 - message: 'addonsValuesPath tells the bridge the add-ons of the app
                     it connects: it needs spec.bridge.app'
                   rule: '!has(self.addonsValuesPath) || has(self.app)'
+                - message: 'homes are worked in by the grant of the app an agent bridge
+                    connects: they need a way from agents to app'
+                  rule: '!has(self.homes) || self.ways.exists(w, w.caller == ''agents''
+                    && w.callee == ''app'')'
               classes:
                 description: |-
                   Classes lists the modes this component may be deployed under. It is a

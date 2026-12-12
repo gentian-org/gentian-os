@@ -422,7 +422,7 @@ func TestTheMailboxScopeIsForVouchersWhileABridgeOpensMailboxes(t *testing.T) {
 	mail.Spec.Classes = []gentianov1alpha1.ComponentClass{gentianov1alpha1.ComponentClassBridge}
 	profiles := map[string]*gentianov1alpha1.ComponentProfile{"mail-bridge": mail}
 	for _, served := range []bool{true, false} {
-		raw, err := agentBridgeList("tenant-demo", []string{"mail-bridge"}, profiles, served)
+		raw, err := agentBridgeList("tenant-demo", []string{"mail-bridge"}, profiles, served, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

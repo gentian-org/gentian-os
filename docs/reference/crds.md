@@ -342,6 +342,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.app` | object |  | `App` is the app of the tenant the bridge connects: the app's ComponentProfile, which must be installed in the same tenant. |
 | `spec.bridge.app.profile` | string | yes | `Profile` is the ComponentProfile of the app. |
 | `spec.bridge.app.versions` | []string |  | `Versions` are the catalog versions of the app this bridge was reviewed against. |
+| `spec.bridge.homes` | []object |  | `Homes` are the homes of the tenant an agent bridge works in, as the person a call is made for and by the grant of the app it connects: each only while that app… |
+| `spec.bridge.homes[].contract` | string | yes | `Contract` is the home's contract. |
+| `spec.bridge.homes[].endpointKey` | string | yes | `EndpointKey` is the dot-separated Helm values path at which the bridge is told the home's address inside the tenant, while the grant stands. |
 | `spec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `spec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `spec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
@@ -1305,6 +1308,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.app` | object |  | `App` is the app of the tenant the bridge connects: the app's ComponentProfile, which must be installed in the same tenant. |
 | `status.profileSpec.bridge.app.profile` | string | yes | `Profile` is the ComponentProfile of the app. |
 | `status.profileSpec.bridge.app.versions` | []string |  | `Versions` are the catalog versions of the app this bridge was reviewed against. |
+| `status.profileSpec.bridge.homes` | []object |  | `Homes` are the homes of the tenant an agent bridge works in, as the person a call is made for and by the grant of the app it connects: each only while that app… |
+| `status.profileSpec.bridge.homes[].contract` | string | yes | `Contract` is the home's contract. |
+| `status.profileSpec.bridge.homes[].endpointKey` | string | yes | `EndpointKey` is the dot-separated Helm values path at which the bridge is told the home's address inside the tenant, while the grant stands. |
 | `status.profileSpec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `status.profileSpec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `status.profileSpec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
