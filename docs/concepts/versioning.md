@@ -256,6 +256,31 @@ The OS appears in the same place: the operator reads the release index and
 writes the newest release, with the address of its notes, on the cluster's
 status beside the version it runs (§2).
 
+### 4.3 How far a catalog is behind upstream
+
+The update report says how far a cluster is behind its catalog. How far a
+catalog is behind upstream is the catalog's to know, and a profile states what
+that takes in `spec.upstream`: one entry per source the app is built or
+packaged from, such as the application's release, each add-on, the chart.
+An entry says:
+- where the releases are published (`source`, `repository`, and for a GitHub
+  release the `asset` that is fetched);
+- where the catalog pins the version (`versionFile`, `key`);
+- what is followed (`series`, such as `18.x`) and what counts as breaking
+  (`scheme`: `semver`, or `semver-0`, where a new 0.x minor breaks too);
+- how a new release is verified (`checksum`), and where its checksum or commit is pinned
+  beside the version (`checksumKey`);
+- who reviews an update (`maintainer`);
+- whether updates are stopped (`hold`, with its `reason`).
+
+The schema holds the verification to what a source can offer: an asset
+checksum only for a release, a digest only for an image or a chart, a commit
+only for a tag.
+
+The platform does not read `spec.upstream`; a catalog's own tools do. A
+cluster whose definition does not have the field yet drops it when the profile
+is applied, and installs the profile as before.
+
 ## 5. A move is one guarded operation
 
 Every move, whatever its mode and whoever asked, is the one director

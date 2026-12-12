@@ -829,6 +829,29 @@ set the action is not Ready (`CredentialsPending`) and no run of it starts. A ru
 and of no other, reads the files; a value changed in the console reaches the next runs within the
 hour. Removing the action removes what was asked for.
 
+**A profile may say where its app comes from upstream** (`spec.upstream`), so that a catalog's
+tools can tell when upstream has released something newer
+([versioning.md §4.3](../concepts/versioning.md)). One entry per source:
+
+```yaml
+spec:
+  upstream:
+    - name: notes-web
+      source: github-releases            # github-releases | github-tags | oci | helm
+      repository: acme/notes
+      asset: notes-web-{version}.zip     # github-releases only
+      versionFile: images/notes/versions.env
+      key: NOTES_VERSION
+      series: 2.x                        # optional: follow 2.x, report 3
+      scheme: semver                     # or semver-0: a new 0.x minor breaks
+      checksum: upstream-checksum-file   # sha256-of-asset, cosign, digest, commit
+      checksumKey: NOTES_WEB_SHA256      # where the asset's SHA-256 is pinned
+      maintainer: acme-apps
+      # hold: {reason: "3.0 drops the export the import relies on"}
+```
+
+The platform does not read it, so it changes nothing on a cluster.
+
 ### 4.1a An app with no single sign-on: declare the sign-in sidecar
 
 For an app that, in the edition you publish, can do neither OIDC nor SAML. Only in a catalog of

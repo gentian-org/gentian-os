@@ -381,6 +381,19 @@ type ComponentProfileSpec struct {
 	// +optional
 	Customization *CustomizationSurface `json:"customization,omitempty"`
 
+	// Upstream says where the app comes from upstream: each source the
+	// catalog builds or packages it from, where the catalog pins that
+	// source's version, and how a new release of it is verified and adopted.
+	// It is what tells a catalog how far it is behind upstream, as the update
+	// report (docs/concepts/versioning.md §4.2) tells a cluster how far it is
+	// behind its catalog. The platform does not read it; the catalog's own
+	// tools do.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Upstream []UpstreamSource `json:"upstream,omitempty"`
+
 	// Placement makes this a component the platform places, and says where.
 	// A profile with a placement is placeable: the platform writes it into
 	// the tenants it names, as an entry of their spec.apps, and takes it out
@@ -444,6 +457,152 @@ type ComponentProfileSpec struct {
 	// published before it keep working.
 	// +optional
 	DefaultWhereStoreOffered bool `json:"defaultWhereStoreOffered,omitempty"`
+}
+
+// UpstreamSourceKind is where an upstream source publishes its releases.
+// +kubebuilder:validation:Enum=github-releases;github-tags;oci;helm
+type UpstreamSourceKind string
+
+const (
+	// UpstreamGitHubReleases is the releases of a GitHub repository, read
+	// with an asset of each release.
+	UpstreamGitHubReleases UpstreamSourceKind = "github-releases"
+	// UpstreamGitHubTags is the tags of a GitHub repository.
+	UpstreamGitHubTags UpstreamSourceKind = "github-tags"
+	// UpstreamOCI is the tags of an image repository.
+	UpstreamOCI UpstreamSourceKind = "oci"
+	// UpstreamHelm is the versions of a chart in a Helm repository, over
+	// https or OCI.
+	UpstreamHelm UpstreamSourceKind = "helm"
+)
+
+// UpstreamScheme is how an upstream numbers its releases, which says which
+// of them break what came before.
+// +kubebuilder:validation:Enum=semver;semver-0
+type UpstreamScheme string
+
+const (
+	// UpstreamSemver is semantic versioning: a new major breaks.
+	UpstreamSemver UpstreamScheme = "semver"
+	// UpstreamSemver0 is semantic versioning where a new minor of 0.x breaks
+	// as well, as it does for most projects before 1.0.
+	UpstreamSemver0 UpstreamScheme = "semver-0"
+)
+
+// UpstreamChecksum is how a new release of a source is verified before the
+// catalog adopts it.
+// +kubebuilder:validation:Enum=sha256-of-asset;upstream-checksum-file;cosign;digest;commit
+type UpstreamChecksum string
+
+const (
+	// UpstreamSHA256OfAsset is the SHA-256 of the release asset, computed
+	// when the update is proposed and pinned beside the version.
+	UpstreamSHA256OfAsset UpstreamChecksum = "sha256-of-asset"
+	// UpstreamChecksumFile is the release's own checksum file (such as
+	// SHA256SUMS), which the asset must match.
+	UpstreamChecksumFile UpstreamChecksum = "upstream-checksum-file"
+	// UpstreamCosign is upstream's cosign signature on the release.
+	UpstreamCosign UpstreamChecksum = "cosign"
+	// UpstreamDigest is the content digest of an image or chart, pinned
+	// beside its tag.
+	UpstreamDigest UpstreamChecksum = "digest"
+	// UpstreamCommit is the commit the tag names, pinned beside it; a tag
+	// moved to another commit fails the build.
+	UpstreamCommit UpstreamChecksum = "commit"
+)
+
+// UpstreamSource is one source an app is built or packaged from: an
+// application release, an add-on of it, the chart it is installed with.
+// +kubebuilder:validation:XValidation:rule="!has(self.asset) || self.source == 'github-releases'",message="asset is for source github-releases: only a release has assets"
+// +kubebuilder:validation:XValidation:rule="!(self.checksum in ['sha256-of-asset', 'upstream-checksum-file']) || self.source == 'github-releases'",message="checksum sha256-of-asset and upstream-checksum-file verify a release asset: they need source github-releases"
+// +kubebuilder:validation:XValidation:rule="self.checksum != 'digest' || self.source in ['oci', 'helm']",message="checksum digest is for source oci or helm: only an image or a chart has a content digest"
+// +kubebuilder:validation:XValidation:rule="self.checksum != 'commit' || self.source in ['github-releases', 'github-tags']",message="checksum commit is for source github-releases or github-tags: only a tag names a commit"
+// +kubebuilder:validation:XValidation:rule="!(self.checksum in ['sha256-of-asset', 'upstream-checksum-file', 'commit']) || has(self.checksumKey)",message="checksum sha256-of-asset, upstream-checksum-file and commit are pinned beside the version: name where, in checksumKey"
+type UpstreamSource struct {
+	// Name is what the source is called in the catalog, such as
+	// wordcraft-web or nextcloud-calendar. Unique within the profile.
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Source is where the releases are published.
+	Source UpstreamSourceKind `json:"source"`
+
+	// Repository is where, for that source: owner/name on GitHub, an image
+	// repository for oci, a chart repository and chart for helm
+	// (oci://... or https://.../<chart>).
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	Repository string `json:"repository"`
+
+	// Asset is the release asset that is fetched, a glob over its file name
+	// in which {version} stands for the release's version, such as
+	// wordcraft-web-{version}.zip. Only for github-releases.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	Asset string `json:"asset,omitempty"`
+
+	// VersionFile is the file of the catalog's repository the version is
+	// pinned in, relative to its root, such as images/wordcraft/versions.env.
+	// A version is written in one place, and this names it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^[^/].*$`
+	VersionFile string `json:"versionFile"`
+
+	// Key is where in that file: a variable of an env file (CRAFT_VERSION),
+	// or a dotted path in a YAML file (spec.package.chart.version).
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	Key string `json:"key"`
+
+	// Series limits what is followed to one line of releases: 18.x follows
+	// every 18 release and only reports 19; 0.20.x follows patches of 0.20.
+	// Absent, every release is followed, within what scheme says breaks.
+	// +optional
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?\.x$`
+	Series string `json:"series,omitempty"`
+
+	// Scheme is how the source numbers its releases. A release that breaks
+	// by its scheme is reported and never adopted without a person.
+	// +optional
+	// +kubebuilder:default=semver
+	Scheme UpstreamScheme `json:"scheme,omitempty"`
+
+	// Checksum is how a new release is verified before it is adopted.
+	Checksum UpstreamChecksum `json:"checksum"`
+
+	// ChecksumKey is where in versionFile the checksum is pinned, beside the
+	// version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag
+	// names (OPEN_WEBUI_COMMIT). Required for sha256-of-asset,
+	// upstream-checksum-file and commit; a digest is part of the pinned value
+	// itself, and cosign pins nothing.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	ChecksumKey string `json:"checksumKey,omitempty"`
+
+	// Maintainer is who reviews an update of this source: a person or a
+	// team of the catalog's repository, as its code owners name them.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=100
+	Maintainer string `json:"maintainer"`
+
+	// Hold stops updates of this source until it is removed. A new release
+	// is still reported, with the reason.
+	// +optional
+	Hold *UpstreamHold `json:"hold,omitempty"`
+}
+
+// UpstreamHold stops the updates of one upstream source.
+type UpstreamHold struct {
+	// Reason is why, for whoever reads the report: what breaks, which issue
+	// tracks it.
+	// +kubebuilder:validation:MinLength=10
+	// +kubebuilder:validation:MaxLength=500
+	Reason string `json:"reason"`
 }
 
 // PackageSpec is the chart, the deployment method, and the mapping from granted
