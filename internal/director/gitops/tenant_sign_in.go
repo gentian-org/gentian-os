@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/director/authz"
 )
 
 // A tenant's own groups, and the sign-ins between tenants of this cluster, as
@@ -39,8 +40,10 @@ const SignInFile = "sign-in.yaml"
 // ErrInvalidSignIn is a sign-in or a group that cannot be one.
 var ErrInvalidSignIn = errors.New("invalid sign-in")
 
-// signInUser is the one position every tenant has that a sign-in gives.
-const signInUser = "user"
+// signInShipped are the positions every tenant has that a sign-in gives:
+// user, and all-apps, which is user and every installed app. The
+// administrators' positions never are (the Tenant's CRD refuses them too).
+var signInShipped = []string{authz.PositionUser, authz.PositionAllApps}
 
 type signInPatch struct {
 	Spec struct {
@@ -109,7 +112,10 @@ func (g *GitOps) SetTenantSignIn(ctx context.Context, target, source string, pos
 	if err != nil {
 		return Result{}, err
 	}
-	known := map[string]bool{signInUser: true}
+	known := map[string]bool{}
+	for _, p := range signInShipped {
+		known[p] = true
+	}
 	for _, p := range declared {
 		known[p.Name] = true
 	}
@@ -120,8 +126,8 @@ func (g *GitOps) SetTenantSignIn(ctx context.Context, target, source string, pos
 			continue
 		}
 		if !known[n] {
-			return Result{}, fmt.Errorf("%w: %s has no position %q a sign-in gives; it gives user or a position "+
-				"the tenant declares", ErrInvalidSignIn, target, n)
+			return Result{}, fmt.Errorf("%w: %s has no position %q a sign-in gives; it gives user, all-apps or a "+
+				"position the tenant declares", ErrInvalidSignIn, target, n)
 		}
 		given = append(given, n)
 	}
