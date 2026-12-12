@@ -132,11 +132,11 @@ func (r *AuthzProjectionReconciler) Reconcile(ctx context.Context, _ ctrl.Reques
 	}
 
 	// What each tenant has installed, so that an app's tile and its route can
-	// be asked about, and the positions each tenant has: the four every
-	// tenant has, and the ones it declares.
-	apps, positions, err := r.declared(ctx)
+	// be asked about, the positions each tenant has -- the four every
+	// tenant has, and the ones it declares -- and its teams.
+	apps, positions, teams, err := r.declared(ctx)
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("list installed apps and positions: %w", err)
+		return ctrl.Result{}, fmt.Errorf("list installed apps, positions and teams: %w", err)
 	}
 	if err := r.Graph.ReconcileApps(ctx, apps); err != nil {
 		return ctrl.Result{}, fmt.Errorf("project installed apps: %w", err)
@@ -145,8 +145,12 @@ func (r *AuthzProjectionReconciler) Reconcile(ctx context.Context, _ ctrl.Reques
 	// is and the others are written; the error names it and asks again.
 	taken, positionsErr := r.Graph.ReconcilePositionsTaking(ctx, positions, stillInstalled(apps))
 	r.endSessionsOfTaken(ctx, taken)
+	// The same for its teams: a team that lost a role, or is no longer
+	// declared, took something from its members.
+	takenByTeams, teamsErr := r.Graph.ReconcileTeamsTaking(ctx, teams, stillInstalled(apps))
+	r.endSessionsOfTaken(ctx, takenByTeams)
 	// What follows from what is given, written for every tenant here, the
-	// one whose positions were refused included: what it has stays derived
+	// one whose positions or teams were refused included: what it has stays derived
 	// from what the store holds for it.
 	names := make([]string, 0, len(positions))
 	for tenant := range positions {
@@ -158,6 +162,9 @@ func (r *AuthzProjectionReconciler) Reconcile(ctx context.Context, _ ctrl.Reques
 	}
 	if positionsErr != nil {
 		return ctrl.Result{}, fmt.Errorf("project positions: %w", positionsErr)
+	}
+	if teamsErr != nil {
+		return ctrl.Result{}, fmt.Errorf("project teams: %w", teamsErr)
 	}
 	if r.Roles != nil {
 		if err := handOverRoles(ctx, r.Client, r.Graph, r.Roles); err != nil {
@@ -179,7 +186,7 @@ func (r *AuthzProjectionReconciler) Reconcile(ctx context.Context, _ ctrl.Reques
 }
 
 // endSessionsOfTaken ends the sessions of the people a change of positions
-// took something from. What was taken is gone from the store already and a
+// or teams took something from. What was taken is gone from the store already and a
 // later pass would not find it again, so a failure is said and not retried.
 func (r *AuthzProjectionReconciler) endSessionsOfTaken(ctx context.Context, taken map[string][]string) {
 	if r.RightsTaken == nil {
@@ -191,10 +198,10 @@ func (r *AuthzProjectionReconciler) endSessionsOfTaken(ctx context.Context, take
 	}
 	sort.Strings(tenants)
 	for _, tenant := range tenants {
-		log.FromContext(ctx).Info("a change of positions took something from people; their sessions end",
+		log.FromContext(ctx).Info("a change of positions or teams took something from people; their sessions end",
 			"tenant", tenant, "people", len(taken[tenant]))
 		if err := r.RightsTaken(ctx, tenant, taken[tenant]); err != nil {
-			log.FromContext(ctx).Error(err, "the sessions of people a change of positions took something from were not all ended",
+			log.FromContext(ctx).Error(err, "the sessions of people a change of positions or teams took something from were not all ended",
 				"tenant", tenant)
 		}
 	}
@@ -377,29 +384,31 @@ func (r *AuthzProjectionReconciler) isAdmin(ctx context.Context, tenant, sub str
 var holderSubject = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // declared is what every tenant has installed and which positions it has.
-// A tenant being deleted is listed with nothing, so its apps and positions
-// leave the store with it.
-func (r *AuthzProjectionReconciler) declared(ctx context.Context) (map[string][]authz.InstalledApp, map[string][]authz.PositionSpec, error) {
+// A tenant being deleted is listed with nothing, so its apps, positions and
+// teams leave the store with it.
+func (r *AuthzProjectionReconciler) declared(ctx context.Context) (map[string][]authz.InstalledApp, map[string][]authz.PositionSpec, map[string][]authz.TeamSpec, error) {
 	list := &gentianov1alpha1.TenantList{}
 	if err := r.List(ctx, list); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	apps := map[string][]authz.InstalledApp{}
 	positions := map[string][]authz.PositionSpec{}
+	teams := map[string][]authz.TeamSpec{}
 	for i := range list.Items {
 		tenant := &list.Items[i]
-		apps[tenant.Name], positions[tenant.Name] = nil, nil
+		apps[tenant.Name], positions[tenant.Name], teams[tenant.Name] = nil, nil, nil
 		if tenant.DeletionTimestamp != nil {
 			continue
 		}
 		installed, err := installedAppsOf(ctx, r.Client, tenant)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		apps[tenant.Name] = installed
 		positions[tenant.Name] = positionsOf(tenant, installed)
+		teams[tenant.Name] = teamsOf(tenant)
 	}
-	return apps, positions, nil
+	return apps, positions, teams, nil
 }
 
 // tenantRights is every tenant this cluster has, excluding those being

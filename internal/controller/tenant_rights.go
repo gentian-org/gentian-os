@@ -60,7 +60,7 @@ func (r *TenantExportReconciler) storeOnlyRights(ctx context.Context, tenant *ge
 	for _, app := range retained {
 		held = append(held, app.name)
 	}
-	only, err := authz.StoreOnlyOf(ctx, tr.Rights, tr.ClusterID, tenant.Name, installed, positionsOf(tenant, installed), held)
+	only, err := authz.StoreOnlyOf(ctx, tr.Rights, tr.ClusterID, tenant.Name, installed, positionsOf(tenant, installed), teamsOf(tenant), held)
 	if err != nil {
 		return nil, fmt.Errorf("read the rights store for tenant %s: %w", tenant.Name, err)
 	}

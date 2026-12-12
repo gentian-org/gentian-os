@@ -82,7 +82,7 @@ func TestWhatTheProjectionWritesIsNotStoreOnly(t *testing.T) {
 	store[Tuple{User: "user:42", Relation: "member", Object: "group:gentian/platform/admin"}] = true
 	store[Tuple{User: "user:77", Relation: "holder", Object: "position:other/leads"}] = true
 
-	got, err := StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil)
+	got, err := StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestWhatTheProjectionWritesIsNotStoreOnly(t *testing.T) {
 		store[going] = true
 	}
 
-	got, err = StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, []string{"notes", "bad name", "a/b"})
+	got, err = StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil, []string{"notes", "bad name", "a/b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestWhatTheProjectionWritesIsNotStoreOnly(t *testing.T) {
 	}
 	// Without the app being named as held, its object is not read: nothing
 	// attaches an uninstalled app to its tenant.
-	got, _ = StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil)
+	got, _ = StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil, nil)
 	if len(got.Granted) != 5 {
 		t.Errorf("without the uninstalled app named: %v", got.Granted)
 	}
@@ -145,7 +145,7 @@ func TestWhatTheProjectionWritesIsNotStoreOnly(t *testing.T) {
 		{User: "user:kernel/dana", Relation: "auditor", Object: "tenant:demo"},
 	} {
 		store[held] = true
-		got, _ = StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil)
+		got, _ = StoreOnlyOf(context.Background(), store, "c1", "demo", apps, positions, nil, nil)
 		for _, tuple := range got.Granted {
 			if tuple == held {
 				t.Errorf("%s travels as a store-only right: %v", held.Relation, got.Granted)
@@ -157,11 +157,11 @@ func TestWhatTheProjectionWritesIsNotStoreOnly(t *testing.T) {
 	// The platform tenant is always operated by its cluster.
 	platform := projection(t, "c1", PlatformTenant, nil)
 	delete(platform, Tuple{User: "cluster:c1", Relation: "operated_by", Object: "tenant:" + PlatformTenant})
-	if got, err := StoreOnlyOf(context.Background(), platform, "c1", PlatformTenant, nil, positionsFor(nil), nil); err != nil || len(got.Withdrawn) != 0 {
+	if got, err := StoreOnlyOf(context.Background(), platform, "c1", PlatformTenant, nil, positionsFor(nil), nil, nil); err != nil || len(got.Withdrawn) != 0 {
 		t.Errorf("the platform tenant: %+v, %v", got, err)
 	}
 	// A tenant the projection has not attached has nothing withdrawn.
-	if _, err := StoreOnlyOf(context.Background(), memoryStore{}, "c1", "demo", nil, nil, nil); !errors.Is(err, ErrNotProjected) {
+	if _, err := StoreOnlyOf(context.Background(), memoryStore{}, "c1", "demo", nil, nil, nil, nil); !errors.Is(err, ErrNotProjected) {
 		t.Errorf("an unattached tenant: %v", err)
 	}
 }

@@ -981,7 +981,7 @@ and asks OpenFGA before it answers.
 | Every domain the cluster serves, the DNS records it needs and whether the internet has them | `can_audit` on the cluster |
 | Who holds which role on a tenant, and what each role carries (`…/authorization`) | `can_view` on the tenant |
 | Who holds which role on the cluster | `can_audit` on the cluster |
-| What one person holds on a tenant and on each of its apps, through which position, and which permissions are in effect for them (`…/access/people/{id}`); what one of the tenant's positions holds (`…/access/positions/{name}`); who holds which role on one app (`…/access/apps/{p}`) | `can_manage_users` on the tenant |
+| What one person holds on a tenant and on each of its apps, through which position or team, and which permissions are in effect for them (`…/access/people/{id}`); what one of the tenant's positions holds (`…/access/positions/{name}`); who holds which role on one app (`…/access/apps/{p}`) | `can_manage_users` on the tenant |
 | What the catalog left behind: objects no profile's file holds any more, and profiles nobody uses | `can_audit` on the cluster |
 
 The tiles come from a file the operator writes. Which permissions a caller

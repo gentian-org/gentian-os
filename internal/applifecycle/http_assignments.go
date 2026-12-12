@@ -23,7 +23,8 @@ import (
 // Who holds what in a tenant.
 //
 // The operator is the rights store's one writer, so giving a person a
-// position or a role, and taking it, is done here and nowhere else. The
+// position, a place in a team or a role, and taking it, is done here and
+// nowhere else. The
 // registrar asks, for a person it has already found entitled to manage the
 // tenant's people; the operator verifies no person, as on every route of
 // this listener. What it does check is the act: that what is given is one
@@ -38,6 +39,7 @@ const (
 	RemovePersonPath    = "/v1/tenants/{tenant}/people/{subject}/actions/remove-rights"
 	AdministratorsPath  = "/v1/tenants/{tenant}/administrators"
 	PeopleSubjectsPath  = "/v1/tenants/{tenant}/people-subjects"
+	TeamPeoplePath      = "/v1/tenants/{tenant}/teams/{team}/people"
 	assignmentBodyLimit = 4 << 10
 	// actorHeader names the person the caller verified and acts for. A
 	// claim, recorded as one.
@@ -66,6 +68,14 @@ type PeopleSubjectsAnswer struct {
 	Subjects []string `json:"subjects"`
 }
 
+// TeamPeopleAnswer is the accounts in a team of a tenant, and the ones that
+// lead it.
+type TeamPeopleAnswer struct {
+	Tenant string `json:"tenant"`
+	Team   string `json:"team"`
+	authz.TeamPeople
+}
+
 // AdministratorsAnswer is the accounts that administer a tenant as its own.
 type AdministratorsAnswer struct {
 	Tenant   string   `json:"tenant"`
@@ -79,6 +89,7 @@ func (h *HTTPServer) registerAssignmentRoutes(mux router) {
 	mux.People("POST "+RemovePersonPath, h.handleRemovePersonRights)
 	mux.People("GET "+AdministratorsPath, h.handleAdministrators)
 	mux.People("GET "+PeopleSubjectsPath, h.handlePeopleSubjects)
+	mux.People("GET "+TeamPeoplePath, h.handleTeamPeople)
 }
 
 // rights is the store, or the answer that there is none.
@@ -111,7 +122,7 @@ func assignmentOf(w http.ResponseWriter, r *http.Request) (authz.Assignment, boo
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, assignmentBodyLimit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&a); err != nil {
-		writeErr(w, http.StatusBadRequest, errors.New("the body is an assignment: a position, or a role and the app it is held on"))
+		writeErr(w, http.StatusBadRequest, errors.New("the body is an assignment: a position, a team, or a role and the app it is held on"))
 		return a, false
 	}
 	return a, true
@@ -218,7 +229,7 @@ func (h *HTTPServer) recordAssignment(r *http.Request, what string, a authz.Assi
 	}
 	ctrllog.FromContext(r.Context()).WithName("assignments").Info("an assignment "+what,
 		"tenant", r.PathValue("tenant"), "subject", r.PathValue("subject"),
-		"position", a.Position, "app", a.App, "role", a.Role, "actor", r.Header.Get(actorHeader))
+		"position", a.Position, "team", a.Team, "lead", a.Lead, "app", a.App, "role", a.Role, "actor", r.Header.Get(actorHeader))
 }
 
 // rightsChanged tells what follows from a change, when there was one.
@@ -251,4 +262,20 @@ func (h *HTTPServer) handlePeopleSubjects(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, PeopleSubjectsAnswer{Tenant: tenant, Subjects: subjects})
+}
+
+// handleTeamPeople answers who is in a team of the tenant and who leads it,
+// by subject.
+func (h *HTTPServer) handleTeamPeople(w http.ResponseWriter, r *http.Request) {
+	store := h.rights(w)
+	if store == nil {
+		return
+	}
+	tenant, team := r.PathValue("tenant"), r.PathValue("team")
+	people, err := authz.TeamPeopleOf(r.Context(), store, tenant, team)
+	if err != nil {
+		assignmentFailed(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, TeamPeopleAnswer{Tenant: tenant, Team: team, TeamPeople: people})
 }

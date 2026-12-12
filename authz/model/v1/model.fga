@@ -17,6 +17,11 @@ model
 #                   intern"). It belongs to a tenant, is given to a person by
 #                   plain assignment (position#holder) and may include other
 #                   positions. A role may also be given to a person directly.
+#   team            people who work together ("CRM"). It belongs to a
+#                   tenant, has members (team#member) and may have leads, and
+#                   its members hold the roles declared for it on the
+#                   tenant's apps. A person holds what their positions and
+#                   their teams hold together.
 #   named duties    the roles the Cluster claim gives a person by name
 #                   (spec.platformAccess.roleHolders): security_officer,
 #                   auditor, service_admin, shared_apps_admin,
@@ -48,6 +53,26 @@ type position
     # derived_* entries on each thing (see "derived" below).
     define included_in: [position]
     define holder: [user]
+
+# A team of a tenant, team:<tenant>/<name>: people who work together,
+# whatever position each holds. Its members hold the roles the tenant
+# declares for it on its apps, beside what their positions hold: rights only
+# add. A team holds no role on the tenant and never admin, on anything, so
+# adding a member cannot make an administrator.
+type team
+  relations
+    define tenant: [tenant]
+    define member: [user]
+    # Who leads the team. It is not membership and holds none of the team's
+    # roles: it lets a person add and remove the team's members, no more.
+    define lead: [user]
+
+    # Who is in the team, and who leads it: the lead reads it.
+    define can_view_members: can_manage_members
+    # Adding and removing members: the team's lead, and whoever manages the
+    # tenant's people. Naming a lead is the latter's alone
+    # (tenant#can_manage_users).
+    define can_manage_members: lead or can_manage_users from tenant
 
 type cluster
   relations
@@ -177,15 +202,16 @@ type app
     # administers its add-ons.
     define admin: [user, position#holder] or derived_admin
     # Whoever holds any role on the app may use it, and whoever holds a role
-    # on an add-on may enter its base: an add-on is used inside it.
-    define user: [user, position#holder] or admin or derived_user
+    # on an add-on may enter its base: an add-on is used inside it. A team's
+    # members may hold user, and a declared role, never admin.
+    define user: [user, position#holder, team#member] or admin or derived_user
     # derived — written by the operator only, never given: the admin of an
     # add-on's base (derived_admin); whoever holds one of the app's declared
     # roles or any role on one of its add-ons (derived_user); and what a
     # position holds through the positions it includes. A check reads these
     # in one step instead of walking bases, add-ons, roles and inclusions.
     define derived_admin: [user, position#holder]
-    define derived_user: [user, position#holder]
+    define derived_user: [user, position#holder, team#member]
 
     define can_use: user
     define can_launch: can_use                    # app tiles; also L2 on the app's own route
@@ -207,10 +233,10 @@ type role
   relations
     define app: [app]
     define included_in: [role]
-    define holder: [user, position#holder] or admin from app or derived_holder
+    define holder: [user, position#holder, team#member] or admin from app or derived_holder
     # derived — written by the operator only: the holders of a role that
     # includes this one, and what a position holds through its inclusions.
-    define derived_holder: [user, position#holder]
+    define derived_holder: [user, position#holder, team#member]
 
 type contract
   relations

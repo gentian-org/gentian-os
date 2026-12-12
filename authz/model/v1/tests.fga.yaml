@@ -123,6 +123,23 @@ tuples:
   # odin administers odoo, so its add-on
   - {user: user:odin, relation: derived_admin, object: app:demo/odoo-sales}
 
+  # --- a team of tenant demo: CRM. erin and ezra are both engineers; erin is
+  # in the team, ezra is not. lars leads it and is no member. Its members use
+  # the app crm and hold the add-on's role salesman
+  - {user: user:erin, relation: holder, object: position:demo/engineer}
+  - {user: user:ezra, relation: holder, object: position:demo/engineer}
+  - {user: user:lars, relation: holder, object: position:demo/user}
+  - {user: tenant:demo, relation: tenant, object: app:demo/crm}
+  - {user: tenant:demo, relation: tenant, object: team:demo/crm}
+  - {user: user:erin,   relation: member, object: team:demo/crm}
+  - {user: user:lars,   relation: lead,   object: team:demo/crm}
+  - {user: team:demo/crm#member, relation: user,   object: app:demo/crm}
+  - {user: team:demo/crm#member, relation: holder, object: role:demo/odoo-sales/salesman}
+  # what the operator derives for the team: the role is one on the add-on,
+  # and the add-on is used inside its base
+  - {user: team:demo/crm#member, relation: derived_user, object: app:demo/odoo-sales}
+  - {user: team:demo/crm#member, relation: derived_user, object: app:demo/odoo}
+
   # --- contracts, shared instances
   - {user: tenant:demo,        relation: tenant,   object: contract:demo/file-store}
   - {user: app:demo/nextcloud, relation: provider, object: contract:demo/file-store}
@@ -273,6 +290,25 @@ tests:
       - {user: user:marc, object: role:demo/odoo-sales/manager,      assertions: {holder: false}}
       - {user: user:marc, object: app:demo/odoo-sales,               assertions: {can_use: true, can_administer: false}}
       - {user: user:marc, object: position:demo/sales-manager,       assertions: {holder: false}}
+
+  - name: two people with one position differ by their team — the member holds what the team holds, beside the position
+    check:
+      - {user: user:erin, object: app:demo/crm,                  assertions: {can_use: true, can_launch: true, can_administer: false}}
+      - {user: user:ezra, object: app:demo/crm,                  assertions: {can_use: false, can_launch: false}}
+      - {user: user:erin, object: role:demo/odoo-sales/salesman, assertions: {holder: true}}
+      - {user: user:erin, object: role:demo/odoo-sales/manager,  assertions: {holder: false}}
+      - {user: user:erin, object: app:demo/odoo,                 assertions: {can_use: true, can_administer: false}}
+      - {user: user:ezra, object: app:demo/odoo,                 assertions: {can_use: false}}
+      - {user: user:erin, object: tenant:demo,                   assertions: {can_enter: true, can_manage_users: false, can_install_app: false}}
+
+  - name: a team's lead adds and removes its members and holds nothing the team holds; a member manages nobody
+    check:
+      - {user: user:lars, object: team:demo/crm, assertions: {can_manage_members: true, can_view_members: true, member: false}}
+      - {user: user:lars, object: app:demo/crm,  assertions: {can_use: false}}
+      - {user: user:lars, object: tenant:demo,   assertions: {can_manage_users: false}}
+      - {user: user:erin, object: team:demo/crm, assertions: {can_manage_members: false, can_view_members: false, member: true}}
+      - {user: user:tom,  object: team:demo/crm, assertions: {can_manage_members: true, member: false}}   # the tenant's administrator
+      - {user: user:olaf, object: team:demo/crm, assertions: {can_manage_members: false}}
 
   - name: a tenant's admin gives roles but holds none on its apps
     check:
