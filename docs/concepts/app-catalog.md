@@ -841,6 +841,14 @@ refuses the install. What lets a component write through the cluster's API,
 an API extension or a cluster role that writes, is break-glass's and is never
 approved with an install.
 
+And it says, in `unbuilt`, why the build cannot run on the cluster's nodes,
+if it cannot: the index entry's `architectures` lack one of the architectures
+the operator reads from the nodes (`GET /v1/architectures`). The install, an
+add-on's and an update to that build are refused for the same reason, and the
+catalog listing marks the entry not installable with its
+`missingArchitectures`. An entry that states no architectures, or a cluster
+whose nodes cannot be asked, is not held to any.
+
 ---
 
 ## 16. Secrets: three kinds

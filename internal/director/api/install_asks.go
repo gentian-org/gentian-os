@@ -499,6 +499,9 @@ func (s *Server) catalogueEntryAsks(w http.ResponseWriter, r *http.Request, c ca
 		"integrations": ungranted, "mayGrant": mayGrant,
 		"exposures": unapproved, "mayExpose": mayExpose,
 		"waivers": officer, "mayApproveWaivers": mayApproveWaivers,
+		// Why this build cannot run on the cluster's nodes, if it cannot:
+		// the install would be refused for it (architectures.go).
+		"unbuilt": s.unbuiltFor(ctx, source.Source, profile, digest),
 	})
 }
 

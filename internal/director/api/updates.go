@@ -730,6 +730,9 @@ func (s *Server) materialise(ctx context.Context, c call, what, tenant, profile,
 	if s.refusedByFloor(rec, req, fetched, what+" "+catalogueName+"/"+profile) {
 		return visibleSource{}, nil, rec.detail(), fmt.Errorf("floor")
 	}
+	if s.refusedByArchitecture(rec, req, source.Source, profile, digest, what+" "+catalogueName+"/"+profile) {
+		return visibleSource{}, nil, rec.detail(), fmt.Errorf("architecture")
+	}
 	zone, err := s.reservedAddressZone(ctx)
 	if err != nil {
 		return visibleSource{}, nil, err.Error(), err

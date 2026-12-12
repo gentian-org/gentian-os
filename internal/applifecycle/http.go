@@ -110,6 +110,10 @@ type HTTPServer struct {
 	// which tenants (internal/placement). Nil on an operator that does not
 	// reconcile tenants, which the route then answers as unavailable.
 	Placements func(ctx context.Context) (placement.Answer, error)
+	// Architectures answers which CPU architectures the cluster's nodes
+	// have (NodeArchitectures). Nil on an operator that does not read nodes,
+	// which the route then answers as unavailable.
+	Architectures func(ctx context.Context) ([]string, error)
 	// SignUps lists and decides the waiting accounts of sign-up tenants.
 	// Nil on an operator that does not admit them, which the routes then
 	// answer as unavailable.
@@ -220,6 +224,7 @@ func (h *HTTPServer) routes() *http.ServeMux {
 	h.registerExtensionObjectRoutes(guarded)
 	h.registerDefinitionRoutes(guarded)
 	h.registerPlacementRoutes(guarded)
+	h.registerArchitectureRoutes(guarded)
 	h.registerRolloutRoutes(guarded)
 	h.registerResidueRoutes(guarded)
 	h.registerApprovalRoutes(guarded)
