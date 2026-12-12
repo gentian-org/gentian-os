@@ -939,6 +939,19 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
+| `spec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
+| `spec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
+| `spec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
+| `spec.upstream[].hold` | object |  | `Hold` stops updates of this source until it is removed. |
+| `spec.upstream[].hold.reason` | string | yes | `Reason` is why, for whoever reads the report: what breaks, which issue tracks it. |
+| `spec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
+| `spec.upstream[].maintainer` | string | yes | `Maintainer` is who reviews an update of this source: a person or a team of the catalog's repository, as its code owners name them. |
+| `spec.upstream[].name` | string | yes | `Name` is what the source is called in the catalog, such as wordcraft-web or nextcloud-calendar. |
+| `spec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository and chart for helm (oci://... |
+| `spec.upstream[].scheme` | string |  | `Scheme` is how the source numbers its releases. |
+| `spec.upstream[].series` | string |  | `Series` limits what is followed to one line of releases: 18.x follows every 18 release and only reports 19; 0.20.x follows patches of 0.20. |
+| `spec.upstream[].source` | string | yes | `Source` is where the releases are published. |
+| `spec.upstream[].versionFile` | string | yes | `VersionFile` is the file of the catalog's repository the version is pinned in, relative to its root, such as images/wordcraft/versions.env. |
 | `spec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
 | `status` | object |  | ComponentProfileStatus is the observed state of a ComponentProfile. |
 | `status.conditions` | []object |  |  |
@@ -1888,6 +1901,19 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
+| `status.profileSpec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
+| `status.profileSpec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
+| `status.profileSpec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
+| `status.profileSpec.upstream[].hold` | object |  | `Hold` stops updates of this source until it is removed. |
+| `status.profileSpec.upstream[].hold.reason` | string | yes | `Reason` is why, for whoever reads the report: what breaks, which issue tracks it. |
+| `status.profileSpec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
+| `status.profileSpec.upstream[].maintainer` | string | yes | `Maintainer` is who reviews an update of this source: a person or a team of the catalog's repository, as its code owners name them. |
+| `status.profileSpec.upstream[].name` | string | yes | `Name` is what the source is called in the catalog, such as wordcraft-web or nextcloud-calendar. |
+| `status.profileSpec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository and chart for helm (oci://... |
+| `status.profileSpec.upstream[].scheme` | string |  | `Scheme` is how the source numbers its releases. |
+| `status.profileSpec.upstream[].series` | string |  | `Series` limits what is followed to one line of releases: 18.x follows every 18 release and only reports 19; 0.20.x follows patches of 0.20. |
+| `status.profileSpec.upstream[].source` | string | yes | `Source` is where the releases are published. |
+| `status.profileSpec.upstream[].versionFile` | string | yes | `VersionFile` is the file of the catalog's repository the version is pinned in, relative to its root, such as images/wordcraft/versions.env. |
 | `status.profileSpec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
 
 ## 17. ResourcePlan
