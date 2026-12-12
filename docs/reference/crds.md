@@ -942,6 +942,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
 | `spec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
 | `spec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
+| `spec.upstream[].checksumKey` | string |  | `ChecksumKey` is where in versionFile the checksum is pinned, beside the version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag names… |
 | `spec.upstream[].hold` | object |  | `Hold` stops updates of this source until it is removed. |
 | `spec.upstream[].hold.reason` | string | yes | `Reason` is why, for whoever reads the report: what breaks, which issue tracks it. |
 | `spec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
@@ -1904,6 +1905,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
 | `status.profileSpec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
 | `status.profileSpec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
+| `status.profileSpec.upstream[].checksumKey` | string |  | `ChecksumKey` is where in versionFile the checksum is pinned, beside the version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag names… |
 | `status.profileSpec.upstream[].hold` | object |  | `Hold` stops updates of this source until it is removed. |
 | `status.profileSpec.upstream[].hold.reason` | string | yes | `Reason` is why, for whoever reads the report: what breaks, which issue tracks it. |
 | `status.profileSpec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |

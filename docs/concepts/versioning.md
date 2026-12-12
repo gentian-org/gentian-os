@@ -268,7 +268,8 @@ An entry says:
 - where the catalog pins the version (`versionFile`, `key`);
 - what is followed (`series`, such as `18.x`) and what counts as breaking
   (`scheme`: `semver`, or `semver-0`, where a new 0.x minor breaks too);
-- how a new release is verified (`checksum`);
+- how a new release is verified (`checksum`), and where its checksum or commit is pinned
+  beside the version (`checksumKey`);
 - who reviews an update (`maintainer`);
 - whether updates are stopped (`hold`, with its `reason`).
 

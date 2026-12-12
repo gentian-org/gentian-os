@@ -517,6 +517,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="!(self.checksum in ['sha256-of-asset', 'upstream-checksum-file']) || self.source == 'github-releases'",message="checksum sha256-of-asset and upstream-checksum-file verify a release asset: they need source github-releases"
 // +kubebuilder:validation:XValidation:rule="self.checksum != 'digest' || self.source in ['oci', 'helm']",message="checksum digest is for source oci or helm: only an image or a chart has a content digest"
 // +kubebuilder:validation:XValidation:rule="self.checksum != 'commit' || self.source in ['github-releases', 'github-tags']",message="checksum commit is for source github-releases or github-tags: only a tag names a commit"
+// +kubebuilder:validation:XValidation:rule="!(self.checksum in ['sha256-of-asset', 'upstream-checksum-file', 'commit']) || has(self.checksumKey)",message="checksum sha256-of-asset, upstream-checksum-file and commit are pinned beside the version: name where, in checksumKey"
 type UpstreamSource struct {
 	// Name is what the source is called in the catalog, such as
 	// wordcraft-web or nextcloud-calendar. Unique within the profile.
@@ -572,6 +573,16 @@ type UpstreamSource struct {
 
 	// Checksum is how a new release is verified before it is adopted.
 	Checksum UpstreamChecksum `json:"checksum"`
+
+	// ChecksumKey is where in versionFile the checksum is pinned, beside the
+	// version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag
+	// names (OPEN_WEBUI_COMMIT). Required for sha256-of-asset,
+	// upstream-checksum-file and commit; a digest is part of the pinned value
+	// itself, and cosign pins nothing.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	ChecksumKey string `json:"checksumKey,omitempty"`
 
 	// Maintainer is who reviews an update of this source: a person or a
 	// team of the catalog's repository, as its code owners name them.

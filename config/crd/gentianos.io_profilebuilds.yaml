@@ -5953,6 +5953,16 @@ spec:
                           - digest
                           - commit
                           type: string
+                        checksumKey:
+                          description: |-
+                            ChecksumKey is where in versionFile the checksum is pinned, beside the
+                            version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag
+                            names (OPEN_WEBUI_COMMIT). Required for sha256-of-asset,
+                            upstream-checksum-file and commit; a digest is part of the pinned value
+                            itself, and cosign pins nothing.
+                          maxLength: 128
+                          minLength: 1
+                          type: string
                         hold:
                           description: |-
                             Hold stops updates of this source until it is removed. A new release
@@ -6056,6 +6066,11 @@ spec:
                           github-tags: only a tag names a commit'
                         rule: self.checksum != 'commit' || self.source in ['github-releases',
                           'github-tags']
+                      - message: 'checksum sha256-of-asset, upstream-checksum-file
+                          and commit are pinned beside the version: name where, in
+                          checksumKey'
+                        rule: '!(self.checksum in [''sha256-of-asset'', ''upstream-checksum-file'',
+                          ''commit'']) || has(self.checksumKey)'
                     maxItems: 16
                     type: array
                     x-kubernetes-list-map-keys:

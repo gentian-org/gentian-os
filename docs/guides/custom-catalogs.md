@@ -845,6 +845,7 @@ spec:
       series: 2.x                        # optional: follow 2.x, report 3
       scheme: semver                     # or semver-0: a new 0.x minor breaks
       checksum: upstream-checksum-file   # sha256-of-asset, cosign, digest, commit
+      checksumKey: NOTES_WEB_SHA256      # where the asset's SHA-256 is pinned
       maintainer: acme-apps
       # hold: {reason: "3.0 drops the export the import relies on"}
 ```
