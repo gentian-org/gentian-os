@@ -61,6 +61,22 @@ _b05_rbac_current() {
     [[ "$(kubectl get clusterrole "${_B05_RBAC_ROLE}" -o jsonpath='{.metadata.annotations.gentianos\.io/source-sha}' 2>/dev/null)" == "$(_b05_rbac_sha)" ]]
 }
 
+# The providers with their runtime configs and functions, and their
+# ProviderConfigs, compared the same way. A runtime config changed in the
+# checkout (an environment variable, an argument) was otherwise never applied:
+# the packages and the sizes were current and the providers healthy, so the
+# step skipped. The checksum of both files is recorded on provider-kubernetes.
+_B05_PROVIDER_FILES=(
+    "${SCRIPT_DIR}/crossplane/providers/providers.yaml"
+    "${SCRIPT_DIR}/crossplane/providers/provider-configs.yaml"
+)
+_B05_PROVIDERS_MARK="provider.pkg.crossplane.io/provider-kubernetes"
+_b05_providers_sha() { sha256_of <(cat "${_B05_PROVIDER_FILES[@]}") | cut -c1-16; }
+
+_b05_providers_current() {
+    [[ "$(kubectl get "${_B05_PROVIDERS_MARK}" -o jsonpath='{.metadata.annotations.gentianos\.io/source-sha}' 2>/dev/null)" == "$(_b05_providers_sha)" ]]
+}
+
 _b05_crd_established() {
     [[ "$(kubectl get crd "$1" -o jsonpath='{.status.conditions[?(@.type=="Established")].status}' 2>/dev/null)" == "True" ]]
 }
@@ -192,7 +208,7 @@ _b05_tenant_apps_apply() {
     printf '%s\n' "${kubeconfig}" |
         kubectl create secret generic "${_B05_TENANT_APPS}" -n "$(ns_kernel provisioning)" \
             --from-file=kubeconfig=/dev/stdin --dry-run=client -o yaml |
-        _kubectl_retry apply -f - >/dev/null
+        _kubectl_retry apply --server-side --force-conflicts -f - >/dev/null
 }
 
 # _b05_packages_current -- every provider and function the checkout declares
@@ -337,6 +353,7 @@ check() {
     kubectl get serviceaccount "${_B05_TENANT_APPS}" -n "$(ns_kernel provisioning)" >/dev/null 2>&1 || return 1
     _b05_tenant_apps_current || return 1
     _b05_rbac_current || return 1
+    _b05_providers_current || return 1
     _b05_vault_signin_current || return 1
     return 0
 }
@@ -388,6 +405,8 @@ apply() {
         info "waiting for ${fn} to be Healthy"
         kubectl wait function.pkg.crossplane.io/"${fn}" --for=condition=Healthy --timeout=600s >/dev/null
     done
+    # Recorded last, once everything the files declare is applied and up.
+    kubectl annotate "${_B05_PROVIDERS_MARK}" --overwrite "gentianos.io/source-sha=$(_b05_providers_sha)" >/dev/null
 }
 
 # The managed resources a provider still holds, swept before its ProviderConfig.

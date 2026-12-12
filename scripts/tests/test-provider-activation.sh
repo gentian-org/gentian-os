@@ -82,6 +82,9 @@ case "${verb}" in
                 exit 0 ;;
             provider.pkg.crossplane.io|function.pkg.crossplane.io)
                 [[ "${jsonpath}" == *Healthy* ]] && printf 'True'
+                # The checksum of the providers' files as last recorded
+                # (${STATE}/providers-sha).
+                [[ "${jsonpath}" == *source-sha* ]] && cat "${STATE}/providers-sha" 2>/dev/null
                 # The revision a provider runs as, and so its Deployment.
                 [[ "${jsonpath}" == *currentRevision* ]] && printf '%s-rev' "${name}"
                 # Installed at the package the checkout declares, unless the
@@ -280,10 +283,20 @@ if [[ "${out}" == *"rc=0"* && -n "${policy_line}" && -n "${providers_line}" ]] &
 else
     bad "B-05: the activation policy is applied before the providers" "${out}$(cat "${STATE}/calls.log")"
 fi
-if [[ "$(grep -c -- 'kubectl apply -f -' "${STATE}/calls.log")" == "4" ]]; then
-    ok "B-05: then the providers, their RBAC, the tenant-apps kubeconfig and their ProviderConfigs"
+if [[ "$(grep -c -- 'kubectl apply -f -' "${STATE}/calls.log")" == "3" ]]; then
+    ok "B-05: then the providers, their RBAC and their ProviderConfigs"
 else
-    bad "B-05: then the providers, their RBAC, the tenant-apps kubeconfig and their ProviderConfigs" "$(cat "${STATE}/calls.log")"
+    bad "B-05: then the providers, their RBAC and their ProviderConfigs" "$(cat "${STATE}/calls.log")"
+fi
+if grep -qF -- 'kubectl apply --server-side --force-conflicts -f -' "${STATE}/calls.log"; then
+    ok "B-05: the tenant-apps kubeconfig Secret is applied server-side"
+else
+    bad "B-05: the tenant-apps kubeconfig Secret is applied server-side" "$(cat "${STATE}/calls.log")"
+fi
+if grep -qF -- "annotate provider.pkg.crossplane.io/provider-kubernetes --overwrite gentianos.io/source-sha=$(run B-05-crossplane-providers '_b05_providers_sha')" "${STATE}/calls.log"; then
+    ok "B-05: the providers' files' checksum is recorded on provider-kubernetes"
+else
+    bad "B-05: the providers' files' checksum is recorded on provider-kubernetes" "$(grep annotate "${STATE}/calls.log")"
 fi
 if grep -qF -- 'kubectl create secret generic provider-helm-tenant-apps' "${STATE}/calls.log"; then
     ok "B-05: the tenant-apps kubeconfig is written"
@@ -318,6 +331,7 @@ fi
 new_state; all_crds
 echo "mrap/gentian-platform" >> "${STATE}/objects"; activation_sha > "${STATE}/sha"
 run B-05-crossplane-providers '_b05_rbac_sha' > "${STATE}/rbac-sha"
+run B-05-crossplane-providers '_b05_providers_sha' > "${STATE}/providers-sha"
 run B-05-crossplane-providers '_b05_tenant_apps_kubeconfig' | base64 | tr -d '\n' > "${STATE}/kubeconfig"
 out="$(run B-05-crossplane-providers 'check; echo "rc=$?"')"
 if [[ "${out}" == *"rc=0"* ]]; then
@@ -355,6 +369,14 @@ else
     bad "B-05 check: a providers' role applied from another version of the file is not" "${out}"
 fi
 run B-05-crossplane-providers '_b05_rbac_sha' > "${STATE}/rbac-sha"
+echo "0000000000000000" > "${STATE}/providers-sha"
+out="$(run B-05-crossplane-providers 'check; echo "rc=$?"')"
+if [[ "${out}" == *"rc=1"* ]]; then
+    ok "B-05 check: providers applied from another version of their files are not"
+else
+    bad "B-05 check: providers applied from another version of their files are not" "${out}"
+fi
+run B-05-crossplane-providers '_b05_providers_sha' > "${STATE}/providers-sha"
 echo "c3RhbGUK" > "${STATE}/kubeconfig"
 out="$(run B-05-crossplane-providers 'check; echo "rc=$?"')"
 if [[ "${out}" == *"rc=1"* ]]; then
