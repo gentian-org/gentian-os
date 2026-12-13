@@ -121,6 +121,12 @@ func (r *GatewayPlatformReconciler) Reconcile(ctx context.Context, _ reconcile.R
 		logger.Error(err, "ensure kernel Cloudflare tunnel ingress")
 		return reconcile.Result{RequeueAfter: platformRetryAfter}, nil
 	}
+	// The platform's own Service of each way in, whose address a pod that
+	// dials a public name of the cluster is given (ways_in.go).
+	if err := ensureWaysIn(ctx, r.Client); err != nil {
+		logger.Error(err, "ensure the platform's Services of the ways in")
+		return reconcile.Result{RequeueAfter: platformRetryAfter}, nil
+	}
 	if err := ensureCoreDNSHairpin(ctx, r.Client, r.KernelDomain, r.TenancyMode, r.KernelRealm); err != nil {
 		logger.Error(err, "reconcile CoreDNS kernel hairpin")
 		return reconcile.Result{RequeueAfter: platformRetryAfter}, nil
@@ -158,10 +164,11 @@ func (r *GatewayPlatformReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return ok && cm.GetNamespace() == operatorNamespace && cm.GetName() == operatorConfigMapName
 	})
 
-	// The edge's Service and the inside Gateway's: the hairpin maps hosts to
-	// their addresses.
+	// The edge's Service, the inside Gateway's and Postfix's, and the
+	// platform's own beside each: the ways in follow them, and the hairpin
+	// maps hosts to their addresses.
 	envoyKernelServicePredicate := predicate.NewPredicateFuncs(func(obj client.Object) bool {
-		return isKernelEdgeService(obj) || isInsideService(obj)
+		return isKernelEdgeService(obj) || isInsideService(obj) || isPostfixService(obj) || isWayInService(obj)
 	})
 	// The kernel zone's client secret: the kernel UIs are routed only once
 	// it exists, so its arrival is what routes them.

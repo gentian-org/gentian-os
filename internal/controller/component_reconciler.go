@@ -525,7 +525,7 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	granted, hostRefusal = grantedOutgoingHosts(profile, comp, preApproved, bridgeSignIns)
 	// A host the cluster serves itself is not the gateway's to carry
 	// (own_served_hosts.go).
-	own, err := ownServedHosts(ctx, r.Client, granted)
+	own, err := r.ownServedHosts(ctx, granted)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -775,6 +775,16 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	if len(ways.waiting) > 0 {
 		return r.status(ctx, comp, metav1.ConditionFalse, "OutgoingGatewayPending", outgoingGatewayPending(ways.waiting), componentRequeue)
+	}
+	// The same for a public name of the cluster the pods dial -- the realm's
+	// issuer, the name mail is submitted at, a granted host the cluster
+	// serves itself: the name is in the host table at the address of the
+	// platform's own Service of its way in (ways_in.go), and the chart waits
+	// for that address.
+	if _, waiting, err := r.publicNames(ctx, comp, profile, tenant); err != nil {
+		return ctrl.Result{}, fmt.Errorf("public names: %w", err)
+	} else if len(waiting) > 0 {
+		return r.status(ctx, comp, metav1.ConditionFalse, "WayInPending", wayInPending(waiting), componentRequeue)
 	}
 	// The certificate and the way in for the platform's log forwarder, for
 	// the component of the platform tenant that declares it, before the chart

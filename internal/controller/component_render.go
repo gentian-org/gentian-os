@@ -146,6 +146,13 @@ func (r *ComponentReconciler) renderInput(
 		return nil, err
 	}
 	in.HostAliases = ways.aliases
+	// And the public names of the cluster the pods dial, at the platform's
+	// own Service of each name's way in (ways_in.go).
+	names, _, err := r.publicNames(ctx, comp, profile, tenant)
+	if err != nil {
+		return nil, err
+	}
+	in.HostAliases = append(in.HostAliases, names...)
 	if in.BridgedAddons, err = r.bridgedAddonIDs(ctx, comp, profile); err != nil {
 		return nil, err
 	}
