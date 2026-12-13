@@ -1311,10 +1311,10 @@ resolves it as the rest of the internet does, and the tenant's NetworkPolicy
 decides whether it may go there.
 
 cert-manager checks a DNS-01 challenge record against the resolvers in the
-Cluster claim's `certificates.dns01RecursiveNameservers` (public resolvers by
-default; `cluster` keeps cluster DNS for zones only an internal server knows).
-The installer runs it with `--dns01-recursive-nameservers-only`, and A-05
-reconciles those flags on an existing Helm release as well as a new one.
+Cluster claim's `certificates.dns01RecursiveNameservers`: the cluster's DNS
+by default (`cluster`), or the resolvers named there, which the installer
+passes with `--dns01-recursive-nameservers-only`. A-05 reconciles those flags
+on an existing Helm release as well as a new one.
 
 ---
 

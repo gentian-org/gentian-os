@@ -1432,14 +1432,14 @@ spec:
                         has propagated, as comma-separated host:port resolvers,
                         or "cluster" for the cluster's own DNS.
 
-                        Public resolvers by default. Set "cluster" only for a
-                        zone public resolvers cannot see, such as an internal
-                        rfc2136 server.
+                        The cluster's own DNS by default, which is cert-manager's
+                        own default. Name resolvers where the cluster's DNS
+                        cannot answer for the zone, or answers late.
 
                         Read by the installer when it installs cert-manager
                         (step A-02), which passes it to the release it manages.
                       pattern: '^(cluster|[^,\s]+(,[^,\s]+)*)$'
-                      default: "1.1.1.1:53,8.8.8.8:53"
+                      default: cluster
                     dnsProvider:
                       type: string
                       description: >

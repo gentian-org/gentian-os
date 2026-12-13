@@ -12,9 +12,8 @@
 # TXT record itself: it finds the zone by SOA, the zone's nameservers by NS, and
 # asks those. By default it resolves both through the cluster's DNS.
 #
-# The release is told to resolve through public resolvers instead. Which ones
-# is certificates.dns01RecursiveNameservers on the claim; "cluster" leaves
-# cert-manager on the cluster's DNS, for a zone only an internal server knows.
+# certificates.dns01RecursiveNameservers on the claim names resolvers to use
+# instead; "cluster", the default, leaves cert-manager on the cluster's DNS.
 # =============================================================================
 
 # cert_manager_dns01_args — the controller flags the claim asks for, one per
