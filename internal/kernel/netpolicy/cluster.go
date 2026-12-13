@@ -57,6 +57,35 @@ type ClusterDNS struct {
 	// Redirects are the node-local caches the traffic for one of Services is
 	// sent to instead (LocalRedirects).
 	Redirects []LocalRedirect
+	// Resolvers are the addresses the cluster gives a pod as its resolvers
+	// (Resolvers). One that is no cluster address of Services is a node-local
+	// cache the pods ask directly.
+	Resolvers []string
+}
+
+// Resolvers are the nameserver addresses of a resolv.conf, in its order and
+// without loopback addresses, which name the reader itself. Read from a pod
+// that runs with the cluster's default DNS policy, they are the resolvers
+// the kubelet gives every such pod: the DNS Service's cluster address, or,
+// on a cluster with a node-local DNS cache that pods ask directly, the
+// link-local address the cache listens on (169.254.20.10 by the add-on's
+// default).
+func Resolvers(resolvConf string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(resolvConf, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "nameserver" {
+			continue
+		}
+		ip := net.ParseIP(fields[1])
+		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || seen[ip.String()] {
+			continue
+		}
+		seen[ip.String()] = true
+		out = append(out, ip.String())
+	}
+	return out
 }
 
 // LocalRedirect is a set of pods that traffic for a DNS Service is redirected
@@ -198,6 +227,9 @@ func (c ClusterServices) HasAPIEndpoints() bool {
 // two rules hold in either order. Where the traffic is redirected to a
 // node-local cache first (LocalRedirect), the cache's pods on their ports are
 // a third rule: the policy sees neither the Service's address nor its pods.
+// A resolver the pods are given that is no Service's cluster address
+// (ClusterDNS.Resolvers) is a node-local cache they ask directly, on the
+// node and behind no Service: that one address is admitted on 53.
 //
 // With no DNS Service found, port 53 is open to every address: a tenant
 // whose pods cannot resolve a name cannot run at all, and a policy is not
@@ -256,6 +288,29 @@ func DNSEgress(cluster ClusterDNS) []networkingv1.NetworkPolicyEgressRule {
 					PodSelector: &selector,
 				}},
 				Ports: r.Ports,
+			})
+		}
+	}
+	if len(out) > 0 {
+		admitted := map[string]bool{}
+		for i := range dns {
+			for _, peer := range clusterIPPeers(&dns[i]) {
+				admitted[peer.IPBlock.CIDR] = true
+			}
+		}
+		dnsPort := intstr.FromInt32(DNSPort)
+		for _, addr := range cluster.Resolvers {
+			cidr := hostCIDR(addr)
+			if cidr == "" || admitted[cidr] {
+				continue
+			}
+			admitted[cidr] = true
+			out = append(out, networkingv1.NetworkPolicyEgressRule{
+				To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr}}},
+				Ports: []networkingv1.NetworkPolicyPort{
+					{Protocol: ptrTo(corev1.ProtocolUDP), Port: &dnsPort},
+					{Protocol: ptrTo(corev1.ProtocolTCP), Port: &dnsPort},
+				},
 			})
 		}
 	}

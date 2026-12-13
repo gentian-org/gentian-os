@@ -101,7 +101,11 @@ Service's traffic to a node-local cache instead (a `CiliumLocalRedirectPolicy`
 in `kube-system`, as on a Gardener cluster with node-local DNS), the cache's
 pods on the redirect's ports are admitted as well: Cilium matches the policy
 after the redirect, against the cache pod. The redirect is read each time the
-policies are written. A change of those Services or of the EndpointSlice
+policies are written. Where the pods ask a node-local cache directly -- the
+kubelet gives them its link-local address as their resolver, and the cache
+listens on the node behind no Service -- that one address is admitted on 53:
+the operator reads the resolvers from its own `/etc/resolv.conf`, which are
+every pod's, and admits each that is no DNS Service's cluster address. A change of those Services or of the EndpointSlice
 rewrites the policies that admit them (`internal/kernel/netpolicy/cluster.go`). Where nothing can be read, two
 fallbacks keep the tenants running, and the operator logs each: with no DNS
 Service found, port 53 is open to every address; with no address of the API

@@ -115,6 +115,9 @@ func loadClusterServices(ctx context.Context, c client.Reader) netpolicy.Cluster
 	return out
 }
 
+// podResolvConf is where a pod reads its resolvers; a variable for the tests.
+var podResolvConf = "/etc/resolv.conf"
+
 // loadClusterDNS is the DNS half of loadClusterServices, for a policy that
 // admits the cluster's DNS and not the API server.
 //
@@ -122,6 +125,12 @@ func loadClusterServices(ctx context.Context, c client.Reader) netpolicy.Cluster
 // objects in kube-system, which send a DNS Service's traffic to a node-local
 // cache (netpolicy.LocalRedirects). A cluster without Cilium's definition
 // has none, and that is no error.
+//
+// The resolvers the cluster gives a pod are read from the operator's own
+// resolv.conf (netpolicy.Resolvers): the operator runs with the cluster's
+// default DNS policy, so they are every tenant pod's too. That is how a
+// node-local cache the pods ask directly is found. A file that cannot be
+// read adds nothing.
 func loadClusterDNS(ctx context.Context, c client.Reader) netpolicy.ClusterDNS {
 	logger := log.FromContext(ctx)
 	var dns []corev1.Service
@@ -140,6 +149,11 @@ func loadClusterDNS(ctx context.Context, c client.Reader) netpolicy.ClusterDNS {
 		return netpolicy.ClusterDNS{}
 	}
 	out := netpolicy.ClusterDNS{Services: dns}
+	if conf, err := os.ReadFile(podResolvConf); err != nil {
+		logger.Error(err, "read the resolvers the cluster gives a pod", "path", podResolvConf)
+	} else {
+		out.Resolvers = netpolicy.Resolvers(string(conf))
+	}
 	redirects := &unstructured.UnstructuredList{}
 	redirects.SetGroupVersionKind(netpolicy.LocalRedirectPolicyGVK.GroupVersion().WithKind(netpolicy.LocalRedirectPolicyGVK.Kind + "List"))
 	if err := c.List(ctx, redirects, client.InNamespace(netpolicy.DNSNamespace)); err != nil {
