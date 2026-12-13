@@ -42,6 +42,10 @@ spec:
           env:
             - name: OIDC_ISSUER
               value: {{ .Values.auth.issuer | quote }}
+            {{- with .Values.auth.jwksBaseURL }}
+            - name: OIDC_JWKS_BASE_URL
+              value: {{ . | quote }}
+            {{- end }}
             - name: OIDC_OWN_AUDIENCE
               value: {{ .Values.auth.ownAudience | quote }}
             - name: OIDC_EDGE_AUDIENCE

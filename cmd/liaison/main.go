@@ -72,7 +72,7 @@ func run(log *slog.Logger) error {
 	if edge != "" {
 		audiences = append(audiences, edge)
 	}
-	verifiers, err := auth.NewOIDC(issuer, nil, audiences...)
+	verifiers, err := auth.NewOIDC(issuer, os.Getenv("OIDC_JWKS_BASE_URL"), nil, audiences...)
 	if err != nil {
 		return fmt.Errorf("OIDC_ISSUER %q: %w", issuer, err)
 	}
