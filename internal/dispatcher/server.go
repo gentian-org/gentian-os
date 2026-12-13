@@ -312,6 +312,14 @@ func (s *Server) actions(w http.ResponseWriter, _ *http.Request, c *call) {
 		// profile states them.
 		Inputs  json.RawMessage `json:"inputs,omitempty"`
 		Outputs json.RawMessage `json:"outputs,omitempty"`
+		// The build that runs and what one attempt reserves, and what the
+		// action is (About): for a caller that shows it to a person.
+		Image   string   `json:"image,omitempty"`
+		Digest  string   `json:"digest,omitempty"`
+		Command []string `json:"command,omitempty"`
+		CPU     string   `json:"cpu,omitempty"`
+		Memory  string   `json:"memory,omitempty"`
+		About
 	}
 	out := []entry{}
 	for _, own := range c.caller.Own {
@@ -322,6 +330,9 @@ func (s *Server) actions(w http.ResponseWriter, _ *http.Request, c *call) {
 		out = append(out, entry{
 			Name: action.Name, Version: action.Version, DeadlineSeconds: action.DeadlineSeconds,
 			Inputs: schemas.Inputs, Outputs: schemas.Outputs,
+			Image: action.Image, Digest: action.Digest, Command: action.Command,
+			CPU: action.CPU, Memory: action.Memory,
+			About: c.table.Abouts[action.About],
 		})
 	}
 	s.answer(w, http.StatusOK, map[string]any{"actions": out})

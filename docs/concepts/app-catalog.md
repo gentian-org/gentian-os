@@ -490,7 +490,11 @@ the calling component may call on its behalf (`agentBridges`). It has `launch: n
 exposes, provides and integrates nothing, requires no service, is never
 placed, and asks for no privilege but egress. Installing it deploys nothing:
 the Component is `Ready` once its profile is the one the install names, and
-its status names the image.
+its status names the image. The profile's annotation `gentianos.io/source`
+says where the build's source is, a repository at the commit it was built
+from; the dispatcher tells it, with what the action runs, is given and may
+reach, to a component that shows the action to a person
+([dispatcher-api.md](../reference/dispatcher-api.md)).
 
 **An action a workspace built.** A workspace's own build server may build an
 action, sign its image with the workspace's key (cosign, legacy
