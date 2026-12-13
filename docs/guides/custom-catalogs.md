@@ -769,6 +769,13 @@ A bridge whose tools depend on the app's add-ons names a chart value in
 an empty list while there are none or the app is not installed. When that selection changes, the
 bridge is rendered again. It learns the IDs and nothing else of the tenant's configuration.
 
+A bridge to an app that works on a person's files names the homes it works in under
+`spec.bridge.homes` (`{contract: file-store, endpointKey: home.url}`). While the app it connects is
+granted that contract as the person, a call to the bridge carries a token the home accepts, the
+chart value holds the home's address, and the bridge's pods reach the home
+([bridges.md §4.4](../concepts/bridges.md#44-ways-from-the-agents)). The value is absent without
+the grant: the bridge then answers that no access to the files was granted.
+
 An install is a bridge when its profile says so. One made before its profile was on the cluster is
 made as an app; once the profile arrives and says bridge, that instance is replaced, and it has
 rolled out nothing in the meantime.

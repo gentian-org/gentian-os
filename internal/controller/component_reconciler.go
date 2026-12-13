@@ -751,6 +751,13 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, err
 	}
 	mergeValues(operatorValues, scopes)
+	// The addresses of the homes an agent bridge works in by the grant of
+	// the app it connects (agent_bridge_app_homes.go).
+	bridgeHomes, err := bridgeHomeValues(ctx, r.Client, comp, profile)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	mergeValues(operatorValues, bridgeHomes)
 	// The namespace is closed by default; the component's pods may reach
 	// what its requirements were fulfilled with, written down before the
 	// chart runs so its first connection is not the one that is refused.
@@ -2290,6 +2297,10 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A binding granted or withdrawn changes the home's scope its
 		// consumer is told (component_home_scope.go).
 		Watches(&gentianov1alpha1.IntegrationBinding{}, componentOfBinding(),
+			builder.WithPredicates(homeScopeChanged())).
+		// And the home's address a bridge to that consumer is told
+		// (agent_bridge_app_homes.go).
+		Watches(&gentianov1alpha1.IntegrationBinding{}, bridgesOfBinding(mgr.GetClient()),
 			builder.WithPredicates(homeScopeChanged())).
 		Watches(&corev1.Secret{}, componentsOfZoneSecret(mgr.GetClient())).
 		Watches(&corev1.Secret{}, componentsOfModelCredentials()).

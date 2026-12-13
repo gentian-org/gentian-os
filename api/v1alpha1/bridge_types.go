@@ -98,6 +98,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="self.ways.filter(w, has(w.root) && w.protocol == 'caldav').size() <= 1 && self.ways.filter(w, has(w.root) && w.protocol == 'carddav').size() <= 1",message="a protocol has one discovery address: at most one way per protocol names a root"
 // +kubebuilder:validation:XValidation:rule="self.ways.filter(w, w.caller == 'agents').size() <= 1",message="an agent bridge has one way from the tenant's agents: the tool server its callers are told of"
 // +kubebuilder:validation:XValidation:rule="!has(self.addonsValuesPath) || has(self.app)",message="addonsValuesPath tells the bridge the add-ons of the app it connects: it needs spec.bridge.app"
+// +kubebuilder:validation:XValidation:rule="!has(self.homes) || self.ways.exists(w, w.caller == 'agents' && w.callee == 'app')",message="homes are worked in by the grant of the app an agent bridge connects: they need a way from agents to app"
 type BridgeSpec struct {
 	// App is the app of the tenant the bridge connects: the app's
 	// ComponentProfile, which must be installed in the same tenant. A way
@@ -125,6 +126,35 @@ type BridgeSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$`
 	AddonsValuesPath string `json:"addonsValuesPath,omitempty"`
+
+	// Homes are the homes of the tenant an agent bridge works in, as the
+	// person a call is made for and by the grant of the app it connects:
+	// each only while that app is granted the home's contract as the person
+	// (its integration marked asPerson, granted by the tenant's
+	// administrator). While it is, the bridge's entry on its callers' list
+	// names the home's scope, the bridge is told the home's address, and its
+	// pods reach the home's. Without the grant, and once it is withdrawn or
+	// the app uninstalled, none of the three. Absent, the bridge works in no
+	// home, whatever its app is granted.
+	// +optional
+	// +listType=map
+	// +listMapKey=contract
+	// +kubebuilder:validation:MaxItems=3
+	Homes []BridgeHome `json:"homes,omitempty"`
+}
+
+// BridgeHome is one home an agent bridge works in by its app's grant.
+type BridgeHome struct {
+	// Contract is the home's contract.
+	// +kubebuilder:validation:Enum=file-store;calendar-store;contacts-store
+	Contract string `json:"contract"`
+
+	// EndpointKey is the dot-separated Helm values path at which the bridge
+	// is told the home's address inside the tenant, while the grant stands.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$`
+	EndpointKey string `json:"endpointKey"`
 }
 
 // BridgedApp names the app a bridge connects, and which of its versions.

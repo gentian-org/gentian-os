@@ -295,11 +295,15 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 	}
 
 	homeApps := map[string]map[string]bool{}
+	// Per tenant, the homes granted to its components that call one as the
+	// person: by consumer, then by contract.
+	granted := map[string]map[string]map[string]string{}
 	for ns, tenant := range byNamespace {
 		homes, err := r.grantedHomes(ctx, ns, asPerson[tenant])
 		if err != nil {
 			return err
 		}
+		granted[tenant] = homes
 		homes = withPlacedHomes(homes, asPerson[tenant], byName[tenant], providers[tenant])
 		homeApps[tenant] = map[string]bool{}
 		for consumer, byContract := range homes {
@@ -355,11 +359,12 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 			}
 		}
 	}
-	// The homes the tenant's agent bridges connect: the vouchers that call
-	// those bridges are given each home's scope, and the realm holds it
-	// (agent_bridge_home.go).
+	// The homes the tenant's agent bridges connect, and those they work in
+	// by the grant of the app they connect: the callers of those bridges are
+	// given each home's scope, and the realm holds it (agent_bridge_home.go,
+	// agent_bridge_app_homes.go).
 	for tenant, profiles := range installed {
-		homes := agentBridgeHomes(profiles, providers[tenant])
+		homes := agentBridgeHomes(profiles, providers[tenant], granted[tenant])
 		if len(homes) == 0 {
 			continue
 		}

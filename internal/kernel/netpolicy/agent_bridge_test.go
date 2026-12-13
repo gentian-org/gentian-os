@@ -405,3 +405,76 @@ func TestThePorterReachesTheFileHomes(t *testing.T) {
 		t.Fatal("a tenant with no porter has its policies")
 	}
 }
+
+// A bridge that names a home it works in reaches that home while the app it
+// connects is granted it as the person, on the port the home answers on, and
+// the home admits it. Without the grant, for an app that does not ask as the
+// person, and for a bridge that names no home, no way is opened.
+func TestABridgeReachesTheHomeItsAppIsGranted(t *testing.T) {
+	t.Parallel()
+	editor := appProfile()
+	editor.Spec.Integrations = []gentianov1alpha1.IntegrationRef{{Contract: "file-store", AsPerson: true}}
+	bridge := agentBridgeProfile("editor", false)
+	bridge.Spec.Bridge.Homes = []gentianov1alpha1.BridgeHome{{Contract: "file-store", EndpointKey: "home.url"}}
+	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
+		"editor":        editor,
+		"editor-bridge": bridge,
+		"nextcloud":     appProfile(),
+		"chaperone":     chaperoneProfile(),
+	})
+	binding := &gentianov1alpha1.IntegrationBinding{}
+	binding.Name, binding.Namespace = "demo--editor--file-store", "tenant-demo"
+	binding.Spec = gentianov1alpha1.IntegrationBindingSpec{
+		Contract: "file-store",
+		Consumer: gentianov1alpha1.AppEndpoint{App: "editor"},
+		Provider: gentianov1alpha1.AppEndpoint{App: "nextcloud"},
+		Endpoint: &gentianov1alpha1.ContractEndpoint{Service: "nextcloud", Port: 8080},
+	}
+	in.Bindings = []*gentianov1alpha1.IntegrationBinding{binding}
+	const home = "agent-bridge-home-file-store-editor-bridge"
+
+	// Not granted: the bridge reaches its app and nothing of the home.
+	got := byName(netpolicy.BuildDesired(in))
+	if _, ok := got[home]; ok {
+		t.Fatal("a way into a home nobody granted")
+	}
+	ungranted := len(got["agent-bridge-editor-bridge"].Spec.Egress)
+
+	grant := &gentianov1alpha1.AppGrant{}
+	grant.Spec.App = "editor"
+	grant.Spec.Consume = []gentianov1alpha1.ConsumeGrantSpec{{Contract: "file-store", Granted: []string{"webdav:read", "webdav:write"}}}
+	in.Grants = map[string]*gentianov1alpha1.AppGrant{"editor": grant}
+	got = byName(netpolicy.BuildDesired(in))
+
+	admits := got[home]
+	if admits == nil || admits.Spec.PodSelector.MatchLabels[meta.AppLabel] != "nextcloud" ||
+		len(admits.Spec.Ingress) != 1 || len(admits.Spec.Ingress[0].From) != 1 ||
+		admits.Spec.Ingress[0].From[0].PodSelector.MatchLabels[meta.AppLabel] != "editor-bridge" ||
+		len(admits.Spec.Ingress[0].Ports) != 1 || admits.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 {
+		t.Fatalf("the home must admit the bridge on the contract's port, got %+v", admits)
+	}
+	floor := got["agent-bridge-editor-bridge"]
+	if len(floor.Spec.Egress) != ungranted+1 {
+		t.Fatalf("the bridge must reach the home and nothing more, got %+v", floor.Spec.Egress)
+	}
+	way := floor.Spec.Egress[len(floor.Spec.Egress)-1]
+	if way.To[0].PodSelector.MatchLabels[meta.AppLabel] != "nextcloud" || way.Ports[0].Port.IntValue() != 8080 {
+		t.Fatalf("the bridge's way to the home, got %+v", way)
+	}
+	if _, ok := netpolicy.ManagedPolicyNames(in)[home]; !ok {
+		t.Errorf("%s is built and not kept: it would be deleted on the next pass", home)
+	}
+
+	// The app does not ask as the person: its grant is not the bridge's.
+	editor.Spec.Integrations[0].AsPerson = false
+	if _, ok := byName(netpolicy.BuildDesired(in))[home]; ok {
+		t.Fatal("a way into a home by a grant that is not made as the person")
+	}
+	editor.Spec.Integrations[0].AsPerson = true
+
+	// The bridge names no home: whatever its app is granted, it reaches none.
+	bridge.Spec.Bridge.Homes = nil
+	if _, ok := byName(netpolicy.BuildDesired(in))[home]; ok {
+		t.Fatal("a way into a home for a bridge that names none")
+	}
+}

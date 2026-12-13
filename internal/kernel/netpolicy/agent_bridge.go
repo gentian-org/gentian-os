@@ -13,8 +13,10 @@ package netpolicy
 import (
 	"sort"
 
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/meta"
@@ -41,6 +43,10 @@ import (
 //     caller's.
 //   - A bridge reaches the app it connects, and that app admits it. The app
 //     is not asked to cooperate: installing the bridge is the decision.
+//   - A bridge that names homes it works in (spec.bridge.homes) reaches each
+//     of them while the app it connects is granted that home as the person,
+//     and the home admits it: the grant is the app's, and the bridge acts by
+//     it. No grant, no way.
 //
 // A bridge with no way from the agents -- a sync bridge, reached at the
 // door -- is none of this file's.
@@ -54,6 +60,7 @@ const (
 	agentBridgePolicyPrefix        = "agent-bridge-"
 	agentBridgeCallersPolicyPrefix = "agent-bridge-callers-"
 	agentBridgeTargetPolicyPrefix  = "agent-bridge-target-"
+	agentBridgeHomePolicyPrefix    = "agent-bridge-home-"
 )
 
 func agentBridgePolicyName(bridge string) string {
@@ -64,6 +71,10 @@ func agentBridgeCallersPolicyName(caller string) string {
 }
 func agentBridgeTargetPolicyName(bridge string) string {
 	return trimPolicyName(agentBridgeTargetPolicyPrefix + bridge)
+}
+
+func agentBridgeHomePolicyName(bridge, contract string) string {
+	return trimPolicyName(agentBridgeHomePolicyPrefix + contract + "-" + bridge)
 }
 
 func trimPolicyName(name string) string {
@@ -194,6 +205,70 @@ func (in BuildInput) agentBridgeExclusion() []metav1.LabelSelectorRequirement {
 	return out
 }
 
+// bridgeHome is one home an agent bridge works in by its app's grant: the
+// contract, the pods that answer it and the port they answer on.
+type bridgeHome struct {
+	contract string
+	provider string
+	ports    []networkingv1.NetworkPolicyPort
+}
+
+// bridgeHomes are the homes an agent bridge works in now: of those its
+// profile names, the ones the app it connects asks for as the person and is
+// granted anything of beyond the file dialog. In the order the profile names
+// them.
+func (in BuildInput) bridgeHomes(bridge string, profile *gentianov1alpha1.ComponentProfile) []bridgeHome {
+	if profile == nil || profile.Spec.Bridge == nil || len(profile.Spec.Bridge.Homes) == 0 {
+		return nil
+	}
+	app := profile.BridgedAppName()
+	if app == "" || app == bridge || !in.installed(app) {
+		return nil
+	}
+	var out []bridgeHome
+	for _, home := range profile.Spec.Bridge.Homes {
+		if !asksAsPerson(in.Profiles[app], home.Contract) {
+			continue
+		}
+		for _, binding := range in.Bindings {
+			if binding == nil || binding.Spec.Consumer.App != app || binding.Spec.Contract != home.Contract ||
+				binding.Spec.Provider.App == "" || binding.Spec.Provider.App == bridge {
+				continue
+			}
+			var grant *gentianov1alpha1.AppGrant
+			if in.Grants != nil {
+				grant = in.Grants[app]
+			}
+			if len(ReachCapabilities(binding, grant)) == 0 {
+				continue
+			}
+			h := bridgeHome{contract: home.Contract, provider: binding.Spec.Provider.App}
+			if e := binding.Spec.Endpoint; e != nil && e.Port > 0 {
+				tcp := corev1.ProtocolTCP
+				port := intstr.FromInt32(e.Port)
+				h.ports = []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}}
+			}
+			out = append(out, h)
+			break
+		}
+	}
+	return out
+}
+
+// asksAsPerson reports whether a profile asks for a contract as the person
+// it acts for.
+func asksAsPerson(profile *gentianov1alpha1.ComponentProfile, contract string) bool {
+	if profile == nil {
+		return false
+	}
+	for _, in := range profile.Spec.Integrations {
+		if in.Contract == contract && in.AsPerson {
+			return true
+		}
+	}
+	return false
+}
+
 // AgentBridgeNetworkPolicies are the rules for a tenant's agent bridges:
 // each one's floor, the way of the components that call them, and the way
 // into the apps they connect.
@@ -241,6 +316,24 @@ func AgentBridgeNetworkPolicies(in BuildInput) []*networkingv1.NetworkPolicy {
 					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 					Ingress: []networkingv1.NetworkPolicyIngressRule{{
 						From: []networkingv1.NetworkPolicyPeer{{PodSelector: &pods}},
+					}},
+				},
+			})
+		}
+		for _, home := range in.bridgeHomes(bridge, profile) {
+			homePods := in.podsOf(home.provider)
+			egress = append(egress, networkingv1.NetworkPolicyEgressRule{
+				To:    []networkingv1.NetworkPolicyPeer{{PodSelector: &homePods}},
+				Ports: home.ports,
+			})
+			out = append(out, &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: agentBridgeHomePolicyName(bridge, home.contract), Namespace: in.Namespace, Labels: labels()},
+				Spec: networkingv1.NetworkPolicySpec{
+					PodSelector: homePods,
+					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+					Ingress: []networkingv1.NetworkPolicyIngressRule{{
+						From:  []networkingv1.NetworkPolicyPeer{{PodSelector: &pods}},
+						Ports: home.ports,
 					}},
 				},
 			})

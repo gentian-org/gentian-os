@@ -66,11 +66,11 @@ func TestTheHomesOfTheAgentBridgesAreTheirAppsThatAreHomes(t *testing.T) {
 		toItself,
 		fileHome("nextcloud"),
 		nil,
-	}, providers)
+	}, providers, nil)
 	if !reflect.DeepEqual(got, []string{"nextcloud"}) {
 		t.Fatalf("agentBridgeHomes = %v, want [nextcloud]", got)
 	}
-	if got := agentBridgeHomes([]*gentianov1alpha1.ComponentProfile{agentBridgeTo("nextcloud-bridge", "nextcloud")}, nil); got != nil {
+	if got := agentBridgeHomes([]*gentianov1alpha1.ComponentProfile{agentBridgeTo("nextcloud-bridge", "nextcloud")}, nil, nil); got != nil {
 		t.Fatalf("without the home installed: %v", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestABridgeToAHomeIsListedWithTheHomesScope(t *testing.T) {
 		"nextcloud":        fileHome("nextcloud"),
 		"paperless":        {ObjectMeta: metav1.ObjectMeta{Name: "paperless"}},
 	}
-	raw, err := agentBridgeList("tenant-acme", []string{"nextcloud-bridge", "paperless-bridge"}, profiles, false)
+	raw, err := agentBridgeList("tenant-acme", []string{"nextcloud-bridge", "paperless-bridge"}, profiles, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
