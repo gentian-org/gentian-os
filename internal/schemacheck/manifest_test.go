@@ -170,7 +170,7 @@ func TestAWriteIsRefusedOnlyForAFieldTheClusterWouldDrop(t *testing.T) {
 	if refusal.Kind != "Tenant" || !reflect.DeepEqual(refusal.Fields, []string{"spec.apps[].addonPins[].digest"}) {
 		t.Errorf("the refusal names %s %v", refusal.Kind, refusal.Fields)
 	}
-	for _, want := range []string{"Tenant", "tenants.gentianos.io", "spec.apps[].addonPins[].digest", "sync the gentian-os Application"} {
+	for _, want := range []string{"Tenant", "tenants.gentianos.io", "spec.apps[].addonPins[].digest", "sync the gentian-os-crds Application"} {
 		if !strings.Contains(refusal.Message, want) {
 			t.Errorf("the refusal does not name %q: %s", want, refusal.Message)
 		}

@@ -54,6 +54,12 @@ spec:
     targetRevision: {{ include "gentianOsRevision" . }}
     path: charts/gentian-os
     helm:
+      # The chart's CRDs are the gentian-os-crds Application's. Argo CD
+      # compares this one server-side, so a profile here that uses a new CRD
+      # field is checked against the schema already on the cluster: were the
+      # new schema part of this app, the comparison would refuse the profile
+      # and the sync that brings the schema would never run.
+      skipCrds: true
       valueFiles:
       - $deploy/profiles/_base.yaml
       - $deploy/profiles/{{ .Values.stage }}.yaml
@@ -234,4 +240,14 @@ spec:
     # Apply ignoreDifferences on sync too, not only on comparison: otherwise
     # the fields ignored above are still rewritten on every sync.
     - RespectIgnoreDifferences=true
+    # On a new cluster this app can be compared before gentian-os-crds has
+    # applied the kinds its resources use. The sync waits for them instead
+    # of failing on a dry run, and tries again until they are there.
+    - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m
 {{- end }}
