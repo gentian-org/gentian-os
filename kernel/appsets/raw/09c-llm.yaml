@@ -73,6 +73,10 @@ spec:
               value: 'ns.edge.placeholder'
             - name: networkPolicy.namespaces.authentication
               value: 'ns.authentication.placeholder'
+            - name: sso.kernelDomain
+              value: 'kernel.domain.placeholder'
+            - name: sso.realm
+              value: 'kernel.realm.placeholder'
       - repoURL: deployments.repo.placeholder
         targetRevision: deployments.revision.placeholder
         ref: claim

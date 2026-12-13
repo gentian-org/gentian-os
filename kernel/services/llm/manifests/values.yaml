@@ -62,6 +62,14 @@ spec:
 # templates/gateway-config.yaml writes and to the /team and /key endpoints the
 # operator calls, and take the digest the registry reports for the tag:
 #   docker buildx imagetools inspect ghcr.io/berriai/litellm:<tag>
+# Where the gateway's console signs people in: the kernel realm, at
+# id.<kernelDomain> for the browser and at Keycloak's Service for the gateway.
+# The ApplicationSet passes both; they are not secrets, so they are values
+# rather than vault paths.
+sso:
+  kernelDomain: ""
+  realm: kernel
+
 gateway:
   image: ghcr.io/berriai/litellm:v1.104.2@sha256:3d88bd757134a00e8c00237b85a021ab1f6d54abb9c1df750f411dbe7256a500
   # What each replica asks the scheduler to set aside: a replica holds about
