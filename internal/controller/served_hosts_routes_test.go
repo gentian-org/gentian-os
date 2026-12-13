@@ -22,7 +22,7 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-func hairpinTestRoute(ns, name string, parent gatewayv1.ParentReference, hosts ...string) *gatewayv1.HTTPRoute {
+func servedTestRoute(ns, name string, parent gatewayv1.ParentReference, hosts ...string) *gatewayv1.HTTPRoute {
 	route := &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
 	route.Spec.ParentRefs = []gatewayv1.ParentReference{parent}
 	for _, h := range hosts {
@@ -39,27 +39,27 @@ func edgeTestParentRef(gateway string) gatewayv1.ParentReference {
 }
 
 // The consoles a tenant's install routes are on the edge but not among the
-// hosts the operator derives: the hairpin takes them from the routes.
-func TestCollectEdgeRouteHairpinHosts(t *testing.T) {
+// hosts the operator derives: they are taken from the routes.
+func TestTheEdgesRoutesNameTheHostsItServes(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = gatewayv1.Install(scheme)
 	otherNS := gatewayv1.Namespace("elsewhere")
 	objs := []client.Object{
-		hairpinTestRoute("tenant-platform", "admin-console-web",
+		servedTestRoute("tenant-platform", "admin-console-web",
 			edgeTestParentRef(AuthenticatedGatewayName), "admin.platform.example.org"),
-		hairpinTestRoute("tenant-acme-dmz", "share",
+		servedTestRoute("tenant-acme-dmz", "share",
 			edgeTestParentRef(PerimeterGatewayName), "share.acme.example"),
-		hairpinTestRoute("tenant-acme", "wildcard",
+		servedTestRoute("tenant-acme", "wildcard",
 			edgeTestParentRef(AuthenticatedGatewayName), "*.acme.example.org"),
-		hairpinTestRoute("tenant-acme", "own-gateway",
+		servedTestRoute("tenant-acme", "own-gateway",
 			gatewayv1.ParentReference{Name: AuthenticatedGatewayName, Namespace: &otherNS}, "own.example.org"),
-		hairpinTestRoute("tenant-acme", "redirect", edgeTestParentRef(PerimeterGatewayName)),
+		servedTestRoute("tenant-acme", "redirect", edgeTestParentRef(PerimeterGatewayName)),
 		// Unqualified: the Gateway of the route's own namespace.
-		hairpinTestRoute("tenant-acme", "local", gatewayParentRef(AuthenticatedGatewayName), "local.example.org"),
+		servedTestRoute("tenant-acme", "local", gatewayParentRef(AuthenticatedGatewayName), "local.example.org"),
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 
-	got, _, err := collectRouteHairpinHosts(context.Background(), c)
+	got, _, err := routeHosts(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

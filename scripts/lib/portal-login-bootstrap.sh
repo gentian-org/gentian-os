@@ -467,9 +467,10 @@ _keycloak_smtp_endpoint() {
 
     # The cluster's Postfix, on every cluster, whatever the mode: the kernel
     # realm submits to it with the platform sender's login, and only Postfix
-    # holds the provider's. submission.<domain> resolves inside the cluster
-    # only (the operator's CoreDNS hairpin) and is covered by the kernel
-    # wildcard certificate, which Java checks against the name it dialed.
+    # holds the provider's. submission.<domain> has no public record: a pod
+    # that dials it carries the name in its host table, at the platform's
+    # Service in front of Postfix. The kernel wildcard certificate covers it,
+    # which Java checks against the name it dialed.
     # Postfix offers AUTH only after STARTTLS (smtpd_tls_auth_only).
     KC_SMTP_HOST="submission.${kernel_domain}"
     KC_SMTP_PORT="587"
@@ -789,8 +790,8 @@ verify_own_mail_key_exchange() {
 # reaches Postfix's submission port under the name the realms and the apps are
 # given, and the certificate there is one for that name.
 #
-# Asked from inside, because that is where the senders are: the name resolves
-# to Postfix's Service only through the operator's CoreDNS hairpin, and a
+# Asked from inside, because that is where the senders are: the name answers
+# only inside the cluster, at the platform's Service in front of Postfix, and a
 # realm that cannot reach it answers every invitation and password reset with
 # "could not connect" while every step of its install passed. NOOP after
 # STARTTLS: no login and no mail.
@@ -848,8 +849,7 @@ spec:
             - /bin/sh
             - -ec
             - |
-              # Postfix and the hairpin record take their time on a fresh
-              # cluster.
+              # Postfix takes its time on a fresh cluster.
               tries=0
               while [ "\${tries}" -lt 40 ]; do
                 if out=\$(curl -sS --ssl-reqd --max-time 10 -o /dev/null -X NOOP "smtp://${host}:587" 2>&1); then
@@ -874,8 +874,8 @@ EOF
         gentian_job_logs "${ns}" "${job_name}" Failed 5
         error "  No invitation and no password reset can be sent until it does. Check, in this order:"
         error "    Postfix runs:              kubectl get pods -n $(ns_system mail)"
-        error "    the name resolves to it:   the hairpin block in kube-system/coredns names ${host}"
-        error "    the operator has run:      kubectl get svc -n $(ns_system mail) (the hairpin points at Postfix's Service)"
+        error "    the way in has endpoints:  kubectl get svc,endpointslices -n $(ns_system mail) -l gentianos.io/way-in"
+        error "    the pod names ${host}:     its host table (spec.hostAliases) carries the way in's address"
         return 1
     fi
     success "${host}:587 is reached from inside the cluster; realms and apps can hand mail in."

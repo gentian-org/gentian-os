@@ -2,9 +2,9 @@
 # =============================================================================
 # scripts/tests/test-cert-manager-dns01-args.sh
 # =============================================================================
-# A-05 runs cert-manager with --dns01-recursive-nameservers-only, because the
-# CoreDNS hairpin hides the kernel zone's SOA and NS from in-cluster lookups and
-# every DNS-01 challenge otherwise waits on "not yet propagated" (#180).
+# A-05 runs cert-manager with --dns01-recursive-nameservers-only: the claim
+# says which resolvers a DNS-01 challenge is checked against
+# (certificates.dns01RecursiveNameservers).
 #
 # What these exercise is the part that decides whether a release needs
 # changing: the flags the claim asks for, how they merge into a release's

@@ -171,7 +171,7 @@ cluster's domain is the cluster administrator's:
 | publishing proxy: Deployment (container `proxy`), ConfigMap, Service, HTTPRoute | `tenant-<t>-dmz` | `perimeter-<app>-<entry>` (a hash when longer than 63 characters), label `app.kubernetes.io/name: perimeter-proxy` |
 | the proxy's NetworkPolicies | `tenant-<t>-dmz` | `perimeter-<app>-<entry>-egress`, `-ingress` |
 | a listener for exactly the host | `kernel-edge` | on Gateway `perimeter` (`perimeter-…`), or on Gateway `inside` (`inside-…`) for an inside entry |
-| DNS | — | public entry: the record follows from the route (external-dns), or the tenant makes it for a domain the platform does not manage. Inside entry: no public record (`external-dns.alpha.kubernetes.io/controller: none`); the CoreDNS hairpin maps the host to the inside Service's ClusterIP |
+| DNS | — | public entry: the record follows from the route (external-dns), or the tenant makes it for a domain the platform does not manage. Inside entry: no public record (`external-dns.alpha.kubernetes.io/controller: none`); a pod granted the host carries it in its host table, at the `in-inside` Service's address |
 
 The Gateway `inside` (class `gentian-envoy-inside`, Service `ClusterIP`)
 exists while at least one inside entry is approved. Installer step A-05
@@ -330,9 +330,9 @@ loses its listener and Service.
 
 - **A host this cluster serves itself** (a public host of the cluster or an
   inside entry) is declared under `hosts` like any other. It is not carried
-  by the outgoing gateway and not listed in `status.outgoingHosts`: the pod
-  resolves it through the CoreDNS hairpin to the edge's or the inside
-  fleet's Service, and `component-<app>` opens that fleet's pods on the port
+  by the outgoing gateway and not listed in `status.outgoingHosts`: the pod's
+  host table names it at the platform's Service in front of the edge's or
+  the inside fleet's pods (`in-edge`, `in-inside`), and `component-<app>` opens that fleet's pods on the port
   the host's port forwards to.
 - **A `hostsAtApproval` grant opens only the hosts it names**, so a grant
   given without hosts leaves the request pending until it is approved with
@@ -353,7 +353,7 @@ All commands below are read-only.
 | the connection reaches the gateway and fails | `kubectl -n kernel-edge logs -l gateway.envoyproxy.io/owning-gatewayclass=gentian-envoy-out -c envoy --prefix` | one JSON line per connection (below) |
 | an entry does not answer | `kubectl -n kernel-edge logs -l gateway.envoyproxy.io/owning-gatewayclass=gentian-envoy -c envoy --prefix`, then `kubectl -n tenant-<t>-dmz logs deploy/perimeter-<app>-<entry> -c proxy` | the request's `status`, `flags` and `upstream`; the inside fleet's class is `gentian-envoy-inside` |
 | a person is refused behind sign-in | `kubectl -n kernel-edge logs -l app.kubernetes.io/component=bouncer` | lines with `"audit":true`, `"source":"bouncer"`: `outcome` and `detail.reason` (`no-session`, `unpublished`, `refused`, `allowed`) ([audit-events.md §3](../security/audit-events.md)) |
-| a cluster name resolves wrong | `kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' \| sed -n '/BEGIN gentian-hairpin/,/END gentian-hairpin/p'` | the host at the edge's or the inside Service's ClusterIP. Some distributions name the ConfigMap differently: the CoreDNS Deployment's volume names it |
+| a cluster name resolves wrong | `kubectl -n <namespace> get pod <pod> -o jsonpath='{.spec.hostAliases}'` and `kubectl get svc -A -l gentianos.io/way-in` | the host in the pod's table, at the ClusterIP of `in-edge` or `in-inside`. A Component whose Service has no address yet reads `WayInPending` |
 
 **The outgoing gateway's log.** Fields: `time`, `host` (the TLS server
 name), `port` (the listener), `client` (the calling pod's address),

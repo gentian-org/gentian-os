@@ -220,7 +220,8 @@ func TestTheKernelDatabaseAndMailClientsAreWhereTheirNetworkPoliciesExpectThem(t
 			}
 		}
 	}
-	// Apps and realms submit to Postfix at a name only the hairpin resolves,
+	// Apps and realms submit to Postfix at a name with no record, given in
+	// their host tables,
 	// which is why no rule can name Keycloak's pods.
 	if host := mailSharedPostfixHost("k.example"); host != "submission.k.example" {
 		t.Errorf("an app is handed %s to submit mail to", host)

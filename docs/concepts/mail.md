@@ -25,9 +25,10 @@ Three layers are easy to conflate:
 Postfix runs in `system-mail` on every cluster: it is the one place the
 cluster's mail leaves from, and the only holder of the provider's login. Every
 app and every realm submits to it, at `submission.<kernelDomain>` port 587,
-with STARTTLS and its workspace's own login. That name resolves inside the
-cluster only: the operator's CoreDNS hairpin answers it with Postfix's
-Service, and the kernel wildcard certificate covers it.
+with STARTTLS and its workspace's own login. That name has no public record: the host
+table of a pod that submits mail answers it with the platform's Service in
+front of Postfix (`in-submission`, [routing.md §10](routing.md)), and the
+kernel wildcard certificate covers it.
 
 Where the mailboxes are hosted, Dovecot runs beside Postfix, and the operator
 writes what both mount into that namespace: a Pod can only mount a ConfigMap
@@ -72,8 +73,8 @@ publishes both.
 
 **Postfix's port 587 is where the cluster's own senders hand mail in.** Realms
 and apps are given `submission.<kernelDomain>`, port 587, with STARTTLS and a
-login: a name the kernel wildcard certificate covers, which the CoreDNS hairpin
-answers with Postfix's Service on every cluster. It never passes the mail edge,
+login: a name the kernel wildcard certificate covers, which the pod's host table
+answers with the Service in front of Postfix on every cluster. It never passes the mail edge,
 so `mail.listeners.submission` decides only whether mail clients outside the
 cluster may submit. Step D-03 asks the port from a pod beside Keycloak
 (STARTTLS and the certificate's name; no login, no mail) and stops the install

@@ -13,8 +13,7 @@ package controller
 import (
 	"context"
 	"maps"
-	"net"
-	"strings"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -25,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/gentian-org/gentian-os/internal/egress"
 )
@@ -43,31 +43,6 @@ import (
 // A host of an inside entry is the same, at the inside Gateway: the name is
 // given at that Gateway's address, and the policy opens its pods. This grant
 // is the only way a component has to such a host.
-
-// hairpinHosts are the host names the hairpin block of a Corefile names,
-// each with the address it maps the name to.
-func hairpinHosts(corefile string) map[string]string {
-	out := map[string]string{}
-	in := false
-	for _, line := range strings.Split(corefile, "\n") {
-		t := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(t, hairpinBeginMarker):
-			in = true
-		case strings.HasPrefix(t, hairpinEndMarker):
-			in = false
-		case in:
-			f := strings.Fields(t)
-			if len(f) < 2 || net.ParseIP(f[0]) == nil {
-				continue
-			}
-			for _, h := range f[1:] {
-				out[strings.ToLower(h)] = f[0]
-			}
-		}
-	}
-	return out
-}
 
 // ownServedHosts are the hosts the cluster serves itself, each with the
 // address of the Service it is served at (servedHosts), read only where
@@ -186,33 +161,30 @@ func ownHostsRulesFor(services []corev1.Service, inside []string, own map[string
 	return out
 }
 
-// hairpinChanged passes a CoreDNS ConfigMap whose hairpin hosts changed.
-func hairpinChanged() predicate.Predicate {
-	hosts := func(o client.Object) map[string]string {
-		cm, ok := o.(*corev1.ConfigMap)
-		if !ok || cm.Namespace != coreDNSNamespace {
-			return nil
-		}
-		return hairpinHosts(cm.Data["Corefile"])
-	}
+// servedHostsChanged passes a route whose hosts or Gateways changed: the
+// hosts the cluster serves itself are those of its Gateways' routes.
+func servedHostsChanged() predicate.Predicate {
 	return predicate.Funcs{
-		CreateFunc:  func(e event.CreateEvent) bool { return len(hosts(e.Object)) > 0 },
-		DeleteFunc:  func(e event.DeleteEvent) bool { return len(hosts(e.Object)) > 0 },
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return true },
 		GenericFunc: func(event.GenericEvent) bool { return false },
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			if o, ok := e.ObjectNew.(*corev1.ConfigMap); !ok || o.Namespace != coreDNSNamespace {
+			o, ok := e.ObjectOld.(*gatewayv1.HTTPRoute)
+			n, ok2 := e.ObjectNew.(*gatewayv1.HTTPRoute)
+			if !ok || !ok2 {
 				return false
 			}
-			return !maps.Equal(hosts(e.ObjectOld), hosts(e.ObjectNew))
+			return !slices.Equal(o.Spec.Hostnames, n.Spec.Hostnames) ||
+				routeOnEdge(o) != routeOnEdge(n) || routeOnInside(o) != routeOnInside(n)
 		},
 	}
 }
 
-// componentsAskingForEgressOnHairpin wakes every Component whose profile
+// componentsAskingForEgressOnServedHosts wakes every Component whose profile
 // asks for egress when the hosts the cluster serves itself change: a host
 // that becomes the cluster's own leaves the gateway, and one that stops
 // being it goes there.
-func componentsAskingForEgressOnHairpin(c client.Client) handler.EventHandler {
+func componentsAskingForEgressOnServedHosts(c client.Client) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request {
 		return egressAskingComponents(ctx, c)
 	})

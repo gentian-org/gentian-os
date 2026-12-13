@@ -436,9 +436,9 @@ const (
 // kernel domain, which covers submission.<domain> and cannot cover
 // postfix-<env>.<ns>.svc.cluster.local, because no public CA signs that name.
 //
-// submission.<kernelDomain> resolves inside the cluster only: the CoreDNS
-// hairpin points it at Postfix's Service on every cluster (see
-// ensureCoreDNSHairpin). mail.<kernelDomain> is not used, because on a cluster
+// submission.<kernelDomain> has no record: a pod that submits mail is given
+// the name in its host table, at the platform's own Service of Postfix, on
+// every cluster (ways_in.go). mail.<kernelDomain> is not used, because on a cluster
 // that does not host mailboxes it may be the organization's own mail server.
 //
 // The credential Secret and the OpenBao record follow this name: both are
@@ -451,7 +451,7 @@ func mailSharedPostfixHost(kernelDomain string) string {
 		return v
 	}
 	if kernelDomain != "" {
-		return submissionHairpinHost(kernelDomain)
+		return submissionHost(kernelDomain)
 	}
 	stage := envvar.Or("GENTIAN_STAGE", envvar.Or("ENV", "dev"))
 	// Postfix runs in the mail namespace; its DMZ holds a proxy and no Postfix.

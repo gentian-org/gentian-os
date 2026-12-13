@@ -158,7 +158,7 @@ Every flow of the two namespaces. The first three rows are the only ones that be
 | The proxy | Postfix | 10025 (inbound mail), 10587 (submission), TCP, each connection behind a PROXY-protocol header | `mail-edge` egress; `postfix-ingress` admits the proxy's pods, by the DMZ's name and their labels, and nothing else there |
 | The proxy | Dovecot | 10993 (IMAPS), TCP, behind a PROXY-protocol header | `mail-edge` egress; `dovecot-ingress` likewise |
 | The proxy | the cluster's resolver | 53, UDP and TCP | `mail-edge` egress, no destination named |
-| A pod of a tenant namespace, at `submission.<kernelDomain>` (the CoreDNS hairpin answers it with Postfix's Service) or the Service's name | Postfix | 587 | `postfix-ingress`, namespaces labeled `gentianos.io/tier=tenant`; a login is required to relay |
+| A pod of a tenant namespace, at `submission.<kernelDomain>` (the pod's host table answers it with the `in-submission` Service in front of Postfix) or a Service's name | Postfix | 587 | `postfix-ingress`, namespaces labeled `gentianos.io/tier=tenant`; a login is required to relay |
 | Keycloak, sending a realm's mail; the platform's services in `kernel-control`; Alertmanager in `kernel-observability` | Postfix | 587 | `postfix-ingress`, those three namespaces by name (`submitters`) |
 | Prometheus, in `kernel-observability` | Postfix | 9154 (the queue's numbers) | `postfix-ingress`, that namespace by name |
 | A pod of a tenant namespace, by the Service's name | Dovecot | 143, 993 | `dovecot-ingress`, the same |

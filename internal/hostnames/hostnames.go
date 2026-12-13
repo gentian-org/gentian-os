@@ -102,7 +102,7 @@ var platformLabels = []Reserved{
 // The list is what writes a host under the cluster's domain:
 // kernel_gateway_routes.go (id, www, argocd, headlamp, monitoring, llm),
 // mail_dnsendpoint.go and the mail egress record (mail, imap, mail-egress),
-// the CoreDNS hairpin (submission, inside the cluster only),
+// the pods' host tables (submission, inside the cluster only),
 // and the platform tenant's zone
 // (platform, and admin.platform below it). The object store, the secret
 // store and the registry publish no host.

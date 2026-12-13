@@ -151,7 +151,7 @@ it.
 | Asked by | Name | Answered |
 | --- | --- | --- |
 | any pod | a Service of the cluster | by the cluster's DNS |
-| any pod | a public hostname of this cluster | by the cluster's DNS with the edge's address inside the cluster ([routing.md §10](routing.md)) |
+| a pod whose component declared it | a public hostname of this cluster | by the pod's host table with the address of the platform's Service in front of the edge ([routing.md §10](routing.md)) |
 | any pod | an inside entry's host | by the cluster's DNS with the inside Gateway's address; nothing outside the cluster answers it |
 | a pod with a grant | a granted host outside | by the pod's own host table, with the host's Service on the outgoing fleet |
 | any pod | any other name | by the cluster's DNS with the real address, which the pod's policy does not open |

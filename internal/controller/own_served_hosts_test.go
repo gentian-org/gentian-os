@@ -18,40 +18,19 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-const hairpinCorefile = `.:53 {
-    hosts {
-          # BEGIN gentian-hairpin
-          10.96.42.170 aluvian.io
-          10.96.42.170 store-service.aluvian.io
-          # END gentian-hairpin
-          fallthrough
-    }
-    forward . 1.1.1.1
-}`
-
-// The hosts the hairpin block maps to the edge are the cluster's own; no
-// other line of the Corefile names one.
-func TestTheHairpinBlockNamesTheHostsTheClusterServesItself(t *testing.T) {
-	got := hairpinHosts(hairpinCorefile)
-	if len(got) != 2 {
-		t.Fatalf("hairpin hosts %v, want aluvian.io and store-service.aluvian.io", got)
-	}
-	for _, h := range []string{"aluvian.io", "store-service.aluvian.io"} {
-		if _, ok := got[h]; !ok {
-			t.Errorf("%s missing from %v", h, got)
-		}
-	}
-	if len(hairpinHosts("forward . 1.1.1.1")) != 0 {
-		t.Error("a Corefile without the block names hosts")
-	}
+// The hosts the cluster serves itself in these tests, at the edge's address.
+var ownHostsFixture = map[string]string{
+	"aluvian.io":               "10.96.42.170",
+	"store-service.aluvian.io": "10.96.42.170",
 }
 
 // A granted host the cluster serves itself is not the gateway's: it would
 // resolve to the edge's private address, which the gateway may not reach.
 func TestAHostTheClusterServesItselfLeavesTheGateway(t *testing.T) {
-	own := hairpinHosts(hairpinCorefile)
+	own := ownHostsFixture
 	outside, inside := splitOwnHosts([]string{"api.stripe.com", "store-service.aluvian.io", "mcp.plaud.ai:8443"}, own)
 	if !slices.Equal(outside, []string{"api.stripe.com", "mcp.plaud.ai:8443"}) {
 		t.Errorf("carried by the gateway: %v", outside)
@@ -93,23 +72,26 @@ func TestAHostTheClusterServesItselfOpensTheEdgesPodsOnItsPort(t *testing.T) {
 	}
 }
 
-// A change to the hairpin hosts wakes the apps asking for egress; any other
-// change to CoreDNS's ConfigMap, or a ConfigMap elsewhere, does not.
-func TestAChangeToTheHairpinHostsWakesTheAppsAskingForEgress(t *testing.T) {
-	cm := func(ns, corefile string) *corev1.ConfigMap {
-		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "coredns"}, Data: map[string]string{"Corefile": corefile}}
+// A route whose hosts or Gateway change wakes the apps asking for egress;
+// any other change to a route does not.
+func TestAChangeToTheServedHostsWakesTheAppsAskingForEgress(t *testing.T) {
+	changed := servedHostsChanged()
+	route := func(parent string, hosts ...string) *gatewayv1.HTTPRoute {
+		return servedTestRoute("tenant-acme", "web", edgeTestParentRef(parent), hosts...)
 	}
-	changed := hairpinChanged()
-	fewer := `# BEGIN gentian-hairpin
-10.96.42.170 aluvian.io
-# END gentian-hairpin`
-	if !changed.Update(event.UpdateEvent{ObjectOld: cm("kube-system", hairpinCorefile), ObjectNew: cm("kube-system", fewer)}) {
-		t.Error("a host leaving the hairpin woke nothing")
+	old := route(AuthenticatedGatewayName, "wiki.acme.k.example")
+	if !changed.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: route(AuthenticatedGatewayName, "docs.acme.k.example")}) {
+		t.Error("a host leaving a route woke nothing")
 	}
-	if changed.Update(event.UpdateEvent{ObjectOld: cm("kube-system", hairpinCorefile), ObjectNew: cm("kube-system", hairpinCorefile+"\n# other")}) {
-		t.Error("a change outside the hairpin woke the apps")
+	if !changed.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: route(InsideGatewayName, "wiki.acme.k.example")}) {
+		t.Error("a route moving to the inside Gateway woke nothing")
 	}
-	if changed.Update(event.UpdateEvent{ObjectOld: cm("tenant-acme", hairpinCorefile), ObjectNew: cm("tenant-acme", fewer)}) {
-		t.Error("a ConfigMap outside kube-system woke the apps")
+	relabeled := route(AuthenticatedGatewayName, "wiki.acme.k.example")
+	relabeled.Labels = map[string]string{"x": "y"}
+	if changed.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: relabeled}) {
+		t.Error("a change that moves no host woke the apps")
+	}
+	if !changed.Create(event.CreateEvent{Object: old}) || !changed.Delete(event.DeleteEvent{Object: old}) {
+		t.Error("a route appearing or going woke nothing")
 	}
 }
