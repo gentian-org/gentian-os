@@ -164,11 +164,11 @@ func (r *GatewayPlatformReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return ok && cm.GetNamespace() == operatorNamespace && cm.GetName() == operatorConfigMapName
 	})
 
-	// The edge's Service, the inside Gateway's and Postfix's, and the
-	// platform's own beside each: the ways in follow them, and the hairpin
+	// The edge's Service, the inside Gateway's, Postfix's and Dovecot's, and
+	// the platform's own beside each: the ways in follow them, and the hairpin
 	// maps hosts to their addresses.
 	envoyKernelServicePredicate := predicate.NewPredicateFuncs(func(obj client.Object) bool {
-		return isKernelEdgeService(obj) || isInsideService(obj) || isPostfixService(obj) || isWayInService(obj)
+		return isKernelEdgeService(obj) || isInsideService(obj) || isPostfixService(obj) || isDovecotService(obj) || isWayInService(obj)
 	})
 	// The kernel zone's client secret: the kernel UIs are routed only once
 	// it exists, so its arrival is what routes them.

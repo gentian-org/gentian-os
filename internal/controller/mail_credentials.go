@@ -258,7 +258,7 @@ func (r *TenantReconciler) seedPerAppMailSecrets(ctx context.Context, tenant *ge
 			// inside and outside, and is the same address a user types into a
 			// mail client on their phone.
 			if err := r.Seeder.SeedIMAP(ctx, effectiveTenant, appName, secrets.IMAPCreds{
-				Host: "imap." + r.KernelDomain,
+				Host: imapHost(r.KernelDomain),
 				Port: "993",
 			}); err != nil {
 				return fmt.Errorf("seed imap for %s: %w", appName, err)

@@ -27,13 +27,14 @@ import (
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/apprender"
 	"github.com/gentian-org/gentian-os/internal/egress"
+	"github.com/gentian-org/gentian-os/internal/envvar"
 )
 
 // The ways in, as a pod inside the cluster takes them.
 //
 // A pod that has to dial one of the cluster's public names -- the realm's
-// issuer, the name mail is submitted at, a host the edge or the inside
-// Gateway serves -- is given the name in its host table (hostAliases), at
+// issuer, the name mail is submitted at, the name mail is read at, a host the
+// edge or the inside Gateway serves -- is given the name in its host table (hostAliases), at
 // the address of the way in that answers it. A host table holds an address,
 // and a Service keeps its address for as long as the object exists. The
 // Services that answer today are not the platform's to keep: Envoy Gateway
@@ -52,6 +53,7 @@ const (
 	wayInEdge       = "edge"
 	wayInInside     = "inside"
 	wayInSubmission = "submission"
+	wayInIMAP       = "imap"
 
 	// wayInLabel names, on a Service, the way in it is the platform's
 	// address of.
@@ -61,8 +63,8 @@ const (
 // wayInKey is the platform's own Service of one way in.
 func wayInKey(way string) types.NamespacedName {
 	ns := servicesNamespace
-	if way == wayInSubmission {
-		ns = postfixNamespace
+	if way == wayInSubmission || way == wayInIMAP {
+		ns = mailNamespace
 	}
 	return types.NamespacedName{Namespace: ns, Name: "in-" + way}
 }
@@ -76,6 +78,17 @@ func isWayInService(obj client.Object) bool {
 // isPostfixService reports whether an object is Postfix's own Service.
 func isPostfixService(obj client.Object) bool {
 	return obj.GetNamespace() == postfixNamespace && obj.GetName() == postfixServiceName()
+}
+
+// isDovecotService reports whether an object is Dovecot's own Service.
+func isDovecotService(obj client.Object) bool {
+	return obj.GetNamespace() == dovecotNamespace && obj.GetName() == dovecotServiceName()
+}
+
+// dovecotServiceName is the Service in front of the cluster's Dovecot, where
+// the cluster hosts mailboxes.
+func dovecotServiceName() string {
+	return "dovecot-" + envvar.Or("GENTIAN_STAGE", envvar.Or("ENV", "dev"))
 }
 
 // wayInService is the platform's own Service beside source: its selector and
@@ -150,7 +163,8 @@ func ensureWayIn(ctx context.Context, c client.Client, way string, source *corev
 }
 
 // ensureWaysIn keeps the platform's own Service of every way in that has a
-// Service to stand beside: the edge's, the inside Gateway's and Postfix's.
+// Service to stand beside: the edge's, the inside Gateway's, Postfix's and
+// Dovecot's.
 func ensureWaysIn(ctx context.Context, c client.Client) error {
 	sources := map[string]*corev1.Service{}
 	for way, labels := range map[string]client.MatchingLabels{
@@ -171,7 +185,14 @@ func ensureWaysIn(ctx context.Context, c client.Client) error {
 	case !errors.IsNotFound(err):
 		return fmt.Errorf("get Postfix's Service: %w", err)
 	}
-	for _, way := range []string{wayInEdge, wayInInside, wayInSubmission} {
+	dovecot := &corev1.Service{}
+	switch err := c.Get(ctx, types.NamespacedName{Name: dovecotServiceName(), Namespace: dovecotNamespace}, dovecot); {
+	case err == nil:
+		sources[wayInIMAP] = dovecot
+	case !errors.IsNotFound(err):
+		return fmt.Errorf("get Dovecot's Service: %w", err)
+	}
+	for _, way := range []string{wayInEdge, wayInInside, wayInSubmission, wayInIMAP} {
 		if err := ensureWayIn(ctx, c, way, sources[way]); err != nil {
 			return fmt.Errorf("the platform's Service of the way in %q: %w", way, err)
 		}
@@ -217,9 +238,25 @@ func dialsSubmission(profile *gentianov1alpha1.ComponentProfile) bool {
 	return kr != nil && kr.Mail != nil && kr.Mail.SMTP != nil
 }
 
+// dialsIMAP reports whether a component is handed the name mail is read at:
+// its profile declared a mail requirement with IMAP.
+func dialsIMAP(profile *gentianov1alpha1.ComponentProfile) bool {
+	kr := profile.Services()
+	return kr != nil && kr.Mail != nil && kr.Mail.IMAP != nil
+}
+
+// imapHost is the name every app reads the cluster's mailboxes at, where the
+// cluster hosts them: a name the kernel wildcard certificate covers, which
+// Dovecot presents on 993. Inside the cluster it answers at Dovecot whether
+// or not the mail edge publishes IMAPS to the internet.
+func imapHost(kernelDomain string) string {
+	return "imap." + kernelDomain
+}
+
 // publicNameWays are the public names of the cluster a component's pods
 // dial, each with the way in that answers it: the issuer's host at the edge,
-// the submission name at Postfix, and each granted host the cluster serves
+// the submission name at Postfix, the IMAP name at Dovecot where the cluster
+// hosts mailboxes, and each granted host the cluster serves
 // itself (granted, with what ownServedHosts says of them) at the edge or the
 // inside Gateway, whichever the host is served at.
 func publicNameWays(
@@ -235,6 +272,9 @@ func publicNameWays(
 	}
 	if dialsSubmission(profile) && mailSharedPostfixHost(kernelDomain) == submissionHairpinHost(kernelDomain) {
 		out[submissionHairpinHost(kernelDomain)] = wayInSubmission
+	}
+	if dialsIMAP(profile) && clusterMailboxes(ctx, c, "") == mailboxesHosted {
+		out[imapHost(kernelDomain)] = wayInIMAP
 	}
 	if len(granted) == 0 {
 		return out, nil
@@ -252,7 +292,7 @@ func publicNameWays(
 		case !ok:
 		case insideIP != "" && address == insideIP:
 			out[h.Name] = wayInInside
-		case h.Name != submissionHairpinHost(kernelDomain):
+		case h.Name != submissionHairpinHost(kernelDomain) && h.Name != imapHost(kernelDomain):
 			out[h.Name] = wayInEdge
 		}
 	}

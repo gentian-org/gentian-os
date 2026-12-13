@@ -87,9 +87,9 @@ func TestTheWayInStandsBesideTheEdgesService(t *testing.T) {
 	if len(got.OwnerReferences) != 0 {
 		t.Error("the way in has an owner, and would go with it")
 	}
-	// Nothing to stand beside: no Service is made for the inside Gateway or
-	// for Postfix.
-	for _, way := range []string{wayInInside, wayInSubmission} {
+	// Nothing to stand beside: no Service is made for the inside Gateway,
+	// for Postfix or for Dovecot.
+	for _, way := range []string{wayInInside, wayInSubmission, wayInIMAP} {
 		if err := c.Get(ctx, wayInKey(way), &corev1.Service{}); err == nil {
 			t.Errorf("a Service of the way in %q was made beside nothing", way)
 		}
@@ -294,5 +294,83 @@ func TestAPublicNameIsGivenAtTheWayInsAddress(t *testing.T) {
 	}
 	if len(waiting) != 1 || waiting[0] != wayInSubmission {
 		t.Errorf("waiting = %v, want the submission way in", waiting)
+	}
+}
+
+// dovecotService is Dovecot's Service as the mail chart makes it, where the
+// cluster hosts mailboxes.
+func dovecotService(clusterIP string) *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: dovecotServiceName(), Namespace: dovecotNamespace},
+		Spec: corev1.ServiceSpec{
+			ClusterIP: clusterIP,
+			Selector:  map[string]string{"app.kubernetes.io/name": "dovecot"},
+			Ports: []corev1.ServicePort{
+				{Name: "imap", Port: 143},
+				{Name: "imaps", Port: 993},
+			},
+		},
+	}
+}
+
+// Dovecot's Service has a way in of its own beside it, in the mail namespace,
+// so the IMAP name a pod is given stays good when the mail chart makes
+// Dovecot's Service again.
+func TestTheIMAPWayInStandsBesideDovecotsService(t *testing.T) {
+	ctx := context.Background()
+	c := waysInClient(t, dovecotService("10.96.0.24"))
+	if err := ensureWaysIn(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	key := wayInKey(wayInIMAP)
+	if key.Namespace != mailNamespace || key.Name != "in-imap" {
+		t.Errorf("the IMAP way in is %v, want in-imap in the mail namespace", key)
+	}
+	got := &corev1.Service{}
+	if err := c.Get(ctx, key, got); err != nil {
+		t.Fatalf("no Service of the IMAP way in: %v", err)
+	}
+	if got.Spec.Selector["app.kubernetes.io/name"] != "dovecot" || len(got.Spec.Ports) != 2 || got.Spec.Ports[1].Port != 993 {
+		t.Errorf("selector %v, ports %+v: want Dovecot's", got.Spec.Selector, got.Spec.Ports)
+	}
+	if isDovecotService(got) || !isWayInService(got) {
+		t.Errorf("the way in passes for Dovecot's Service, or not for a way in: %s/%s %v", got.Namespace, got.Name, got.Labels)
+	}
+}
+
+// An app that reads mail is given the IMAP name only where the cluster hosts
+// the mailboxes: elsewhere Dovecot does not run, and the app is told the
+// organization's own server instead.
+func TestTheIMAPNameIsGivenWhereTheMailboxesAreHosted(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("MAIL_SMTP_HOST", "")
+	reads := identityProfile(func(p *gentianov1alpha1.ComponentProfile) {
+		p.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
+			Mail: &gentianov1alpha1.MailRequirement{IMAP: &gentianov1alpha1.IMAPRequirement{}},
+		}}
+	})
+	config := func(mailboxes string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: clusterConfigName, Namespace: clusterConfigNamespace},
+			Data:       map[string]string{clusterConfigMailMailboxesKey: mailboxes},
+		}
+	}
+
+	got, err := publicNameWays(ctx, waysInClient(t, config(mailboxesHosted)), "k.example", reads, nil, nil)
+	if err != nil || len(got) != 1 || got["imap.k.example"] != wayInIMAP {
+		t.Errorf("hosted mailboxes: %v (%v), want the IMAP name at Dovecot's way in", got, err)
+	}
+	for _, mailboxes := range []string{mailboxesOutside, mailboxesNone} {
+		if got, _ := publicNameWays(ctx, waysInClient(t, config(mailboxes)), "k.example", reads, nil, nil); len(got) != 0 {
+			t.Errorf("mailboxes %s: %v, want no IMAP name", mailboxes, got)
+		}
+	}
+
+	// Granted as a host of the cluster, the IMAP name is not taken to be one
+	// the edge serves.
+	served := map[string]string{"imap.k.example": "10.96.0.7"}
+	got, _ = publicNameWays(ctx, waysInClient(t, config(mailboxesHosted)), "k.example", reads, []string{"imap.k.example:993"}, served)
+	if got["imap.k.example"] != wayInIMAP {
+		t.Errorf("a granted IMAP name: %v, want it at Dovecot's way in", got)
 	}
 }
