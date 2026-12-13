@@ -222,7 +222,7 @@ func TestAnOutdatedChartDefinitionHoldsTheReconcilersUntilItIsSynced(t *testing.
 	}
 	cond, ran := w.tenantState()
 	expectHeld(t, "the tenant", cond, ran, schemacheck.ReasonOutdated,
-		"Tenant", "tenants.gentianos.io", "spec.apps[].addonPins", "sync the gentian-os Application")
+		"Tenant", "tenants.gentianos.io", "spec.apps[].addonPins", "sync the gentian-os-crds Application")
 	// The component's reconciler writes chart kinds too, and the chart's
 	// definitions arrive together: it holds as well.
 	cond, ran = w.componentState()

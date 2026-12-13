@@ -113,7 +113,7 @@ func TestAWriteThatNeedsADroppedFieldIsRefusedAndTheRestServed(t *testing.T) {
 
 	code, body := h.do(t, "PUT", "/v1/tenants/demo/apps/nextcloud/addons", tom, `{"addons":["calendar"]}`)
 	refused(t, "choosing addons", code, body,
-		"Tenant", "tenants.gentianos.io", "spec.apps[].addons", "sync the gentian-os Application")
+		"Tenant", "tenants.gentianos.io", "spec.apps[].addons", "sync the gentian-os-crds Application")
 	if h.tip(t) != before {
 		t.Fatal("a refused write moved the repository")
 	}

@@ -165,7 +165,7 @@ func TestAnOutdatedChartDefinitionIsNamedWithItsFieldsAndRemedy(t *testing.T) {
 	if hold == nil || hold.Reason != schemacheck.ReasonOutdated {
 		t.Fatalf("hold: %+v", hold)
 	}
-	for _, want := range []string{"Tenant", "spec.apps[].addonPins", "sync the gentian-os Application"} {
+	for _, want := range []string{"Tenant", "spec.apps[].addonPins", "sync the gentian-os-crds Application"} {
 		if !strings.Contains(hold.Message, want) {
 			t.Errorf("the hold does not name %q: %s", want, hold.Message)
 		}
@@ -279,7 +279,7 @@ func TestADefinitionTheOperatorMayNotReadHolds(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	hold := gate.Hold(schemacheck.Chart)
-	if hold == nil || hold.Reason != schemacheck.ReasonUnconfirmed || !strings.Contains(hold.Message, "sync the gentian-os Application") {
+	if hold == nil || hold.Reason != schemacheck.ReasonUnconfirmed || !strings.Contains(hold.Message, "sync the gentian-os-crds Application") {
 		t.Fatalf("hold: %+v", hold)
 	}
 
