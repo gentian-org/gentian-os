@@ -62,6 +62,7 @@ func TestEveryCallerIsToldTheTenantsAgentBridges(t *testing.T) {
 			SpeaksAs: gentianov1alpha1.BridgeSpeakerPerson, Endpoint: endpoint}}
 	}
 	speaks := func(p *gentianov1alpha1.ComponentProfile) {
+		p.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
 		p.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 			Vouching: &gentianov1alpha1.VouchingRequirement{},
 		}}

@@ -56,8 +56,8 @@ func signInIssuers(profile *gentianov1alpha1.ComponentProfile) []string {
 //
 //   - the liaison reaches the hosts of the authorization servers the bridges
 //     name (signIn.oauth.issuer), where their people sign in;
-//   - a component that may speak as a person, the caller of the tenant's
-//     agent bridges, reaches the hosts granted to each agent bridge that
+//   - a caller of the tenant's agent bridges (netpolicy.CallsAgentBridges)
+//     reaches the hosts granted to each agent bridge that
 //     runs nothing of its own (an api bridge to a tool server outside): the
 //     bridge is reached where it is, so its way out is its callers'.
 //
@@ -67,7 +67,7 @@ func signInIssuers(profile *gentianov1alpha1.ComponentProfile) []string {
 //
 // For any other component there are none.
 func bridgeHosts(ctx context.Context, c client.Client, profile *gentianov1alpha1.ComponentProfile, comp *gentianov1alpha1.Component, tenant *gentianov1alpha1.Tenant) ([]string, error) {
-	liaison, caller := isLiaison(profile), netpolicy.SpeaksAsPerson(profile)
+	liaison, caller := isLiaison(profile), netpolicy.CallsAgentBridges(profile)
 	if (!liaison && !caller) || comp == nil || tenant == nil {
 		return nil, nil
 	}
@@ -160,7 +160,7 @@ func liaisonsWokenBy(ctx context.Context, c client.Client, obj client.Object) []
 		profiles := &gentianov1alpha1.ComponentProfileList{}
 		if err := c.List(ctx, profiles); err == nil {
 			for i := range profiles.Items {
-				if netpolicy.SpeaksAsPerson(&profiles.Items[i]) {
+				if netpolicy.CallsAgentBridges(&profiles.Items[i]) {
 					callers[profiles.Items[i].Name] = true
 				}
 			}

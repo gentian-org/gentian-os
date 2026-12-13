@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 )
 
 // An agent bridge that is a tool server outside the cluster runs nothing in
@@ -48,6 +49,7 @@ func TestTheTenantsGrantForAnOutsideBridgeOpensTheWayOutOfItsCaller(t *testing.T
 	}}
 	caller := chartProfileFixture("oci://registry.example/apps")
 	caller.Name = "chaperone"
+	caller.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
 	caller.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 		Vouching: &gentianov1alpha1.VouchingRequirement{},
 	}}

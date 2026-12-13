@@ -740,8 +740,9 @@ default.
 
 What the platform does with it, and nothing needs granting for:
 
-- The bridge's pods are left out of the tenant's baseline and admit only the tenant's components
-  that speak as a person (those that declare vouching, above); those may reach every such bridge.
+- The bridge's pods are left out of the tenant's baseline and admit only their callers: the tenant's
+  components that provide the contract `tool-calls` and speak as a person (declare vouching,
+  above). Those may reach every such bridge.
   Such a component is admitted whether a tenant installed it or the platform placed it.
 - It keeps no credential of its app: the credential for a call arrives with the call. Egress beyond
   the tenant is a privilege like any other (`requires.privileges.egress`) and opens only once the

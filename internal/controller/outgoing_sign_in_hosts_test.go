@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/profilebundle"
 )
 
@@ -153,12 +154,13 @@ func outsideAgentBridge(name, host string, runsPods bool) *gentianov1alpha1.Comp
 	return p
 }
 
-// vouchingCaller is a component that may speak as a person: the caller of
-// the tenant's agent bridges.
+// vouchingCaller is a caller of the tenant's agent bridges: it provides the
+// contract tool calls are asked through and may speak as a person.
 func vouchingCaller(name string) *gentianov1alpha1.ComponentProfile {
 	return &gentianov1alpha1.ComponentProfile{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: gentianov1alpha1.ComponentProfileSpec{
+			Provides: []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}},
 			Requires: &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 				Vouching: &gentianov1alpha1.VouchingRequirement{},
 			}},

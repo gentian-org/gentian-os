@@ -30,8 +30,9 @@ import (
 
 // The list of a tenant's agent bridges, told to the components that may call
 // them. A caller is the component that checks every tool call made for a
-// person (requires.services.vouching); the agent bridges admit it and
-// nothing else (netpolicy/agent_bridge.go). What it cannot know by itself is
+// person: it provides the contract such calls are asked through and may
+// speak as a person (netpolicy.CallsAgentBridges); the agent bridges admit
+// it and nothing else (netpolicy/agent_bridge.go). What it cannot know by itself is
 // which agent bridges its tenant has: so each caller is given a ConfigMap,
 // agent-bridges-<component>, whose one key is the list as JSON, from a bridge's
 // install name to its address inside the tenant and the app a call through
@@ -80,7 +81,7 @@ type agentBridgeListEntry struct {
 	// for a bridge that opens mailboxes, on a tenant whose realm has the
 	// scope, and the home's scope for a bridge to a home. The realm grants
 	// a scope only to a client that has it (mailboxVouchers,
-	// trustedVouchers).
+	// bridgeCallers).
 	Scopes []string `json:"scopes,omitempty"`
 }
 

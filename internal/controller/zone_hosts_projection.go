@@ -369,7 +369,7 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 		for _, home := range homes {
 			homeApps[tenant][home] = true
 		}
-		for _, name := range trustedVouchers(profiles) {
+		for _, name := range bridgeCallers(profiles) {
 			line, ok := vouching[tenant][name]
 			if !ok {
 				continue
