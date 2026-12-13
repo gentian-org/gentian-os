@@ -56,9 +56,6 @@ const (
 	// wayInLabel names, on a Service, the way in it is the platform's
 	// address of.
 	wayInLabel = "gentianos.io/way-in"
-
-	// submissionPort is the port mail is submitted at.
-	submissionPort = 587
 )
 
 // wayInKey is the platform's own Service of one way in.
