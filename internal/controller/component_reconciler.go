@@ -2134,8 +2134,9 @@ func buildExposureRoute(comp *gentianov1alpha1.Component, tenantName, name, host
 }
 
 // zoneGrantName is the ReferenceGrant in the edge namespace that lets a
-// component namespace's SecurityPolicies name the zone's client Secret and
-// the bouncer's Service.
+// component namespace's SecurityPolicies name the bouncer's Service. Its
+// twin in the identity namespace (zoneProviderGrantName) lets them name the
+// identity provider's.
 func zoneGrantName(namespace string) string { return "allow-zone-policy-" + namespace }
 
 func (r *ComponentReconciler) ensureZoneGrant(ctx context.Context, comp *gentianov1alpha1.Component, tenantName string) error {
@@ -2149,11 +2150,19 @@ func (r *ComponentReconciler) ensureZoneGrant(ctx context.Context, comp *gentian
 			map[string]interface{}{"group": "", "kind": "Service"},
 		},
 	}
-	desired := buildReferenceGrantObject(servicesNamespace, zoneGrantName(comp.Namespace), spec, map[string]string{
+	labels := map[string]string{
 		managedByLabel: managedByValue,
 		tenantLabel:    tenantName,
-	})
-	return ensureSpec(ctx, r.Client, desired)
+	}
+	desired := buildReferenceGrantObject(servicesNamespace, zoneGrantName(comp.Namespace), spec, labels)
+	if err := ensureSpec(ctx, r.Client, desired); err != nil {
+		return err
+	}
+	// And the identity provider's Service, which the policy's provider names
+	// as the backend the proxies redeem a code at (zoneProvider).
+	provider := buildReferenceGrantObject(identityNamespace, zoneProviderGrantName(comp.Namespace),
+		zoneProviderGrantSpec(comp.Namespace), labels)
+	return ensureSpec(ctx, r.Client, provider)
 }
 
 // ensureZoneSecret keeps a copy of the zone's edge client secret in the
@@ -2201,7 +2210,14 @@ func (r *ComponentReconciler) deleteZoneGrant(ctx context.Context, comp *gentian
 	obj.SetGroupVersionKind(referenceGrantGVK)
 	obj.SetName(zoneGrantName(comp.Namespace))
 	obj.SetNamespace(servicesNamespace)
-	return client.IgnoreNotFound(r.Delete(ctx, obj))
+	if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil {
+		return err
+	}
+	provider := &unstructured.Unstructured{}
+	provider.SetGroupVersionKind(referenceGrantGVK)
+	provider.SetName(zoneProviderGrantName(comp.Namespace))
+	provider.SetNamespace(identityNamespace)
+	return client.IgnoreNotFound(r.Delete(ctx, provider))
 }
 
 func (r *ComponentReconciler) bouncerService() string {
