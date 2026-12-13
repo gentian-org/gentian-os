@@ -136,6 +136,8 @@ networkPolicy:
     mock: 8000
     # A vLLM instance (templates/vllm.yaml).
     vllm: 8000
+    # Keycloak, where the console's sign-in asks for tokens.
+    keycloak: 8080
   # What the egress rules to the internet leave out of 0.0.0.0/0
   # (templates/networkpolicy-egress.yaml): everything that is not a public
   # IPv4 unicast address. The operator gives a component that talks to a
@@ -156,3 +158,5 @@ networkPolicy:
     data: kernel-data
     # The Gateways' Envoy pods'.
     edge: kernel-edge
+    # Keycloak's.
+    authentication: kernel-authentication

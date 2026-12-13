@@ -106,6 +106,9 @@ spec:
                     that sends people back to redirectURI only and
                     authenticates the other realm by a JWT it signs, checked
                     against the keys it publishes at jwksURL. No secret.
+                    redirectURI is the public address a browser is sent back
+                    to; jwksURL is where Keycloak reads the keys, its own
+                    Service inside the cluster.
                   items:
                     type: object
                     required: [name, redirectURI, jwksURL]

@@ -29,7 +29,7 @@ spec:
   brokeredTo:
     - name: customers
       redirectURI: https://id.platform.example.test/auth/realms/customers/broker/tenant-render-fixture/endpoint
-      jwksURL: https://id.platform.example.test/auth/realms/customers/protocol/openid-connect/certs
+      jwksURL: http://gentian-idp-keycloak-keycloakx-http.kernel-authentication.svc.cluster.local:8080/auth/realms/customers/protocol/openid-connect/certs
   kernelDomain: platform.example.test
   # Every field of TenantQuotas, set so the ResourceQuota is rendered and every
   # key of it compared. Without quotas the Composition skips that Object

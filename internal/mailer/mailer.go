@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -33,7 +34,13 @@ import (
 
 // Settings is how the platform submits mail.
 type Settings struct {
-	Host, Port         string
+	// Host is the mail server's name: the one its certificate is verified
+	// against and the one the SMTP conversation uses.
+	Host, Port string
+	// Dial is where the connection is opened when that is not Host: the
+	// server's address inside the cluster, for a server whose certificate
+	// names it as the outside knows it. Empty dials Host.
+	Dial               string
 	Username, Password string
 	// From is the sender, "noreply@<kernelDomain>".
 	From string
@@ -144,6 +151,10 @@ func checkAddress(addr string) error {
 	return nil
 }
 
+// rootCAs is what a server's certificate is verified against; nil is the
+// system's trust store.
+var rootCAs *x509.CertPool
+
 // Send submits the message. The connection is TLS before the password is
 // sent: implicit on SSL, STARTTLS otherwise, and a server that offers
 // neither is refused. PLAIN first, LOGIN second, as the credential validator
@@ -153,9 +164,15 @@ func Send(ctx context.Context, s Settings, m Message) error {
 	if err != nil {
 		return err
 	}
-	addr := net.JoinHostPort(s.Host, s.Port)
+	dial := s.Dial
+	if dial == "" {
+		dial = s.Host
+	}
+	addr := net.JoinHostPort(dial, s.Port)
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
-	tlsConfig := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
+	// The certificate is verified against Host wherever the connection was
+	// opened.
+	tlsConfig := &tls.Config{ServerName: s.Host, RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
 	var conn net.Conn
 	if s.SSL {
 		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext(ctx, "tcp", addr)

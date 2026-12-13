@@ -106,6 +106,14 @@ func keycloakHTTPServiceName() string {
 	return "gentian-idp-keycloak-keycloakx-http"
 }
 
+// keycloakRealmInternalURL is a realm at the identity provider's Service: the
+// address a program inside the cluster calls the realm's endpoints at. The
+// realm's issuer stays the public name, whichever way the realm is reached.
+func keycloakRealmInternalURL(realm string) string {
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/auth/realms/%s",
+		keycloakHTTPServiceName(), identityNamespace, keycloakHTTPPort, realm)
+}
+
 func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Context) error {
 	tenantList := &gentianov1alpha1.TenantList{}
 	if err := r.List(ctx, tenantList); err != nil {
