@@ -29,6 +29,13 @@ spec:
       # layout and merged last; everything else stays in kernel/openbao/values.yaml.
       valuesObject:
         server:
+          {{- with include "issuerHostAliases" . }}
+          # A person signs in to the vault through the realm, and the vault
+          # reads the realm's discovery document at the issuer's public name
+          # (oidc_discovery_url), which its host table holds at the edge.
+          hostAliases:
+          {{- . | nindent 10 }}
+          {{- end }}
           standalone:
             config: |
               ui = true

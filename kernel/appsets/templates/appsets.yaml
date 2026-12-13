@@ -47,6 +47,17 @@
 {{- $mailboxes := $.Values.mailMailboxes | default "" -}}
 {{- if not $mailboxes }}{{ $mailboxes = get (dict "internal" "hosted" "external" "outside") $mailMode | default "none" }}{{ end -}}
 {{- if not (has $mailboxes (list "none" "hosted" "outside")) }}{{ fail (printf "mailMailboxes must be none, hosted or outside, not %q" $mailboxes) }}{{ end -}}
+{{- /* The values Keycloak's release takes beyond its parameters, as one
+     line of JSON: its pods' host-table entry for the name the realms hand
+     mail in at, at the address of the platform's Service of that way in. A
+     parameter cannot leave an entry out, and an entry without an address is
+     not a pod the API server accepts, so the whole value is swapped: empty
+     on a cluster without a kernel domain or without the address. */ -}}
+{{- $identityValues := dict -}}
+{{- if and $.Values.submissionAddress $.Values.kernelDomain }}
+{{- $alias := dict "ip" (toString $.Values.submissionAddress) "hostnames" (list (printf "submission.%s" $.Values.kernelDomain)) -}}
+{{- $identityValues = dict "keycloakx" (dict "hostAliases" (list $alias)) -}}
+{{- end }}
 {{- range $path, $_ := .Files.Glob "raw/*.yaml" }}
 {{- /* A raw file is skipped by NAME when its function is off.
 
@@ -67,6 +78,7 @@
      | replace "env: dev" (printf "env: %s" $.Values.stage)
      | replace "targetRevision: develop" (printf "targetRevision: %s" $.Values.targetRevision)
      | replace "gentian.os.revision.placeholder" ($.Values.imageTag | default $.Values.targetRevision)
+     | replace "identity.values.placeholder" ($identityValues | toJson)
      | replace "kernel.domain.placeholder" $.Values.kernelDomain
      | replace "https://github.com/gentian-org/gentian-os" $.Values.gentianOsRepo
      | replace "deployments.repo.placeholder" $.Values.deploymentsRepo

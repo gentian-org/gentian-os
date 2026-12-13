@@ -29,6 +29,16 @@ dnsRecords: []
 # The cluster's id in gentian-deployments: what external-dns owns records as,
 # so two clusters never fight over one zone.
 cluster: ""
+# The addresses of the platform's own Services of the ways in (in-edge in the
+# edge namespace, in-submission in the mail namespace), which B-01 reads from
+# the cluster. A pod that dials a public name of the cluster is given the
+# name in its host table at one of them: id.<kernelDomain> at the edge for
+# the vault, Headlamp and the proxy before it, submission.<kernelDomain> at
+# submission for Keycloak. Empty while the Service does not exist, and then
+# no entry is rendered.
+waysIn:
+  edge: ""
+  submission: ""
 # How traffic reaches this cluster (the Cluster claim's networkMode):
 # tunnel (the claim's default), or static-ip.
 networkMode: tunnel

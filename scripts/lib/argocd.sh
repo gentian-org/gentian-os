@@ -275,6 +275,32 @@ resolve_argocd_url() {
     echo "kubectl port-forward -n ${argo_ns} svc/argocd-server 8080:443"
 }
 
+# argocd_issuer_host_aliases -- the host-table entry of argocd-server's pods,
+# as the JSON list of a pod's hostAliases: the issuer's public name at the
+# address of the platform's Service of the edge. argocd-server is told the
+# issuer and nothing else (oidc.config), so it reads the realm's discovery
+# document and its keys at that name, and exchanges the sign-in code there;
+# no other Argo CD component dials the issuer. Nothing on a cluster without a
+# kernel domain, and nothing while the Service has no address.
+argocd_issuer_host_aliases() {
+    local address
+    [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
+    address="$(gentian_way_in_address edge)"
+    [[ -n "${address}" ]] || return 0
+    jq -cnS --arg ip "${address}" --arg host "id.${KERNEL_DOMAIN}" '[{ip: $ip, hostnames: [$host]}]'
+}
+
+# argocd_issuer_alias_current -- argocd-server's pods are given that entry,
+# where there is one to give.
+argocd_issuer_alias_current() {
+    local ns="${GITOPS_NAMESPACE:-$(ns_kernel gitops)}" want have
+    want="$(argocd_issuer_host_aliases)"
+    [[ -n "${want}" ]] || return 0
+    have="$(kubectl get deployment argocd-server -n "${ns}" -o json 2>/dev/null |
+        jq -cS '.spec.template.spec.hostAliases // []' 2>/dev/null || true)"
+    [[ "${have}" == "${want}" ]]
+}
+
 # Configure ArgoCD OIDC settings and group mapping.
 configure_argocd_oidc() {
     local kernel_domain="${KERNEL_DOMAIN:?KERNEL_DOMAIN required}"
@@ -347,7 +373,19 @@ EOF
   }
 }"
 
-    # 4. Restart ArgoCD server to pick up new configurations
+    # 4. The issuer's name in argocd-server's host table. Argo CD is applied
+    # from its upstream manifest (A-06) and not by an Application of its own,
+    # so the Deployment is where this lives: a server-side apply of the
+    # manifest leaves a field the manifest does not set. A merge patch, which
+    # replaces the list: the entry is the only one, at the address of today.
+    local issuer_aliases
+    issuer_aliases="$(argocd_issuer_host_aliases)"
+    if [[ -n "${issuer_aliases}" ]]; then
+        kubectl patch deployment argocd-server -n "${ns}" --type merge \
+            -p "{\"spec\":{\"template\":{\"spec\":{\"hostAliases\":${issuer_aliases}}}}}" >/dev/null
+    fi
+
+    # 5. Restart ArgoCD server to pick up new configurations
     #
     # A restart triggered within the same second as an earlier one is refused:
     # the annotation kubectl writes carries a timestamp, and two in one second

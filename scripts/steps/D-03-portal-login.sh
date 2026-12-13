@@ -3,7 +3,7 @@
 # phase: applications
 # requires: D-02-dns-wait
 # provides: the kernel realm with its clients and the administrator user, Argo CD and Headlamp signing in against it, the platform tenant Ready and its desktop serving platform.<kernel>
-# mutates: Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; a mail-submission-probe Job in the authentication namespace; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application
+# mutates: Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; a mail-submission-probe Job in the authentication namespace; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-server Deployment (the issuer's name in its pods' host table); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application
 
 # _v5_render is B-01's; a step file is a library of verbs and sourcing another
 # one is how they are shared.
@@ -148,6 +148,9 @@ check() {
     # install from before this rule re-runs the step to get there.
     [[ "$(kubectl get configmap argocd-cm -n "${GITOPS_NAMESPACE}" -o jsonpath='{.data.admin\.enabled}' 2>/dev/null)" == "false" ]] || return "${CHECK_MISSING}"
     ! kubectl get secret argocd-initial-admin-secret -n "${GITOPS_NAMESPACE}" >/dev/null 2>&1 || return "${CHECK_MISSING}"
+    # And argocd-server reaches the issuer it is told: its pods hold the
+    # issuer's name at the edge's address, which this step gives them.
+    argocd_issuer_alias_current || return "${CHECK_MISSING}"
     local kubeconfig
     kubeconfig="$(kubectl get secret headlamp-kubeconfig -n "${OBSERVABILITY_NAMESPACE}" \
         -o jsonpath='{.data.config}' 2>/dev/null | base64 -d 2>/dev/null || true)"

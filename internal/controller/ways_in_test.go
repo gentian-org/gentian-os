@@ -146,6 +146,78 @@ func TestTheWayInKeepsItsAddressWhenTheEdgesServiceIsMadeAgain(t *testing.T) {
 	}
 }
 
+// The installer makes the Service before the operator runs, so that what it
+// installs first can be given the address: one port, no selector, and not
+// the operator's label. The operator takes that one over in place -- the
+// object and its address stay, and it gets the selector, the ports and the
+// labels of one the operator made.
+func TestTheWayInTakesOverThePlaceholderTheInstallerMade(t *testing.T) {
+	ctx := context.Background()
+	key := wayInKey(wayInEdge)
+	placeholder := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: key.Name, Namespace: key.Namespace, UID: "made-by-the-installer",
+			Labels: map[string]string{wayInLabel: wayInEdge},
+		},
+		Spec: corev1.ServiceSpec{
+			Type:      corev1.ServiceTypeClusterIP,
+			ClusterIP: "10.96.0.44",
+			Ports:     []corev1.ServicePort{{Port: 443, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromInt32(443)}},
+		},
+	}
+	c := waysInClient(t, placeholder)
+
+	// Nothing to stand beside yet: the placeholder is left as it is.
+	if err := ensureWaysIn(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	got := &corev1.Service{}
+	if err := c.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spec.Selector) != 0 || len(got.Spec.Ports) != 1 {
+		t.Errorf("the placeholder was changed beside nothing: %+v", got.Spec)
+	}
+
+	if err := c.Create(ctx, envoyEdgeService("envoy-kernel-edge-abc", "10.96.0.7")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureWaysIn(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.UID != "made-by-the-installer" || got.Spec.ClusterIP != "10.96.0.44" {
+		t.Errorf("the placeholder was made again (uid %s, address %s)", got.UID, got.Spec.ClusterIP)
+	}
+	if got.Spec.Selector["app.kubernetes.io/name"] != "envoy" || len(got.Spec.Selector) != 2 {
+		t.Errorf("selector = %v, want the edge Service's", got.Spec.Selector)
+	}
+	if len(got.Spec.Ports) != 2 || got.Spec.Ports[1].Port != 443 || got.Spec.Ports[1].TargetPort.IntVal != 10443 {
+		t.Errorf("ports = %+v, want the edge Service's", got.Spec.Ports)
+	}
+	if got.Labels[managedByLabel] != managedByValue || got.Labels[wayInLabel] != wayInEdge {
+		t.Errorf("labels = %v, want the operator's and the way in's", got.Labels)
+	}
+
+	// A Service that differs from the operator's in the label alone is
+	// labeled, and nothing else about it changes.
+	delete(got.Labels, managedByLabel)
+	if err := c.Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureWaysIn(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Labels[managedByLabel] != managedByValue || got.Spec.ClusterIP != "10.96.0.44" {
+		t.Errorf("labels = %v, address %s: want the operator's label on the same Service", got.Labels, got.Spec.ClusterIP)
+	}
+}
+
 func identityProfile(mutate func(*gentianov1alpha1.ComponentProfile)) *gentianov1alpha1.ComponentProfile {
 	p := &gentianov1alpha1.ComponentProfile{}
 	if mutate != nil {

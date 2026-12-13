@@ -46,3 +46,18 @@ address a namespace by a name of its own.
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{- /* issuerHostAliases -- the host-table entry of a pod that is told the
+     kernel realm's issuer and nothing else, and so dials id.<kernelDomain>
+     itself: the name at the address of the platform's Service of the edge
+     (waysIn.edge), as a list for a pod's hostAliases. Nothing on a cluster
+     without a kernel domain, and nothing while the installer passed no
+     address. */ -}}
+{{- define "issuerHostAliases" -}}
+{{- $address := toString (dig "edge" "" (.Values.waysIn | default dict)) -}}
+{{- if and $address .Values.kernelDomain -}}
+- ip: {{ $address | quote }}
+  hostnames:
+  - {{ printf "id.%s" .Values.kernelDomain | quote }}
+{{- end -}}
+{{- end -}}

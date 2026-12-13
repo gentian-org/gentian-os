@@ -147,6 +147,12 @@ spec:
         app.kubernetes.io/name: kube-oidc-proxy
     spec:
       serviceAccountName: kube-oidc-proxy
+      {{- with include "issuerHostAliases" . }}
+      # The proxy reads the realm's discovery document and its keys at the
+      # issuer's public name, which its host table holds at the edge.
+      hostAliases:
+      {{- . | nindent 6 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

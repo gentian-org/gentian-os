@@ -118,9 +118,12 @@ func wayInService(way string, source *corev1.Service) *corev1.Service {
 }
 
 // ensureWayIn keeps the platform's own Service of one way in beside source.
-// It is created once; afterwards only its selector and ports follow source,
-// in place, so its address stays. Without a source it is left as it is: the
-// way in may come back, and a pod that was given the address still holds it.
+// It is created once; afterwards only its selector, its ports and its labels
+// follow, in place, so its address stays. The installer makes the Service
+// before the operator runs, with one port and no selector, so that what it
+// installs first can be given the address: that one is taken over the same
+// way. Without a source it is left as it is: the way in may come back, and a
+// pod that was given the address still holds it.
 func ensureWayIn(ctx context.Context, c client.Client, way string, source *corev1.Service) error {
 	desired := wayInService(way, source)
 	if desired == nil {
@@ -136,7 +139,7 @@ func ensureWayIn(ctx context.Context, c client.Client, way string, source *corev
 	}
 	if equality.Semantic.DeepEqual(existing.Spec.Selector, desired.Spec.Selector) &&
 		equality.Semantic.DeepEqual(existing.Spec.Ports, desired.Spec.Ports) &&
-		existing.Labels[wayInLabel] == way {
+		existing.Labels[wayInLabel] == way && existing.Labels[managedByLabel] == managedByValue {
 		return nil
 	}
 	updated := existing.DeepCopy()
