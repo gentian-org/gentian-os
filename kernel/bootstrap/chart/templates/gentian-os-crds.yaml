@@ -27,6 +27,9 @@ spec:
       recurse: false
   destination:
     server: https://kubernetes.default.svc
+    # CRDs are cluster-scoped and ignore it, but the gentian AppProject
+    # admits only destinations that name one of its namespaces.
+    namespace: {{ include "ns" (list . "control") }}
   syncPolicy:
     automated:
       prune: false
