@@ -139,6 +139,7 @@ first node's `spec.providerID` (`scripts/lib/certs.sh`):
 | `gce://` | `gcp` |
 | `azure://` | `azure` |
 | `hcloud://` | `hetzner` |
+| `kubevirt://` | `kubevirt` |
 
 Anything else is detected as no platform, and the Service gets no annotations.
 A managed Kubernetes built on one of these clouds is detected as that cloud,
@@ -153,6 +154,7 @@ claim (`infomaniak`).
 | `openstack` | Octavia; the address is kept when the Service is deleted | — |
 | `infomaniak` | as `openstack` | — |
 | `hetzner` | hcloud cloud controller | `platformParams.location` |
+| `kubevirt` | the KubeVirt cloud controller, through the load balancer of the infrastructure cluster | the infrastructure sends only to the nodes that run a proxy, and passes a requested address on where the claim pins one (`nodeIp`) |
 | `aws` | NLB through the aws-load-balancer-controller | — |
 | `gcp` | GKE L4 external | — |
 | `azure` | Azure standard load balancer | — |

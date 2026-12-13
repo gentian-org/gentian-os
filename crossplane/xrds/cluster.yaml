@@ -829,6 +829,7 @@ spec:
                     - openstack
                     - infomaniak
                     - hetzner
+                    - kubevirt
                     - aws
                     - gcp
                     - azure

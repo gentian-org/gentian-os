@@ -396,6 +396,7 @@ _detect_platform() {
         gce://*)       echo gcp ;;
         azure://*)     echo azure ;;
         hcloud://*)    echo hetzner ;;
+        kubevirt://*)  echo kubevirt ;;
         *)             echo "" ;;
     esac
 }
