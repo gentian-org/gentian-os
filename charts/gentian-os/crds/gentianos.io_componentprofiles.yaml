@@ -3842,6 +3842,15 @@ spec:
                               provider whose tokens the edge forwards. A backend verifies the
                               forwarded token against it and nothing else.
                             type: string
+                          jwksBaseKey:
+                            description: |-
+                              JWKSBaseKey receives the identity provider's base address inside the
+                              cluster, where a backend fetches the realm's signing keys
+                              (<base>/realms/<realm>/protocol/openid-connect/certs). The issuer a
+                              token must carry stays the one IssuerKey receives. Naming it opens
+                              the component's egress to the identity provider's pods on that port,
+                              and its pods are not given the issuer's public name to dial.
+                            type: string
                           kernelDomainKey:
                             description: KernelDomainKey receives the cluster's kernel
                               domain.

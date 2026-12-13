@@ -85,6 +85,12 @@ the port its https port forwards to, where the issuer answers from inside the
 cluster. It fetches the realm's signing keys there; nothing else of the edge
 namespace is opened.
 
+A component that is also told where the realm's keys are inside the cluster
+(`valueMapping.platform.jwksBaseKey`) has this rule instead: the identity
+provider's pods on 8080. It fetches the keys at the provider's Service and
+still requires the public issuer in a token; its pods carry no host table
+entry for the issuer's name ([routing.md §10](routing.md)).
+
 A component that starts runs (`requires.services.runs`) has two more:
 `component-<app>` opens the way to the dispatcher's pods on its port, and
 `runs-<app>` admits that component's own runs, from the tenant's namespace

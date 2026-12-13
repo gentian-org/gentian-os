@@ -198,7 +198,8 @@ func wayInAddress(ctx context.Context, c client.Reader, way string) (string, err
 // client that is given the issuer and nothing else reads the realm's
 // discovery document and its keys there.
 func dialsIssuer(profile *gentianov1alpha1.ComponentProfile) bool {
-	if m := platformMapping(profile); m != nil && m.IssuerKey != "" {
+	// Told the issuer and not where its keys are inside the cluster.
+	if m := platformMapping(profile); m != nil && m.IssuerKey != "" && m.JWKSBaseKey == "" {
 		return true
 	}
 	kr := profile.Services()

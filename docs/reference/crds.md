@@ -717,6 +717,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.valueMapping.platform.directorUrlKey` | string |  | `DirectorURLKey` receives the director's in-cluster URL. |
 | `spec.package.valueMapping.platform.hostKey` | string |  | `HostKey` receives the host this component answers on in its zone: the host of its first gateway entry, as the operator routes it. |
 | `spec.package.valueMapping.platform.issuerKey` | string |  | `IssuerKey` receives the zone's OIDC issuer, the realm on the identity provider whose tokens the edge forwards. |
+| `spec.package.valueMapping.platform.jwksBaseKey` | string |  | `JWKSBaseKey` receives the identity provider's base address inside the cluster, where a backend fetches the realm's signing keys… |
 | `spec.package.valueMapping.platform.kernelDomainKey` | string |  | `KernelDomainKey` receives the cluster's kernel domain. |
 | `spec.package.valueMapping.platform.organizationKey` | string |  | `OrganizationKey` receives who the tenant is, as one object: displayName, legalName, country, languages (the first is the tenant's own), currency, timeZone… |
 | `spec.package.valueMapping.platform.realmKey` | string |  | `RealmKey` receives the name of the zone's realm. |
@@ -1683,6 +1684,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.valueMapping.platform.directorUrlKey` | string |  | `DirectorURLKey` receives the director's in-cluster URL. |
 | `status.profileSpec.package.valueMapping.platform.hostKey` | string |  | `HostKey` receives the host this component answers on in its zone: the host of its first gateway entry, as the operator routes it. |
 | `status.profileSpec.package.valueMapping.platform.issuerKey` | string |  | `IssuerKey` receives the zone's OIDC issuer, the realm on the identity provider whose tokens the edge forwards. |
+| `status.profileSpec.package.valueMapping.platform.jwksBaseKey` | string |  | `JWKSBaseKey` receives the identity provider's base address inside the cluster, where a backend fetches the realm's signing keys… |
 | `status.profileSpec.package.valueMapping.platform.kernelDomainKey` | string |  | `KernelDomainKey` receives the cluster's kernel domain. |
 | `status.profileSpec.package.valueMapping.platform.organizationKey` | string |  | `OrganizationKey` receives who the tenant is, as one object: displayName, legalName, country, languages (the first is the tenant's own), currency, timeZone… |
 | `status.profileSpec.package.valueMapping.platform.realmKey` | string |  | `RealmKey` receives the name of the zone's realm. |

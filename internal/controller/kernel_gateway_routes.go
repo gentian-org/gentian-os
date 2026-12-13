@@ -110,8 +110,14 @@ func keycloakHTTPServiceName() string {
 // address a program inside the cluster calls the realm's endpoints at. The
 // realm's issuer stays the public name, whichever way the realm is reached.
 func keycloakRealmInternalURL(realm string) string {
-	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/auth/realms/%s",
-		keycloakHTTPServiceName(), identityNamespace, keycloakHTTPPort, realm)
+	return keycloakInternalBaseURL() + "/realms/" + realm
+}
+
+// keycloakInternalBaseURL is the identity provider's base address at its
+// Service, which every realm is below.
+func keycloakInternalBaseURL() string {
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/auth",
+		keycloakHTTPServiceName(), identityNamespace, keycloakHTTPPort)
 }
 
 func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Context) error {

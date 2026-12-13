@@ -1664,6 +1664,14 @@ type PlatformValueMapping struct {
 	// forwarded token against it and nothing else.
 	// +optional
 	IssuerKey string `json:"issuerKey,omitempty"`
+	// JWKSBaseKey receives the identity provider's base address inside the
+	// cluster, where a backend fetches the realm's signing keys
+	// (<base>/realms/<realm>/protocol/openid-connect/certs). The issuer a
+	// token must carry stays the one IssuerKey receives. Naming it opens
+	// the component's egress to the identity provider's pods on that port,
+	// and its pods are not given the issuer's public name to dial.
+	// +optional
+	JWKSBaseKey string `json:"jwksBaseKey,omitempty"`
 	// ZoneClientIDKey receives the client id the edge holds the zone's session
 	// with. Not the component's own client, which comes with the identity
 	// requirement; this is the one whose token arrives on forwardToken routes.
