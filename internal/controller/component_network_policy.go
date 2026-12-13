@@ -230,7 +230,7 @@ func (r *ComponentReconciler) ensureNetworkPolicy(ctx context.Context, comp *gen
 		return err
 	}
 	granted, _ := grantedOutgoingHosts(profile, comp, preApproved, signIn)
-	served, err := ownServedHosts(ctx, r.Client, granted)
+	served, err := r.ownServedHosts(ctx, granted)
 	if err != nil {
 		return fmt.Errorf("read the hosts the cluster serves itself: %w", err)
 	}

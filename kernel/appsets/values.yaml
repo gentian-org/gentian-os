@@ -9,6 +9,11 @@ targetRevision: develop
 # Empty uses targetRevision, which is right for a branch or a release tag.
 imageTag: ""
 kernelDomain: ""
+# The address of the platform's Service of the submission way in
+# (in-submission in the mail namespace), from the bootstrap chart. Keycloak's
+# pods are given submission.<kernelDomain> at it in their host table. Empty
+# while the Service does not exist, and then they are given no entry.
+submissionAddress: ""
 gentianOsRepo: https://github.com/gentian-org/gentian-os
 deploymentsRepo: ""
 deploymentsRevision: main

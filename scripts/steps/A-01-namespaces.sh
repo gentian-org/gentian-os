@@ -2,8 +2,8 @@
 # step: A-01-namespaces
 # phase: control-plane
 # requires:
-# provides: every kernel namespace of kernel/namespaces.yaml, labeled with gentianos.io/tier and gentianos.io/function; the platform's own namespaces labeled; in each kernel namespace the NetworkPolicies of kernel/security/network-policies when KERNEL_NETWORK_POLICIES=true, and none of them otherwise; the kernel-egress rules of the namespaces whose inventory says egress: cluster carry the API server's addresses and ports read from the kubernetes EndpointSlice in default, and the step fails when none can be read
-# mutates: namespaces, and the NetworkPolicies labeled gentianos.io/kernel-network-policy in the kernel namespaces
+# provides: every kernel namespace of kernel/namespaces.yaml, labeled with gentianos.io/tier and gentianos.io/function; the platform's own namespaces labeled; in each kernel namespace the NetworkPolicies of kernel/security/network-policies when KERNEL_NETWORK_POLICIES=true, and none of them otherwise; the kernel-egress rules of the namespaces whose inventory says egress: cluster carry the API server's addresses and ports read from the kubernetes EndpointSlice in default, and the step fails when none can be read; the platform's Service of each way in whose namespace exists (in-edge and in-inside in the edge namespace, in-submission in the mail namespace), made where it is missing with one port and no selector, so that its address can be given before the operator runs
+# mutates: namespaces, the NetworkPolicies labeled gentianos.io/kernel-network-policy in the kernel namespaces, and the Services labeled gentianos.io/way-in where one is missing
 
 # The list is kernel/namespaces.yaml and nothing else: the operator reads the
 # same file's Go twin, and a lint keeps the two equal. Every later step asks for
@@ -14,7 +14,7 @@ check() {
     for ns in $(ns_kernel_all); do
         ns_labelled_ok "${ns}" || return 1
     done
-    ns_kernel_policies_ok
+    ns_kernel_policies_ok && gentian_ways_in_present
 }
 
 apply() {
@@ -52,6 +52,17 @@ apply() {
     else
         info "kernel NetworkPolicies are off (KERNEL_NETWORK_POLICIES=false; docs/reference/install.md)"
     fi
+
+    # The address each way in is given at, before anything is installed that
+    # has to be given it: the vault's pod is not restarted for an address
+    # that arrives later. The mail namespace is the Cluster claim's, so on a
+    # fresh cluster its way in follows the claim (C-01).
+    gentian_ways_in_ensure || { error "the platform's Services of the ways in could not be created"; return 1; }
+    local way address
+    for way in ${GENTIAN_WAYS_IN}; do
+        address="$(gentian_way_in_address "${way}")"
+        [[ -z "${address}" ]] || success "way in ${way}  ${address}"
+    done
 }
 
 destroy() {

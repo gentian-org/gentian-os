@@ -35,6 +35,9 @@ spec:
         # commit: the operator's, which the Keycloak event listener shares.
         imageTag: {{ .Values.operator.tag | default .Values.gentianOsBranch | quote }}
         kernelDomain: {{ .Values.kernelDomain | quote }}
+        {{- /* Where Keycloak's pods are given submission.<kernelDomain>:
+             the address of the platform's Service of that way in. */}}
+        submissionAddress: {{ dig "submission" "" (.Values.waysIn | default dict) | toString | quote }}
         gentianOsRepo: {{ .Values.osRepo | default "https://github.com/gentian-org/gentian-os" | quote }}
         deploymentsRepo: {{ .Values.deployments.repo | quote }}
         deploymentsRevision: {{ .Values.deployments.revision | quote }}

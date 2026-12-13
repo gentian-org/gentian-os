@@ -18,9 +18,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -33,19 +31,18 @@ import (
 
 // Hosts this cluster serves itself.
 //
-// A granted host the cluster's own edge serves is not outside: inside the
-// cluster its name resolves, through the hairpin block of CoreDNS
-// (coredns_hairpin.go), to the edge's private address, which the gateway for
-// outgoing connections may not reach. Such a host is therefore not carried
-// by the gateway. The component reaches it as every app reaches the
-// cluster's own names: its pods resolve the name to the edge, and its policy
+// A granted host the cluster's own edge serves is not outside, and is not
+// carried by the gateway for outgoing connections, which may not reach the
+// edge's private address. The component reaches it at the edge inside the
+// cluster: its pods are given the name in their host table, at the address
+// of the platform's own Service of that way in (ways_in.go), and its policy
 // opens the edge's pods on the port the host's port forwards to, the way an
 // address rule to the cluster's public address does (own_public_address.go).
 // What those pods serve there is what anybody outside reaches.
 //
-// A host of an inside entry is the same, at the inside Gateway's address:
-// the block maps it there, and the policy opens that Gateway's pods. This
-// grant is the only way a component has to such a host.
+// A host of an inside entry is the same, at the inside Gateway: the name is
+// given at that Gateway's address, and the policy opens its pods. This grant
+// is the only way a component has to such a host.
 
 // hairpinHosts are the host names the hairpin block of a Corefile names,
 // each with the address it maps the name to.
@@ -72,26 +69,18 @@ func hairpinHosts(corefile string) map[string]string {
 	return out
 }
 
-// ownServedHosts are the hosts the cluster's DNS answers with its own edge
-// or its inside Gateway, each with that address, read only where there are
-// granted hosts to part. A cluster without the hairpin block serves none of
-// them inside.
-func ownServedHosts(ctx context.Context, c client.Client, granted []string) (map[string]string, error) {
+// ownServedHosts are the hosts the cluster serves itself, each with the
+// address of the Service it is served at (servedHosts), read only where
+// there are granted hosts to part. A cluster whose edge has no Service yet
+// serves none of them inside.
+func (r *ComponentReconciler) ownServedHosts(ctx context.Context, granted []string) (map[string]string, error) {
 	if len(granted) == 0 {
 		return nil, nil
 	}
-	name, err := resolveCoreDNSConfigMapName(ctx, c)
-	if err != nil {
-		return nil, err
+	if _, err := findKernelEdgeService(ctx, r.Client); err != nil {
+		return map[string]string{}, nil
 	}
-	cm := &corev1.ConfigMap{}
-	if err := c.Get(ctx, types.NamespacedName{Namespace: coreDNSNamespace, Name: name}, cm); err != nil {
-		if errors.IsNotFound(err) {
-			return map[string]string{}, nil
-		}
-		return nil, err
-	}
-	return hairpinHosts(cm.Data["Corefile"]), nil
+	return servedHosts(ctx, r.Client, r.KernelDomain, r.TenancyMode, r.KernelRealm)
 }
 
 // splitOwnHosts parts granted hosts into those outside, which the gateway
@@ -159,8 +148,8 @@ func ownHostsEgress(svc *corev1.Service, inside []string) *networkingv1.NetworkP
 
 // ownHostsRules answers ownHostsEgress for each Service a granted host the
 // cluster serves itself maps to: the edge's, or the inside Gateway's, by the
-// address the hairpin block gives the host. A host whose address is neither
-// Service's opens nothing.
+// address the host is served at. A host whose address is neither Service's
+// opens nothing.
 func (r *ComponentReconciler) ownHostsRules(ctx context.Context, inside []string, own map[string]string) ([]networkingv1.NetworkPolicyEgressRule, error) {
 	if len(inside) == 0 {
 		return nil, nil

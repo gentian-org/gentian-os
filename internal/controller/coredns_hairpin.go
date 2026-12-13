@@ -309,24 +309,47 @@ func insideClusterIP(ctx context.Context, c client.Client) (string, error) {
 	return "", nil
 }
 
-func ensureCoreDNSHairpin(ctx context.Context, c client.Client, kernelDomain, tenancyMode, kernelRealm string) error {
+// servedHosts is every host the cluster serves itself, with the address it
+// answers at inside the cluster: the kernel's hosts and the hosts of the
+// edge's routes at the edge's Service, the hosts of the inside Gateway's
+// routes at that Gateway's Service, and the name mail is submitted at, at
+// Postfix's.
+func servedHosts(ctx context.Context, c client.Client, kernelDomain, tenancyMode, kernelRealm string) (map[string]string, error) {
 	edgeIP, err := kernelEdgeClusterIP(ctx, c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	tenantHosts, err := collectTenantAppHairpinHosts(ctx, c, kernelDomain, tenancyMode, kernelRealm)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	routeHosts, insideHosts, err := collectRouteHairpinHosts(ctx, c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for host := range routeHosts {
 		tenantHosts[host] = struct{}{}
 	}
 	insideIP, err := insideClusterIP(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	postfixIP, err := postfixClusterIP(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	hosts := hairpinAddresses(edgeIP, kernelDomain, tenantHosts, insideIP, insideHosts)
+	// Postfix's own address, not the edge's: submission never passes the
+	// edge, and the name has no public record.
+	if postfixIP != "" && kernelDomain != "" {
+		hosts[submissionHairpinHost(kernelDomain)] = postfixIP
+	}
+	return hosts, nil
+}
+
+func ensureCoreDNSHairpin(ctx context.Context, c client.Client, kernelDomain, tenancyMode, kernelRealm string) error {
+	hosts, err := servedHosts(ctx, c, kernelDomain, tenancyMode, kernelRealm)
 	if err != nil {
 		return err
 	}
@@ -341,17 +364,6 @@ func ensureCoreDNSHairpin(ctx context.Context, c client.Client, kernelDomain, te
 		Namespace: coreDNSNamespace, Name: cmName,
 	}, cm); err != nil {
 		return fmt.Errorf("get CoreDNS ConfigMap %q: %w", cmName, err)
-	}
-
-	postfixIP, err := postfixClusterIP(ctx, c)
-	if err != nil {
-		return err
-	}
-	hosts := hairpinAddresses(edgeIP, kernelDomain, tenantHosts, insideIP, insideHosts)
-	// Postfix's own address, not the edge's: submission never passes the
-	// edge, and the name has no public record.
-	if postfixIP != "" && kernelDomain != "" {
-		hosts[submissionHairpinHost(kernelDomain)] = postfixIP
 	}
 
 	corefile := cm.Data["Corefile"]

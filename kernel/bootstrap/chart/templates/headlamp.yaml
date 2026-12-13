@@ -19,6 +19,12 @@ spec:
         replicaCount: 1
         ingress:
           enabled: false
+        {{- with include "issuerHostAliases" . }}
+        # Headlamp exchanges the sign-in code at the issuer's public name,
+        # which its host table holds at the edge.
+        hostAliases:
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- if eq (toString .Values.headlamp.oidc.enabled) "true" }}
         config:
           # Not in-cluster: in that mode Headlamp talks to the API server

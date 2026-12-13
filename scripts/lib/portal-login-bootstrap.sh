@@ -803,6 +803,16 @@ verify_own_mail_submission() {
         return 0
     fi
     job_image=$(_keycloak_job_image)
+    # The probe's pod is given the name the way Keycloak's pods are: in its
+    # host table, at the address of the platform's Service of the submission
+    # way in. Without an address it asks the cluster's DNS for the name.
+    local submission_address host_aliases=""
+    submission_address="$(gentian_way_in_address submission)"
+    if [[ -n "${submission_address}" ]]; then
+        host_aliases="hostAliases:
+        - ip: \"${submission_address}\"
+          hostnames: [\"${host}\"]"
+    fi
     info "Asking ${host}:587 from inside the cluster (STARTTLS, the certificate's name)..."
     kubectl delete job "${job_name}" -n "${ns}" --ignore-not-found=true >/dev/null 2>&1 || true
     kubectl apply -f - >/dev/null <<EOF
@@ -820,6 +830,7 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      ${host_aliases}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
