@@ -427,7 +427,6 @@ if [ -n "${GENTIAN_PROVIDER_SEED_PAIRS:-}" ]; then
 fi
 
 # --- LLM serving (LiteLLM / vLLM credentials) ---
-KERNEL_REALM="${KERNEL_REALM:-kernel}"
 LITELLM_UI_USERNAME="admin@${KERNEL_DOMAIN}"
 # LiteLLM's own fallback login, beside its Keycloak SSO. Its own derivation:
 # it was the platform administrator's derived password, which no longer
@@ -482,15 +481,9 @@ if [ "${SECRET_MODE}" = "random" ]; then
 fi
 # Admin console SSO (platform-admin only; see docs/concepts/llms.md and the
 # litellm-dashboard Keycloak client provisioned by portal-login-bootstrap.sh).
+# Its sign-in endpoints are not secrets: the LLM chart builds them from the
+# kernel domain and realm its ApplicationSet passes.
 LITELLM_PROXY_BASE_URL="https://llm.${KERNEL_DOMAIN}"
-#
-# The browser is sent to the authorization endpoint, so that one is the public
-# name. The gateway itself calls the token and userinfo endpoints, so those
-# are Keycloak's Service inside the cluster.
-LITELLM_SSO_INTERNAL_BASE="http://${GENTIAN_IDP_KEYCLOAK_RELEASE:-gentian-idp-keycloak}-keycloakx-http.$(ns_kernel authentication).svc.cluster.local:8080/auth"
-LITELLM_SSO_AUTH_ENDPOINT="https://id.${KERNEL_DOMAIN}/auth/realms/${KERNEL_REALM}/protocol/openid-connect/auth"
-LITELLM_SSO_TOKEN_ENDPOINT="${LITELLM_SSO_INTERNAL_BASE}/realms/${KERNEL_REALM}/protocol/openid-connect/token"
-LITELLM_SSO_USERINFO_ENDPOINT="${LITELLM_SSO_INTERNAL_BASE}/realms/${KERNEL_REALM}/protocol/openid-connect/userinfo"
 
 kv_put "llm" "$(cat <<EOF
 {
@@ -500,10 +493,7 @@ kv_put "llm" "$(cat <<EOF
   "litellm_redis_password": "${LITELLM_REDIS_PW}",
   "litellm_ui_username": "${LITELLM_UI_USERNAME}",
   "litellm_ui_password": "${LITELLM_UI_PASSWORD}",
-  "litellm_proxy_base_url": "${LITELLM_PROXY_BASE_URL}",
-  "litellm_sso_authorization_endpoint": "${LITELLM_SSO_AUTH_ENDPOINT}",
-  "litellm_sso_token_endpoint": "${LITELLM_SSO_TOKEN_ENDPOINT}",
-  "litellm_sso_userinfo_endpoint": "${LITELLM_SSO_USERINFO_ENDPOINT}"
+  "litellm_proxy_base_url": "${LITELLM_PROXY_BASE_URL}"
 }
 EOF
 )"

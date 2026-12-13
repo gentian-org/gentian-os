@@ -80,6 +80,7 @@
      | replace "gentian.os.revision.placeholder" ($.Values.imageTag | default $.Values.targetRevision)
      | replace "identity.values.placeholder" ($identityValues | toJson)
      | replace "kernel.domain.placeholder" $.Values.kernelDomain
+     | replace "kernel.realm.placeholder" ($.Values.kernelRealm | default "kernel")
      | replace "https://github.com/gentian-org/gentian-os" $.Values.gentianOsRepo
      | replace "deployments.repo.placeholder" $.Values.deploymentsRepo
      | replace "deployments.revision.placeholder" $.Values.deploymentsRevision

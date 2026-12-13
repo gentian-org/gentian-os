@@ -6,6 +6,14 @@ starts and again by its probe, which compares the two.
 {{- define "llm.providerKeysSum" -}}
 ( cd /etc/llm-providers 2>/dev/null && for f in *; do [ -f "$f" ] && echo "$f" && cat "$f"; done; true ) | sha256sum
 {{- end -}}
+{{- /*
+Keycloak's Service inside the cluster, where the gateway exchanges a console
+sign-in's code and reads who signed in. Its namespace is the one the network
+policy lets the gateway reach Keycloak in.
+*/ -}}
+{{- define "llm.keycloakInternalBase" -}}
+{{ printf "http://gentian-idp-keycloak-keycloakx-http.%s.svc.cluster.local:%v/auth" .Values.networkPolicy.namespaces.authentication .Values.networkPolicy.ports.keycloak }}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -178,21 +186,19 @@ spec:
             secretKeyRef:
               name: litellm-dashboard-sso
               key: client_secret
+        # The browser is sent to the authorization endpoint, so that one is
+        # the public name. The gateway itself calls the token and userinfo
+        # endpoints, at Keycloak's Service inside the cluster. The
+        # ApplicationSet always passes the kernel domain; a render without
+        # one has no console sign-in.
+        {{- if .Values.sso.kernelDomain }}
         - name: GENERIC_AUTHORIZATION_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: llm-sensitive-values
-              key: litellm_sso_authorization_endpoint
+          value: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/auth" .Values.sso.kernelDomain .Values.sso.realm | quote }}
         - name: GENERIC_TOKEN_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: llm-sensitive-values
-              key: litellm_sso_token_endpoint
+          value: {{ printf "%s/realms/%s/protocol/openid-connect/token" (include "llm.keycloakInternalBase" .) .Values.sso.realm | quote }}
         - name: GENERIC_USERINFO_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: llm-sensitive-values
-              key: litellm_sso_userinfo_endpoint
+          value: {{ printf "%s/realms/%s/protocol/openid-connect/userinfo" (include "llm.keycloakInternalBase" .) .Values.sso.realm | quote }}
+        {{- end }}
         - name: GENERIC_SCOPE
           value: "openid profile email"
         - name: GENERIC_USER_ID_ATTRIBUTE
