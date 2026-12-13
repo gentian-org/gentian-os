@@ -526,6 +526,12 @@ spec:
           kubernetes.io/metadata.name: system-mail-dmz
     - namespaceSelector:
         matchLabels:
+          kubernetes.io/metadata.name: system-llm
+      podSelector:
+        matchLabels:
+          app: litellm-proxy
+    - namespaceSelector:
+        matchLabels:
           kubernetes.io/metadata.name: kernel-provisioning
     - namespaceSelector:
         matchLabels:

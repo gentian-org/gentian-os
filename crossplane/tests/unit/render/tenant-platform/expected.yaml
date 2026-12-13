@@ -861,7 +861,7 @@ spec:
     enabled: true
     extraConfig:
       gentianos.io/managed-by: platform
-      jwks.url: https://id.platform.example.test/auth/realms/acme/protocol/openid-connect/certs
+      jwks.url: http://gentian-idp-keycloak-keycloakx-http.kernel-authentication.svc.cluster.local:8080/auth/realms/acme/protocol/openid-connect/certs
       token.endpoint.auth.signing.alg: RS256
       use.jwks.url: "true"
     fullScopeAllowed: false

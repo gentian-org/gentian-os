@@ -260,3 +260,20 @@ func TestOpeningATenantLetsTheWaitingIn(t *testing.T) {
 }
 
 var _ applifecycle.SignUps = (*SignUpAdmission)(nil)
+
+// The operator reaches the cluster's own Postfix at its Service, and any
+// other mail server at the name the settings give.
+func TestSubmissionDialHost(t *testing.T) {
+	service := postfixServiceName() + "." + postfixNamespace + ".svc.cluster.local"
+	for _, c := range []struct{ host, kernelDomain, want string }{
+		{"submission.example.org", "example.org", service},
+		{"Submission.Example.org", "example.org", service},
+		{"smtp.relay.example", "example.org", ""},
+		{"mail.example.org", "example.org", ""},
+		{"submission.example.org", "", ""},
+	} {
+		if got := submissionDialHost(c.host, c.kernelDomain); got != c.want {
+			t.Errorf("submissionDialHost(%q, %q) = %q, want %q", c.host, c.kernelDomain, got, c.want)
+		}
+	}
+}

@@ -344,8 +344,8 @@ what holds the credential.
 
 The gateway's own egress is restricted too
 (`kernel/services/llm/manifests/templates/networkpolicy-egress.yaml`): DNS,
-its PostgreSQL, its cache, the model servers, the edge's Envoy pods (where
-`id.<kernelDomain>` resolves inside the cluster, for the console's sign-in),
+its PostgreSQL, its cache, the model servers, Keycloak's pods on 8080 (the
+console's sign-in asks Keycloak's Service for tokens),
 and TCP 443 to public IPv4 addresses only while the claim lists a provider. A
 NetworkPolicy matches addresses and not names, so that rule admits every
 public address on 443, not the providers' alone. Without a provider no

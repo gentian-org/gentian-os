@@ -3190,7 +3190,10 @@ spec:
                  key" on its identity provider), and the client checks it
                  against the keys that realm publishes: what crosses between
                  the clusters is public, and nothing has to be handed over or
-                 rotated in two places.
+                 rotated in two places. For a tenant of this cluster the
+                 operator states the keys at Keycloak's Service inside the
+                 cluster (jwksURL): Keycloak reads them from another realm of
+                 its own. The redirect is a browser's, at the public name.
 
                  No role of this realm goes with a token (fullScopeAllowed
                  off); the realm's default scopes do. Orphan and everything except
@@ -4643,6 +4646,9 @@ spec:
                  broker-to-<tenant>: authenticated by the JWT that realm
                  signs, checked against its published keys, and carrying the
                  gentian_cluster_roles claim the provider reads the role off.
+                 Keycloak reads those keys from another realm of its own, at
+                 its Service inside the cluster (identity.internalUrl); the
+                 redirect is a browser's, at the public name.
 
                  The address goes as verified. The kernel realm's
                  administrator account has no confirmed address, often none at
@@ -4693,7 +4699,7 @@ spec:
                   - {{ printf "https://id.%s/auth/realms/%s/broker/kernel/endpoint" $kd $e.realm | quote }}
                 extraConfig:
                   use.jwks.url: "true"
-                  jwks.url: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/certs" $kd $e.realm | quote }}
+                  jwks.url: {{ printf "%s/realms/%s/protocol/openid-connect/certs" $kcInternal $e.realm | quote }}
                   token.endpoint.auth.signing.alg: RS256
                   gentianos.io/managed-by: platform
               providerConfigRef:

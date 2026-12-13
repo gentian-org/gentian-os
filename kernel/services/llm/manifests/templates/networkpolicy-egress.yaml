@@ -11,10 +11,9 @@
     its cache              llm-cache, on 6379.
     the model servers      the vLLM instances and the mock model server, on
                            8000.
-    the edge               the Gateway's Envoy pods in the edge namespace,
-                           where id.<kernelDomain> resolves inside the cluster
-                           (the CoreDNS hairpin): the console's sign-in asks
-                           Keycloak's token and userinfo endpoints there.
+    the identity provider  Keycloak's pods in the authentication namespace,
+                           on 8080: the console's sign-in asks Keycloak's
+                           token and userinfo endpoints at its Service.
     the providers          TCP 443 to public IPv4 addresses, only where the
                            claim lists a provider (spec.llm.providers). A
                            NetworkPolicy matches addresses, not names, so this
@@ -110,11 +109,13 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $np.namespaces.edge | quote }}
+              kubernetes.io/metadata.name: {{ $np.namespaces.authentication | quote }}
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: envoy
-              gateway.envoyproxy.io/owning-gatewayclass: gentian-envoy
+              app.kubernetes.io/name: keycloakx
+      ports:
+        - protocol: TCP
+          port: {{ $np.ports.keycloak }}
     {{- if $llm.providers }}
     - to:
         - ipBlock:

@@ -159,6 +159,12 @@ peers:
   mail:
     what: the mail namespaces, by name
     namespaces: [system-mail, system-mail-dmz]
+  model-gateway:
+    what: the model gateway's pods (LiteLLM)
+    namespace: system-llm
+    podLabels: {app: litellm-proxy}
+    evidence:
+      - kernel/services/llm/manifests/templates/llm-services.yaml:28
 
 namespaces:
   - name: kernel-gitops
@@ -606,6 +612,11 @@ namespaces:
               - peer: mail
                 why: Dovecot asks the realm whether a sign-in token is good
                 evidence: [internal/controller/mail_dovecot.go:138]
+              - peer: model-gateway
+                why: the model gateway's console exchanges a sign-in code for tokens and reads the person's claims
+                evidence:
+                  - scripts/bootstrap/seed-openbao.sh:492
+                  - kernel/services/llm/manifests/templates/networkpolicy-egress.yaml:115
             also:
               - >-
                 the operator's realm, client and group Jobs and the installer's two Jobs, in this namespace

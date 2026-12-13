@@ -52,6 +52,10 @@ SECRET_MODE="${SECRET_MODE:-derived}"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/openbao-curl.sh"
 # shellcheck source=scripts/lib/derive.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/derive.sh"
+# ns_kernel: the identity provider's namespace, for its address inside the
+# cluster.
+# shellcheck source=scripts/lib/namespaces.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/namespaces.sh"
 
 if [ -z "$BAO_TOKEN" ]; then
     echo "Error: BAO_TOKEN environment variable is not set."
@@ -479,9 +483,14 @@ fi
 # Admin console SSO (platform-admin only; see docs/concepts/llms.md and the
 # litellm-dashboard Keycloak client provisioned by portal-login-bootstrap.sh).
 LITELLM_PROXY_BASE_URL="https://llm.${KERNEL_DOMAIN}"
+#
+# The browser is sent to the authorization endpoint, so that one is the public
+# name. The gateway itself calls the token and userinfo endpoints, so those
+# are Keycloak's Service inside the cluster.
+LITELLM_SSO_INTERNAL_BASE="http://${GENTIAN_IDP_KEYCLOAK_RELEASE:-gentian-idp-keycloak}-keycloakx-http.$(ns_kernel authentication).svc.cluster.local:8080/auth"
 LITELLM_SSO_AUTH_ENDPOINT="https://id.${KERNEL_DOMAIN}/auth/realms/${KERNEL_REALM}/protocol/openid-connect/auth"
-LITELLM_SSO_TOKEN_ENDPOINT="https://id.${KERNEL_DOMAIN}/auth/realms/${KERNEL_REALM}/protocol/openid-connect/token"
-LITELLM_SSO_USERINFO_ENDPOINT="https://id.${KERNEL_DOMAIN}/auth/realms/${KERNEL_REALM}/protocol/openid-connect/userinfo"
+LITELLM_SSO_TOKEN_ENDPOINT="${LITELLM_SSO_INTERNAL_BASE}/realms/${KERNEL_REALM}/protocol/openid-connect/token"
+LITELLM_SSO_USERINFO_ENDPOINT="${LITELLM_SSO_INTERNAL_BASE}/realms/${KERNEL_REALM}/protocol/openid-connect/userinfo"
 
 kv_put "llm" "$(cat <<EOF
 {

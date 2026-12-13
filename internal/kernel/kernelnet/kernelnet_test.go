@@ -471,6 +471,11 @@ var inClusterAddressFiles = map[string][]kernelAddress{
 	"internal/controller/turn_edge.go": {},
 	// The sidecar reads the realm's SAML descriptor.
 	"internal/controller/signin_sidecar.go": {{"kernel-authentication", 8080}},
+	// The address a realm's client reads another realm's keys at: Keycloak
+	// to its own Service.
+	"internal/controller/kernel_gateway_routes.go": {{"kernel-authentication", 8080}},
+	// The operator's own mail, to Postfix's Service in the mail namespace.
+	"internal/controller/sign_up_admission.go": {},
 	// The tenants' stores, in the system namespaces.
 	"internal/controller/tenant_data_plane_manifests.go": {},
 	// Recognizes an in-cluster address; dials none.

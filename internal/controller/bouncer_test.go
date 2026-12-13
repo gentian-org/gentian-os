@@ -273,3 +273,40 @@ func TestTheRouteTableNamesTheSessionsCookiesOfEveryRouteWithASession(t *testing
 		t.Fatalf("err %v, table\n%s", err, table)
 	}
 }
+
+// The edge is told every endpoint of the realm, so it looks nothing up, and
+// reaches the identity provider at its Service: the request it makes itself
+// never leaves by the public name. The names a browser is sent to, and the
+// issuer a token carries, stay public.
+func TestTheEdgeReachesTheIdentityProviderAtItsService(t *testing.T) {
+	p := zoneProvider("k.example", "acme")
+	issuer := "https://id.k.example/auth/realms/acme"
+	for field, want := range map[string]string{
+		"issuer":                issuer,
+		"authorizationEndpoint": issuer + "/protocol/openid-connect/auth",
+		"tokenEndpoint":         issuer + "/protocol/openid-connect/token",
+		"endSessionEndpoint":    issuer + "/protocol/openid-connect/logout",
+	} {
+		if got := p[field]; got != want {
+			t.Errorf("%s = %v, want %s", field, got, want)
+		}
+	}
+	refs, _ := p["backendRefs"].([]interface{})
+	if len(refs) != 1 {
+		t.Fatalf("backendRefs = %v, want one", p["backendRefs"])
+	}
+	ref := refs[0].(map[string]interface{})
+	if ref["name"] != keycloakHTTPServiceName() || ref["namespace"] != identityNamespace || ref["port"] != int64(keycloakHTTPPort) {
+		t.Errorf("backend = %v, want the identity provider's Service", ref)
+	}
+
+	grant := zoneProviderGrantSpec("tenant-acme")
+	from := grant["from"].([]interface{})[0].(map[string]interface{})
+	to := grant["to"].([]interface{})[0].(map[string]interface{})
+	if from["kind"] != "SecurityPolicy" || from["namespace"] != "tenant-acme" {
+		t.Errorf("grant from = %v", from)
+	}
+	if to["kind"] != "Service" || to["name"] != keycloakHTTPServiceName() {
+		t.Errorf("grant to = %v", to)
+	}
+}

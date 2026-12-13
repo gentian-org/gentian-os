@@ -106,6 +106,14 @@ func keycloakHTTPServiceName() string {
 	return "gentian-idp-keycloak-keycloakx-http"
 }
 
+// keycloakRealmInternalURL is a realm at the identity provider's Service: the
+// address a program inside the cluster calls the realm's endpoints at. The
+// realm's issuer stays the public name, whichever way the realm is reached.
+func keycloakRealmInternalURL(realm string) string {
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/auth/realms/%s",
+		keycloakHTTPServiceName(), identityNamespace, keycloakHTTPPort, realm)
+}
+
 func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Context) error {
 	tenantList := &gentianov1alpha1.TenantList{}
 	if err := r.List(ctx, tenantList); err != nil {
@@ -126,6 +134,12 @@ func (r *GatewayPlatformReconciler) reconcileKernelHTTPRoutes(ctx context.Contex
 		if err := r.ensureRouteReferenceGrant(ctx, ns); err != nil {
 			return fmt.Errorf("ensure ReferenceGrant in %s: %w", ns, err)
 		}
+	}
+	// The kernel routes' own SecurityPolicies are in the edge namespace and
+	// name the identity provider's Service as their provider's backend.
+	if err := ensureSpec(ctx, r.Client, buildReferenceGrantObject(identityNamespace, zoneProviderGrantName(servicesNamespace),
+		zoneProviderGrantSpec(servicesNamespace), map[string]string{managedByLabel: managedByValue})); err != nil {
+		return fmt.Errorf("ensure the zone provider's ReferenceGrant in %s: %w", identityNamespace, err)
 	}
 
 	if r.kernelZoneReady(ctx) {
@@ -504,7 +518,7 @@ func kernelHTTPRouteSpecs(
 	idHost := fmt.Sprintf("id.%s", kernelDomain)
 
 	kcService := keycloakHTTPServiceName()
-	kcPort := int32(8080)
+	kcPort := int32(keycloakHTTPPort)
 
 	idFilters := keycloakGatewayResponseFilters(signInFramers)
 	specs := []kernelHTTPRouteSpec{
