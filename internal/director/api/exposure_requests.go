@@ -182,7 +182,7 @@ func normalKind(k string) string {
 //   - publicAppSignIn: the same, and on the sign-in paths the named cookies
 //     in and the app's Set-Cookie out (signInAccessOf).
 //   - insideAppCredential: the same proxy and header, behind the inside
-//     Gateway (component_perimeter.go, coredns_hairpin.go,
+//     Gateway (component_perimeter.go, ways_in.go,
 //     own_served_hosts.go).
 //   - signInAppAuthorization: the session and the bouncer as on any entry
 //     behind sign-in; only the header is left alone (internal/bouncer).

@@ -215,48 +215,35 @@ func TestAnInsideEntryIsRoutedOnTheInsideGatewayAlone(t *testing.T) {
 	}
 }
 
-// The hairpin names an inside host at the inside Gateway's address, and
-// leaves it out while that Service has none. A host the edge serves stays
-// the edge's.
-func TestTheHairpinMapsInsideHostsToTheInsideGateway(t *testing.T) {
+// An inside host is served at the inside Gateway's address, and is left out
+// while that Service has none. A host the edge serves stays the edge's.
+func TestInsideHostsAreServedAtTheInsideGateway(t *testing.T) {
 	edgeHosts := map[string]struct{}{"cloud.acme.k.example": {}}
 	insideHosts := map[string]struct{}{"nc-api.acme.k.example": {}, "cloud.acme.k.example": {}}
 
-	got := hairpinAddresses("10.0.0.1", "k.example", edgeHosts, "10.0.0.2", insideHosts)
+	got := servedAddresses("10.0.0.1", "k.example", edgeHosts, "10.0.0.2", insideHosts)
 	if got["nc-api.acme.k.example"] != "10.0.0.2" {
 		t.Fatalf("inside host at %q, want the inside Gateway's 10.0.0.2", got["nc-api.acme.k.example"])
 	}
 	if got["cloud.acme.k.example"] != "10.0.0.1" || got["id.k.example"] != "10.0.0.1" {
 		t.Fatalf("edge hosts moved: %v", got)
 	}
-	corefile, changed := patchHairpinCorefile(".:53 {\n    hosts {\n      fallthrough\n    }\n}", "k.example", got)
-	if !changed || !strings.Contains(corefile, "10.0.0.2 nc-api.acme.k.example") || !strings.Contains(corefile, "10.0.0.1 id.k.example") {
-		t.Fatalf("Corefile:\n%s", corefile)
-	}
-	if hairpinHosts(corefile)["nc-api.acme.k.example"] != "10.0.0.2" {
-		t.Fatal("the block read back does not give the inside host its address")
-	}
 
-	got = hairpinAddresses("10.0.0.1", "k.example", edgeHosts, "", insideHosts)
+	got = servedAddresses("10.0.0.1", "k.example", edgeHosts, "", insideHosts)
 	if _, ok := got["nc-api.acme.k.example"]; ok {
 		t.Fatal("an inside host was named with no address for it")
 	}
-	// Once named, it goes again when the address does.
-	again, changed := patchHairpinCorefile(corefile, "k.example", got)
-	if !changed || strings.Contains(again, "nc-api.acme.k.example") {
-		t.Fatalf("the inside host stayed without an address:\n%s", again)
-	}
 }
 
-// The hairpin's routes: an inside route's hosts are the inside Gateway's,
+// An inside route's hosts are the inside Gateway's,
 // apart from the edge's.
 func TestTheInsideRoutesHostsAreCollectedApart(t *testing.T) {
 	scheme := perimeterScheme()
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		hairpinTestRoute("tenant-acme-dmz", "api", edgeTestParentRef(InsideGatewayName), "nc-api.acme.k.example"),
-		hairpinTestRoute("tenant-acme-dmz", "share", edgeTestParentRef(PerimeterGatewayName), "share.acme.k.example"),
+		servedTestRoute("tenant-acme-dmz", "api", edgeTestParentRef(InsideGatewayName), "nc-api.acme.k.example"),
+		servedTestRoute("tenant-acme-dmz", "share", edgeTestParentRef(PerimeterGatewayName), "share.acme.k.example"),
 	).Build()
-	edge, inside, err := collectRouteHairpinHosts(context.Background(), c)
+	edge, inside, err := routeHosts(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +273,7 @@ func TestAGrantedInsideHostOpensTheInsideFleet(t *testing.T) {
 		}
 	}
 	services := []corev1.Service{svc("edge", "10.0.0.1", GentianGatewayClassName), svc("inside", "10.0.0.2", InsideGatewayClassName)}
-	own := hairpinHosts("# BEGIN gentian-hairpin\n10.0.0.1 store.k.example\n10.0.0.2 nc-api.acme.k.example\n# END gentian-hairpin")
+	own := map[string]string{"store.k.example": "10.0.0.1", "nc-api.acme.k.example": "10.0.0.2"}
 
 	outside, inside := splitOwnHosts([]string{"api.stripe.com", "nc-api.acme.k.example"}, own)
 	if len(outside) != 1 || outside[0] != "api.stripe.com" || len(inside) != 1 {

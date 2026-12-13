@@ -22,10 +22,11 @@
   platform's mail (values.yaml, submitters), with no PROXY header:
 
     submission (587)   every app and realm, at submission.<kernelDomain>,
-                       which the cluster's DNS answers with the address of
-                       Postfix's Service (coredns_hairpin.go), or by the
-                       Service's name. What Postfix sees is the pod's own
-                       address, and a login is required to relay.
+                       which the pod's host table answers with the address
+                       of the platform's Service in front of Postfix
+                       (in-submission, ways_in.go), or by a Service's name.
+                       What Postfix sees is the pod's own address, and a
+                       login is required to relay.
 
   From the monitoring namespace: the queue numbers (metrics.port).
 

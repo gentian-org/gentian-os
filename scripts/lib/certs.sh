@@ -10,16 +10,10 @@
 #
 # Before it asks Let's Encrypt to validate, cert-manager checks the challenge
 # TXT record itself: it finds the zone by SOA, the zone's nameservers by NS, and
-# asks those. By default it resolves both through the cluster's DNS — which here
-# cannot answer for the zone. The CoreDNS hairpin serves the kernel domain from
-# a hosts block, and a hosts entry answers EVERY query type for its name, so the
-# apex's SOA and NS come back NOERROR and empty. cert-manager finds no
-# nameservers, and the challenge reports "not yet propagated" while the record
-# sits in the zone — for a new tenant's wildcard and for every renewal alike.
+# asks those. By default it resolves both through the cluster's DNS.
 #
-# So the release is told to resolve through public resolvers instead. Which ones
-# is certificates.dns01RecursiveNameservers on the claim; "cluster" leaves
-# cert-manager on the cluster's DNS, for a zone only an internal server knows.
+# certificates.dns01RecursiveNameservers on the claim names resolvers to use
+# instead; "cluster", the default, leaves cert-manager on the cluster's DNS.
 # =============================================================================
 
 # cert_manager_dns01_args — the controller flags the claim asks for, one per
@@ -649,7 +643,6 @@ wait_for_gateway_platform() {
         count=$(kubectl get httproute -n "${ns}" -l 'gentianos.io/gateway-component=kernel-route' --no-headers 2>/dev/null | wc -l)
         if [[ "${count}" -ge 4 ]]; then
             success "Kernel HTTPRoutes reconciled (${count} routes)."
-            _reconcile_kernel_https_coredns_hairpin
             print_gateway_tunnel_hints
             return 0
         fi
@@ -734,81 +727,6 @@ print_gateway_tunnel_hints() {
     info "    kubectl get svc -n ${envoy_ns} -l gateway.envoyproxy.io/owning-gatewayclass=gentian-envoy"
     info "  Typical origin: https://<envoy-svc>.${envoy_ns}.svc.cluster.local:443"
     info "  Verify: kubectl get gateway -n ${ns} authenticated -o yaml | grep -A5 conditions"
-}
-
-# Point CoreDNS kernel HTTPS hairpin entries at the Envoy Gateway ClusterIP.
-# mail.<kernelDomain> is left unchanged (Dovecot). The operator reconciles this
-# continuously; install/update runs it once so clusters recover before sync.
-_reconcile_kernel_https_coredns_hairpin() {
-    [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
-
-    local envoy_ns="${ENVOY_GATEWAY_NAMESPACE:-$(ns_kernel edge)}"
-    local mail_domain="mail.${KERNEL_DOMAIN}"
-    local edge_ip
-    edge_ip=$(kubectl get svc -n "${envoy_ns}" \
-        -l "gateway.envoyproxy.io/owning-gatewayclass=gentian-envoy" \
-        -o jsonpath='{.items[0].spec.clusterIP}' 2>/dev/null || true)
-    if [[ -z "${edge_ip}" ]]; then
-        warn "Envoy kernel Gateway Service not found; skipping CoreDNS hairpin update."
-        return 0
-    fi
-
-    local corefile patched
-    corefile=$(kubectl get configmap coredns -n kube-system \
-        -o jsonpath='{.data.Corefile}' 2>/dev/null || true)
-    if [[ -z "${corefile}" ]]; then
-        warn "CoreDNS ConfigMap not found; skipping kernel hairpin update."
-        return 0
-    fi
-    if ! echo "${corefile}" | grep -q "# BEGIN gentian-hairpin"; then
-        warn "CoreDNS Corefile has no gentian-hairpin block; operator will create it on sync."
-        return 0
-    fi
-
-    # Replace legacy Ingress edge IPs for kernel HTTPS hosts; preserve mail entry.
-    patched=$(echo "${corefile}" | python3 -c '
-import re, sys
-corefile = sys.stdin.read()
-mail = sys.argv[1]
-edge = sys.argv[2]
-begin, end = "# BEGIN gentian-hairpin", "# END gentian-hairpin"
-i, j = corefile.find(begin), corefile.find(end)
-if i < 0 or j < i:
-    sys.stdout.write(corefile)
-    sys.exit(0)
-block = corefile[i:j + len(end)]
-lines = []
-for line in block.splitlines():
-    stripped = line.strip()
-    if stripped in (begin, end) or not stripped:
-        lines.append(line)
-        continue
-    parts = stripped.split()
-    if len(parts) >= 2 and parts[1] == mail:
-        lines.append(line)
-        continue
-    if len(parts) >= 2 and re.match(r"^\d+\.\d+\.\d+\.\d+$", parts[0]):
-        indent = line[: len(line) - len(line.lstrip())]
-        lines.append(f"{indent}{edge} {parts[1]}")
-        continue
-    lines.append(line)
-new_block = "\n".join(lines)
-sys.stdout.write(corefile[:i] + new_block + corefile[j + len(end):])
-' "${mail_domain}" "${edge_ip}")
-
-    if [[ "${corefile}" == "${patched}" ]]; then
-        info "CoreDNS kernel hairpin already points at Envoy (${edge_ip})."
-        return 0
-    fi
-
-    info "Reconciling CoreDNS kernel hairpin → Envoy ${edge_ip}"
-    local patch_json
-    patch_json=$(printf '%s' "${patched}" | python3 -c \
-        'import sys,json; print(json.dumps({"data":{"Corefile":sys.stdin.read()}}))')
-    kubectl patch configmap coredns -n kube-system --type=merge -p "${patch_json}" >/dev/null
-    kubectl rollout restart deployment coredns -n kube-system >/dev/null 2>&1 || true
-    kubectl rollout status deployment coredns -n kube-system --timeout=60s >/dev/null 2>&1 || true
-    success "CoreDNS kernel hairpin updated → ${edge_ip}"
 }
 
 # =============================================================================

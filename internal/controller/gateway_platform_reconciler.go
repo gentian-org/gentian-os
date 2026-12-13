@@ -54,14 +54,6 @@ import (
 // ClientTrafficPolicy sits alongside BackendTrafficPolicy: the kernel routes
 // reconciler creates them and tenant cleanup lists them for stale removal.
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies;clienttrafficpolicies;securitypolicies,verbs=get;list;watch;create;update;patch;delete
-//
-// Deployments back the CoreDNS hairpin (coredns_hairpin.go): the ConfigMap name
-// is discovered from the volume the CoreDNS Deployment mounts, and the
-// Deployment is then patched to restart CoreDNS after the Corefile changes. The
-// apps group was absent from the ClusterRole entirely, so restartCoreDNSDeployment
-// could never have worked. list+watch accompany get because the manager's client
-// reads through its cache, so a Get starts an informer that must be able to list.
-// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;patch
 
 // platformRetryAfter is how soon the cluster-wide Gateway and Keycloak
 // reconcilers try again after a step fails. They log the failure and return
@@ -127,10 +119,6 @@ func (r *GatewayPlatformReconciler) Reconcile(ctx context.Context, _ reconcile.R
 		logger.Error(err, "ensure the platform's Services of the ways in")
 		return reconcile.Result{RequeueAfter: platformRetryAfter}, nil
 	}
-	if err := ensureCoreDNSHairpin(ctx, r.Client, r.KernelDomain, r.TenancyMode, r.KernelRealm); err != nil {
-		logger.Error(err, "reconcile CoreDNS kernel hairpin")
-		return reconcile.Result{RequeueAfter: platformRetryAfter}, nil
-	}
 
 	return reconcile.Result{}, nil
 }
@@ -165,8 +153,7 @@ func (r *GatewayPlatformReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	})
 
 	// The edge's Service, the inside Gateway's, Postfix's and Dovecot's, and
-	// the platform's own beside each: the ways in follow them, and the hairpin
-	// maps hosts to their addresses.
+	// the platform's own beside each: the ways in follow them.
 	envoyKernelServicePredicate := predicate.NewPredicateFuncs(func(obj client.Object) bool {
 		return isKernelEdgeService(obj) || isInsideService(obj) || isPostfixService(obj) || isDovecotService(obj) || isWayInService(obj)
 	})
@@ -236,20 +223,6 @@ func (r *GatewayPlatformReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(predicate.NewPredicateFuncs(func(obj client.Object) bool {
 				return obj.GetLabels()[bouncerRouteLabel] == "true"
 			})),
-		).
-		// A route on the edge or the inside Gateway appearing, going or
-		// changing its hostnames: the CoreDNS hairpin names every host either
-		// serves.
-		Watches(
-			&gatewayv1.HTTPRoute{},
-			handler.EnqueueRequestsFromMapFunc(mapToPlatform),
-			builder.WithPredicates(
-				predicate.GenerationChangedPredicate{},
-				predicate.NewPredicateFuncs(func(obj client.Object) bool {
-					route, ok := obj.(*gatewayv1.HTTPRoute)
-					return ok && (routeOnEdge(route) || routeOnInside(route))
-				}),
-			),
 		).
 		// A publishing proxy coming up or going away: the front page of the
 		// main address follows the website's (mainAddressWebsiteServing).
@@ -366,8 +339,9 @@ func (r *GatewayPlatformReconciler) ensureEdgeGateways(ctx context.Context) erro
 // its own whose Service has a cluster-internal address and no other. Under
 // the edge's class it would be merged into the edge's fleet and answer on
 // the edge's public address; here nothing outside the cluster has a way to
-// it. What resolves its hosts is the cluster's DNS alone (coredns_hairpin.go):
-// its routes tell external-dns to leave them out (insideRouteAnnotations).
+// it. Its hosts have no record anywhere: its routes tell external-dns to
+// leave them out (insideRouteAnnotations), and a pod granted one is given
+// the name in its host table (ways_in.go).
 func buildInsideGateway(kernelDomain, tenancyMode, kernelRealm string, tenants []gentianov1alpha1.Tenant, profiles map[string]*gentianov1alpha1.ComponentProfile) *gatewayv1.Gateway {
 	listeners := insideTenantListeners(kernelDomain, tenancyMode, kernelRealm, tenants, profiles)
 	if len(listeners) == 0 {

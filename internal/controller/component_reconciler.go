@@ -2376,8 +2376,8 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(edgeAddressChanged())).
 		// The hosts the cluster serves itself, which leave the gateway for
 		// outgoing connections (own_served_hosts.go).
-		Watches(&corev1.ConfigMap{}, componentsAskingForEgressOnHairpin(mgr.GetClient()),
-			builder.WithPredicates(hairpinChanged())).
+		Watches(&gatewayv1.HTTPRoute{}, componentsAskingForEgressOnServedHosts(mgr.GetClient()),
+			builder.WithPredicates(servedHostsChanged())).
 		// The cluster's DNS, which a perimeter proxy may ask
 		// (ensurePerimeterPolicies).
 		Watches(&corev1.Service{}, componentsWithPerimeter(mgr.GetClient()),

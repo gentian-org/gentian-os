@@ -641,7 +641,7 @@ func (s *SignUpAdmission) relay(ctx context.Context, to []string, subject, text 
 // against the name in the settings, which the kernel wildcard covers and the
 // Service's own name is not in.
 func submissionDialHost(host, kernelDomain string) string {
-	if kernelDomain == "" || !strings.EqualFold(host, submissionHairpinHost(kernelDomain)) {
+	if kernelDomain == "" || !strings.EqualFold(host, submissionHost(kernelDomain)) {
 		return ""
 	}
 	return fmt.Sprintf("%s.%s.svc.cluster.local", postfixServiceName(), postfixNamespace)

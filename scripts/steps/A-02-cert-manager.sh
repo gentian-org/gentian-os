@@ -14,11 +14,11 @@ check() {
 
 apply() {
     banner "cert-manager"
-    # DNS-01 challenges are checked against public resolvers, not the cluster's
-    # own DNS, which under a hairpinned kernel domain never sees the record.
+    # DNS-01 challenges are checked through the cluster's DNS unless the
+    # claim names resolvers (certificates.dns01RecursiveNameservers), which
+    # A-05 passes to this release.
     helm_pinned cert-manager cert-manager edge \
-        --set crds.enabled=true \
-        --set 'extraArgs={--dns01-recursive-nameservers-only,--dns01-recursive-nameservers=1.1.1.1:53\,9.9.9.9:53}'
+        --set crds.enabled=true
 }
 
 destroy() {

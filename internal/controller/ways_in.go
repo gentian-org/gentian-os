@@ -270,8 +270,8 @@ func publicNameWays(
 	if dialsIssuer(profile) {
 		out["id."+kernelDomain] = wayInEdge
 	}
-	if dialsSubmission(profile) && mailSharedPostfixHost(kernelDomain) == submissionHairpinHost(kernelDomain) {
-		out[submissionHairpinHost(kernelDomain)] = wayInSubmission
+	if dialsSubmission(profile) && mailSharedPostfixHost(kernelDomain) == submissionHost(kernelDomain) {
+		out[submissionHost(kernelDomain)] = wayInSubmission
 	}
 	if dialsIMAP(profile) && clusterMailboxes(ctx, c, "") == mailboxesHosted {
 		out[imapHost(kernelDomain)] = wayInIMAP
@@ -292,7 +292,7 @@ func publicNameWays(
 		case !ok:
 		case insideIP != "" && address == insideIP:
 			out[h.Name] = wayInInside
-		case h.Name != submissionHairpinHost(kernelDomain) && h.Name != imapHost(kernelDomain):
+		case h.Name != submissionHost(kernelDomain) && h.Name != imapHost(kernelDomain):
 			out[h.Name] = wayInEdge
 		}
 	}

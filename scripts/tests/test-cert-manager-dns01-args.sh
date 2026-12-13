@@ -2,9 +2,9 @@
 # =============================================================================
 # scripts/tests/test-cert-manager-dns01-args.sh
 # =============================================================================
-# A-05 runs cert-manager with --dns01-recursive-nameservers-only, because the
-# CoreDNS hairpin hides the kernel zone's SOA and NS from in-cluster lookups and
-# every DNS-01 challenge otherwise waits on "not yet propagated" (#180).
+# A-05 runs cert-manager with --dns01-recursive-nameservers-only: the claim
+# says which resolvers a DNS-01 challenge is checked against
+# (certificates.dns01RecursiveNameservers).
 #
 # What these exercise is the part that decides whether a release needs
 # changing: the flags the claim asks for, how they merge into a release's
@@ -77,16 +77,19 @@ echo ""
 OURS='["--dns01-recursive-nameservers-only","--dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53"]'
 
 unset DNS01_RECURSIVE_NAMESERVERS
-check "claim silent: public resolvers from the XRD default" \
-    "$(cert_manager_dns01_args | tr '\n' ' ')" \
-    "--dns01-recursive-nameservers-only --dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53 "
-check "fresh install: exactly the two flags" \
+check "claim silent: the cluster's DNS from the XRD default, no flags" \
+    "$(cert_manager_dns01_args | tr '\n' ' ')" ""
+check "claim silent: stale resolver flags removed, operator flags kept" \
+    "$(_cert_manager_extra_args_json "[\"--v=4\",${OURS:1}")" '["--v=4"]'
+
+export DNS01_RECURSIVE_NAMESERVERS=1.1.1.1:53,8.8.8.8:53
+check "resolvers named: exactly the two flags" \
     "$(_cert_manager_extra_args_json '[]')" "${OURS}"
 check "operator flags kept, stale resolvers replaced" \
     "$(_cert_manager_extra_args_json '["--v=4","--dns01-recursive-nameservers=9.9.9.9:53"]')" \
     '["--v=4","--dns01-recursive-nameservers-only","--dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53"]'
 
-# The release ifk-w4h runs: installed before the flags existed.
+# A release installed without the flags.
 check "release without the flags is not converged" \
     "$(HELM_STUB_VALUES='{"crds":{"enabled":true}}' converged)" no
 check "release with the flags is converged" \

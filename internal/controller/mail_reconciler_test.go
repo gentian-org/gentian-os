@@ -142,8 +142,8 @@ func TestMail_Selfhosted_ProvisionsTenantInSharedInfra(t *testing.T) {
 			types.NamespacedName{Name: "smtp-credentials-mailself", Namespace: "tenant-mailself"}, smtpSecret) == nil
 	})
 	// A name the kernel certificate covers, not the in-cluster Service: apps
-	// STARTTLS before they can authenticate. The hairpin answers it with
-	// Postfix's Service.
+	// STARTTLS before they can authenticate. Their host table names it at
+	// the platform's Service of Postfix.
 	if string(smtpSecret.Data["host"]) != "submission.platform.example.test" {
 		t.Errorf("expected SMTP host=submission.platform.example.test, got %q",
 			string(smtpSecret.Data["host"]))
