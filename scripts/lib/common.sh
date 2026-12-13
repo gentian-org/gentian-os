@@ -1792,7 +1792,7 @@ prompt_cluster_settings() {
     echo ""
     info "Cluster settings — Enter takes the default shown."
     prompt_claim_value PLATFORM "platform (blank = detect from the nodes)" "" \
-        "self-hosted openstack infomaniak hetzner aws gcp azure none"
+        "self-hosted openstack infomaniak hetzner kubevirt aws gcp azure none"
     prompt_claim_value STORAGE_CLASS "storageClass (blank = the cluster default)" ""
     if [[ -z "${TENANCY_MODE:-}" && "${GENTIAN_NONINTERACTIVE:-0}" != "1" ]]; then
         info "  tenancyMode — who this cluster is for:"

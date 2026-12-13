@@ -29,14 +29,29 @@ annotations() {
     helm template gentian-edge kernel/manifests/gateway/chart \
         -f kernel/platforms.yaml \
         --set namespace=kernel-edge \
-        --set-string platform=openstack \
+        --set-string platform="${PLATFORM_UNDER_TEST:-openstack}" \
         --set-string nodeIp=192.0.2.1 \
         "${args[@]+"${args[@]}"}" 2>/dev/null |
         python3 -c '
 import json, sys, yaml
 for doc in yaml.safe_load_all(sys.stdin):
     if doc and doc.get("kind") == "EnvoyProxy" and doc["metadata"]["name"] == "gentian-edge":
-        print(json.dumps(doc["spec"]["provider"]["kubernetes"]["envoyService"]["annotations"]))
+        print(json.dumps(doc["spec"]["provider"]["kubernetes"]["envoyService"].get("annotations") or {}))
+'
+}
+
+# pinned_address <platform> — the loadBalancerIP the edge's Service asks for.
+pinned_address() {
+    helm template gentian-edge kernel/manifests/gateway/chart \
+        -f kernel/platforms.yaml \
+        --set namespace=kernel-edge \
+        --set-string platform="$1" \
+        --set-string nodeIp=192.0.2.1 2>/dev/null |
+        python3 -c '
+import sys, yaml
+for doc in yaml.safe_load_all(sys.stdin):
+    if doc and doc.get("kind") == "EnvoyProxy" and doc["metadata"]["name"] == "gentian-edge":
+        print(doc["spec"]["provider"]["kubernetes"]["envoyService"].get("loadBalancerIP", ""))
 '
 }
 
@@ -61,6 +76,21 @@ check "an annotation of the platform's is overridden" \
 out="$(gentian_set_args_from_pairs dnsParams 'nameserver=192.0.2.10:53,tsigKeyName=k,zone=example.org' 2>/dev/null | paste -sd' ')"
 check "plain pairs are unchanged" \
     '[[ "${out}" == "--set-string dnsParams.nameserver=192.0.2.10:53 --set-string dnsParams.tsigKeyName=k --set-string dnsParams.zone=example.org" ]]' "${out}"
+
+# A cluster on KubeVirt (#1895): the infrastructure passes on only the
+# annotations it allows by name, so the entry sets none, and the address is
+# asked for in the Service's own field.
+got="$(PLATFORM_UNDER_TEST=kubevirt annotations '')"
+check "kubevirt puts no annotation on the edge" '[[ "${got}" == "{}" ]]' "${got}"
+got="$(pinned_address kubevirt)"
+check "kubevirt asks for the claim's address in loadBalancerIP" '[[ "${got}" == 192.0.2.1 ]]' "${got}"
+
+eval "$(sed -n '/^_detect_platform() {/,/^}/p' scripts/lib/certs.sh)"
+# shellcheck disable=SC2317,SC2329 # called by the function under test
+kubectl() { printf '%s' "${STUB_PROVIDER_ID:-}"; }
+check "a KubeVirt node is detected as kubevirt" '[[ "$(STUB_PROVIDER_ID=kubevirt://worker-1 _detect_platform)" == kubevirt ]]'
+check "an unknown node is detected as no platform" '[[ -z "$(STUB_PROVIDER_ID=vsphere://42 _detect_platform)" ]]'
+unset -f kubectl
 
 err="$(gentian_set_args_from_pairs extraAnnotations 'stray,a=b' 2>&1 >/dev/null)"
 check "a piece before any pair is still refused" '[[ "${err}" == *"malformed extraAnnotations entry: stray"* ]]' "${err}"
