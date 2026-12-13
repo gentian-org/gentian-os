@@ -42,6 +42,8 @@ spec:
       # namespace.
       platform:
         issuerKey: auth.issuer
+        # The realm's keys are fetched at the identity provider's Service.
+        jwksBaseKey: auth.jwksBaseURL
         zoneClientIdKey: auth.clientId
         audienceKey: auth.audience
         directorUrlKey: director.url
