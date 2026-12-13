@@ -73,7 +73,12 @@ What the caller may run, one entry per name:
   {"name": "runner", "version": "2.0.0", "own": true, "deadlineSeconds": 900},
   {"name": "ocr", "version": "1.0.0", "own": false, "deadlineSeconds": 120,
    "inputs": {"type": "object", "required": ["page"], "properties": {"page": {"type": "string"}}},
-   "outputs": {"type": "object", "properties": {"text": {"type": "string"}}}}
+   "outputs": {"type": "object", "properties": {"text": {"type": "string"}}},
+   "image": "registry.example/steps/ocr", "digest": "sha256:…", "command": ["/ocr"],
+   "cpu": "500m", "memory": "512Mi",
+   "source": "https://example.org/steps/ocr/tree/abc123",
+   "credentials": [{"name": "vendor", "displayName": "Vendor", "description": "…", "fields": ["token"]}],
+   "network": [{"name": "vendor", "reason": "…", "hosts": ["api.vendor.example"]}]}
 ]}
 ```
 
@@ -84,6 +89,12 @@ What the caller may run, one entry per name:
 | `own` | whether it is one of the caller's own runs |
 | `deadlineSeconds` | the longest one attempt may take |
 | `inputs`, `outputs` | the JSON Schemas of what a run of an installed action takes and returns, as its profile states them (`spec.action.inputs`, `spec.action.outputs`). Left out where the profile states none, and for a caller's own run. They are for a caller that lets a person configure a step; the dispatcher checks nothing against them |
+| `image`, `digest`, `command`, `cpu`, `memory` | of an installed action: the build that runs, its command, and what one attempt reserves (`spec.action.resources`); `cpu` and `memory` left out where the profile states none |
+| `source` | of an installed action: where its build's source is, from the profile's annotation `gentianos.io/source`. Left out where the profile has none |
+| `credentials` | of an installed action: the supplied secrets it is given (`spec.secrets.supplied`), each by `name`, `displayName`, `description` and its fields' keys. Never a value, and never where one is kept |
+| `network` | of an installed action: its egress requests (`spec.requires.privileges.egress`), each with its `name`, `reason`, and `hosts`, `hostsAtApproval` or `rule` as the profile states them |
+
+The facts from `image` on are for a caller that shows an action to the person who reviews it; the dispatcher acts on none of them.
 
 Refusals:
 

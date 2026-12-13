@@ -378,6 +378,11 @@ func TestTheActionListCarriesAnActionsSchemas(t *testing.T) {
 		t.Fatalf("held twice: %q, %d entries", again, len(table.Schemas))
 	}
 	table.Callers[0].Own[0].Schemas = table.Tenants[0].Actions[0].Schemas
+	table.Tenants[0].Actions[0].About = table.Keep(About{
+		Source:      "https://example.org/steps/ocr/tree/abc123",
+		Credentials: []Credential{{Name: "vendor", DisplayName: "Vendor", Fields: []string{"token"}}},
+		Network:     []Network{{Name: "vendor", Reason: "the vendor's API", Hosts: []string{"api.vendor.example"}}},
+	})
 	document, err := table.Document()
 	if err != nil {
 		t.Fatal(err)
@@ -406,6 +411,14 @@ func TestTheActionListCarriesAnActionsSchemas(t *testing.T) {
 		byName[string(action["name"])] = action
 	}
 	if ocr := byName[`"ocr"`]; string(ocr["inputs"]) != inputs || string(ocr["outputs"]) != outputs {
+		t.Fatalf("ocr = %s", body)
+	}
+	// With what runs it and what it is, for a caller that shows it.
+	ocr := byName[`"ocr"`]
+	if string(ocr["source"]) != `"https://example.org/steps/ocr/tree/abc123"` ||
+		!strings.Contains(string(ocr["credentials"]), `"fields":["token"]`) ||
+		!strings.Contains(string(ocr["network"]), `"hosts":["api.vendor.example"]`) ||
+		len(ocr["image"]) == 0 || len(ocr["digest"]) == 0 || len(ocr["command"]) == 0 {
 		t.Fatalf("ocr = %s", body)
 	}
 	for _, name := range []string{`"plain"`, `"runner"`} {

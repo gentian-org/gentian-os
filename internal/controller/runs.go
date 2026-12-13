@@ -519,6 +519,7 @@ func (r *RunsReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Re
 				outputs = schema.Raw
 			}
 			runnable.Schemas = table.Hold(inputs, outputs)
+			runnable.About = table.Keep(aboutOf(action.profile))
 			entry.Actions = append(entry.Actions, runnable)
 		}
 		table.Tenants = append(table.Tenants, entry)

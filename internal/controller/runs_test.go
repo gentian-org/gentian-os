@@ -11,6 +11,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -187,6 +188,7 @@ func TestTheDispatchersTableSaysWhoMayStartWhat(t *testing.T) {
 	const outputs = `{"type":"object","properties":{"text":{"type":"string"}}}`
 	ocrProfile.Spec.Action.Inputs = &apiextensionsv1.JSON{Raw: []byte(inputs)}
 	ocrProfile.Spec.Action.Outputs = &apiextensionsv1.JSON{Raw: []byte(outputs)}
+	ocrProfile.Annotations[dispatcher.AnnotationSource] = "https://example.org/steps/ocr/tree/abc123"
 	plain, plainProfile := actionFixture("acme", "plain", true)
 	pending, pendingProfile := actionFixture("acme", "pending", false)
 	pending.Status.Conditions[0].Status = metav1.ConditionFalse
@@ -245,6 +247,14 @@ func TestTheDispatchersTableSaysWhoMayStartWhat(t *testing.T) {
 	// However many tenants installed it, an action's schemas are held once.
 	if len(table.Schemas) != 1 {
 		t.Fatalf("schemas held = %d", len(table.Schemas))
+	}
+	// What the action is goes into the table as its profile states it: where
+	// its source is and the network it asks for, with the reason.
+	about := table.Abouts[action.About]
+	if about.Source != "https://example.org/steps/ocr/tree/abc123" || len(about.Network) != 1 ||
+		about.Network[0].Name != "service" || about.Network[0].Reason != "the service it calls" ||
+		!strings.Contains(string(about.Network[0].Rule), `"port":443`) {
+		t.Fatalf("ocr's about = %+v, under %q", about, action.About)
 	}
 	runner, own, found := table.Runnable(caller, "runner")
 	if !found || !own || runner.Ref() != "registry.example/flow/runner@"+runnerDigest || runner.DeadlineSeconds != 900 ||
@@ -511,5 +521,39 @@ func TestTheNamespaceForRunsOfATenantThatIsGoneGoesWithIt(t *testing.T) {
 		if kept && err != nil || !kept && !errors.IsNotFound(err) {
 			t.Errorf("%s: kept=%v, err=%v", name, kept, err)
 		}
+	}
+}
+
+// What an action is says the credentials it is given by their names, their
+// descriptions and their fields' keys, never where a value is kept, and
+// nothing where the profile states nothing.
+func TestAnActionsAboutNamesItsCredentialsAndNoValuePath(t *testing.T) {
+	profile := profileFixture("mailer", false, gentianov1alpha1.ComponentClassAction)
+	if about := aboutOf(profile); about.Source != "" || about.Credentials != nil || about.Network != nil {
+		t.Fatalf("a profile that states nothing = %+v", about)
+	}
+	profile.Spec.Secrets = &gentianov1alpha1.ComponentSecrets{Supplied: []gentianov1alpha1.SuppliedSecret{{
+		Name: "smtp", DisplayName: "Mail server", Description: "The account mail is sent with.",
+		Fields: []gentianov1alpha1.SuppliedField{
+			{Key: "user", ValuePath: "SMTP_USER"},
+			{Key: "password", ValuePath: "SMTP_PASSWORD", Format: "password"},
+		},
+	}}}
+	about := aboutOf(profile)
+	if len(about.Credentials) != 1 {
+		t.Fatalf("credentials = %+v", about.Credentials)
+	}
+	credential := about.Credentials[0]
+	if credential.Name != "smtp" || credential.DisplayName != "Mail server" ||
+		credential.Description != "The account mail is sent with." ||
+		strings.Join(credential.Fields, ",") != "user,password" {
+		t.Fatalf("credential = %+v", credential)
+	}
+	raw, err := json.Marshal(about)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "SMTP_") {
+		t.Fatalf("a value path is told: %s", raw)
 	}
 }
