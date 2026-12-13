@@ -508,7 +508,12 @@ is registered in the cluster's Postfix:
   tenant**, not one per app; see the correction in §7.
 - **IMAP**: host and port only: `imap.<kernelDomain>` where the mailboxes are
   hosted, the mail server's address (`mail.imap`) where they are outside, and
-  nothing where there are none. No password travels this path — IMAP auth is
+  nothing where there are none. Where they are hosted, the app's pods are given
+  `imap.<kernelDomain>` in their host table, at the platform's Service
+  `in-imap` beside Dovecot's in the mail namespace; Dovecot presents the
+  kernel wildcard certificate on 993, so the name verifies.
+  `mail.listeners.imaps` decides only whether mail clients outside the cluster
+  may read mail. No password travels this path — IMAP auth is
   per-*user*, per-client-app, and is issued separately; see §7.
 
 Before the tenant is registered the same two records are written empty, so
