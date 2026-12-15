@@ -2784,7 +2784,7 @@ cmd_tenants_domain() {
             echo "cluster's domain."
         fi
         echo "That is what git declares. Whether the cluster has taken it in (empty when no domain is bound):"
-        echo "  kubectl get tenant ${name} -o jsonpath='{.status.conditions[?(@.type==\"DomainBound\")].message}'"
+        echo "  kubectl get tenants.gentianos.io ${name} -o jsonpath='{.status.conditions[?(@.type==\"DomainBound\")].message}'"
         return 0
     fi
 
@@ -2850,7 +2850,7 @@ cmd_tenants_domain() {
     fi
     echo "Tenant ${name} bound to ${domain}: committed ($(_committed "${answer}")). The operator moves it; this says when it has,"
     echo "or why it has not:"
-    echo "  kubectl get tenant ${name} -o jsonpath='{.status.conditions[?(@.type==\"DomainBound\")].message}'"
+    echo "  kubectl get tenants.gentianos.io ${name} -o jsonpath='{.status.conditions[?(@.type==\"DomainBound\")].message}'"
 }
 
 # exposures list: the registry of what a tenant has on the internet, as the

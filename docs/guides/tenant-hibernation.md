@@ -49,7 +49,7 @@ Check it:
 
 ```bash
 kubectl gentian tenants list            # STATE: hibernated
-kubectl get tenant demo -o jsonpath='{.status.phase}{"\n"}'     # Hibernated
+kubectl get tenants.gentianos.io demo -o jsonpath='{.status.phase}{"\n"}'     # Hibernated
 kubectl get pods -n tenant-demo         # none
 ```
 

@@ -102,7 +102,7 @@ Crossplane's MR status model gives uniform observability:
 
 ```bash
 # Tenant health at a glance
-kubectl get tenants
+kubectl get tenants.gentianos.io
 NAME   STATUS   APPS   READY   ADMIN               AGE
 demo   Ready    2      2       admin@example.com   30d
 

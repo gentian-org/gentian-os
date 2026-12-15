@@ -47,7 +47,7 @@ _e04_handover_proven() {
 }
 
 _e04_tenant_phase() {
-    kubectl get tenant "$1" -o jsonpath='{.status.phase}' 2>/dev/null || true
+    kubectl get tenants.gentianos.io "$1" -o jsonpath='{.status.phase}' 2>/dev/null || true
 }
 
 check() {
@@ -96,9 +96,9 @@ apply() {
             echo ""
             warn "Tenant/${tenant} is not Ready after $(( timeout / 60 )) minutes. The install does not fail on it:"
             warn "  the cluster is installed and handed over. What the tenant is waiting for:"
-            kubectl get tenant "${tenant}" -o jsonpath='{range .status.conditions[*]}    {.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null ||
+            kubectl get tenants.gentianos.io "${tenant}" -o jsonpath='{range .status.conditions[*]}    {.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null ||
                 warn "    Tenant/${tenant} does not exist: is clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-<cluster>}/tenants/${tenant} pushed to gentian-deployments, and what does Argo CD say about Application tenant-${tenant}?"
-            warn "  To check:   kubectl get tenant ${tenant}"
+            warn "  To check:   kubectl get tenants.gentianos.io ${tenant}"
             warn "              kubectl get application tenant-${tenant} -n ${gitops_ns}"
             warn "  To wait for it again:  ./install.sh --only E-04"
             echo ""
