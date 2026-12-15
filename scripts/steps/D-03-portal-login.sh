@@ -113,7 +113,7 @@ check() {
     # groups exist in it -- which is what this step is for. The operator
     # says so in status.phase; the conditions are the per-function verdicts
     # it derives that from, and none of them is named Ready.
-    [[ "$(kubectl get tenant platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]] || return "${CHECK_MISSING}"
+    [[ "$(kubectl get tenants.gentianos.io platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]] || return "${CHECK_MISSING}"
     # The kernel zone at the edge: the zone client's secret, which the platform
     # tenant's composition writes and this step waits for, and the session
     # policy the operator puts on the kernel UIs once it exists. Without the
@@ -231,10 +231,10 @@ apply() {
     # here applies it; what is waited for is the operator's verdict.
     info "Waiting for Tenant/platform to be Ready..."
     local deadline=$((SECONDS + 900))
-    until [[ "$(kubectl get tenant platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]]; do
+    until [[ "$(kubectl get tenants.gentianos.io platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]]; do
         if (( SECONDS > deadline )); then
             error "Tenant/platform is not Ready after 15 minutes."
-            kubectl get tenant platform -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || \
+            kubectl get tenants.gentianos.io platform -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || \
                 error "  Tenant/platform does not exist: is clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/tenants/platform pushed to gentian-deployments?"
             return 1
         fi

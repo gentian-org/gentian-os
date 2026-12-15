@@ -444,7 +444,7 @@ perimeterApprover user <their address>`). Turning off
 *Platform administrators may enter this tenant* before that leaves the
 workspace with no administrator.
 If the tenant is not Ready within the wait, the install says what it is
-waiting for and does not fail: `kubectl get tenant user` shows its state, and
+waiting for and does not fail: `kubectl get tenants.gentianos.io user` shows its state, and
 `./install.sh --only E-04` waits for it again.
 
 ## 6. Check the status
@@ -596,12 +596,12 @@ kubectl gentian tenants create acme --display-name "ACME AG"   # --no-mfa to ski
 #   --admins-add-catalogues             its own admins may add catalogues to install from
 #   off unless given, and changed later with: kubectl gentian tenants set acme --admins-add-catalogues=true|false
 kubectl gentian tenants activate-admin acme --recovery-email owner@acme.example
-kubectl get tenant acme -w
+kubectl get tenants.gentianos.io acme -w
 ```
 
 `activate-admin` waits for the tenant to be provisioned, then mails the link,
 or prints it once when you give no `--recovery-email`. The tenant is there
-when `kubectl get tenant acme` reads `Ready`; a first tenant takes several
+when `kubectl get tenants.gentianos.io acme` reads `Ready`; a first tenant takes several
 minutes, most of it the tenant's certificate and its realm. Then open the
 link, set the password, and sign in at
 `https://desktop.acme.<kernel-domain>/` as `admin@acme.<kernel-domain>`.

@@ -51,7 +51,7 @@ dovecot-<stage>-edge.system-mail.svc.cluster.local:10993 # the proxy only
 kubectl get pods -n system-mail
 kubectl get pods,svc -n system-mail-dmz
 kubectl get cm postfix-kernel-virtual-mailbox-maps -n system-mail -o yaml
-kubectl get tenants -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode'
+kubectl get tenants.gentianos.io -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode'
 ```
 
 ---
@@ -704,7 +704,7 @@ apart from the others' by taking its login away.
 
 ```bash
 # Per-tenant mail config and status
-kubectl get tenants -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode,DOMAIN:.spec.mail.domain'
+kubectl get tenants.gentianos.io -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode,DOMAIN:.spec.mail.domain'
 
 # Shared infrastructure health
 kubectl get pods -n system-mail -l 'app.kubernetes.io/name in (postfix,dovecot)'
@@ -1164,7 +1164,7 @@ The public halves reach DNS from the same values that sign, so the two cannot
 disagree:
 
 ```bash
-kubectl get tenant <name> -o jsonpath='{.status.mail.dkimPublicKey}'
+kubectl get tenants.gentianos.io <name> -o jsonpath='{.status.mail.dkimPublicKey}'
 ```
 
 The private halves are collected into one `postfix-dkim-tenants` Secret keyed by
