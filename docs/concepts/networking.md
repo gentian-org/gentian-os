@@ -119,6 +119,18 @@ server, `KUBE_APISERVER_CIDR` (default `10.0.0.0/8`) is admitted on 443. A
 run (§2.1), a publishing proxy and the model gateway's PostgreSQL ask the
 cluster's DNS by the same rule.
 
+Cilium does not let an address rule select an address it attributes to the
+cluster itself: a node, or the API server's endpoint. Where that endpoint is
+such an address -- an agent on every node holds it, as with Kubermatic's
+Tunneling expose strategy -- the address rule is accepted and matches nothing.
+So beside every policy the platform manages that admits the API server's
+endpoint by address, the operator writes a `CiliumNetworkPolicy`
+(`<policy>-apiserver`) for the same pods that admits Cilium's `kube-apiserver`
+identity on the same ports. It only adds (`enableDefaultDeny` off), it is
+owned by its policy and goes with it, and it covers the kernel's policies the
+installer applies as well as the tenants' (`internal/kernel/netpolicy/cilium_apiserver.go`,
+`internal/controller/apiserver_twin.go`). A cluster without Cilium gets none.
+
 Network rules only ever add: a pod the baseline selects cannot be closed again
 by another policy, which is why a bridge's pods are left out of the baseline
 instead of being narrowed afterwards.
