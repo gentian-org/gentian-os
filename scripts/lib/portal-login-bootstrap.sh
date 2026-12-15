@@ -2209,6 +2209,16 @@ _activation_refused() {
     warn "  run out. Drawing a new one and trying once more."
 }
 
+# _activation_wait_for_mail — after Keycloak could not send: wait for
+# Postfix's rollout to finish. True when it has, so the mail is worth sending
+# once more; false when it did not finish or cannot be asked about.
+_activation_wait_for_mail() {
+    local ns sts="postfix-${ENV:-dev}"
+    ns="$(ns_system mail 2>/dev/null)" || return 1
+    info "  Keycloak could not send the mail. Waiting for ${ns}/${sts} to finish restarting, then sending once more."
+    kubectl rollout status "statefulset/${sts}" -n "${ns}" --timeout=180s >/dev/null 2>&1
+}
+
 # _activation_later <command> <username> <recovery-email> — what to run when
 # nothing was handed over. A tenant's link is issued by the cluster, to
 # somebody signed in to it, so the sign-in is named first; the address that
@@ -2373,6 +2383,16 @@ issue_admin_activation() {
             sent="$(_activation_request PUT "${auth}" "${mail_url}" "${mailed_actions}" 30)"
             if [[ "${sent##*$'\n'}" == "401" ]]; then
                 _activation_refused "mailing the link"
+                token="$(_activation_admin_token "${base}" "${kc_user}" "${kc_pass}")"
+                auth="Authorization: Bearer ${token}"
+                sent="$(_activation_request PUT "${auth}" "${mail_url}" "${mailed_actions}" 30)"
+            fi
+            # Not sent because the mail server was not there: a new workspace
+            # changes the logins Postfix checks, and Postfix restarts for it
+            # (kernel/services/postfix) -- right when this mail goes out. Once
+            # it is back, the mail goes; the link is shown only if it still
+            # does not.
+            if [[ "${sent##*$'\n'}" == 5* ]] && _activation_wait_for_mail; then
                 token="$(_activation_admin_token "${base}" "${kc_user}" "${kc_pass}")"
                 auth="Authorization: Bearer ${token}"
                 sent="$(_activation_request PUT "${auth}" "${mail_url}" "${mailed_actions}" 30)"
