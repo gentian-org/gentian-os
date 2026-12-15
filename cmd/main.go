@@ -592,6 +592,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Beside every managed policy that admits the API server by address, a
+	// CiliumNetworkPolicy that admits it by identity (#1918).
+	if err := (&controller.APIServerTwinReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "APIServerTwin")
+		os.Exit(1)
+	}
+
 	// The arbiter's table: which component's key opens which authorization
 	// store, and the model each is decided against.
 	if err := (&controller.AuthorizationTableReconciler{Definitions: held, Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
