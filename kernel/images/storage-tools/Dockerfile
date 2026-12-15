@@ -9,9 +9,9 @@
 #
 # util-linux-misc for script(1): age reads a passphrase only from a terminal,
 # and script gives it one (internal/backup/encrypt.go).
-FROM ghcr.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466 AS rclone
+FROM ghcr.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 AS rclone
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache age coreutils tar gzip ca-certificates util-linux-misc curl jq
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 # No home directory to write a config to: every Job configures rclone
