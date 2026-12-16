@@ -396,6 +396,45 @@ spec:
                     required:
                     - profile
                     type: object
+                  homes:
+                    description: |-
+                      Homes are the homes of the tenant an agent bridge works in, as the
+                      person a call is made for and by the grant of the app it connects:
+                      each only while that app is granted the home's contract as the person
+                      (its integration marked asPerson, granted by the tenant's
+                      administrator). While it is, the bridge's entry on its callers' list
+                      names the home's scope, the bridge is told the home's address, and its
+                      pods reach the home's. Without the grant, and once it is withdrawn or
+                      the app uninstalled, none of the three. Absent, the bridge works in no
+                      home, whatever its app is granted.
+                    items:
+                      description: BridgeHome is one home an agent bridge works in
+                        by its app's grant.
+                      properties:
+                        contract:
+                          description: Contract is the home's contract.
+                          enum:
+                          - file-store
+                          - calendar-store
+                          - contacts-store
+                          type: string
+                        endpointKey:
+                          description: |-
+                            EndpointKey is the dot-separated Helm values path at which the bridge
+                            is told the home's address inside the tenant, while the grant stands.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$
+                          type: string
+                      required:
+                      - contract
+                      - endpointKey
+                      type: object
+                    maxItems: 3
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - contract
+                    x-kubernetes-list-type: map
                   ways:
                     description: |-
                       Ways are the directions the bridge's calls go, each in one protocol
@@ -731,6 +770,10 @@ spec:
                 - message: 'addonsValuesPath tells the bridge the add-ons of the app
                     it connects: it needs spec.bridge.app'
                   rule: '!has(self.addonsValuesPath) || has(self.app)'
+                - message: 'homes are worked in by the grant of the app an agent bridge
+                    connects: they need a way from agents to app'
+                  rule: '!has(self.homes) || self.ways.exists(w, w.caller == ''agents''
+                    && w.callee == ''app'')'
               classes:
                 description: |-
                   Classes lists the modes this component may be deployed under. It is a
@@ -3799,6 +3842,15 @@ spec:
                               provider whose tokens the edge forwards. A backend verifies the
                               forwarded token against it and nothing else.
                             type: string
+                          jwksBaseKey:
+                            description: |-
+                              JWKSBaseKey receives the identity provider's base address inside the
+                              cluster, where a backend fetches the realm's signing keys
+                              (<base>/realms/<realm>/protocol/openid-connect/certs). The issuer a
+                              token must carry stays the one IssuerKey receives. Naming it opens
+                              the component's egress to the identity provider's pods on that port,
+                              and its pods are not given the issuer's public name to dial.
+                            type: string
                           kernelDomainKey:
                             description: KernelDomainKey receives the cluster's kernel
                               domain.
@@ -5827,6 +5879,159 @@ spec:
                 - experimental
                 - workspace-built
                 type: string
+              upstream:
+                description: |-
+                  Upstream says where the app comes from upstream: each source the
+                  catalog builds or packages it from, where the catalog pins that
+                  source's version, and how a new release of it is verified and adopted.
+                  It is what tells a catalog how far it is behind upstream, as the update
+                  report (docs/concepts/versioning.md §4.2) tells a cluster how far it is
+                  behind its catalog. The platform does not read it; the catalog's own
+                  tools do.
+                items:
+                  description: |-
+                    UpstreamSource is one source an app is built or packaged from: an
+                    application release, an add-on of it, the chart it is installed with.
+                  properties:
+                    asset:
+                      description: |-
+                        Asset is the release asset that is fetched, a glob over its file name
+                        in which {version} stands for the release's version, such as
+                        wordcraft-web-{version}.zip. Only for github-releases.
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    checksum:
+                      description: Checksum is how a new release is verified before
+                        it is adopted.
+                      enum:
+                      - sha256-of-asset
+                      - upstream-checksum-file
+                      - cosign
+                      - digest
+                      - commit
+                      type: string
+                    checksumKey:
+                      description: |-
+                        ChecksumKey is where in versionFile the checksum is pinned, beside the
+                        version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag
+                        names (OPEN_WEBUI_COMMIT). Required for sha256-of-asset,
+                        upstream-checksum-file and commit; a digest is part of the pinned value
+                        itself, and cosign pins nothing.
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    hold:
+                      description: |-
+                        Hold stops updates of this source until it is removed. A new release
+                        is still reported, with the reason.
+                      properties:
+                        reason:
+                          description: |-
+                            Reason is why, for whoever reads the report: what breaks, which issue
+                            tracks it.
+                          maxLength: 500
+                          minLength: 10
+                          type: string
+                      required:
+                      - reason
+                      type: object
+                    key:
+                      description: |-
+                        Key is where in that file: a variable of an env file (CRAFT_VERSION),
+                        or a dotted path in a YAML file (spec.package.chart.version).
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maintainer:
+                      description: |-
+                        Maintainer is who reviews an update of this source: a person or a
+                        team of the catalog's repository, as its code owners name them.
+                      maxLength: 100
+                      minLength: 1
+                      type: string
+                    name:
+                      description: |-
+                        Name is what the source is called in the catalog, such as
+                        wordcraft-web or nextcloud-calendar. Unique within the profile.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    repository:
+                      description: |-
+                        Repository is where, for that source: owner/name on GitHub, an image
+                        repository for oci, a chart repository and chart for helm
+                        (oci://... or https://.../<chart>).
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                    scheme:
+                      default: semver
+                      description: |-
+                        Scheme is how the source numbers its releases. A release that breaks
+                        by its scheme is reported and never adopted without a person.
+                      enum:
+                      - semver
+                      - semver-0
+                      type: string
+                    series:
+                      description: |-
+                        Series limits what is followed to one line of releases: 18.x follows
+                        every 18 release and only reports 19; 0.20.x follows patches of 0.20.
+                        Absent, every release is followed, within what scheme says breaks.
+                      maxLength: 32
+                      pattern: ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?\.x$
+                      type: string
+                    source:
+                      description: Source is where the releases are published.
+                      enum:
+                      - github-releases
+                      - github-tags
+                      - oci
+                      - helm
+                      type: string
+                    versionFile:
+                      description: |-
+                        VersionFile is the file of the catalog's repository the version is
+                        pinned in, relative to its root, such as images/wordcraft/versions.env.
+                        A version is written in one place, and this names it.
+                      maxLength: 256
+                      minLength: 1
+                      pattern: ^[^/].*$
+                      type: string
+                  required:
+                  - checksum
+                  - key
+                  - maintainer
+                  - name
+                  - repository
+                  - source
+                  - versionFile
+                  type: object
+                  x-kubernetes-validations:
+                  - message: 'asset is for source github-releases: only a release
+                      has assets'
+                    rule: '!has(self.asset) || self.source == ''github-releases'''
+                  - message: 'checksum sha256-of-asset and upstream-checksum-file
+                      verify a release asset: they need source github-releases'
+                    rule: '!(self.checksum in [''sha256-of-asset'', ''upstream-checksum-file''])
+                      || self.source == ''github-releases'''
+                  - message: 'checksum digest is for source oci or helm: only an image
+                      or a chart has a content digest'
+                    rule: self.checksum != 'digest' || self.source in ['oci', 'helm']
+                  - message: 'checksum commit is for source github-releases or github-tags:
+                      only a tag names a commit'
+                    rule: self.checksum != 'commit' || self.source in ['github-releases',
+                      'github-tags']
+                  - message: 'checksum sha256-of-asset, upstream-checksum-file and
+                      commit are pinned beside the version: name where, in checksumKey'
+                    rule: '!(self.checksum in [''sha256-of-asset'', ''upstream-checksum-file'',
+                      ''commit'']) || has(self.checksumKey)'
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               version:
                 description: Version is the catalog entry's version, not the upstream
                   project's.

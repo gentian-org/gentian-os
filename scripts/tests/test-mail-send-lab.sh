@@ -70,8 +70,8 @@ render() {
     mkdir -p "${W}/render"
     helm template postfix-dev kernel/services/postfix/manifests -n system-mail \
         --set servicesNamespace=system-mail --set env=dev --set kernelDomain=lab.test \
-        --set mailServiceMode=relay --set mailboxes=none --set lastHop=provider \
-        --set relayHost=provider.lab.test --set-string relayPort=587 \
+        --set mailServiceMode=relay --set mailboxes=none \
+        --set spec.mail.host=provider.lab.test --set spec.mail.port=587 \
         --set-string "versions.postfix.chart=${version}" --set-string "versions.postfix.repo=${repo}" \
         > "${W}/render/postfix.yaml"
     helm pull mail --repo "${repo}" --version "${version}" --untar --untardir "${W}/chart" >/dev/null

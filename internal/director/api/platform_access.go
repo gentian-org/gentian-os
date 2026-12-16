@@ -171,8 +171,8 @@ func reviewText(name, email string) string {
 }
 
 // setRoleHolder gives a person, by their subject in their tenant's realm, a
-// role. The body says who it is to a person reading the claim, why, and
-// until when. A person of a tenant other than the platform's has to be one
+// role. The body says who it is to a person reading the claim and, if the
+// administrator gives them, why and until when. A person of a tenant other than the platform's has to be one
 // of its administrators, as the store holds its admins group's members.
 func (s *Server) setRoleHolder(w http.ResponseWriter, r *http.Request, c call) {
 	var body struct {
@@ -182,9 +182,9 @@ func (s *Server) setRoleHolder(w http.ResponseWriter, r *http.Request, c call) {
 		Reason    string `json:"reason"`
 		ExpiresAt string `json:"expiresAt"`
 	}
-	if err := decode(r, &body); err != nil || body.Username == "" || body.Reason == "" {
+	if err := decode(r, &body); err != nil || body.Username == "" {
 		s.fail(w, r, http.StatusBadRequest, `body must be {"username": "<the login in the tenant's realm>", "email": "<address, if any>", `+
-			`"reason": "<why>", "expiresAt": "<RFC 3339, if it ends>"}`)
+			`"reason": "<why, if given>", "expiresAt": "<RFC 3339, if it ends>"}`)
 		return
 	}
 	h := gitops.RoleHolder{

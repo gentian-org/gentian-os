@@ -170,7 +170,7 @@ installer's kernel realm step does the same before the operator runs.
 The `ComponentProfile` is one object per name, the newest build any tenant
 installed, because the app's identity (its group, its routes, its
 authorization objects) is spelled from that name. Beside it the cluster holds
-one `ProfileBuild` per build any tenant installed, named by the profile and a
+one `ProfileBuild` per build a tenant runs, named by the profile and a
 prefix of its digest: the bundle at that digest, verified by the operator, its
 profile's spec written on its status for a Composition to read. A tenant's
 `Component` pins a build; one pinned to a build that is not the profile's
@@ -179,12 +179,21 @@ one app share nothing but their companions, which are one object per name
 like the profile; a build whose companions differ from the current build's is
 held (`CompanionMismatch`) until the tenant moves.
 
-A build is its digest: the object's `profile` and `digest` cannot change. It
-stays on the cluster while any `Component` pins it. The director and the
-installer write it beside the profile into the catalog directory of the
-deployments repository (`builds/<profile>-<12 hex of the digest>.yaml`), and a
-build the cluster holds is installed again without fetching it, which is what
-gives rollback (§5).
+A build is its digest: the object's `profile` and `digest` cannot change. The
+director and the installer write it beside the profile into the catalog
+directory of the deployments repository (`builds/<profile>-<12 hex of the
+digest>.yaml`), and a build the directory holds is installed again without
+fetching it. The directory holds the current build of each profile and every
+build a tenant's manifest pins, as an app or as an add-on: when the director
+materializes a build, it takes every other build file out in the same commit.
+A tenant moved back to a build the directory no longer holds gets it from its
+catalog source, as long as the source still serves it.
+
+On the cluster a build stays as long as a `Component` pins it, runs it or is
+moving to it, which is what gives rollback (§5). The Application that applies
+the catalog directory does not prune. The operator deletes a `ProfileBuild`
+once Argo CD reports that the directory no longer declares it and nothing
+names its digest (`internal/controller/profilebuild_sweep.go`).
 
 ## 4. Who moves an app
 
@@ -247,6 +256,31 @@ The OS appears in the same place: the operator reads the release index and
 writes the newest release, with the address of its notes, on the cluster's
 status beside the version it runs (§2).
 
+### 4.3 How far a catalog is behind upstream
+
+The update report says how far a cluster is behind its catalog. How far a
+catalog is behind upstream is the catalog's to know, and a profile states what
+that takes in `spec.upstream`: one entry per source the app is built or
+packaged from, such as the application's release, each add-on, the chart.
+An entry says:
+- where the releases are published (`source`, `repository`, and for a GitHub
+  release the `asset` that is fetched);
+- where the catalog pins the version (`versionFile`, `key`);
+- what is followed (`series`, such as `18.x`) and what counts as breaking
+  (`scheme`: `semver`, or `semver-0`, where a new 0.x minor breaks too);
+- how a new release is verified (`checksum`), and where its checksum or commit is pinned
+  beside the version (`checksumKey`);
+- who reviews an update (`maintainer`);
+- whether updates are stopped (`hold`, with its `reason`).
+
+The schema holds the verification to what a source can offer: an asset
+checksum only for a release, a digest only for an image or a chart, a commit
+only for a tag.
+
+The platform does not read `spec.upstream`; a catalog's own tools do. A
+cluster whose definition does not have the field yet drops it when the profile
+is applied, and installs the profile as before.
+
 ## 5. A move is one guarded operation
 
 Every move, whatever its mode and whoever asked, is the one director
@@ -278,7 +312,9 @@ and the operator carries the move out (`internal/controller/component_move.go`):
    the instance is rendered from the build it ran, which the cluster still
    holds as a `ProfileBuild`, and the reason is recorded.
    The fifteen minutes do not run while the build waits for an approval of
-   a privilege it asks for: they start when it is let through.
+   a privilege it asks for, or while the cluster does not have the build yet
+   (the pin arrives with the tenant's entry, the build with the catalog):
+   they start with the first pass that renders the build.
 5. **Record** who or what moved it. The Component's `status.rollout` says the
    build the instance runs, the target, the phase and why; the pin says what
    was asked.

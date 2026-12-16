@@ -100,6 +100,26 @@ platforms:
       # allocates one with the load balancer.
       load-balancer.hetzner.cloud/ipv4: '{{ .Values.nodeIp }}'
 
+  # ── KubeVirt ───────────────────────────────────────────────────────────────
+  # Nodes that are KubeVirt virtual machines. The KubeVirt cloud controller
+  # answers a LoadBalancer Service with a Service of its own in the
+  # infrastructure cluster, which targets the virtual machines and gets its
+  # address from that cluster's load balancer. What reaches it is the
+  # infrastructure's decision, not the Service's:
+  #   - loadBalancerIP is passed on only where the infrastructure allows
+  #     tenant-requested addresses; elsewhere it is ignored with an event on
+  #     the Service, and the infrastructure allocates the address.
+  #   - an annotation is passed on only where the infrastructure allows it by
+  #     name, so none is set here.
+  #   - the edge's Service is externalTrafficPolicy: Local. The infrastructure
+  #     has to send only to the machines that run a proxy (the controller's
+  #     EndpointSlice controller); one that targets every machine drops the
+  #     connections that land on the others.
+  kubevirt:
+    displayName: KubeVirt (KubeVirt cloud controller)
+    supportsLoadBalancerIP: true
+    lbAnnotations: {}
+
   # ── AWS ────────────────────────────────────────────────────────────────────
   # An NLB through the AWS Load Balancer Controller.
   aws:

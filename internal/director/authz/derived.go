@@ -27,8 +27,8 @@ import (
 // role directly. A derived entry is exactly what the walk would have found,
 // so taking the thing it follows from takes it too.
 //
-// The rules, applied until nothing more follows, for each position's holders
-// and each person holding a role directly:
+// The rules, applied until nothing more follows, for each position's
+// holders, each team's members and each person holding a role directly:
 //   - a position holds what every position it includes holds;
 //   - a role holds every role it includes (role included_in);
 //   - a declared role is held on its app, so it lets the holder use the app;
@@ -56,7 +56,8 @@ type grant struct {
 type tenantGraph struct {
 	tenant string
 	// given[subject] are the given grants of a position's holders
-	// (position:<t>/<p>#holder) or a person (user:...).
+	// (position:<t>/<p>#holder), a team's members (team:<t>/<n>#member) or
+	// a person (user:...).
 	given map[string]map[grant]bool
 	// derived are the derived entries the store holds now, by key.
 	derived map[string]Tuple
@@ -69,8 +70,9 @@ type tenantGraph struct {
 	// addons[app] are its add-ons; base[app] is an add-on's base.
 	addons map[string][]string
 	base   map[string]string
-	// positions are the tenant's positions.
+	// positions are the tenant's positions, teams its teams.
 	positions []string
+	teams     []string
 }
 
 // readTenantGraph reads one tenant's things: the tenant, its apps and their
@@ -97,7 +99,11 @@ func readTenantGraph(ctx context.Context, read readFunc, tenant string) (*tenant
 			return true
 		}
 		object, rel, ok := strings.Cut(user, "#")
-		return ok && rel == "holder" && ofTenant(object, "position:", tenant)
+		if !ok {
+			return false
+		}
+		return (rel == "holder" && ofTenant(object, "position:", tenant)) ||
+			(rel == TeamMember && ofTenant(object, "team:", tenant))
 	}
 	// on reads every entry on one object and sorts it into the graph.
 	on := func(object string) ([]Tuple, error) {
@@ -185,6 +191,17 @@ func readTenantGraph(ctx context.Context, read readFunc, tenant string) (*tenant
 		}
 	}
 	sort.Strings(g.positions)
+
+	teams, err := read(ctx, Tuple{User: Tenant(tenant), Relation: "tenant", Object: "team:"})
+	if err != nil {
+		return nil, fmt.Errorf("read teams of tenant %s: %w", tenant, err)
+	}
+	for _, team := range teams {
+		if ofTenant(team.Object, "team:", tenant) {
+			g.teams = append(g.teams, team.Object)
+		}
+	}
+	sort.Strings(g.teams)
 	return g, nil
 }
 
@@ -280,11 +297,15 @@ func (g *tenantGraph) want(subject string) map[string]Tuple {
 }
 
 // subjects are everyone derivation is for in the tenant: every position's
-// holders, and every person who was given a role directly.
+// holders, every team's members, and every person who was given a role
+// directly.
 func (g *tenantGraph) subjects() []string {
 	set := map[string]bool{}
 	for _, p := range g.positions {
 		set[Holders(p)] = true
+	}
+	for _, team := range g.teams {
+		set[Members(team)] = true
 	}
 	for s := range g.given {
 		set[s] = true
@@ -329,8 +350,8 @@ func (g *tenantGraph) diff(subjects []string) (writes, deletes []Tuple) {
 }
 
 // ReconcileDerived makes the store's derived entries for each tenant given
-// exactly what follows from what is given there: for every position, and
-// every person holding a role directly. A derived entry of a subject that no
+// exactly what follows from what is given there: for every position, every
+// team, and every person holding a role directly. A derived entry of a subject that no
 // longer holds anything is removed.
 func ReconcileDerived(ctx context.Context, s Store, tenants []string) error {
 	for _, tenant := range tenants {
@@ -365,8 +386,8 @@ func ReconcileDerived(ctx context.Context, s Store, tenants []string) error {
 }
 
 // deriveFor makes the derived entries of one person in tenant exactly what
-// follows from the roles they were given directly. A position they hold
-// needs nothing: the position carries its own.
+// follows from the roles they were given directly. A position they hold or
+// a team they are in needs nothing: each carries its own.
 func deriveFor(ctx context.Context, s Store, tenant, user string) error {
 	g, err := readTenantGraph(ctx, s.Read, tenant)
 	if err != nil {

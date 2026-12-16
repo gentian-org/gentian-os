@@ -17,7 +17,8 @@ import (
 	"strings"
 )
 
-// What one person, or one position, holds in a tenant, and through what.
+// What one person, or one position, holds in a tenant, and through what:
+// a position, a team, or by themselves.
 //
 // A view (view.go) starts at an object and says who holds each role on it.
 // This starts at the other end: a person, the positions they hold, and every
@@ -51,8 +52,10 @@ type Held struct {
 	// Declared is true for a role the app's profile declares.
 	Declared bool `json:"declared,omitempty"`
 	// Position is the position the role is held through. Empty for a role
-	// the person was given directly.
+	// the person was given directly, or holds through a team.
 	Position string `json:"position,omitempty"`
+	// Team is the team the role is held through, as a member of it.
+	Team string `json:"team,omitempty"`
 	// Direct is true for a role the person holds as themselves, beside
 	// their positions.
 	Direct bool `json:"direct,omitempty"`
@@ -92,6 +95,13 @@ type PositionHeld struct {
 	Through string `json:"through,omitempty"`
 }
 
+// TeamHeld is one team of the tenant a person is in, leads, or both.
+type TeamHeld struct {
+	Name   string `json:"name"`
+	Member bool   `json:"member,omitempty"`
+	Lead   bool   `json:"lead,omitempty"`
+}
+
 // PersonAccess is what one person holds in one tenant.
 type PersonAccess struct {
 	Tenant  string `json:"tenant"`
@@ -99,6 +109,8 @@ type PersonAccess struct {
 	// Positions are the tenant's positions the person holds: the ones they
 	// were given, and the ones those include.
 	Positions []PositionHeld `json:"positions"`
+	// Teams are the tenant's teams the person is in or leads.
+	Teams []TeamHeld `json:"teams"`
 	// OnTenant is the tenant itself; Apps are its apps, every one, also
 	// those the person holds nothing on.
 	OnTenant ObjectAccess   `json:"onTenant"`
@@ -334,6 +346,33 @@ func positionsHeld(ctx context.Context, read readFunc, tenant, user string) (map
 	return held, nil
 }
 
+// teamsHeld reads the tenant's teams a person is in or leads, keyed by the
+// team's object.
+func teamsHeld(ctx context.Context, read readFunc, tenant, user string) (map[string]TeamHeld, error) {
+	given, err := read(ctx, Tuple{User: user, Object: "team:"})
+	if err != nil {
+		return nil, fmt.Errorf("read the teams of %s: %w", user, err)
+	}
+	held := map[string]TeamHeld{}
+	for _, t := range given {
+		if !ofTenant(t.Object, "team:", tenant) {
+			continue
+		}
+		team := held[t.Object]
+		team.Name = teamNameOf(t.Object, tenant)
+		switch t.Relation {
+		case TeamMember:
+			team.Member = true
+		case TeamLead:
+			team.Lead = true
+		default:
+			continue
+		}
+		held[t.Object] = team
+	}
+	return held, nil
+}
+
 // PositionsHeld answers the names of the tenant's positions the account sub
 // holds, the ones that follow from an inclusion among them. Sorted.
 func (c *OpenFGA) PositionsHeld(ctx context.Context, tenant, sub string) ([]string, error) {
@@ -391,7 +430,7 @@ func personAccess(ctx context.Context, read readFunc, ask askFunc, cluster, tena
 	if err != nil {
 		return PersonAccess{}, err
 	}
-	out := PersonAccess{Tenant: tenant, Subject: sub, Positions: []PositionHeld{}, Apps: []ObjectAccess{}}
+	out := PersonAccess{Tenant: tenant, Subject: sub, Positions: []PositionHeld{}, Teams: []TeamHeld{}, Apps: []ObjectAccess{}}
 
 	positions, err := positionsHeld(ctx, read, tenant, user)
 	if err != nil {
@@ -403,6 +442,19 @@ func personAccess(ctx context.Context, read readFunc, ask askFunc, cluster, tena
 		out.Positions = append(out.Positions, p)
 	}
 	sort.Slice(out.Positions, func(a, b int) bool { return out.Positions[a].Name < out.Positions[b].Name })
+
+	teams, err := teamsHeld(ctx, read, tenant, user)
+	if err != nil {
+		return PersonAccess{}, err
+	}
+	throughTeam := map[string]string{} // team:<t>/<n>#member -> the team's name
+	for object, team := range teams {
+		if team.Member {
+			throughTeam[Members(object)] = team.Name
+		}
+		out.Teams = append(out.Teams, team)
+	}
+	sort.Slice(out.Teams, func(a, b int) bool { return out.Teams[a].Name < out.Teams[b].Name })
 
 	apps, err := appsOf(ctx, read, tenant)
 	if err != nil {
@@ -421,9 +473,12 @@ func personAccess(ctx context.Context, read readFunc, ask askFunc, cluster, tena
 	held := map[string][]Held{}
 	// how says how the person holds an entry, or that they do not.
 	how := func(holder string) (h Held, ok bool) {
+		team, inTeam := throughTeam[holder]
 		switch name, is := through[holder]; {
 		case is:
 			h.Position = name
+		case inTeam:
+			h.Team = team
 		case holder == user:
 			h.Direct = true
 		case byName(holder):
@@ -576,7 +631,10 @@ func personAccess(ctx context.Context, read readFunc, ask askFunc, cluster, tena
 			if access.Held[a].Role != access.Held[b].Role {
 				return access.Held[a].Role < access.Held[b].Role
 			}
-			return access.Held[a].Position < access.Held[b].Position
+			if access.Held[a].Position != access.Held[b].Position {
+				return access.Held[a].Position < access.Held[b].Position
+			}
+			return access.Held[a].Team < access.Held[b].Team
 		})
 		for role := range rolesInEffect[object] {
 			access.Roles = append(access.Roles, role)

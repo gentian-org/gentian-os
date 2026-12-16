@@ -342,6 +342,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.app` | object |  | `App` is the app of the tenant the bridge connects: the app's ComponentProfile, which must be installed in the same tenant. |
 | `spec.bridge.app.profile` | string | yes | `Profile` is the ComponentProfile of the app. |
 | `spec.bridge.app.versions` | []string |  | `Versions` are the catalog versions of the app this bridge was reviewed against. |
+| `spec.bridge.homes` | []object |  | `Homes` are the homes of the tenant an agent bridge works in, as the person a call is made for and by the grant of the app it connects: each only while that app… |
+| `spec.bridge.homes[].contract` | string | yes | `Contract` is the home's contract. |
+| `spec.bridge.homes[].endpointKey` | string | yes | `EndpointKey` is the dot-separated Helm values path at which the bridge is told the home's address inside the tenant, while the grant stands. |
 | `spec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `spec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `spec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
@@ -714,6 +717,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.valueMapping.platform.directorUrlKey` | string |  | `DirectorURLKey` receives the director's in-cluster URL. |
 | `spec.package.valueMapping.platform.hostKey` | string |  | `HostKey` receives the host this component answers on in its zone: the host of its first gateway entry, as the operator routes it. |
 | `spec.package.valueMapping.platform.issuerKey` | string |  | `IssuerKey` receives the zone's OIDC issuer, the realm on the identity provider whose tokens the edge forwards. |
+| `spec.package.valueMapping.platform.jwksBaseKey` | string |  | `JWKSBaseKey` receives the identity provider's base address inside the cluster, where a backend fetches the realm's signing keys… |
 | `spec.package.valueMapping.platform.kernelDomainKey` | string |  | `KernelDomainKey` receives the cluster's kernel domain. |
 | `spec.package.valueMapping.platform.organizationKey` | string |  | `OrganizationKey` receives who the tenant is, as one object: displayName, legalName, country, languages (the first is the tenant's own), currency, timeZone… |
 | `spec.package.valueMapping.platform.realmKey` | string |  | `RealmKey` receives the name of the zone's realm. |
@@ -939,6 +943,20 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
+| `spec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
+| `spec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
+| `spec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
+| `spec.upstream[].checksumKey` | string |  | `ChecksumKey` is where in versionFile the checksum is pinned, beside the version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag names… |
+| `spec.upstream[].hold` | object |  | `Hold` stops updates of this source until it is removed. |
+| `spec.upstream[].hold.reason` | string | yes | `Reason` is why, for whoever reads the report: what breaks, which issue tracks it. |
+| `spec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
+| `spec.upstream[].maintainer` | string | yes | `Maintainer` is who reviews an update of this source: a person or a team of the catalog's repository, as its code owners name them. |
+| `spec.upstream[].name` | string | yes | `Name` is what the source is called in the catalog, such as wordcraft-web or nextcloud-calendar. |
+| `spec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository and chart for helm (oci://... |
+| `spec.upstream[].scheme` | string |  | `Scheme` is how the source numbers its releases. |
+| `spec.upstream[].series` | string |  | `Series` limits what is followed to one line of releases: 18.x follows every 18 release and only reports 19; 0.20.x follows patches of 0.20. |
+| `spec.upstream[].source` | string | yes | `Source` is where the releases are published. |
+| `spec.upstream[].versionFile` | string | yes | `VersionFile` is the file of the catalog's repository the version is pinned in, relative to its root, such as images/wordcraft/versions.env. |
 | `spec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
 | `status` | object |  | ComponentProfileStatus is the observed state of a ComponentProfile. |
 | `status.conditions` | []object |  |  |
@@ -1291,6 +1309,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.app` | object |  | `App` is the app of the tenant the bridge connects: the app's ComponentProfile, which must be installed in the same tenant. |
 | `status.profileSpec.bridge.app.profile` | string | yes | `Profile` is the ComponentProfile of the app. |
 | `status.profileSpec.bridge.app.versions` | []string |  | `Versions` are the catalog versions of the app this bridge was reviewed against. |
+| `status.profileSpec.bridge.homes` | []object |  | `Homes` are the homes of the tenant an agent bridge works in, as the person a call is made for and by the grant of the app it connects: each only while that app… |
+| `status.profileSpec.bridge.homes[].contract` | string | yes | `Contract` is the home's contract. |
+| `status.profileSpec.bridge.homes[].endpointKey` | string | yes | `EndpointKey` is the dot-separated Helm values path at which the bridge is told the home's address inside the tenant, while the grant stands. |
 | `status.profileSpec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `status.profileSpec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `status.profileSpec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
@@ -1663,6 +1684,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.valueMapping.platform.directorUrlKey` | string |  | `DirectorURLKey` receives the director's in-cluster URL. |
 | `status.profileSpec.package.valueMapping.platform.hostKey` | string |  | `HostKey` receives the host this component answers on in its zone: the host of its first gateway entry, as the operator routes it. |
 | `status.profileSpec.package.valueMapping.platform.issuerKey` | string |  | `IssuerKey` receives the zone's OIDC issuer, the realm on the identity provider whose tokens the edge forwards. |
+| `status.profileSpec.package.valueMapping.platform.jwksBaseKey` | string |  | `JWKSBaseKey` receives the identity provider's base address inside the cluster, where a backend fetches the realm's signing keys… |
 | `status.profileSpec.package.valueMapping.platform.kernelDomainKey` | string |  | `KernelDomainKey` receives the cluster's kernel domain. |
 | `status.profileSpec.package.valueMapping.platform.organizationKey` | string |  | `OrganizationKey` receives who the tenant is, as one object: displayName, legalName, country, languages (the first is the tenant's own), currency, timeZone… |
 | `status.profileSpec.package.valueMapping.platform.realmKey` | string |  | `RealmKey` receives the name of the zone's realm. |
@@ -1888,6 +1910,20 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
+| `status.profileSpec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
+| `status.profileSpec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
+| `status.profileSpec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
+| `status.profileSpec.upstream[].checksumKey` | string |  | `ChecksumKey` is where in versionFile the checksum is pinned, beside the version: the asset's SHA-256 (CRAFT_WEB_SHA256) or the commit the tag names… |
+| `status.profileSpec.upstream[].hold` | object |  | `Hold` stops updates of this source until it is removed. |
+| `status.profileSpec.upstream[].hold.reason` | string | yes | `Reason` is why, for whoever reads the report: what breaks, which issue tracks it. |
+| `status.profileSpec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
+| `status.profileSpec.upstream[].maintainer` | string | yes | `Maintainer` is who reviews an update of this source: a person or a team of the catalog's repository, as its code owners name them. |
+| `status.profileSpec.upstream[].name` | string | yes | `Name` is what the source is called in the catalog, such as wordcraft-web or nextcloud-calendar. |
+| `status.profileSpec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository and chart for helm (oci://... |
+| `status.profileSpec.upstream[].scheme` | string |  | `Scheme` is how the source numbers its releases. |
+| `status.profileSpec.upstream[].series` | string |  | `Series` limits what is followed to one line of releases: 18.x follows every 18 release and only reports 19; 0.20.x follows patches of 0.20. |
+| `status.profileSpec.upstream[].source` | string | yes | `Source` is where the releases are published. |
+| `status.profileSpec.upstream[].versionFile` | string | yes | `VersionFile` is the file of the catalog's repository the version is pinned in, relative to its root, such as images/wordcraft/versions.env. |
 | `status.profileSpec.version` | string | yes | `Version` is the catalog entry's version, not the upstream project's. |
 
 ## 17. ResourcePlan
@@ -2171,6 +2207,13 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.storeTerms` | object |  | `StoreTerms` records that the tenant accepted the App Store's terms: which version, and when. |
 | `spec.storeTerms.acceptedAt` | string (date-time) | yes | `AcceptedAt` is when they were accepted. |
 | `spec.storeTerms.version` | string | yes | `Version` is the version of the terms the store named when they were accepted. |
+| `spec.teams` | []object |  | `Teams` are the tenant's teams; see TenantTeam. |
+| `spec.teams[].description` | string |  | `Description` says what the team is for. |
+| `spec.teams[].name` | string | yes | `Name` is the team's name in the tenant. |
+| `spec.teams[].roles` | []object |  | `Roles` are the roles the team's members hold. |
+| `spec.teams[].roles[].app` | string | yes | `App` is the profile name of the app, or of the add-on, the role is held on. |
+| `spec.teams[].roles[].role` | string | yes | `Role` is user, or a role the app's profile declares. |
+| `spec.teams[].title` | string |  | `Title` is the team as people read it. |
 | `spec.tokenEntries` | object |  | `TokenEntries` is how this tenant's token entries come to be served: a component's address that takes a token of the tenant's realm in place of a session. |
 | `spec.tokenEntries.approval` | string |  | `Approval` says whether a token entry needs the perimeter approver's approval before it is served. |
 | `spec.tokenEntries.sessionMaxHours` | integer (int32) |  | `SessionMaxHours` is how long a sign-in through one of this tenant's token entries lasts before the person signs in again. |

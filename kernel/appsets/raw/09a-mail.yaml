@@ -15,6 +15,12 @@
 # PROXY-protocol header. The operator writes the mail DNS records into the DMZ
 # as well, from the address of the proxy's load balancer.
 #
+# Two sources. The charts are this repository's; the second is the cluster's
+# deployments repository, and the Cluster claim in it is handed to each chart
+# as a values file. That is how the claim's spec.mail.host, port, ssl and
+# lastHop reach Postfix: a relay named after the install is a commit to the
+# claim, and so a sync of Postfix, with no install run.
+#
 # Sync wave 9, beside identity: Dovecot verifies a Keycloak realm's submission
 # credential, so it has nothing to check before Keycloak is up, and Postfix asks
 # Dovecot.
@@ -66,11 +72,14 @@ spec:
         argocd.argoproj.io/sync-wave: "9"
     spec:
       project: gentian
-      source:
-        repoURL: https://github.com/gentian-org/gentian-os
+      sources:
+      - repoURL: https://github.com/gentian-org/gentian-os
         targetRevision: develop
         path: kernel/services/{{.app}}/manifests
         helm:
+          # The Cluster claim: .Values.spec.mail in the chart.
+          valueFiles:
+            - $claim/clusters/deployments.cluster.placeholder/kernel/claims/cluster.yaml
           parameters:
             - name: env
               value: '{{.env}}'
@@ -93,26 +102,15 @@ spec:
               value: 'sys.mail.placeholder'
             - name: kernelDomain
               value: 'kernel.domain.placeholder'
-            # Where mailboxes are (none, hosted, outside) and where Postfix
-            # hands mail on (provider, direct), from the claim. Postfix asks
-            # Dovecot for logins and hands it mail only where they are hosted;
-            # elsewhere it checks logins itself and sends only.
+            # Where mailboxes are (none, hosted, outside), from the claim.
+            # Postfix asks Dovecot for logins and hands it mail only where
+            # they are hosted; elsewhere it checks logins itself and sends
+            # only. Where Postfix hands mail on, and to which provider, it
+            # reads from the claim itself.
             - name: mailboxes
               value: 'mail.mailboxes.placeholder'
-            - name: lastHop
-              value: 'mail.lasthop.placeholder'
             - name: storageClass
               value: 'storage.class.placeholder'
-            # The provider, when the last hop is one: the claim's mail.host,
-            # mail.port and mail.ssl. Postfix reads them only then.
-            - name: relayHost
-              value: 'mail.relay.placeholder'
-            - name: relayPort
-              value: 'mail.relayport.placeholder'
-              forceString: true
-            - name: relaySSL
-              value: 'mail.relayssl.placeholder'
-              forceString: true
             # The kernel namespaces whose components submit to Postfix by
             # name: Keycloak (the realms' invitations and resets), the
             # operator (its own notices) and a monitoring stack's Alertmanager.
@@ -146,6 +144,9 @@ spec:
             - name: versions.postfix.repo
               value: 'versions.postfix.repo.placeholder'
               forceString: true
+      - repoURL: deployments.repo.placeholder
+        targetRevision: deployments.revision.placeholder
+        ref: claim
       destination:
         server: https://kubernetes.default.svc
         namespace: '{{.namespace}}'

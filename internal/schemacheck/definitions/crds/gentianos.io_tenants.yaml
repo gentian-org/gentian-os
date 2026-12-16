@@ -2065,6 +2065,74 @@ spec:
                 - acceptedAt
                 - version
                 type: object
+              teams:
+                description: Teams are the tenant's teams; see TenantTeam.
+                items:
+                  description: |-
+                    TenantTeam is a team of the tenant: people who work together, whatever
+                    position each holds, "CRM" or "Project Alpine". Its members hold the
+                    roles named here beside what their positions hold, so two people with
+                    one position differ by their teams. What a team is, is declared here; who
+                    is in it and who leads it is not, and lives in the rights store.
+
+                    A team's lead adds and removes its members without administering the
+                    tenant. So a team holds no role on the tenant itself and never admin, on
+                    anything: administering is given through a position, or to a person.
+                  properties:
+                    description:
+                      description: Description says what the team is for.
+                      maxLength: 400
+                      type: string
+                    name:
+                      description: Name is the team's name in the tenant.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    roles:
+                      description: Roles are the roles the team's members hold.
+                      items:
+                        description: |-
+                          TenantTeamRole is one role a team's members hold, on an app of the
+                          tenant.
+                        properties:
+                          app:
+                            description: |-
+                              App is the profile name of the app, or of the add-on, the role is
+                              held on.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                          role:
+                            description: Role is user, or a role the app's profile
+                              declares.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                        required:
+                        - app
+                        - role
+                        type: object
+                        x-kubernetes-validations:
+                        - message: 'a team does not administer: admin is given through
+                            a position, or to a person'
+                          rule: self.role != 'admin'
+                      maxItems: 200
+                      type: array
+                    title:
+                      description: Title is the team as people read it.
+                      maxLength: 80
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 200
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               tokenEntries:
                 description: |-
                   TokenEntries is how this tenant's token entries come to be served: a

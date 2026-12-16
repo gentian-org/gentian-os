@@ -57,6 +57,10 @@ var editionLine = regexp.MustCompile(`(?m)^# edition: (\S+)$`)
 // the platform places with a capability of the cluster.
 var placedWithLine = regexp.MustCompile(`(?m)^# placedWith: (\S+)$`)
 
+// architecturesLine says which architectures the index states the build has
+// images for: "# architectures: amd64,arm64".
+var architecturesLine = regexp.MustCompile(`(?m)^# architectures: (\S+)$`)
+
 func catalogues(t *testing.T, content served) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +84,9 @@ func catalogues(t *testing.T, content served) *httptest.Server {
 				}
 				if m := placedWithLine.FindStringSubmatch(body); m != nil {
 					index += "    placedWith: " + m[1] + "\n"
+				}
+				if m := architecturesLine.FindStringSubmatch(body); m != nil {
+					index += "    architectures: [" + strings.ReplaceAll(m[1], ",", ", ") + "]\n"
 				}
 			}
 			_, _ = w.Write([]byte(index))

@@ -68,13 +68,13 @@ writes one by hand.
 | --- | --- | --- |
 | `tenant-isolation` (the baseline) | every pod of the namespace, a bridge's from the agents excepted | Ingress from the edge namespace -- its Envoy pods alone where the kernel's rules are on (§3) -- from the identity provider's namespace, which calls an app's back-channel logout address, and from the operator's namespace, which provisions into running apps. Egress to the cluster's DNS and to the API server. Nothing else in either direction |
 | the export Job's policy | the tenant's backup and export Jobs | what a backup of the tenant's stores needs |
-| `agent-bridge-*` | the pods of a bridge with a way from the agents, which the edge, the identity provider and the operator must not reach | a floor of the bridge's own, admitting the components that vouch for people, and its way to the app it connects ([bridges.md §4.4](bridges.md#44-ways-from-the-agents)) |
+| `agent-bridge-*` | the pods of a bridge with a way from the agents, which the edge, the identity provider and the operator must not reach | a floor of the bridge's own, admitting the bridges' callers, its way to the app it connects, and, for a bridge that names homes it works in, its way to each home that app is granted as the person and the home's way in for it (`agent-bridge-home-<contract>-<bridge>`) ([bridges.md §4.4](bridges.md#44-ways-from-the-agents)) |
 | `homesync`, `homesync-target-*` | the tenant's home sync's pods, and the pods of the apps it keeps equal and of the homes' providers | the home sync's way to those apps, and their way in for it ([app-customization.md §2.3](../guides/app-customization.md)) |
 | `porter`, `porter-target-*` | the tenant's porter's pods, and the pods of the file homes | the file dialog's way to the tenant's file home, and the home's way in for it ([app-customization.md §2.3](../guides/app-customization.md)) |
 | `kernel-access-<app>` | the app's pods | Egress to each store the profile declares, on that store's port, and to the model gateway for `requires.services.llm` ([security/design.md §2.6](../security/design.md)) |
 | the app's in-app policy | the app's pods | the programs of one app reach each other |
 | `component-<app>` | the app's pods | what `requires.privileges.egress` was granted by name on the install, or answered by a trusted domain or by the platform: for a request by host, the outgoing gateway's pods on the listener ports of its hosts, or, for a host the cluster serves itself, the edge's or the inside Gateway's pods on the port the host's port forwards to; for a rule, the rule. A declared privilege nobody granted opens nothing ([edge.md §3](edge.md)) |
-| `agent-bridge-callers-<caller>` | the pods of a component that speaks as a person, the caller of the tenant's agent bridges | Egress to the pods of the tenant's agent bridges, and the rules by address granted to an agent bridge that runs nothing in the tenant (packaged as `api`), whose way out is its callers' ([bridges.md §4.4](bridges.md#44-ways-from-the-agents)). The hosts granted to such a bridge are opened in `component-<caller>` |
+| `agent-bridge-callers-<caller>` | the pods of a caller of the tenant's agent bridges (a component that provides `tool-calls` and vouches for people) | Egress to the pods of the tenant's agent bridges, and the rules by address granted to an agent bridge that runs nothing in the tenant (packaged as `api`), whose way out is its callers' ([bridges.md §4.4](bridges.md#44-ways-from-the-agents)). The hosts granted to such a bridge are opened in `component-<caller>` |
 | a contract's policies | consumer and provider of an `IntegrationBinding` | the path between two apps that share a contract, as far as the `AppGrant` allows |
 | the cache policies | the apps that declare a Memcached cache | Egress to the tenant's Memcached instance on its port, and ingress at it. An app that declares the `redis` engine uses the shared cache (Valkey) through `kernel-access-<app>` instead |
 
@@ -84,6 +84,12 @@ its own has one more rule in `component-<app>`: the edge Service's pods on
 the port its https port forwards to, where the issuer answers from inside the
 cluster. It fetches the realm's signing keys there; nothing else of the edge
 namespace is opened.
+
+A component that is also told where the realm's keys are inside the cluster
+(`valueMapping.platform.jwksBaseKey`) has this rule instead: the identity
+provider's pods on 8080. It fetches the keys at the provider's Service and
+still requires the public issuer in a token; its pods carry no host table
+entry for the issuer's name ([routing.md §10](routing.md)).
 
 A component that starts runs (`requires.services.runs`) has two more:
 `component-<app>` opens the way to the dispatcher's pods on its port, and
@@ -101,13 +107,29 @@ Service's traffic to a node-local cache instead (a `CiliumLocalRedirectPolicy`
 in `kube-system`, as on a Gardener cluster with node-local DNS), the cache's
 pods on the redirect's ports are admitted as well: Cilium matches the policy
 after the redirect, against the cache pod. The redirect is read each time the
-policies are written. A change of those Services or of the EndpointSlice
+policies are written. Where the pods ask a node-local cache directly -- the
+kubelet gives them its link-local address as their resolver, and the cache
+listens on the node behind no Service -- that one address is admitted on 53:
+the operator reads the resolvers from its own `/etc/resolv.conf`, which are
+every pod's, and admits each that is no DNS Service's cluster address. A change of those Services or of the EndpointSlice
 rewrites the policies that admit them (`internal/kernel/netpolicy/cluster.go`). Where nothing can be read, two
 fallbacks keep the tenants running, and the operator logs each: with no DNS
 Service found, port 53 is open to every address; with no address of the API
 server, `KUBE_APISERVER_CIDR` (default `10.0.0.0/8`) is admitted on 443. A
 run (§2.1), a publishing proxy and the model gateway's PostgreSQL ask the
 cluster's DNS by the same rule.
+
+Cilium does not let an address rule select an address it attributes to the
+cluster itself: a node, or the API server's endpoint. Where that endpoint is
+such an address -- an agent on every node holds it, as with Kubermatic's
+Tunneling expose strategy -- the address rule is accepted and matches nothing.
+So beside every policy the platform manages that admits the API server's
+endpoint by address, the operator writes a `CiliumNetworkPolicy`
+(`<policy>-apiserver`) for the same pods that admits Cilium's `kube-apiserver`
+identity on the same ports. It only adds (`enableDefaultDeny` off), it is
+owned by its policy and goes with it, and it covers the kernel's policies the
+installer applies as well as the tenants' (`internal/kernel/netpolicy/cilium_apiserver.go`,
+`internal/controller/apiserver_twin.go`). A cluster without Cilium gets none.
 
 Network rules only ever add: a pod the baseline selects cannot be closed again
 by another policy, which is why a bridge's pods are left out of the baseline

@@ -244,6 +244,15 @@ rules:
     - list
     - watch
   - apiGroups:
+    - cilium.io
+    resources:
+    - ciliumnetworkpolicies
+    verbs:
+    - get
+    - create
+    - patch
+    - delete
+  - apiGroups:
     - client.keycloak.crossplane.io
     resources:
     - protocolmappers
@@ -406,7 +415,6 @@ rules:
     - brandings
     - clusters
     - planorderings
-    - profilebuilds
     - repositories
     - resourceplans
     - tenantdomains
@@ -421,6 +429,7 @@ rules:
     - bundlesources
     - componentprofiles
     - oidcpackcatalogs
+    - profilebuilds
     verbs:
     - get
     - list

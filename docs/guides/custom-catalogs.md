@@ -193,6 +193,7 @@ entries:
   edition: ie               # ce, me, ie, pe or ee; absent means ce
   digest: sha256:75b75bc45c9d3266a4ffd4eb78d286662bd3bfd870d50d9a9636c0f6b09d74be
   trustTier: experimental   # optional; repeats the profile's spec.trustTier
+  architectures: [amd64, arm64]  # optional; the CPU architectures every image has a build for
 ```
 
 - **`digest` is the sha256 of the bytes of `profiles/<name>.yaml` exactly as served** — the whole
@@ -202,6 +203,11 @@ entries:
   for your own apps; `pe` and `ee` (proprietary) entries are counted and left to the App Store.
 - An entry without a valid digest is listed and cannot be installed from the listing: there is
   nothing to pin the install to.
+- **`architectures`** are the CPU architectures (`amd64`, `arm64`) that every image the app runs
+  has a build for. A cluster whose nodes include an architecture the entry lacks lists it as not
+  installable ("has no build for arm64") and refuses to install or update to it; on nodes of
+  several architectures an entry needs all of them. An entry without `architectures` is not held to
+  any: say it only when you have read it from the images' manifests.
 - The index is at most 1 MiB. The director keeps a fetched index for five minutes
   (`director.catalogueCache` in the chart, a Go duration such as `30s`).
 - A catalog without an `index.yaml` works, but cannot be browsed: an entry is then installed by
@@ -734,8 +740,9 @@ default.
 
 What the platform does with it, and nothing needs granting for:
 
-- The bridge's pods are left out of the tenant's baseline and admit only the tenant's components
-  that speak as a person (those that declare vouching, above); those may reach every such bridge.
+- The bridge's pods are left out of the tenant's baseline and admit only their callers: the tenant's
+  components that provide the contract `tool-calls` and speak as a person (declare vouching,
+  above). Those may reach every such bridge.
   Such a component is admitted whether a tenant installed it or the platform placed it.
 - It keeps no credential of its app: the credential for a call arrives with the call. Egress beyond
   the tenant is a privilege like any other (`requires.privileges.egress`) and opens only once the
@@ -761,6 +768,13 @@ A bridge whose tools depend on the app's add-ons names a chart value in
 (`package.addon.id`) of the add-ons selected into the app it connects in its tenant, as a list, and
 an empty list while there are none or the app is not installed. When that selection changes, the
 bridge is rendered again. It learns the IDs and nothing else of the tenant's configuration.
+
+A bridge to an app that works on a person's files names the homes it works in under
+`spec.bridge.homes` (`{contract: file-store, endpointKey: home.url}`). While the app it connects is
+granted that contract as the person, a call to the bridge carries a token the home accepts, the
+chart value holds the home's address, and the bridge's pods reach the home
+([bridges.md §4.4](../concepts/bridges.md#44-ways-from-the-agents)). The value is absent without
+the grant: the bridge then answers that no access to the files was granted.
 
 An install is a bridge when its profile says so. One made before its profile was on the cluster is
 made as an app; once the profile arrives and says bridge, that instance is replaced, and it has
@@ -822,6 +836,29 @@ The tenant's Admin Console lists it under Credentials once the action is install
 set the action is not Ready (`CredentialsPending`) and no run of it starts. A run of that action,
 and of no other, reads the files; a value changed in the console reaches the next runs within the
 hour. Removing the action removes what was asked for.
+
+**A profile may say where its app comes from upstream** (`spec.upstream`), so that a catalog's
+tools can tell when upstream has released something newer
+([versioning.md §4.3](../concepts/versioning.md)). One entry per source:
+
+```yaml
+spec:
+  upstream:
+    - name: notes-web
+      source: github-releases            # github-releases | github-tags | oci | helm
+      repository: acme/notes
+      asset: notes-web-{version}.zip     # github-releases only
+      versionFile: images/notes/versions.env
+      key: NOTES_VERSION
+      series: 2.x                        # optional: follow 2.x, report 3
+      scheme: semver                     # or semver-0: a new 0.x minor breaks
+      checksum: upstream-checksum-file   # sha256-of-asset, cosign, digest, commit
+      checksumKey: NOTES_WEB_SHA256      # where the asset's SHA-256 is pinned
+      maintainer: acme-apps
+      # hold: {reason: "3.0 drops the export the import relies on"}
+```
+
+The platform does not read it, so it changes nothing on a cluster.
 
 ### 4.1a An app with no single sign-on: declare the sign-in sidecar
 

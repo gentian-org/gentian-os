@@ -169,6 +169,10 @@ spec:
                   valueFrom:
                     resourceFieldRef:
                       resource: requests.memory
+                # Write composed objects with server-side apply, one field
+                # owner per Object, like the installer's own applies.
+                - name: ENABLE_SERVER_SIDE_APPLY
+                  value: "true"
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig

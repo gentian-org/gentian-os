@@ -6,6 +6,14 @@ starts and again by its probe, which compares the two.
 {{- define "llm.providerKeysSum" -}}
 ( cd /etc/llm-providers 2>/dev/null && for f in *; do [ -f "$f" ] && echo "$f" && cat "$f"; done; true ) | sha256sum
 {{- end -}}
+{{- /*
+Keycloak's Service inside the cluster, where the gateway exchanges a console
+sign-in's code and reads who signed in. Its namespace is the one the network
+policy lets the gateway reach Keycloak in.
+*/ -}}
+{{- define "llm.keycloakInternalBase" -}}
+{{ printf "http://gentian-idp-keycloak-keycloakx-http.%s.svc.cluster.local:%v/auth" .Values.networkPolicy.namespaces.authentication .Values.networkPolicy.ports.keycloak }}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,21 +46,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
-      # The cluster's own serving chain, so the proxy can verify kernel
-      # endpoints it calls back-channel. tls.crt only — the private key has no
-      # business in this pod.
-      #
-      # optional: a cluster that has not issued its wildcard yet still starts;
-      # the init container below tolerates the file being absent.
-      - name: kernel-serving-chain
-        secret:
-          secretName: wildcard-tls
-          optional: true
-          items:
-          - key: tls.crt
-            path: tls.crt
-      - name: ca-trust
-        emptyDir: {}
       # The models (gateway-config.yaml).
       - name: config
         configMap:
@@ -66,57 +59,6 @@ spec:
         secret:
           secretName: llm-provider-credentials
           optional: true
-      initContainers:
-      # Why this exists: the SSO callback failed with
-      # "[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer
-      # certificate" and surfaced to the browser as a bare 500. The browser half
-      # of the login works — Keycloak issues a code and the callback lands — and
-      # then the proxy's own back-channel token exchange to
-      # https://id.<kernelDomain>/.../token cannot verify the certificate.
-      #
-      # On a cluster with certificates.acmeEnv: staging the chain is complete
-      # but terminates at a Let's Encrypt STAGING anchor, which is in no trust
-      # store anywhere. The same applies to issuerMode: private-ca. Browsers let
-      # a human click through; httpx does not.
-      #
-      # Built from the cluster rather than from a vendored PEM: whatever issued
-      # the wildcard is by definition what these endpoints present, so this is
-      # correct for staging, for a private CA, and a harmless superset for
-      # production — no third-party root to carry in git and keep current.
-      #
-      # Appended to certifi rather than replacing it. SSL_CERT_FILE REPLACES the
-      # trust set for httpx (see create_ssl_context in httpx 0.28), so a bundle
-      # holding only the cluster CA would make the proxy unable to verify the
-      # external providers it routes to — api.infomaniak.com and the rest.
-      - name: ca-trust
-        image: {{ .Values.gateway.image }}
-        securityContext:
-          allowPrivilegeEscalation: false
-        command:
-        - /bin/sh
-        - -ec
-        - |
-          # certifi's path is asked for rather than hardcoded: it moves with the
-          # image's Python version, and a stale literal would silently fall back
-          # to a 119-cert system bundle instead of failing.
-          base="$(python3 -c 'import certifi; print(certifi.where())' 2>/dev/null || echo /etc/ssl/certs/ca-certificates.crt)"
-          cp "${base}" /trust/ca-bundle.pem
-          if [ -s /kernel-tls/tls.crt ]; then
-            # Every certificate after the first: the leaf is this cluster's
-            # server certificate, not an issuer, and a trust store is for
-            # anchors. Trusting the intermediate is what lets the chain
-            # terminate; the leaf would only ever vouch for itself.
-            awk '/BEGIN CERT/{n++} n>1' /kernel-tls/tls.crt >>/trust/ca-bundle.pem
-            echo "ca-trust: certifi ($(grep -c 'BEGIN CERT' "${base}") certs) + cluster chain -> $(grep -c 'BEGIN CERT' /trust/ca-bundle.pem) certs"
-          else
-            echo "ca-trust: no wildcard-tls on this cluster; using certifi unchanged"
-          fi
-        volumeMounts:
-        - name: kernel-serving-chain
-          mountPath: /kernel-tls
-          readOnly: true
-        - name: ca-trust
-          mountPath: /trust
       containers:
       - name: litellm
         image: {{ .Values.gateway.image }}
@@ -173,9 +115,6 @@ spec:
           timeoutSeconds: 10
           failureThreshold: 2
         volumeMounts:
-        - name: ca-trust
-          mountPath: /trust
-          readOnly: true
         - name: config
           mountPath: /etc/litellm
           readOnly: true
@@ -247,21 +186,19 @@ spec:
             secretKeyRef:
               name: litellm-dashboard-sso
               key: client_secret
+        # The browser is sent to the authorization endpoint, so that one is
+        # the public name. The gateway itself calls the token and userinfo
+        # endpoints, at Keycloak's Service inside the cluster. The
+        # ApplicationSet always passes the kernel domain; a render without
+        # one has no console sign-in.
+        {{- if .Values.sso.kernelDomain }}
         - name: GENERIC_AUTHORIZATION_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: llm-sensitive-values
-              key: litellm_sso_authorization_endpoint
+          value: {{ printf "https://id.%s/auth/realms/%s/protocol/openid-connect/auth" .Values.sso.kernelDomain .Values.sso.realm | quote }}
         - name: GENERIC_TOKEN_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: llm-sensitive-values
-              key: litellm_sso_token_endpoint
+          value: {{ printf "%s/realms/%s/protocol/openid-connect/token" (include "llm.keycloakInternalBase" .) .Values.sso.realm | quote }}
         - name: GENERIC_USERINFO_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: llm-sensitive-values
-              key: litellm_sso_userinfo_endpoint
+          value: {{ printf "%s/realms/%s/protocol/openid-connect/userinfo" (include "llm.keycloakInternalBase" .) .Values.sso.realm | quote }}
+        {{- end }}
         - name: GENERIC_SCOPE
           value: "openid profile email"
         - name: GENERIC_USER_ID_ATTRIBUTE
@@ -292,11 +229,6 @@ spec:
         # get the form back.
         - name: AUTO_REDIRECT_UI_LOGIN_TO_SSO
           value: "true"
-        # Both names, because the proxy's HTTP clients are not all the same
-        # library: httpx reads SSL_CERT_FILE (create_ssl_context, 0.28), and
-        # anything on requests reads REQUESTS_CA_BUNDLE. Setting one and not the
-        # other fixes whichever call happens to be on that client and leaves the
-        # rest failing identically.
         # Shared router state. Without these the proxy answered
         # "No Redis configured ... rate limits, budgets, router state and cache
         # invalidation are per worker, so limits are enforced once per worker
@@ -317,10 +249,6 @@ spec:
             secretKeyRef:
               name: llm-sensitive-values
               key: litellm_cache_password
-        - name: SSL_CERT_FILE
-          value: /trust/ca-bundle.pem
-        - name: REQUESTS_CA_BUNDLE
-          value: /trust/ca-bundle.pem
 ---
 apiVersion: v1
 kind: Service

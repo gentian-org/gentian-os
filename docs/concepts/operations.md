@@ -102,7 +102,7 @@ Crossplane's MR status model gives uniform observability:
 
 ```bash
 # Tenant health at a glance
-kubectl get tenants
+kubectl get tenants.gentianos.io
 NAME   STATUS   APPS   READY   ADMIN               AGE
 demo   Ready    2      2       admin@example.com   30d
 
@@ -334,7 +334,7 @@ reach it by different roads:
 
 | Definition | In the repository | Reaches a cluster by |
 |---|---|---|
-| The operator's own CRDs (`Tenant`, `Component`, `ComponentProfile`, …) | `charts/gentian-os/crds/` | The Argo CD sync of the `gentian-os` Application — the same sync that rolls the operator and the director, CRDs first. |
+| The operator's own CRDs (`Tenant`, `Component`, `ComponentProfile`, …) | `charts/gentian-os/crds/` | The `gentian-os-crds` Application in Argo CD, at the same revision as the `gentian-os` Application that rolls the operator and the director, and one sync wave ahead of it. The `gentian-os` Application skips them: it is compared server-side, against the schemas on the cluster, so a profile there that uses a new field needs the new schema applied first. |
 | The kinds Crossplane generates (`App`/`XApp`, `XTenant`, `Cluster`, `Repository`, …) and the Compositions | `crossplane/xrds/`, `crossplane/compositions/` | The `gentian-definitions` Application in Argo CD, at the revision the cluster follows. On a first install, installer step B-06 applies them from the checkout before Argo CD syncs this repository: `./install.sh --only B-06`. |
 
 An API server prunes what it does not know. When a definition on the cluster is
@@ -369,7 +369,7 @@ no other.
   each kind, its state, the missing fields and the remedy. The director's and
   the usher's identities are admitted to it.
 
-**What to do.** For a chart CRD, sync the `gentian-os` Application at the
+**What to do.** For a chart CRD, sync the `gentian-os-crds` Application at the
 revision the image was built from. For a Crossplane kind, sync the
 `gentian-definitions` Application the same way; on a cluster that has none
 yet, run B-06 from a current checkout. Nothing has to be restarted: the next check lets the held

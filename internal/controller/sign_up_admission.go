@@ -630,5 +630,19 @@ func (s *SignUpAdmission) relay(ctx context.Context, to []string, subject, text 
 	if err != nil {
 		return err
 	}
+	settings.Dial = submissionDialHost(settings.Host, s.KernelDomain)
 	return mailer.Send(ctx, settings, mailer.Message{To: to, Subject: subject, Text: text})
+}
+
+// submissionDialHost is where the operator opens its connection to the mail
+// server the cluster's settings name: Postfix's Service, when the settings
+// name the cluster's own Postfix (submission.<kernelDomain>), and "" -- the
+// name itself -- for any other server. The certificate is still verified
+// against the name in the settings, which the kernel wildcard covers and the
+// Service's own name is not in.
+func submissionDialHost(host, kernelDomain string) string {
+	if kernelDomain == "" || !strings.EqualFold(host, submissionHost(kernelDomain)) {
+		return ""
+	}
+	return fmt.Sprintf("%s.%s.svc.cluster.local", postfixServiceName(), postfixNamespace)
 }

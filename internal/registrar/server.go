@@ -400,6 +400,9 @@ func (s *Server) routes() {
 	s.action("POST /v1/tenants/{t}/actions/give", "can_manage_users", tenantObject, s.give)
 	s.action("POST /v1/tenants/{t}/actions/take", "can_manage_users", tenantObject, s.take)
 
+	// A team's members, read and changed by its lead too (teams.go).
+	s.teamRoutes()
+
 	// Editing somebody. can_manage_users throughout, like the invitation
 	// they extend.
 	s.guarded("GET /v1/tenants/{t}/templates", "can_manage_users", tenantObject, s.listTemplates)

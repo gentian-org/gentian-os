@@ -159,6 +159,12 @@ peers:
   mail:
     what: the mail namespaces, by name
     namespaces: [system-mail, system-mail-dmz]
+  model-gateway:
+    what: the model gateway's pods (LiteLLM)
+    namespace: system-llm
+    podLabels: {app: litellm-proxy}
+    evidence:
+      - kernel/services/llm/manifests/templates/llm-services.yaml:28
 
 namespaces:
   - name: kernel-gitops
@@ -385,8 +391,9 @@ namespaces:
     egress: cluster
     egressWhy: >-
       The vault calls its seal, the API server (token review) and the identity
-      provider at its public name, which the cluster's DNS answers with the
-      edge's ClusterIP (internal/controller/coredns_hairpin.go); External
+      provider at its public name, which its pod's host table answers with the
+      address of the platform's Service in front of the edge
+      (internal/controller/ways_in.go); External
       Secrets reads the vault alone (every secret store the platform writes is
       a vault one) and calls the API server, as Reloader does; the daily
       snapshot job reads the vault and writes to the platform's own object
@@ -606,11 +613,16 @@ namespaces:
               - peer: mail
                 why: Dovecot asks the realm whether a sign-in token is good
                 evidence: [internal/controller/mail_dovecot.go:138]
+              - peer: model-gateway
+                why: the model gateway's console exchanges a sign-in code for tokens and reads the person's claims
+                evidence:
+                  - scripts/bootstrap/seed-openbao.sh:492
+                  - kernel/services/llm/manifests/templates/networkpolicy-egress.yaml:115
             also:
               - >-
                 the operator's realm, client and group Jobs and the installer's two Jobs, in this namespace
                 (internal/controller/identity_reconciler.go:513, scripts/lib/portal-login-bootstrap.sh:664)
-              - every caller that uses the public name id.<kernel> arrives through the Gateway's Envoy pods (internal/controller/coredns_hairpin.go:38)
+              - every caller that uses the public name id.<kernel> arrives through the Gateway's Envoy pods (internal/controller/served_hosts.go:30)
           - port: 9000
             what: management (health)
             closed: the kubelet's probes only
@@ -827,7 +839,7 @@ namespaces:
           which tenants' published hosts add to.
         evidence:
           - internal/controller/gateway_tunnel.go:75
-          - internal/controller/coredns_hairpin.go:38
+          - internal/controller/served_hosts.go:30
           - internal/controller/gateway_platform_reconciler.go:487
         ports:
           - port: 10443
@@ -875,7 +887,7 @@ namespaces:
                   for a host its component was granted
                 evidence:
                   - internal/controller/own_served_hosts.go:117
-                  - internal/controller/coredns_hairpin.go:72
+                  - internal/controller/served_hosts.go:89
           - port: 19001
             what: metrics
             closed: nothing the platform runs scrapes it

@@ -217,6 +217,8 @@ _v5_render() {
         -f "${signing_values}" -f "${installer_values}" -f "${dns_zones_values}" \
         --set-string "dnsProvider=$(gentian_dns_provider)" \
         --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
+        --set-string "waysIn.edge=$(gentian_way_in_address edge)" \
+        --set-string "waysIn.submission=$(gentian_way_in_address submission)" \
         --set-string "cluster=${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}" \
         --set-string "networkMode=${NETWORK_MODE:-tunnel}" \
         --set-string "osRepo=${GENTIAN_OS_REPO:-https://github.com/gentian-org/gentian-os}" \
@@ -248,9 +250,6 @@ _v5_render() {
         --set-string "smtpHost=${EXTERNAL_SMTP_HOST:-}" \
         --set-string "mailServiceMode=$(gentian_mail_service_mode)" \
         --set-string "mailMailboxes=$(gentian_mail_mailboxes)" \
-        --set-string "mailLastHop=$(gentian_mail_last_hop)" \
-        --set-string "relayPort=${EXTERNAL_SMTP_PORT:-587}" \
-        --set-string "relaySSL=${EXTERNAL_SMTP_SSL:-false}" \
         --set-string "mailEgressHost=${MAIL_EGRESS_HOST:-}" \
         --set-string "mailSubmission=${MAIL_SUBMISSION:-}" \
         --set-string "mailImaps=${MAIL_IMAPS:-}" \

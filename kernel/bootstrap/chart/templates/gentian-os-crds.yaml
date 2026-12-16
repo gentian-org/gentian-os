@@ -1,0 +1,47 @@
+---
+# The operator chart's CRDs, on their own and one wave ahead of the operator.
+# The gentian-os Application skips them (skipCrds): Argo CD compares that app
+# server-side, against the schemas on the cluster, so a schema it carried
+# itself could never arrive before a profile that uses it. Here the schemas
+# are applied as plain manifests, with nothing compared against them first.
+#
+# Same repository and revision as gentian-os, so the release reconciler moves
+# both together. Never pruned, and no resources finalizer: a CRD that left
+# this app, or the app itself, must never take every resource of its kind
+# with it.
+{{- if eq (toString .Values.operator.enabled) "true" }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gentian-os-crds
+  namespace: {{ include "ns" (list . "gitops") }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: gentian
+  source:
+    repoURL: {{ default "https://github.com/gentian-org/gentian-os" .Values.osRepo }}
+    targetRevision: {{ include "gentianOsRevision" . }}
+    path: charts/gentian-os/crds
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    # CRDs are cluster-scoped and ignore it, but the gentian AppProject
+    # admits only destinations that name one of its namespaces.
+    namespace: {{ include "ns" (list . "control") }}
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    # A CRD is too large for the last-applied annotation of a client-side
+    # apply.
+    - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m
+{{- end }}

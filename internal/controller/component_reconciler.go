@@ -393,6 +393,9 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			}
 			logger.Info("component held: its profile is not the build the install is pinned to",
 				"component", comp.Name, "namespace", comp.Namespace, "reason", refusal.Reason, "detail", refusal.Message)
+			// A build that is rolling out and that the cluster does not have
+			// yet has not begun to come up: its deadline does not run.
+			holdMove(comp)
 			// No requeue for the profile: a change to it or to the pin
 			// re-runs this. A companion is not watched, and one Argo CD
 			// has yet to apply arrives without either changing.
@@ -522,7 +525,7 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	granted, hostRefusal = grantedOutgoingHosts(profile, comp, preApproved, bridgeSignIns)
 	// A host the cluster serves itself is not the gateway's to carry
 	// (own_served_hosts.go).
-	own, err := ownServedHosts(ctx, r.Client, granted)
+	own, err := r.ownServedHosts(ctx, granted)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -748,6 +751,13 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, err
 	}
 	mergeValues(operatorValues, scopes)
+	// The addresses of the homes an agent bridge works in by the grant of
+	// the app it connects (agent_bridge_app_homes.go).
+	bridgeHomes, err := bridgeHomeValues(ctx, r.Client, comp, profile)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	mergeValues(operatorValues, bridgeHomes)
 	// The namespace is closed by default; the component's pods may reach
 	// what its requirements were fulfilled with, written down before the
 	// chart runs so its first connection is not the one that is refused.
@@ -765,6 +775,16 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	if len(ways.waiting) > 0 {
 		return r.status(ctx, comp, metav1.ConditionFalse, "OutgoingGatewayPending", outgoingGatewayPending(ways.waiting), componentRequeue)
+	}
+	// The same for a public name of the cluster the pods dial -- the realm's
+	// issuer, the name mail is submitted at, a granted host the cluster
+	// serves itself: the name is in the host table at the address of the
+	// platform's own Service of its way in (ways_in.go), and the chart waits
+	// for that address.
+	if _, waiting, err := r.publicNames(ctx, comp, profile, tenant); err != nil {
+		return ctrl.Result{}, fmt.Errorf("public names: %w", err)
+	} else if len(waiting) > 0 {
+		return r.status(ctx, comp, metav1.ConditionFalse, "WayInPending", wayInPending(waiting), componentRequeue)
 	}
 	// The certificate and the way in for the platform's log forwarder, for
 	// the component of the platform tenant that declares it, before the chart
@@ -2124,8 +2144,9 @@ func buildExposureRoute(comp *gentianov1alpha1.Component, tenantName, name, host
 }
 
 // zoneGrantName is the ReferenceGrant in the edge namespace that lets a
-// component namespace's SecurityPolicies name the zone's client Secret and
-// the bouncer's Service.
+// component namespace's SecurityPolicies name the bouncer's Service. Its
+// twin in the identity namespace (zoneProviderGrantName) lets them name the
+// identity provider's.
 func zoneGrantName(namespace string) string { return "allow-zone-policy-" + namespace }
 
 func (r *ComponentReconciler) ensureZoneGrant(ctx context.Context, comp *gentianov1alpha1.Component, tenantName string) error {
@@ -2139,11 +2160,19 @@ func (r *ComponentReconciler) ensureZoneGrant(ctx context.Context, comp *gentian
 			map[string]interface{}{"group": "", "kind": "Service"},
 		},
 	}
-	desired := buildReferenceGrantObject(servicesNamespace, zoneGrantName(comp.Namespace), spec, map[string]string{
+	labels := map[string]string{
 		managedByLabel: managedByValue,
 		tenantLabel:    tenantName,
-	})
-	return ensureSpec(ctx, r.Client, desired)
+	}
+	desired := buildReferenceGrantObject(servicesNamespace, zoneGrantName(comp.Namespace), spec, labels)
+	if err := ensureSpec(ctx, r.Client, desired); err != nil {
+		return err
+	}
+	// And the identity provider's Service, which the policy's provider names
+	// as the backend the proxies redeem a code at (zoneProvider).
+	provider := buildReferenceGrantObject(identityNamespace, zoneProviderGrantName(comp.Namespace),
+		zoneProviderGrantSpec(comp.Namespace), labels)
+	return ensureSpec(ctx, r.Client, provider)
 }
 
 // ensureZoneSecret keeps a copy of the zone's edge client secret in the
@@ -2191,7 +2220,14 @@ func (r *ComponentReconciler) deleteZoneGrant(ctx context.Context, comp *gentian
 	obj.SetGroupVersionKind(referenceGrantGVK)
 	obj.SetName(zoneGrantName(comp.Namespace))
 	obj.SetNamespace(servicesNamespace)
-	return client.IgnoreNotFound(r.Delete(ctx, obj))
+	if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil {
+		return err
+	}
+	provider := &unstructured.Unstructured{}
+	provider.SetGroupVersionKind(referenceGrantGVK)
+	provider.SetName(zoneProviderGrantName(comp.Namespace))
+	provider.SetNamespace(identityNamespace)
+	return client.IgnoreNotFound(r.Delete(ctx, provider))
 }
 
 func (r *ComponentReconciler) bouncerService() string {
@@ -2288,6 +2324,10 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// consumer is told (component_home_scope.go).
 		Watches(&gentianov1alpha1.IntegrationBinding{}, componentOfBinding(),
 			builder.WithPredicates(homeScopeChanged())).
+		// And the home's address a bridge to that consumer is told
+		// (agent_bridge_app_homes.go).
+		Watches(&gentianov1alpha1.IntegrationBinding{}, bridgesOfBinding(mgr.GetClient()),
+			builder.WithPredicates(homeScopeChanged())).
 		Watches(&corev1.Secret{}, componentsOfZoneSecret(mgr.GetClient())).
 		Watches(&corev1.Secret{}, componentsOfModelCredentials()).
 		// A partner app's Secret arriving or changing rolls its pods
@@ -2336,8 +2376,8 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(edgeAddressChanged())).
 		// The hosts the cluster serves itself, which leave the gateway for
 		// outgoing connections (own_served_hosts.go).
-		Watches(&corev1.ConfigMap{}, componentsAskingForEgressOnHairpin(mgr.GetClient()),
-			builder.WithPredicates(hairpinChanged())).
+		Watches(&gatewayv1.HTTPRoute{}, componentsAskingForEgressOnServedHosts(mgr.GetClient()),
+			builder.WithPredicates(servedHostsChanged())).
 		// The cluster's DNS, which a perimeter proxy may ask
 		// (ensurePerimeterPolicies).
 		Watches(&corev1.Service{}, componentsWithPerimeter(mgr.GetClient()),

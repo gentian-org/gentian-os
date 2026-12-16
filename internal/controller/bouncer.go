@@ -197,6 +197,64 @@ func edgeDenyRedirect() map[string]interface{} {
 	}
 }
 
+// keycloakHTTPPort is the port of the identity provider's Service inside the
+// cluster.
+const keycloakHTTPPort = 8080
+
+// zoneProvider is the identity provider as the edge is told of it: the
+// realm's issuer, its three endpoints by name, and the Service the proxies
+// reach it at.
+//
+// The issuer and the endpoints are the public ones. The authorization and
+// end-session endpoints are where a browser is sent; the token endpoint is
+// what the proxies themselves call, to redeem a code and to renew a session.
+// That call goes to the backend named here, the identity provider's own
+// Service, and not to wherever the public name resolves: the name stays what
+// the request is addressed to, and the realm answers under its issuer
+// whichever way it is reached. With every endpoint stated, Envoy Gateway
+// reads no discovery document, so neither it nor a proxy has to resolve the
+// cluster's public name from inside the cluster.
+//
+// The Service is the identity namespace's, named across namespaces under a
+// grant (zoneProviderGrantSpec).
+func zoneProvider(kernelDomain, realm string) map[string]interface{} {
+	issuer := fmt.Sprintf("https://id.%s/auth/realms/%s", kernelDomain, realm)
+	return map[string]interface{}{
+		"issuer":                issuer,
+		"authorizationEndpoint": issuer + "/protocol/openid-connect/auth",
+		"tokenEndpoint":         issuer + "/protocol/openid-connect/token",
+		"endSessionEndpoint":    issuer + "/protocol/openid-connect/logout",
+		"backendRefs": []interface{}{
+			map[string]interface{}{
+				"group":     "",
+				"kind":      "Service",
+				"name":      keycloakHTTPServiceName(),
+				"namespace": identityNamespace,
+				"port":      int64(keycloakHTTPPort),
+			},
+		},
+	}
+}
+
+// zoneProviderGrantSpec lets the SecurityPolicies of one namespace name the
+// identity provider's Service as their provider's backend.
+func zoneProviderGrantSpec(policyNamespace string) map[string]interface{} {
+	return map[string]interface{}{
+		"from": []interface{}{
+			map[string]interface{}{"group": "gateway.envoyproxy.io", "kind": "SecurityPolicy", "namespace": policyNamespace},
+		},
+		"to": []interface{}{
+			map[string]interface{}{"group": "", "kind": "Service", "name": keycloakHTTPServiceName()},
+		},
+	}
+}
+
+// zoneProviderGrantName is the ReferenceGrant in the identity namespace for
+// the SecurityPolicies of one namespace.
+func zoneProviderGrantName(policyNamespace string) string {
+	return "allow-zone-provider-" + policyNamespace
+}
+
 // zoneSecurityPolicySpec is the session-and-bouncer policy for one route: L1,
 // the zone's session, and L2, the bouncer.
 //
@@ -246,9 +304,7 @@ func zoneSecurityPolicySpec(kernelDomain string, zone edgeZone, route string, au
 		backend["namespace"] = edgeNamespace
 	}
 	oidc := map[string]interface{}{
-		"provider": map[string]interface{}{
-			"issuer": fmt.Sprintf("https://id.%s/auth/realms/%s", kernelDomain, zone.realm),
-		},
+		"provider":     zoneProvider(kernelDomain, zone.realm),
 		"clientID":     zone.clientID,
 		"clientSecret": clientSecret,
 		"logoutPath":   edgeLogoutPath,

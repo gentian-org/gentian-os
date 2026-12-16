@@ -16,8 +16,10 @@
 #   - when nothing can be handed over, what to run instead is printed, with
 #     kubectl gentian login before a tenant's command and the address that was
 #     given carried along;
-#   - a failure that is not a 401 is reported with what Keycloak answered and
-#     is not retried.
+#   - a mail Keycloak could not send (5xx) is sent once more after Postfix's
+#     rollout has finished: a new workspace restarts Postfix right when the
+#     mail goes out; a failure after that is reported with what Keycloak
+#     answered, and the link is shown.
 #
 # No cluster and no network.
 # =============================================================================
@@ -37,18 +39,21 @@ SB="$(mktemp -d "${TMPDIR:-/tmp}/gat.XXXXXX")"
 trap 'rm -rf "${SB}"' EXIT
 mkdir -p "${SB}/bin" "${SB}/home"
 
-# kubectl hands over the admin Secret's two fields.
+# kubectl hands over the admin Secret's two fields, and says Postfix's
+# rollout has finished unless ROLLOUT_STUCK is set.
 cat >"${SB}/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
     *"get secret keycloak-idp-credentials"*) printf 'eA==' ;;
+    "rollout status statefulset/postfix-"*) echo rollout >> "${STATE}/calls"; [[ -z "${ROLLOUT_STUCK:-}" ]] || exit 1 ;;
 esac
 exit 0
 STUB
 
 # curl plays Keycloak. Every token it issues is numbered; a call listed in
 # REFUSE_ONCE is answered 401 the first time it is made and served after
-# that, and one listed in FAIL_ALWAYS is answered 500 every time. The answer
+# that, one listed in FAIL_ONCE is answered 500 the first time, and one
+# listed in FAIL_ALWAYS is answered 500 every time. The answer
 # ends in "\n<status>" when -w asks for the status after a body, and is the
 # status alone when the body goes to /dev/null.
 cat >"${SB}/bin/curl" <<'STUB'
@@ -84,6 +89,9 @@ case "${method} ${url}" in
 esac
 echo "${what}" >> "${STATE}/calls"
 if [[ " ${FAIL_ALWAYS:-} " == *" ${what} "* ]]; then answer 500 '{"errorMessage":"the mail server refused the message"}'; exit 0; fi
+if [[ " ${FAIL_ONCE:-} " == *" ${what} "* && ! -f "${STATE}/failed-${what}" ]]; then
+    : > "${STATE}/failed-${what}"; answer 500 '{"errorMessage":"Failed to send execute actions email"}'; exit 0
+fi
 if [[ " ${REFUSE_ONCE:-} " == *" ${what} "* && ! -f "${STATE}/refused-${what}" ]]; then
     : > "${STATE}/refused-${what}"; answer 401 ''; exit 0
 fi
@@ -121,9 +129,17 @@ out="$(run owner@example.org SMTP_HOST=postfix REFUSE_ONCE="save mail")"
 check "the mail refused with 401 at either call: a new token each time, and the mail goes out" \
     'grep -q "tokens=3" <<<"${out}" && grep -q "calls=save save mail mail " <<<"${out}" && grep -q "Activation link mailed to owner@example.org" <<<"${out}" && grep -q "rc=0" <<<"${out}"' "${out}"
 
+out="$(run owner@example.org SMTP_HOST=postfix FAIL_ONCE=mail)"
+check "the mail not sent while Postfix restarts: once it is back, the mail goes, with a new token" \
+    'grep -q "Waiting for .*postfix-.* to finish restarting" <<<"${out}" && grep -q "calls=save mail rollout mail " <<<"${out}" && grep -q "tokens=2" <<<"${out}" && grep -q "Activation link mailed to owner@example.org" <<<"${out}" && ! grep -q "activate/abc" <<<"${out}" && grep -q "rc=0" <<<"${out}"' "${out}"
+
+out="$(run owner@example.org SMTP_HOST=postfix FAIL_ONCE=mail ROLLOUT_STUCK=1)"
+check "Postfix does not come back: the mail is not sent again, and the link is shown" \
+    'grep -q "calls=save mail rollout link " <<<"${out}" && grep -q "https://id.example.org/activate/abc" <<<"${out}" && grep -q "rc=0" <<<"${out}"' "${out}"
+
 out="$(run owner@example.org SMTP_HOST=postfix FAIL_ALWAYS=mail)"
-check "the mail fails for another reason: what Keycloak answered is said, and it is not retried" \
-    'grep -q "HTTP 500 the mail server refused the message" <<<"${out}" && grep -q "calls=save mail link " <<<"${out}" && ! grep -q "REFUSED THE INSTALLER" <<<"${out}"' "${out}"
+check "the mail fails again after the wait: what Keycloak answered is said, once more and no more" \
+    'grep -q "HTTP 500 the mail server refused the message" <<<"${out}" && grep -q "calls=save mail rollout mail link " <<<"${out}" && ! grep -q "REFUSED THE INSTALLER" <<<"${out}"' "${out}"
 check "and the link is shown here instead" 'grep -q "https://id.example.org/activate/abc" <<<"${out}" && grep -q "rc=0" <<<"${out}"' "${out}"
 
 out="$(run owner@example.org SMTP_HOST=postfix FAIL_ALWAYS="mail link")"

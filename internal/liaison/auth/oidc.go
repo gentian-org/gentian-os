@@ -33,8 +33,11 @@ type OIDC struct {
 // NewOIDC returns the verifiers for issuer's tokens, one per audience, sharing
 // one key cache. The issuer is the realm's full address,
 // <base>/realms/<realm>; a token of another realm of the same provider is
-// refused. A nil client is one that waits ten seconds and follows no redirect.
-func NewOIDC(issuer string, client *http.Client, audiences ...string) ([]*OIDC, error) {
+// refused. keysBase is the provider's base address where its keys are
+// fetched, for a provider reached at another address than the one its tokens
+// name; empty is the issuer's own. A nil client is one that waits ten seconds
+// and follows no redirect.
+func NewOIDC(issuer, keysBase string, client *http.Client, audiences ...string) ([]*OIDC, error) {
 	base, realm, ok := strings.Cut(strings.TrimRight(issuer, "/"), "/realms/")
 	if !ok || base == "" || realm == "" || strings.Contains(realm, "/") {
 		return nil, errors.New("the issuer is not a realm's address, <base>/realms/<realm>")
@@ -50,7 +53,7 @@ func NewOIDC(issuer string, client *http.Client, audiences ...string) ([]*OIDC, 
 			},
 		}
 	}
-	v, err := authn.NewVerifier(authn.Config{IssuerBase: base, Audience: audiences[0], HTTPClient: client})
+	v, err := authn.NewVerifier(authn.Config{IssuerBase: base, JWKSBase: keysBase, Audience: audiences[0], HTTPClient: client})
 	if err != nil {
 		return nil, err
 	}

@@ -94,6 +94,10 @@ type Runnable struct {
 	// an installed action takes and returns. Empty for an action that
 	// states neither; a caller's own run has none.
 	Schemas string `json:"schemas,omitempty"`
+	// About names the entry of the table's Abouts that says what an
+	// installed action is. Empty where there is nothing to say; a caller's
+	// own run has none.
+	About string `json:"about,omitempty"`
 	// HostAliases are the entries of the pod's host table: each host outside
 	// the cluster an installed action was granted, at the address of that
 	// host's Service on the gateway for outgoing connections. A caller's own
@@ -154,6 +158,65 @@ type Table struct {
 	// however many tenants installed the action, under a name made from what
 	// it says. An action names its entry (Runnable.Schemas).
 	Schemas map[string]Schemas `json:"schemas,omitempty"`
+	// Abouts are what installed actions are, for a caller that shows one to
+	// the person reviewing it, each stated once as Schemas are. An action
+	// names its entry (Runnable.About).
+	Abouts map[string]About `json:"abouts,omitempty"`
+}
+
+// About is what an installed action is beyond what runs it: where its
+// build's source is, the credentials it is given and the network it may
+// reach, as its profile states them. Never a credential's value or where a
+// value is kept. The dispatcher passes it on and acts on none of it.
+type About struct {
+	// Source is where the build's source is, a repository at a commit, from
+	// the profile's annotation AnnotationSource. Empty where it says none.
+	Source      string       `json:"source,omitempty"`
+	Credentials []Credential `json:"credentials,omitempty"`
+	Network     []Network    `json:"network,omitempty"`
+}
+
+// AnnotationSource is the profile's annotation that says where its build's
+// source is.
+const AnnotationSource = "gentianos.io/source"
+
+// Credential is one supplied secret an action is given: what a person is
+// asked for, and the keys of its fields.
+type Credential struct {
+	Name        string   `json:"name"`
+	DisplayName string   `json:"displayName,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Fields      []string `json:"fields,omitempty"`
+}
+
+// Network is one egress request of an action, with the reason its approver
+// read: hosts by name, hosts its approver names, or a rule by address.
+type Network struct {
+	Name            string          `json:"name"`
+	Reason          string          `json:"reason,omitempty"`
+	Hosts           []string        `json:"hosts,omitempty"`
+	HostsAtApproval bool            `json:"hostsAtApproval,omitempty"`
+	Rule            json.RawMessage `json:"rule,omitempty"`
+}
+
+// Keep holds what an action is in the table and answers with the name the
+// action refers to it by: empty where there is nothing to say. The same
+// facts are kept once, as Hold keeps schemas.
+func (t *Table) Keep(about About) string {
+	if about.Source == "" && len(about.Credentials) == 0 && len(about.Network) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(about)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	name := hex.EncodeToString(sum[:])[:16]
+	if t.Abouts == nil {
+		t.Abouts = map[string]About{}
+	}
+	t.Abouts[name] = about
+	return name
 }
 
 // Schemas are the JSON Schemas of what a run of an action takes and returns,

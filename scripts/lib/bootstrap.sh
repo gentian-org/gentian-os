@@ -254,7 +254,7 @@ create_crossplane_secrets() {
         kubectl create secret generic "${name}" \
             -n "${CROSSPLANE_NAMESPACE}" \
             --from-file=data.json=<(printf '%s' "${json}") \
-            --dry-run=client -o yaml | kubectl apply -f -
+            --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
         [[ -n "${path}" ]] && _kv_add_missing "${path}" "${json}"
         success "  ${name}"
     }
@@ -311,7 +311,7 @@ create_crossplane_secrets() {
         -n "${CROSSPLANE_NAMESPACE}" \
         --from-file=password=<(printf '%s' "${MASTER_PASSWORD}") \
         --from-file=salt=<(printf '%s' "${DERIVATION_SALT}") \
-        --dry-run=client -o yaml | kubectl apply -f -
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
     success "  gentian-os-master-password"
 
     # ── database/postgresql ───────────────────────────────────────────────────
@@ -874,7 +874,7 @@ _internal_ca_publish() {
                             "app.kubernetes.io/part-of": "gentian-os",
                             "gentianos.io/issuer-role": "internal-ca"}},
         stringData: {"ca.crt": ($c + "\n"), "tls.crt": ($c + "\n")}}' |
-        kubectl apply -f - >/dev/null
+        kubectl apply --server-side --force-conflicts -f - >/dev/null
 }
 
 seed_internal_ca() {
@@ -3077,7 +3077,7 @@ spec:
   # role (securityOfficer, auditor, serviceAdmin, sharedAppsAdmin or
   # perimeterApprover), a reason and, if it ends, expiresAt; held only with a
   # token of that tenant's realm. Written by the director (kubectl gentian
-  # platform-roles holders add <role> <tenant> <login> --reason <why>, or the
+  # platform-roles holders add <role> <tenant> <login> [--reason <why>], or the
   # platform console).
   # platformAccess:
   #   roleHolders: []

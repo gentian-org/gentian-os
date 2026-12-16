@@ -64,7 +64,17 @@ func appProfile() *gentianov1alpha1.ComponentProfile {
 	}}
 }
 
+// chaperoneProfile is a caller of agent bridges: it provides the contract
+// tool calls are asked through and may speak as a person.
 func chaperoneProfile() *gentianov1alpha1.ComponentProfile {
+	p := vouchingProfile()
+	p.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
+	return p
+}
+
+// vouchingProfile is a component that may speak as a person and calls no
+// tool: one that opens a person's files, say.
+func vouchingProfile() *gentianov1alpha1.ComponentProfile {
 	p := appProfile()
 	p.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 		Vouching: &gentianov1alpha1.VouchingRequirement{},
@@ -97,7 +107,7 @@ func tenantWith(profiles map[string]*gentianov1alpha1.ComponentProfile, operator
 	return in
 }
 
-// An agent bridge is reached by the component that speaks as a person and by
+// An agent bridge is reached by the component that calls tools for a person and by
 // nothing else: out of the baseline, which admits the edge, the identity
 // provider and the operator to every pod, and into a floor of its own.
 func TestAgentBridgeIsReachedOnlyByTheComponentThatSpeaksAsAPerson(t *testing.T) {
@@ -168,7 +178,7 @@ func TestAgentBridgeIsReachedOnlyByTheComponentThatSpeaksAsAPerson(t *testing.T)
 	}
 }
 
-// With nothing installed that speaks as a person, nothing reaches an agent bridge.
+// With no caller installed, nothing reaches an agent bridge.
 func TestAgentBridgeWithNobodyToCallItAdmitsNobody(t *testing.T) {
 	t.Parallel()
 	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
@@ -185,6 +195,34 @@ func TestAgentBridgeWithNobodyToCallItAdmitsNobody(t *testing.T) {
 	}
 	if len(floor.Spec.Egress) != len(got["tenant-isolation"].Spec.Egress) {
 		t.Fatalf("an agent bridge whose app is absent reaches only what every pod does, got %+v", floor.Spec.Egress)
+	}
+}
+
+// Speaking as a person does not make a caller: a component that vouches for
+// people to open their files, and one that provides the contract and cannot
+// speak as anybody, are nobody to an agent bridge.
+func TestOnlyAComponentThatCallsToolsForAPersonIsACaller(t *testing.T) {
+	t.Parallel()
+	named := appProfile()
+	named.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
+	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
+		"openproject":         appProfile(),
+		"openproject-adapter": agentBridgeProfile("openproject", false),
+		"editor":              vouchingProfile(),
+		"named":               named,
+	})
+	got := byName(netpolicy.BuildDesired(in))
+	floor := got["agent-bridge-openproject-adapter"]
+	if floor == nil || len(floor.Spec.Ingress) != 0 {
+		t.Fatalf("the bridge must admit neither, got %+v", floor)
+	}
+	for _, name := range []string{"agent-bridge-callers-editor", "agent-bridge-callers-named"} {
+		if _, ok := got[name]; ok {
+			t.Errorf("%s: a component that is no caller was given the way to the bridge", name)
+		}
+	}
+	if bridges, callers := netpolicy.AgentBridgeRoles(in); len(bridges) != 1 || len(callers) != 0 {
+		t.Errorf("roles = %v, %v, want the one bridge and no caller", bridges, callers)
 	}
 }
 
@@ -259,10 +297,10 @@ func TestAnAPIAgentBridgeIsReachedThroughTheChaperonesGrantedEgress(t *testing.T
 	}
 }
 
-// A component the platform places that may speak as a person is a caller
+// A component the platform places that calls tools for a person is a caller
 // like an installed one: admitted by the bridge and given the way to it,
 // selected by the labels its release carries. A placed component that does
-// not speak as a person is nobody to an agent bridge.
+// not is nobody to an agent bridge.
 func TestAPlacedComponentThatSpeaksAsAPersonIsACallerToo(t *testing.T) {
 	t.Parallel()
 	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
@@ -287,7 +325,7 @@ func TestAPlacedComponentThatSpeaksAsAPersonIsACallerToo(t *testing.T) {
 		t.Fatalf("the placed caller must reach the bridge, got %+v", callers)
 	}
 	if _, ok := got["agent-bridge-callers-desktop"]; ok {
-		t.Fatal("a placed component that does not speak as a person was given the way to the bridge")
+		t.Fatal("a placed component that calls no tool was given the way to the bridge")
 	}
 	if _, ok := netpolicy.ManagedPolicyNames(in)["agent-bridge-callers-usher"]; !ok {
 		t.Error("agent-bridge-callers-usher is built and not kept: it would be deleted on the next pass")
@@ -365,5 +403,78 @@ func TestThePorterReachesTheFileHomes(t *testing.T) {
 	in.Placed = nil
 	if len(netpolicy.PorterNetworkPolicies(in)) != 0 {
 		t.Fatal("a tenant with no porter has its policies")
+	}
+}
+
+// A bridge that names a home it works in reaches that home while the app it
+// connects is granted it as the person, on the port the home answers on, and
+// the home admits it. Without the grant, for an app that does not ask as the
+// person, and for a bridge that names no home, no way is opened.
+func TestABridgeReachesTheHomeItsAppIsGranted(t *testing.T) {
+	t.Parallel()
+	editor := appProfile()
+	editor.Spec.Integrations = []gentianov1alpha1.IntegrationRef{{Contract: "file-store", AsPerson: true}}
+	bridge := agentBridgeProfile("editor", false)
+	bridge.Spec.Bridge.Homes = []gentianov1alpha1.BridgeHome{{Contract: "file-store", EndpointKey: "home.url"}}
+	in := tenantWith(map[string]*gentianov1alpha1.ComponentProfile{
+		"editor":        editor,
+		"editor-bridge": bridge,
+		"nextcloud":     appProfile(),
+		"chaperone":     chaperoneProfile(),
+	})
+	binding := &gentianov1alpha1.IntegrationBinding{}
+	binding.Name, binding.Namespace = "demo--editor--file-store", "tenant-demo"
+	binding.Spec = gentianov1alpha1.IntegrationBindingSpec{
+		Contract: "file-store",
+		Consumer: gentianov1alpha1.AppEndpoint{App: "editor"},
+		Provider: gentianov1alpha1.AppEndpoint{App: "nextcloud"},
+		Endpoint: &gentianov1alpha1.ContractEndpoint{Service: "nextcloud", Port: 8080},
+	}
+	in.Bindings = []*gentianov1alpha1.IntegrationBinding{binding}
+	const home = "agent-bridge-home-file-store-editor-bridge"
+
+	// Not granted: the bridge reaches its app and nothing of the home.
+	got := byName(netpolicy.BuildDesired(in))
+	if _, ok := got[home]; ok {
+		t.Fatal("a way into a home nobody granted")
+	}
+	ungranted := len(got["agent-bridge-editor-bridge"].Spec.Egress)
+
+	grant := &gentianov1alpha1.AppGrant{}
+	grant.Spec.App = "editor"
+	grant.Spec.Consume = []gentianov1alpha1.ConsumeGrantSpec{{Contract: "file-store", Granted: []string{"webdav:read", "webdav:write"}}}
+	in.Grants = map[string]*gentianov1alpha1.AppGrant{"editor": grant}
+	got = byName(netpolicy.BuildDesired(in))
+
+	admits := got[home]
+	if admits == nil || admits.Spec.PodSelector.MatchLabels[meta.AppLabel] != "nextcloud" ||
+		len(admits.Spec.Ingress) != 1 || len(admits.Spec.Ingress[0].From) != 1 ||
+		admits.Spec.Ingress[0].From[0].PodSelector.MatchLabels[meta.AppLabel] != "editor-bridge" ||
+		len(admits.Spec.Ingress[0].Ports) != 1 || admits.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 {
+		t.Fatalf("the home must admit the bridge on the contract's port, got %+v", admits)
+	}
+	floor := got["agent-bridge-editor-bridge"]
+	if len(floor.Spec.Egress) != ungranted+1 {
+		t.Fatalf("the bridge must reach the home and nothing more, got %+v", floor.Spec.Egress)
+	}
+	way := floor.Spec.Egress[len(floor.Spec.Egress)-1]
+	if way.To[0].PodSelector.MatchLabels[meta.AppLabel] != "nextcloud" || way.Ports[0].Port.IntValue() != 8080 {
+		t.Fatalf("the bridge's way to the home, got %+v", way)
+	}
+	if _, ok := netpolicy.ManagedPolicyNames(in)[home]; !ok {
+		t.Errorf("%s is built and not kept: it would be deleted on the next pass", home)
+	}
+
+	// The app does not ask as the person: its grant is not the bridge's.
+	editor.Spec.Integrations[0].AsPerson = false
+	if _, ok := byName(netpolicy.BuildDesired(in))[home]; ok {
+		t.Fatal("a way into a home by a grant that is not made as the person")
+	}
+	editor.Spec.Integrations[0].AsPerson = true
+
+	// The bridge names no home: whatever its app is granted, it reaches none.
+	bridge.Spec.Bridge.Homes = nil
+	if _, ok := byName(netpolicy.BuildDesired(in))[home]; ok {
+		t.Fatal("a way into a home for a bridge that names none")
 	}
 }

@@ -561,7 +561,7 @@ func (r *TenantReconciler) tenantRealmMail(ctx context.Context, tenant *gentiano
 		return nil, nil
 	}
 	return &realmMail{
-		Host: submissionHairpinHost(r.KernelDomain), Port: mailSharedPostfixPort, StartTLS: true,
+		Host: submissionHost(r.KernelDomain), Port: mailSharedPostfixPort, StartTLS: true,
 		From:       mailSubmissionLocalPart + "@" + r.KernelDomain,
 		Username:   string(sec.Data["smtp_user"]),
 		SecretName: name, SecretKey: "smtp_password",

@@ -11,6 +11,8 @@
 #   ns_ensure_kernel            → all kernel namespaces, plus labels on the platform's own
 #   ns_kernel_policies_sync     → the kernel namespaces' NetworkPolicies, or none (KERNEL_NETWORK_POLICIES)
 #   ns_kernel_policies_ok       → whether the cluster carries exactly those
+#   gentian_ways_in_ensure      → the platform's Service of each way in, where its namespace exists
+#   gentian_way_in_address <w>  → that Service's address, or nothing
 
 NAMESPACES_FILE="${NAMESPACES_FILE:-${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}/kernel/namespaces.yaml}"
 
@@ -453,4 +455,97 @@ ns_warn_stale_objects() {
     warn "  Remove them, then run ./install.sh again:"
     warn "    kubectl delete -n ${ns} --wait=false $(printf '%s\n' "${stale}" | paste -sd' ' -)"
     return 1
+}
+
+# ── The ways in ──────────────────────────────────────────────────────────────
+#
+# A pod that has to dial one of the cluster's public names -- the realm's
+# issuer, the name mail is submitted at -- is given the name in its host
+# table, at the address of a Service the platform keeps for that way in
+# (internal/controller/ways_in.go): in-edge and in-inside in the edge
+# namespace, in-submission where Postfix runs. A host table holds an address,
+# and a Service keeps its address for as long as the object exists.
+#
+# The operator gives each of them the selector and the ports of the Service
+# it stands beside. The vault, Headlamp and Argo CD are installed before the
+# operator runs and need the address then, so the installer makes each
+# Service where it is missing: one port, no selector, and the address that
+# stays. It is created and never applied: applying over one that exists would
+# put back the single port and take away the selector the operator wrote.
+
+GENTIAN_WAYS_IN="edge inside submission"
+
+# _way_in_namespace <way> -- where the way in's Service is: the edge
+# namespace, or the mail namespace, which the Cluster claim composes.
+_way_in_namespace() {
+    case "${1:?_way_in_namespace <edge|inside|submission>}" in
+        edge|inside) ns_kernel edge ;;
+        submission)  ns_system mail ;;
+        *) echo "no way in is called '${1}'" >&2; return 1 ;;
+    esac
+}
+
+# _way_in_port <way> -- the port the way in is dialed at.
+_way_in_port() {
+    case "${1:?_way_in_port <edge|inside|submission>}" in
+        submission) echo 587 ;;
+        *)          echo 443 ;;
+    esac
+}
+
+# gentian_way_in_address <edge|inside|submission> -- the address of the
+# platform's Service of that way in, or nothing while there is none.
+gentian_way_in_address() {
+    local way="${1:?gentian_way_in_address <edge|inside|submission>}" ns ip
+    ns="$(_way_in_namespace "${way}" 2>/dev/null)" || return 0
+    ip="$(kubectl get service "in-${way}" -n "${ns}" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
+    [[ -n "${ip}" && "${ip}" != "None" ]] || return 0
+    echo "${ip}"
+}
+
+# gentian_way_in_ensure <way> -- the Service, made where it is missing. A way
+# in whose namespace does not exist yet is left for the step that follows the
+# namespace: the mail namespace is composed from the Cluster claim.
+gentian_way_in_ensure() {
+    local way="${1:?gentian_way_in_ensure <edge|inside|submission>}" ns port
+    ns="$(_way_in_namespace "${way}")" || return 1
+    port="$(_way_in_port "${way}")"
+    kubectl get namespace "${ns}" >/dev/null 2>&1 || return 0
+    kubectl get service "in-${way}" -n "${ns}" >/dev/null 2>&1 && return 0
+    kubectl create -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Service
+metadata:
+  name: in-${way}
+  namespace: ${ns}
+  labels:
+    app.kubernetes.io/managed-by: gentian-os
+    gentianos.io/way-in: ${way}
+spec:
+  type: ClusterIP
+  ports:
+  - name: tcp-${port}
+    port: ${port}
+    targetPort: ${port}
+    protocol: TCP
+EOF
+}
+
+# gentian_ways_in_ensure -- every way in whose namespace exists.
+gentian_ways_in_ensure() {
+    local way
+    for way in ${GENTIAN_WAYS_IN}; do
+        gentian_way_in_ensure "${way}" || return 1
+    done
+}
+
+# gentian_ways_in_present -- whether every way in whose namespace exists has
+# its Service.
+gentian_ways_in_present() {
+    local way ns
+    for way in ${GENTIAN_WAYS_IN}; do
+        ns="$(_way_in_namespace "${way}")" || return 1
+        kubectl get namespace "${ns}" >/dev/null 2>&1 || continue
+        kubectl get service "in-${way}" -n "${ns}" >/dev/null 2>&1 || return 1
+    done
 }

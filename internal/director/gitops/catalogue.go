@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -62,8 +63,9 @@ const CatalogueDir = "catalogue"
 func BundleFile(name string) string { return name + ".bundle.yaml" }
 
 // BuildsDir is the subdirectory of the catalog directory that holds one
-// ProfileBuild per build any tenant installed: the bundle at its digest,
-// kept for every tenant that runs it after the profile moved on.
+// ProfileBuild per build a tenant installed: the bundle at its digest,
+// kept while a tenant's manifest pins it after the profile moved on
+// (unusedBuilds).
 const BuildsDir = "builds"
 
 // BuildFile is the file of one build, under BuildsDir.
@@ -424,7 +426,25 @@ func (g *GitOps) MaterialiseProfile(ctx context.Context, name, digest string, bo
 	if err := os.MkdirAll(filepath.Join(dir, BuildsDir), 0o755); err != nil {
 		return Result{}, err
 	}
+	// The builds nothing runs any more leave in the same commit, with their
+	// entries. Without that the directory only grows, and Argo CD applies
+	// all of it again on every commit. When which builds are in use cannot
+	// be read, none is removed: keeping one costs a file, removing one a
+	// tenant needs holds its install.
+	stale, err := g.unusedBuilds(dir, name, BuildFile(name, digest))
+	if err != nil {
+		stale = nil
+	}
+	for _, b := range stale {
+		next, _ = removeListed(next, BuildsDir+"/"+filepath.Base(b), listResource)
+	}
 	files := []string{}
+	for _, b := range stale {
+		if err := os.Remove(b); err != nil && !os.IsNotExist(err) {
+			return Result{}, err
+		}
+		files = append(files, b)
+	}
 	for _, f := range []struct {
 		path string
 		want []byte
@@ -458,6 +478,114 @@ func (g *GitOps) MaterialiseProfile(ctx context.Context, name, digest string, bo
 		return Result{Status: "materialised"}, nil
 	}
 	return Result{Status: "materialised", Changed: true, Commit: head}, nil
+}
+
+// unusedBuilds lists the build files under builds/ that no tenant runs: a
+// build that is neither the current one of its profile nor pinned in any
+// tenant's manifest, as an app or as an add-on. A tenant moved back to such
+// a build is fetched from its catalog again (fetchOrStored).
+//
+// profile is the profile being materialized and build its new build file,
+// which is that profile's current one from now on. A profile whose current
+// build cannot be told keeps all its builds. The caller holds the lock and
+// has synced.
+//
+// The objects stay in the cluster: the Application that applies the
+// directory does not prune. The operator deletes a ProfileBuild once Argo
+// CD reports it gone from the directory and no tenant pins it
+// (controller.ProfileBuildSweep).
+func (g *GitOps) unusedBuilds(dir, profile, build string) ([]string, error) {
+	pinned, err := g.pinnedDigests()
+	if err != nil {
+		return nil, err
+	}
+	files, err := filepath.Glob(filepath.Join(dir, BuildsDir, "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	// current is the build file of each profile's current build; "" for a
+	// profile whose current build is not known, which keeps all of its.
+	current := map[string]string{profile: build}
+	var out []string
+	for _, file := range files {
+		base := filepath.Base(file)
+		stem := strings.TrimSuffix(base, ".yaml")
+		i := strings.LastIndex(stem, "-")
+		if i <= 0 || !shortDigestPattern.MatchString(stem[i+1:]) {
+			continue // not a build file this code wrote
+		}
+		name, short := stem[:i], stem[i+1:]
+		if pinned[short] {
+			continue
+		}
+		cur, known := current[name]
+		if !known {
+			if have, err := g.materialised(name); err == nil && have.Digest != "" {
+				cur = BuildFile(name, have.Digest)
+			} else if err == nil && !have.Present {
+				cur = "none"
+			}
+			current[name] = cur
+		}
+		if cur == "" || cur == base {
+			continue
+		}
+		out = append(out, file)
+	}
+	return out, nil
+}
+
+// shortDigestPattern is the part of a build's name that names its digest
+// (profilebundle.BuildName).
+var shortDigestPattern = regexp.MustCompile(`^[a-f0-9]{12}$`)
+
+// pinnedDigests is every build a tenant's manifest pins, as an app or as an
+// add-on, by the twelve hex characters a build's name carries. A manifest
+// that does not parse is an error: what it pins is then not known.
+func (g *GitOps) pinnedDigests() (map[string]bool, error) {
+	cluster := g.cluster
+	if cluster == "" {
+		cluster = "default-cluster"
+	}
+	pinned := map[string]bool{}
+	pin := func(digest string) {
+		if d := strings.TrimPrefix(digest, "sha256:"); len(d) >= 12 {
+			pinned[d[:12]] = true
+		}
+	}
+	root := filepath.Join(g.path, "clusters", cluster, "tenants")
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() || filepath.Base(path) != "tenant.yaml" {
+			return walkErr
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var doc struct {
+			Spec struct {
+				Apps []struct {
+					Digest    string     `json:"digest"`
+					AddonPins []AddonPin `json:"addonPins"`
+				} `json:"apps"`
+			} `json:"spec"`
+		}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			rel, _ := filepath.Rel(g.path, path)
+			return fmt.Errorf("catalogue: %s does not parse, so which builds it pins is not known: %w", rel, err)
+		}
+		for _, app := range doc.Spec.Apps {
+			pin(app.Digest)
+			for _, p := range app.AddonPins {
+				pin(p.Digest)
+			}
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return pinned, nil
 }
 
 // renderBundle is the patch that puts a profile's verified bytes on it.

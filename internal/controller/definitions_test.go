@@ -222,7 +222,7 @@ func TestAnOutdatedChartDefinitionHoldsTheReconcilersUntilItIsSynced(t *testing.
 	}
 	cond, ran := w.tenantState()
 	expectHeld(t, "the tenant", cond, ran, schemacheck.ReasonOutdated,
-		"Tenant", "tenants.gentianos.io", "spec.apps[].addonPins", "sync the gentian-os Application")
+		"Tenant", "tenants.gentianos.io", "spec.apps[].addonPins", "sync the gentian-os-crds Application")
 	// The component's reconciler writes chart kinds too, and the chart's
 	// definitions arrive together: it holds as well.
 	cond, ran = w.componentState()
@@ -462,6 +462,7 @@ func TestEveryReconcilerThatWritesIsBehindTheCheck(t *testing.T) {
 		"externalsecret_retry.go":          "writes one annotation on an ExternalSecret",
 		"model_gateway_database_egress.go": "writes the model gateway database's egress policy",
 		"load_balancer_nodes.go":           "writes one annotation on a LoadBalancer Service",
+		"apiserver_twin.go":                "writes a CiliumNetworkPolicy beside a NetworkPolicy",
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

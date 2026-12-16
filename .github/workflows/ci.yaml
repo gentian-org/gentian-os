@@ -829,14 +829,29 @@ jobs:
             echo "::error::${notes} is missing: write the release notes before tagging (deployment.md §5.4)"
             exit 1
           fi
-          # The page is read on GitHub, not in the docs site: the front matter
-          # goes, and a relative link resolves against the tag's tree.
+          # The page is the tag's own section of the line's notes, from its
+          # heading to the next release's: the whole file is over GitHub's
+          # limit for a release body. A patch release's heading is
+          # "# vX.Y.Z"; the line's first release is the file's opening,
+          # "# Gentian OS vX.Y". It is read on GitHub, not in the docs site,
+          # so a relative link resolves against the tag's tree.
           body="$(mktemp)"
           tree="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}"
-          sed '1{/^---$/!b};1,/^---$/d' "${notes}" | sed '/./,$!d' \
+          version="${TAG%%-*}"
+          opening=""
+          case "${version}" in *.0) opening="# Gentian OS v${line}" ;; esac
+          awk -v h="# ${version}" -v o="${opening}" -v v="${version}" '
+              ($0 == h || (o != "" && $0 == o)) && !f {f = 1; print "# Gentian OS " v; next}
+              f && /^# v[0-9]/ {exit}
+              f' "${notes}" \
             | sed -E -e "s#\]\(\.\./\.\./([^)]+)\)#](${tree}/\\1)#g" \
                      -e "s#\]\(\.\./([^)]+)\)#](${tree}/docs/\\1)#g" \
+                     -e "s#\]\(([A-Za-z0-9._-]+\.md[^)]*)\)#](${tree}/docs/releases/\\1)#g" \
             > "${body}"
+          if [ ! -s "${body}" ]; then
+            echo "::error::${notes} has no section \"# ${version}\": write the release notes before tagging (deployment.md §5.4)"
+            exit 1
+          fi
           prerelease=""
           case "${TAG}" in *-*) prerelease="--prerelease" ;; esac
           # shellcheck disable=SC2086

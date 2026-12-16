@@ -287,3 +287,52 @@ func TestBaselineEgressNamesThePeersOfTheClustersServices(t *testing.T) {
 		t.Errorf("egress = %+v", policy.Spec.Egress)
 	}
 }
+
+// A cluster with a node-local DNS cache the pods ask directly: the kubelet
+// gives every pod the cache's link-local address as its resolver, and the
+// cache listens on the node, behind no Service. That one address is admitted
+// on 53; the DNS Service's own cluster address, which a resolv.conf names on
+// a cluster without such a cache, adds no rule.
+func TestDNSEgressAdmitsAResolverThatIsNoService(t *testing.T) {
+	selector := map[string]string{"k8s-app": "kube-dns"}
+	svc := dnsService("kube-dns", selector, "10.240.16.10",
+		servicePort(53, corev1.ProtocolUDP, dns53),
+		servicePort(53, corev1.ProtocolTCP, dns53))
+	plain := netpolicy.DNSEgress(netpolicy.ClusterDNS{Services: []corev1.Service{svc}})
+
+	rules := netpolicy.DNSEgress(netpolicy.ClusterDNS{
+		Services:  []corev1.Service{svc},
+		Resolvers: netpolicy.Resolvers("search acme.svc.cluster.local svc.cluster.local\nnameserver 169.254.20.10\noptions ndots:5\n"),
+	})
+	everyRuleNamesAPeer(t, rules)
+	for _, protocol := range []corev1.Protocol{corev1.ProtocolUDP, corev1.ProtocolTCP} {
+		if !admits(rules, protocol, dns53, block("169.254.20.10/32")) {
+			t.Errorf("the node-local cache is not admitted on %s/53: %+v", protocol, rules)
+		}
+	}
+	if admits(rules, corev1.ProtocolTCP, intstr.FromInt32(443), block("169.254.20.10/32")) {
+		t.Error("the node-local cache's address is admitted on another port")
+	}
+	if admits(rules, corev1.ProtocolUDP, dns53, block("169.254.169.254/32")) {
+		t.Error("another link-local address is admitted")
+	}
+
+	same := netpolicy.DNSEgress(netpolicy.ClusterDNS{
+		Services:  []corev1.Service{svc},
+		Resolvers: netpolicy.Resolvers("nameserver 10.240.16.10\n"),
+	})
+	if len(same) != len(plain) {
+		t.Errorf("the DNS Service's own address as resolver added a rule: %+v", same)
+	}
+}
+
+// Resolvers reads the nameserver lines and nothing else, once each, and
+// leaves out a loopback address, which names the reader's own host.
+func TestResolvers(t *testing.T) {
+	got := netpolicy.Resolvers("# comment\nsearch a b\nnameserver 169.254.20.10\nnameserver 127.0.0.53\n" +
+		"nameserver fd00::a\nnameserver 169.254.20.10\nnameserver not-an-address\nnameserver\noptions ndots:5\n")
+	want := []string{"169.254.20.10", "fd00::a"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("Resolvers = %v, want %v", got, want)
+	}
+}

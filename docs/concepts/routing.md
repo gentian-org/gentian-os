@@ -1064,8 +1064,9 @@ Tenant isolation is preserved in four layers:
 3. **NetworkPolicies** allowing ingress to tenant workloads from the edge
    namespace -- from its Envoy pods alone where the kernel's network rules are
    on ([security/design.md §2.13](../security/design.md)) -- and egress to the edge namespace
-   for an app that declared `identity`, so in-cluster hairpin DNS overrides
-   for kernel hostnames reach the programmed edge routes
+   for an app that declared `identity`, so the identity provider's public
+   name, which the pod's host table answers with the edge's address inside
+   the cluster (§10), reaches the programmed edge routes
    ([security/design.md §2.6](../security/design.md)).
 4. **Identity and token exchange controls** at app/service layers via
    IntegrationBindings and OIDC policy.
@@ -1271,40 +1272,49 @@ services and tenant applications.
 
 ---
 
-## 10. In-Cluster DNS Hairpin
+## 10. Public names inside the cluster
 
-Pods that call kernel public hostnames (for example `https://id.<kernelDomain>/…`
-during Synapse OIDC bootstrap) cannot rely on external DNS alone. Gentian OS
-reconciles a CoreDNS `hosts` override block (`# BEGIN gentian-hairpin`) so those
-names resolve to the ClusterIP of the edge's Envoy Service, which is found by
-the GatewayClass it serves and not by a namespace's name.
+The platform does not edit the cluster's DNS. A pod reaches what the cluster
+serves in one of two ways.
 
-The hosts of inside entries (§7) are in the block too, at the ClusterIP of
-the inside Gateway's Envoy Service (class `gentian-envoy-inside`). Until that
-Service has one they are left out, and nothing resolves them. A host the edge
-serves stays at the edge's address even where an inside entry answers at the
-same name.
+**By a Service's name, where the platform configures the client.** The edge's
+sign-in policy, the kernel's own programs, the model gateway's console and
+Keycloak reading another realm's keys call the identity provider at its
+Service; the operator hands its mail to Postfix's Service. The issuer in a
+token and every address a browser is sent to stay the public name.
 
-A `mail.<kernelDomain>` line already in the block is left as it is. Nothing
-in this repository writes one: the cluster's mail names are published as DNS
-records for the mail edge's load balancer (see [mail.md](mail.md)).
+**By the public name, where the program must dial it.** An app that discovers
+its identity provider at the issuer, or submits mail to
+`submission.<kernelDomain>` and checks the certificate against that name,
+dials the public name. Such a pod carries the name in its host table
+(`hostAliases`), at the address of one of the platform's own Services:
 
-The gateway-platform controller updates the hairpin block when the Envoy
-Service, routing mode or set of hosts changes. CoreDNS's `reload` plugin
-picks the change up without a restart; only a Corefile without `reload` gets
-CoreDNS rolled, since a cluster with one CoreDNS replica resolves nothing
-during a roll. Tenant NetworkPolicies are
-refreshed when the edge Service changes so egress to the edge stays allowed.
+| Service | Namespace | In front of | Names |
+| --- | --- | --- | --- |
+| `in-edge` | the edge namespace | the edge's Envoy pods | `id.<kernelDomain>`, and a granted host the edge serves |
+| `in-inside` | the edge namespace | the inside Gateway's Envoy pods (class `gentian-envoy-inside`) | a granted host of an inside entry (§7) |
+| `in-submission` | the mail namespace | Postfix | `submission.<kernelDomain>` |
 
-The block holds `<kernelDomain>` itself, and a CoreDNS `hosts` entry answers
-every query type for its name. In-cluster lookups of the zone apex's SOA and NS
-records therefore return empty, so nothing in the cluster can discover the zone's
-authoritative nameservers through cluster DNS. cert-manager needs exactly that
-to confirm a DNS-01 challenge record has propagated. The installer therefore
-runs it with `--dns01-recursive-nameservers-only` against the resolvers in the
-Cluster claim's `certificates.dns01RecursiveNameservers` (public resolvers by
-default; `cluster` keeps cluster DNS for zones only an internal server knows).
-A-05 reconciles those flags on an existing Helm release as well as a new one.
+Each is a ClusterIP Service labeled `gentianos.io/way-in`. The installer
+creates it before anything is installed and nothing deletes it, so its
+address does not change for the life of the cluster; the operator keeps its
+selector and ports the same as the Service it stands in front of, which a
+chart or a controller may replace.
+
+A tenant's component gets its entries from its profile: the issuer's name
+where it signs people in itself, the submission name where it declared
+`mail.smtp`, and each granted host the cluster serves itself
+([edge.md](../guides/edge.md)). While a Service it needs has no address the
+Component waits with `WayInPending`. A kernel component gets them from the
+values the installer renders its chart with. A pod with no entry for a name
+resolves it as the rest of the internet does, and the tenant's NetworkPolicy
+decides whether it may go there.
+
+cert-manager checks a DNS-01 challenge record against the resolvers in the
+Cluster claim's `certificates.dns01RecursiveNameservers`: the cluster's DNS
+by default (`cluster`), or the resolvers named there, which the installer
+passes with `--dns01-recursive-nameservers-only`. A-05 reconciles those flags
+on an existing Helm release as well as a new one.
 
 ---
 

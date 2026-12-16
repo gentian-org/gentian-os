@@ -25,6 +25,11 @@ import (
 //
 // A component told the realm's issuer (valueMapping.platform.issuerKey)
 // verifies tokens against it, and fetches the realm's public keys to do so.
+// A component that is also told where the keys are inside the cluster
+// (valueMapping.platform.jwksBaseKey) fetches them at the identity provider's
+// Service, and its policy opens the provider's pods on that port
+// (identityKeysEgress). The rest is for a component told the issuer alone.
+//
 // From inside the cluster the issuer's address is the edge: a connection to
 // it is rewritten to the Envoy pods behind the edge's Service, at the port
 // its https port forwards to. A component whose own exposure hands it a token
@@ -39,11 +44,35 @@ import (
 // issuerHTTPSPort is the port the issuer is asked on.
 const issuerHTTPSPort = 443
 
-// wantsIssuerKeys reports whether the profile is told the realm's issuer and
-// no exposure of its own already takes it to the edge.
+// wantsIdentityKeys reports whether the profile is told where the realm's
+// keys are inside the cluster.
+func wantsIdentityKeys(profile *gentianov1alpha1.ComponentProfile) bool {
+	m := platformMapping(profile)
+	return m != nil && m.JWKSBaseKey != ""
+}
+
+// identityKeysEgress is the rule to the identity provider's pods on the port
+// its Service serves the realms at, and no other port of that namespace.
+func identityKeysEgress() networkingv1.NetworkPolicyEgressRule {
+	tcp := corev1.ProtocolTCP
+	port := intstr.FromInt32(keycloakHTTPPort)
+	return networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{"kubernetes.io/metadata.name": identityNamespace},
+			},
+			PodSelector: &metav1.LabelSelector{MatchLabels: keycloakPodLabels()},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
+	}
+}
+
+// wantsIssuerKeys reports whether the profile is told the realm's issuer,
+// is not told where the keys are inside the cluster, and no exposure of its
+// own already takes it to the edge.
 func wantsIssuerKeys(profile *gentianov1alpha1.ComponentProfile) bool {
 	m := platformMapping(profile)
-	if m == nil || m.IssuerKey == "" {
+	if m == nil || m.IssuerKey == "" || m.JWKSBaseKey != "" {
 		return false
 	}
 	for i := range profile.Spec.Expose {
@@ -105,4 +134,10 @@ func (r *ComponentReconciler) issuerKeysRule(ctx context.Context) ([]networkingv
 		}
 	}
 	return out, nil
+}
+
+// keycloakPodLabels select the identity provider's pods, as the keycloakx
+// chart labels them.
+func keycloakPodLabels() map[string]string {
+	return map[string]string{"app.kubernetes.io/name": "keycloakx"}
 }

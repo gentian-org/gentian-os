@@ -128,3 +128,31 @@ func TestAComponentToldTheIssuerReachesTheEdgesListenerAndNothingElseThere(t *te
 		t.Fatalf("ports = %v, want 10443 alone", got)
 	}
 }
+
+// A component told where the realm's keys are inside the cluster reaches the
+// identity provider's pods on that one port, is not opened to the edge for
+// them, and is not given the issuer's public name to dial.
+func TestKeysAtTheIdentityProvidersService(t *testing.T) {
+	profile := &gentianov1alpha1.ComponentProfile{}
+	profile.Spec.Package.ValueMapping = &gentianov1alpha1.ValueMapping{
+		Platform: &gentianov1alpha1.PlatformValueMapping{IssuerKey: "auth.issuer"},
+	}
+	if wantsIdentityKeys(profile) || !wantsIssuerKeys(profile) || !dialsIssuer(profile) {
+		t.Fatal("told the issuer alone: the keys are at the edge, by the public name")
+	}
+	profile.Spec.Package.ValueMapping.Platform.JWKSBaseKey = "auth.jwksBaseURL"
+	if !wantsIdentityKeys(profile) || wantsIssuerKeys(profile) || dialsIssuer(profile) {
+		t.Fatal("told where the keys are: the identity provider's Service, and no public name")
+	}
+	rule := identityKeysEgress()
+	if len(rule.To) != 1 || rule.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != identityNamespace ||
+		rule.To[0].PodSelector.MatchLabels["app.kubernetes.io/name"] != "keycloakx" {
+		t.Errorf("peer = %+v", rule.To)
+	}
+	if len(rule.Ports) != 1 || rule.Ports[0].Port.IntValue() != keycloakHTTPPort {
+		t.Errorf("ports = %+v", rule.Ports)
+	}
+	if got := keycloakInternalBaseURL(); got != "http://"+keycloakHTTPServiceName()+"."+identityNamespace+".svc.cluster.local:8080/auth" {
+		t.Errorf("base = %s", got)
+	}
+}

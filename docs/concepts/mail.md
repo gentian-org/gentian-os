@@ -25,9 +25,10 @@ Three layers are easy to conflate:
 Postfix runs in `system-mail` on every cluster: it is the one place the
 cluster's mail leaves from, and the only holder of the provider's login. Every
 app and every realm submits to it, at `submission.<kernelDomain>` port 587,
-with STARTTLS and its workspace's own login. That name resolves inside the
-cluster only: the operator's CoreDNS hairpin answers it with Postfix's
-Service, and the kernel wildcard certificate covers it.
+with STARTTLS and its workspace's own login. That name has no public record: the host
+table of a pod that submits mail answers it with the platform's Service in
+front of Postfix (`in-submission`, [routing.md §10](routing.md)), and the
+kernel wildcard certificate covers it.
 
 Where the mailboxes are hosted, Dovecot runs beside Postfix, and the operator
 writes what both mount into that namespace: a Pod can only mount a ConfigMap
@@ -50,7 +51,7 @@ dovecot-<stage>-edge.system-mail.svc.cluster.local:10993 # the proxy only
 kubectl get pods -n system-mail
 kubectl get pods,svc -n system-mail-dmz
 kubectl get cm postfix-kernel-virtual-mailbox-maps -n system-mail -o yaml
-kubectl get tenants -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode'
+kubectl get tenants.gentianos.io -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode'
 ```
 
 ---
@@ -72,8 +73,8 @@ publishes both.
 
 **Postfix's port 587 is where the cluster's own senders hand mail in.** Realms
 and apps are given `submission.<kernelDomain>`, port 587, with STARTTLS and a
-login: a name the kernel wildcard certificate covers, which the CoreDNS hairpin
-answers with Postfix's Service on every cluster. It never passes the mail edge,
+login: a name the kernel wildcard certificate covers, which the pod's host table
+answers with the Service in front of Postfix on every cluster. It never passes the mail edge,
 so `mail.listeners.submission` decides only whether mail clients outside the
 cluster may submit. Step D-03 asks the port from a pod beside Keycloak
 (STARTTLS and the certificate's name; no login, no mail) and stops the install
@@ -128,7 +129,11 @@ configuration level:
   (`/var/mail/{domain}/{user}`); IMAP authenticates against per-user,
   per-client-app credentials (§7).
 - **DKIM signing** is done by OpenDKIM inside the Postfix image, from
-  operator-generated, per-domain keys mounted as a Secret — see §10. There is no
+  operator-generated, per-domain keys mounted as a Secret — see §10. Postfix
+  signs only where it delivers to each recipient itself (`mail.lastHop:
+  direct`). Behind a provider the keys are not mounted and the provider signs:
+  a signature made here would not survive a provider that rewrites `From:`,
+  as Gmail does. There is no
   Rspamd or other spam-filtering component in this stack; nothing here does
   spam scoring.
 
@@ -504,7 +509,12 @@ is registered in the cluster's Postfix:
   tenant**, not one per app; see the correction in §7.
 - **IMAP**: host and port only: `imap.<kernelDomain>` where the mailboxes are
   hosted, the mail server's address (`mail.imap`) where they are outside, and
-  nothing where there are none. No password travels this path — IMAP auth is
+  nothing where there are none. Where they are hosted, the app's pods are given
+  `imap.<kernelDomain>` in their host table, at the platform's Service
+  `in-imap` beside Dovecot's in the mail namespace; Dovecot presents the
+  kernel wildcard certificate on 993, so the name verifies.
+  `mail.listeners.imaps` decides only whether mail clients outside the cluster
+  may read mail. No password travels this path — IMAP auth is
   per-*user*, per-client-app, and is issued separately; see §7.
 
 Before the tenant is registered the same two records are written empty, so
@@ -664,6 +674,10 @@ both addresses are dialed from the cluster.
   the install, which nothing else holds. The admin console sets both in one
   form: the custodian checks the login against the relay named with it, and
   the director then writes that relay to `mail.host` and `mail.port`.
+  Postfix reads `mail.host`, `mail.port`, `mail.ssl` and `mail.lastHop` from
+  the claim in the deployments repository, which the mail ApplicationSet
+  hands its chart as a values file, so the commit is a sync of Postfix and
+  no install run.
 - Every app that declares `mail.imap` is handed `mail.imap.host` and its
   port, and no login.
 
@@ -690,7 +704,7 @@ apart from the others' by taking its login away.
 
 ```bash
 # Per-tenant mail config and status
-kubectl get tenants -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode,DOMAIN:.spec.mail.domain'
+kubectl get tenants.gentianos.io -o custom-columns='NAME:.metadata.name,MAIL:.spec.mail.mode,DOMAIN:.spec.mail.domain'
 
 # Shared infrastructure health
 kubectl get pods -n system-mail -l 'app.kubernetes.io/name in (postfix,dovecot)'
@@ -1150,7 +1164,7 @@ The public halves reach DNS from the same values that sign, so the two cannot
 disagree:
 
 ```bash
-kubectl get tenant <name> -o jsonpath='{.status.mail.dkimPublicKey}'
+kubectl get tenants.gentianos.io <name> -o jsonpath='{.status.mail.dkimPublicKey}'
 ```
 
 The private halves are collected into one `postfix-dkim-tenants` Secret keyed by

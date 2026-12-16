@@ -20,8 +20,9 @@ to add one.
   not create the cluster, and pre-flight refuses an older one: the edge it
   installs, Envoy Gateway 1.9, is tested on Kubernetes 1.33 to 1.36.
   `kubectl version` shows the server's.
-- **Cluster DNS, RBAC and a default StorageClass.** On MicroK8s those are the
-  add-ons `dns`, `rbac` and `hostpath-storage` (or a StorageClass of your own,
+- **Cluster DNS, RBAC and a default StorageClass.** The platform uses the
+  cluster's DNS as it is and needs no write access to its configuration. On
+  MicroK8s the three are the add-ons `dns`, `rbac` and `hostpath-storage` (or a StorageClass of your own,
   named at the `storageClass` question in step 4 of GETTING-STARTED). The
   installer raises MicroK8s's limit of 110 pods per node to 220 itself, which
   restarts MicroK8s once and asks for `sudo`. The installer copies the
@@ -139,6 +140,7 @@ first node's `spec.providerID` (`scripts/lib/certs.sh`):
 | `gce://` | `gcp` |
 | `azure://` | `azure` |
 | `hcloud://` | `hetzner` |
+| `kubevirt://` | `kubevirt` |
 
 Anything else is detected as no platform, and the Service gets no annotations.
 A managed Kubernetes built on one of these clouds is detected as that cloud,
@@ -153,6 +155,7 @@ claim (`infomaniak`).
 | `openstack` | Octavia; the address is kept when the Service is deleted | — |
 | `infomaniak` | as `openstack` | — |
 | `hetzner` | hcloud cloud controller | `platformParams.location` |
+| `kubevirt` | the KubeVirt cloud controller, through the load balancer of the infrastructure cluster | the infrastructure sends only to the nodes that run a proxy, and passes a requested address on where the claim pins one (`nodeIp`) |
 | `aws` | NLB through the aws-load-balancer-controller | — |
 | `gcp` | GKE L4 external | — |
 | `azure` | Azure standard load balancer | — |

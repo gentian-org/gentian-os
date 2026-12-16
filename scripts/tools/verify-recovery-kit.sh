@@ -169,6 +169,37 @@ else
     printf '  [OK]       a kit without its identity is refused\n'
 fi
 
+echo "A repository bundle over 128 KiB"
+# A kit for a cluster that keeps its deployments repository inside carries the
+# repository as a bundle, which passes 128 KiB once it has some history. Linux
+# refuses to start any program whose environment holds one value that long, so
+# the bundle must stay in the shell: written and loaded without stopping the
+# programs that run after it.
+BIG_KIT="${WORK}/big.age"
+WANT_BUNDLE_LEN="$(
+    # shellcheck disable=SC2034  # read by deployments_repo_in_cluster
+    GENTIAN_DEPLOYMENTS_REPO=in-cluster
+    # shellcheck disable=SC2329  # called by export_recovery_kit
+    in_cluster_git_bundle() { head -c 200000 /dev/zero | openssl base64 -A; }
+    export_recovery_kit "${BIG_KIT}" >"${WORK}/big-export.log" 2>&1 || exit 1
+    printf '%s' "${#GENTIAN_DEPLOYMENTS_BUNDLE}"
+)" || true
+if [[ -s "${BIG_KIT}" && -n "${WANT_BUNDLE_LEN}" ]]; then
+    printf '  [OK]       a kit with a large bundle is written\n'
+else
+    echo "  [FAIL] export_recovery_kit with a large bundle failed:"
+    sed 's/^/         /' "${WORK}/big-export.log"
+    failures=$((failures + 1))
+fi
+got_big="$(
+    env -u GENTIAN_DEPLOYMENTS_BUNDLE SCRIPT_DIR="${ROOT}" GENTIAN_KIT_IDENTITY="${GENTIAN_KIT_IDENTITY}" bash -c '
+        source "${SCRIPT_DIR}/scripts/lib/load.sh" >/dev/null 2>&1
+        load_recovery_kit "'"${BIG_KIT}"'" >/dev/null 2>&1 || exit 1
+        env true && printf "%s" "${#GENTIAN_DEPLOYMENTS_BUNDLE}"
+    ' 2>&1
+)" || true
+check "a large bundle loads and programs still start" "${WANT_BUNDLE_LEN:-none}" "${got_big:-nothing}"
+
 echo ""
 if [[ ${failures} -eq 0 ]]; then
     echo "Recovery kit round trip verified."

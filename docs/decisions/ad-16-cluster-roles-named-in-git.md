@@ -8,7 +8,7 @@ type: decision
 No cluster role is held by a group of a realm. Every role, `admin` and
 `breakGlass` included, is held by name on the Cluster claim
 (`spec.platformAccess.roleHolders`), written through the director under
-`can_configure`, with a reason and an optional `expiresAt`; the operator
+`can_configure`, with an optional reason and `expiresAt`; the operator
 writes the tuple as the account of its realm and removes it with the entry.
 Only a token of that realm matches it. The cluster's administrator cannot
 take over a holder of the platform tenant: the registrar refuses every write

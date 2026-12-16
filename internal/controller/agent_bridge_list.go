@@ -14,11 +14,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -30,8 +32,9 @@ import (
 
 // The list of a tenant's agent bridges, told to the components that may call
 // them. A caller is the component that checks every tool call made for a
-// person (requires.services.vouching); the agent bridges admit it and
-// nothing else (netpolicy/agent_bridge.go). What it cannot know by itself is
+// person: it provides the contract such calls are asked through and may
+// speak as a person (netpolicy.CallsAgentBridges); the agent bridges admit
+// it and nothing else (netpolicy/agent_bridge.go). What it cannot know by itself is
 // which agent bridges its tenant has: so each caller is given a ConfigMap,
 // agent-bridges-<component>, whose one key is the list as JSON, from a bridge's
 // install name to its address inside the tenant and the app a call through
@@ -78,9 +81,10 @@ type agentBridgeListEntry struct {
 	// Scopes are the scopes a caller asks the realm for beside the app's
 	// when it obtains a person's token for a call to this bridge: "mailbox"
 	// for a bridge that opens mailboxes, on a tenant whose realm has the
-	// scope, and the home's scope for a bridge to a home. The realm grants
+	// scope, the home's scope for a bridge to a home, and for a bridge that
+	// works in a home by its app's grant. The realm grants
 	// a scope only to a client that has it (mailboxVouchers,
-	// trustedVouchers).
+	// bridgeCallers).
 	Scopes []string `json:"scopes,omitempty"`
 }
 
@@ -89,7 +93,10 @@ type agentBridgeListEntry struct {
 // right is asked about. A bridge inside the tenant is listed by its way's
 // endpoint. A bridge to an outside tool server is listed by the entry's
 // baseUrl, with what the entry says of the server.
-func agentBridgeList(namespace string, bridges []string, profiles map[string]*gentianov1alpha1.ComponentProfile, mailboxes bool) (string, error) {
+func agentBridgeList(
+	namespace string, bridges []string, profiles map[string]*gentianov1alpha1.ComponentProfile, mailboxes bool,
+	bindings []gentianov1alpha1.IntegrationBinding,
+) (string, error) {
 	list := map[string]agentBridgeListEntry{}
 	for _, name := range bridges {
 		profile := profiles[name]
@@ -113,6 +120,13 @@ func agentBridgeList(namespace string, bridges []string, profiles map[string]*ge
 			// A home takes a token as its own sign-in makes it
 			// (agent_bridge_home.go).
 			entry.Scopes = append(entry.Scopes, HomeTokenScope(app))
+		}
+		// And the homes the bridge works in by its app's grant
+		// (agent_bridge_app_homes.go).
+		for _, scope := range bridgeHomeScopes(profile, app, profiles[app], bindings) {
+			if !slices.Contains(entry.Scopes, scope) {
+				entry.Scopes = append(entry.Scopes, scope)
+			}
 		}
 		list[name] = entry
 	}
@@ -173,7 +187,11 @@ func (r *TenantReconciler) ensureAgentBridgeLists(ctx context.Context, tenant *g
 		return err
 	}
 	mailboxes := tenantHasTokenMailboxes(tenant, clusterMailboxes(ctx, r.Client, ""), r.KernelRealm)
-	list, err := agentBridgeList(in.Namespace, bridges, in.Profiles, mailboxes)
+	bindings := &gentianov1alpha1.IntegrationBindingList{}
+	if err := r.List(ctx, bindings, client.InNamespace(in.Namespace)); err != nil && !apimeta.IsNoMatchError(err) {
+		return fmt.Errorf("list integration bindings in %s: %w", in.Namespace, err)
+	}
+	list, err := agentBridgeList(in.Namespace, bridges, in.Profiles, mailboxes, bindings.Items)
 	if err != nil {
 		return err
 	}

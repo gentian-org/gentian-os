@@ -13,6 +13,9 @@ port: 8000
 # liaison's page for the person signed in: the liaison's own profile.
 auth:
   issuer: ""
+  # The identity provider's base address where the realm's keys are fetched,
+  # when that is not the issuer's. Empty, they are fetched at the issuer.
+  jwksBaseURL: ""
   ownAudience: ""
   # The audience of the person's own token the desktop calls with. Empty,
   # the desktop is not accepted.

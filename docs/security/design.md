@@ -158,7 +158,7 @@ Every flow of the two namespaces. The first three rows are the only ones that be
 | The proxy | Postfix | 10025 (inbound mail), 10587 (submission), TCP, each connection behind a PROXY-protocol header | `mail-edge` egress; `postfix-ingress` admits the proxy's pods, by the DMZ's name and their labels, and nothing else there |
 | The proxy | Dovecot | 10993 (IMAPS), TCP, behind a PROXY-protocol header | `mail-edge` egress; `dovecot-ingress` likewise |
 | The proxy | the cluster's resolver | 53, UDP and TCP | `mail-edge` egress, no destination named |
-| A pod of a tenant namespace, at `submission.<kernelDomain>` (the CoreDNS hairpin answers it with Postfix's Service) or the Service's name | Postfix | 587 | `postfix-ingress`, namespaces labeled `gentianos.io/tier=tenant`; a login is required to relay |
+| A pod of a tenant namespace, at `submission.<kernelDomain>` (the pod's host table answers it with the `in-submission` Service in front of Postfix) or a Service's name | Postfix | 587 | `postfix-ingress`, namespaces labeled `gentianos.io/tier=tenant`; a login is required to relay |
 | Keycloak, sending a realm's mail; the platform's services in `kernel-control`; Alertmanager in `kernel-observability` | Postfix | 587 | `postfix-ingress`, those three namespaces by name (`submitters`) |
 | Prometheus, in `kernel-observability` | Postfix | 9154 (the queue's numbers) | `postfix-ingress`, that namespace by name |
 | A pod of a tenant namespace, by the Service's name | Dovecot | 143, 993 | `dovecot-ingress`, the same |
@@ -545,9 +545,9 @@ What follows from this: OpenFGA is reachable from the programs that ask it and f
 
 | Who | How | Withdrawn by |
 | --- | --- | --- |
-| A perimeter approver of the tenant | An administrator of the tenant the cluster's administrator names on the Cluster claim (`spec.platformAccess.roleHolders`, role `perimeterApprover`, scope `tenant:<t>`, with a reason and an optional `expiresAt`); the operator writes `user:<realm>/<sub> perimeter_approver tenant:<t>` ([iam.md §1.1c](../concepts/iam.md)) | Removing the entry, or its `expiresAt` passing |
+| A perimeter approver of the tenant | An administrator of the tenant the cluster's administrator names on the Cluster claim (`spec.platformAccess.roleHolders`, role `perimeterApprover`, scope `tenant:<t>`, with an optional reason and `expiresAt`); the operator writes `user:<realm>/<sub> perimeter_approver tenant:<t>` ([iam.md §1.1c](../concepts/iam.md)) | Removing the entry, or its `expiresAt` passing |
 | The cluster's perimeter approver | A person of the platform tenant named the same way, scope `cluster`: `cluster#perimeter_approver`, which every tenant's `perimeter_approver` derives from | The same |
-| The cluster's administrator | The model: `admin from cluster`, in every tenant by default, a tenant that administers itself too: the perimeter is the cluster's. No tuple of its own, and nothing else in the tenant by it | No longer being named `admin` on the Cluster claim |
+| The cluster's administrator | The model: `cluster#perimeter_approver` is `[user] or admin`, so in every tenant, a tenant that administers itself too: the perimeter is the cluster's. No tuple of its own, and nothing else in the tenant by it | No longer being named `admin` on the Cluster claim |
 
 A tenant's own administrators approve nothing at the perimeter by being administrators. Naming one is the cluster's administrator's alone (`can_configure`); the director refuses a person of a tenant who does not administer it as the store holds it. Nothing a tenant's administrator manages decides who approves: the role is on the Cluster claim, not in the tenant's realm or its positions.
 

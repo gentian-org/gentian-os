@@ -82,6 +82,11 @@ type IndexEntry struct {
 	// an entry is nobody's to install or uninstall by name; the director
 	// places and removes it (platform_apps.go).
 	PlacedWith string `json:"placedWith,omitempty"`
+	// Architectures are the CPU architectures every image of this build has
+	// a build for (amd64, arm64), as the catalog's publisher read them from
+	// the images' manifests. Empty when the publisher does not say, which is
+	// unknown, not none: such an entry is installed anywhere.
+	Architectures []string `json:"architectures,omitempty"`
 }
 
 // Index is what a source says it holds.

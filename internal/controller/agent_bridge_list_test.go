@@ -62,6 +62,7 @@ func TestEveryCallerIsToldTheTenantsAgentBridges(t *testing.T) {
 			SpeaksAs: gentianov1alpha1.BridgeSpeakerPerson, Endpoint: endpoint}}
 	}
 	speaks := func(p *gentianov1alpha1.ComponentProfile) {
+		p.Spec.Provides = []gentianov1alpha1.ContractRef{{Name: netpolicy.ContractToolCalls}}
 		p.Spec.Requires = &gentianov1alpha1.RequirementSpec{Services: &gentianov1alpha1.ServiceRequirements{
 			Vouching: &gentianov1alpha1.VouchingRequirement{},
 		}}
@@ -180,7 +181,7 @@ func TestABridgeToAnOutsideToolServerIsListedWithWhatItsEntrySays(t *testing.T) 
 	raw, err := agentBridgeList("tenant-acme", []string{"recorder", "plain"}, map[string]*gentianov1alpha1.ComponentProfile{
 		"recorder": outside("https://tools.example/mcp"),
 		"plain":    outside("http://tools.example/mcp"),
-	}, false)
+	}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestABridgeInsideTheTenantIsListedWithItsToolsClasses(t *testing.T) {
 			},
 		}}}
 	})
-	raw, err := agentBridgeList("tenant-acme", []string{"mail-bridge"}, map[string]*gentianov1alpha1.ComponentProfile{"mail-bridge": profile}, false)
+	raw, err := agentBridgeList("tenant-acme", []string{"mail-bridge"}, map[string]*gentianov1alpha1.ComponentProfile{"mail-bridge": profile}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

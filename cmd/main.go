@@ -497,6 +497,13 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "ProfileBuild")
 		os.Exit(1)
 	}
+	// The builds the catalog directory no longer declares and nothing runs
+	// are deleted: the Application that applies the directory does not
+	// prune.
+	if err := mgr.Add(&controller.ProfileBuildSweep{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
+		setupLog.Error(err, "unable to add the profile build sweep")
+		os.Exit(1)
+	}
 
 	if err := (&controller.PlatformSecurityPolicyReconciler{
 		Definitions:       held,
@@ -582,6 +589,13 @@ func main() {
 		KubeAPIServerCIDR: controller.KubeAPIServerCIDR(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "ModelGatewayDatabaseEgress")
+		os.Exit(1)
+	}
+
+	// Beside every managed policy that admits the API server by address, a
+	// CiliumNetworkPolicy that admits it by identity (#1918).
+	if err := (&controller.APIServerTwinReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "APIServerTwin")
 		os.Exit(1)
 	}
 
@@ -869,6 +883,9 @@ func main() {
 		// Which placeable components go to which tenants, for the
 		// director's placement worker to write into their manifests.
 		lifecycle.Server.Placements = tenantReconciler.Placements
+		// The nodes' architectures, for the director to refuse an app with
+		// no build for one of them.
+		lifecycle.Server.Architectures = applifecycle.NodeArchitectures(mgr.GetAPIReader())
 		// The waiting accounts of sign-up tenants, listed and decided for
 		// the director.
 		if signUpAdmission != nil {

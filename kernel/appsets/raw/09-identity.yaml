@@ -112,6 +112,11 @@ spec:
             # in the control namespace, on the cluster network.
             - name: global.eventListener.signInRolesURL
               value: 'http://gentian-os-usher.ns.control.placeholder.svc.cluster.local:8083/v1/sign-in-roles'
+          # What the wrapper decides whole, as JSON: the host-table entry of
+          # Keycloak's pods for the name the realms hand mail in at
+          # (keycloakx.hostAliases), or nothing. OpenFGA's chart reads none
+          # of it.
+          values: 'identity.values.placeholder'
           valueFiles:
             - values.yaml
             - values-{{.env}}.yaml

@@ -26,7 +26,7 @@ const (
 
 func verifiers(t *testing.T, is *directortest.Issuer) (page, desktop *auth.OIDC) {
 	t.Helper()
-	vs, err := auth.NewOIDC(is.URL+"/realms/tenant-demo", nil, own, edge)
+	vs, err := auth.NewOIDC(is.URL+"/realms/tenant-demo", "", nil, own, edge)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,11 +73,30 @@ func TestATokenThatDoesNotNameAPersonHereIsRefused(t *testing.T) {
 
 func TestTheIssuerMustBeARealmsAddress(t *testing.T) {
 	for _, issuer := range []string{"https://id.example", "https://id.example/realms/", "https://id.example/realms/a/b"} {
-		if _, err := auth.NewOIDC(issuer, nil, own); err == nil {
+		if _, err := auth.NewOIDC(issuer, "", nil, own); err == nil {
 			t.Errorf("%s: accepted", issuer)
 		}
 	}
-	if _, err := auth.NewOIDC("https://id.example/realms/tenant-demo", nil); err == nil {
+	if _, err := auth.NewOIDC("https://id.example/realms/tenant-demo", "", nil); err == nil {
 		t.Error("no audience: accepted")
+	}
+}
+
+// The keys are fetched where the liaison is told they are; the issuer a
+// token must name stays the public one.
+func TestTheKeysAreFetchedAtTheirOwnAddress(t *testing.T) {
+	is := directortest.NewIssuer(t, "tenant-demo")
+	public := "https://id.example/realms/tenant-demo"
+	vs, err := auth.NewOIDC(public, is.URL, nil, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := is.Token(t, directortest.Claims{Realm: "tenant-demo", Subject: "ada", Audience: own, Issuer: public})
+	if person, err := vs[0].Verify(context.Background(), good); err != nil || person == "" {
+		t.Fatalf("a token of the public issuer: %q, %v", person, err)
+	}
+	other := is.Token(t, directortest.Claims{Realm: "tenant-demo", Subject: "ada", Audience: own})
+	if _, err := vs[0].Verify(context.Background(), other); err == nil {
+		t.Error("a token naming the address the keys came from was accepted")
 	}
 }

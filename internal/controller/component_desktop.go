@@ -92,6 +92,7 @@ func (r *ComponentReconciler) platformValues(profile *gentianov1alpha1.Component
 	}
 	for key, value := range map[string]string{
 		m.IssuerKey:       fmt.Sprintf("https://id.%s/auth/realms/%s", r.KernelDomain, zone.realm),
+		m.JWKSBaseKey:     keycloakInternalBaseURL(),
 		m.ZoneClientIDKey: zone.clientID,
 		m.AudienceKey:     directorAudience,
 		m.DirectorURLKey:  r.directorURL(),

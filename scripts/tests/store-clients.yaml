@@ -1027,7 +1027,7 @@ servers:
       evidence: proven
       proof: >-
         internal/controller/mail_reconciler.go mailSharedPostfixHost and mailSharedPostfixPort,
-        internal/controller/coredns_hairpin.go submissionHairpinHost (the name answers with Postfix's Service),
+        internal/controller/served_hosts.go submissionHost, internal/controller/ways_in.go (the pod's host table names the Service in front of Postfix),
         internal/kernel/netpolicy/kernel.go
     - server: postfix
       client: Keycloak, sending a realm's mail as the realm's own login

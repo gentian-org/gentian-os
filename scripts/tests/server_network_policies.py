@@ -120,10 +120,11 @@ def deployed(*extra, mail="internal"):
     return out
 
 
-def mail_applications(mode, *extra):
+def mail_applications(mode, *extra, claim=None):
     """The Applications of the mail ApplicationSet: Postfix on every cluster,
     Dovecot and the mail edge where the mailboxes are hosted. The generator's
-    selector picks them by what each needs."""
+    selector picks them by what each needs. Each chart is handed the Cluster
+    claim as a values file; claim is its spec.mail, as parameters here."""
     out = {}
     mailset = application_set("gentian-mail", "--set-string", f"mailServiceMode={mode}", *extra)
     if mailset is None:
@@ -142,14 +143,19 @@ def mail_applications(mode, *extra):
             # Each chart with the namespace it is synced into.
             apps = {i["app"]: i["namespace"] for i in items if i.get("needs") in wanted}
     template = spec["template"]["spec"]
+    chart = [s for s in template["sources"] if s.get("path")]
+    if len(chart) != 1 or "$claim/" not in " ".join(chart[0]["helm"].get("valueFiles") or []):
+        raise Failure("the mail ApplicationSet must hand its chart the Cluster claim as a values file")
+    chart = chart[0]
 
     def fill(text, name):
         return text.replace("{{.env}}", stage).replace("{{.app}}", name).replace("{{.namespace}}", apps[name])
 
     for name in apps:
-        params = {p["name"]: fill(p["value"], name) for p in template["source"]["helm"]["parameters"]}
+        params = {p["name"]: fill(p["value"], name) for p in chart["helm"]["parameters"]}
+        params.update({f"spec.mail.{k}": str(v) for k, v in (claim or {}).items()})
         out[name] = {
-            "path": fill(template["source"]["path"], name), "namespace": fill(template["destination"]["namespace"], name),
+            "path": fill(chart["path"], name), "namespace": fill(template["destination"]["namespace"], name),
             "params": params, "prune": template["syncPolicy"]["automated"]["prune"], "stage": stage,
         }
     return out
@@ -515,7 +521,10 @@ def check_postfix_egress(apps, *extra):
     if policy["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
         raise Failure("the egress policy must be synced before the server (sync wave -1)")
     hosted = params.get("mailboxes") == "hosted"
-    out_port = int(params.get("relayPort", "587")) if params.get("lastHop") == "provider" else 25
+    # The claim's mail.lastHop, else direct where the mailboxes are hosted and
+    # no provider is named (kernel/services/postfix/manifests/templates/_relay.tpl).
+    last_hop = params.get("spec.mail.lastHop") or ("direct" if hosted and not params.get("spec.mail.host") else "provider")
+    out_port = int(params.get("spec.mail.port", "587")) if last_hop == "provider" else 25
     dns = dovecot = out = None
     for rule in policy["spec"].get("egress") or []:
         ports = {(p.get("protocol"), p.get("port")) for p in rule.get("ports") or []}
@@ -709,7 +718,8 @@ def wiring_mail(apps, wanted, fn):
             raise Failure(f"{server}: the ApplicationSet passes networkPolicy.enabled={app['params'].get('networkPolicy.enabled')!r} by default")
         # Where the mailboxes are and the last hop are the cluster's to say,
         # and are passed as they are.
-        mode = [a for k in ("mailboxes", "lastHop") if k in app["params"] for a in ("--set", f"{k}={app['params'][k]}")]
+        mode = [a for k in app["params"] if k == "mailboxes" or k.startswith("spec.mail.")
+                for a in ("--set", f"{k}={app['params'][k]}")]
         by_hand = [p for p in policies_of(helm("server", app["path"], "--set", f"servicesNamespace={app['namespace']}",
                                                "--set", f"env={app['stage']}", *mode))
                    if "Ingress" in p["spec"].get("policyTypes", [])]
@@ -874,9 +884,8 @@ def modes_mail(apps):
                 raise Failure(f"mail.serviceMode={mode}: Postfix without hosted mailboxes still admits {port}")
     # Postfix hands mail on to a provider on the provider's port, and to every
     # recipient on 25 when it delivers directly.
-    check_postfix_egress(mail_applications("relay", "--set-string", "relayHost=smtp.example.org",
-                                           "--set-string", "relayPort=465", "--set-string", "relaySSL=true"))
-    check_postfix_egress(mail_applications("internal", "--set-string", "relayHost=smtp.example.org"))
+    check_postfix_egress(mail_applications("relay", claim={"host": "smtp.example.org", "port": 465, "ssl": "true"}))
+    check_postfix_egress(mail_applications("internal", claim={"host": "smtp.example.org"}))
     # A cluster installed when the mode was called "system" still says so in
     # its values until its next install run, and keeps its mail servers.
     if set(mail_applications("system")) != set(MAIL):

@@ -490,7 +490,11 @@ the calling component may call on its behalf (`agentBridges`). It has `launch: n
 exposes, provides and integrates nothing, requires no service, is never
 placed, and asks for no privilege but egress. Installing it deploys nothing:
 the Component is `Ready` once its profile is the one the install names, and
-its status names the image.
+its status names the image. The profile's annotation `gentianos.io/source`
+says where the build's source is, a repository at the commit it was built
+from; the dispatcher tells it, with what the action runs, is given and may
+reach, to a component that shows the action to a person
+([dispatcher-api.md](../reference/dispatcher-api.md)).
 
 **An action a workspace built.** A workspace's own build server may build an
 action, sign its image with the workspace's key (cosign, legacy
@@ -827,6 +831,27 @@ approver's own approval is, under that person's name. An entry the build does
 not ask to keep the header on refuses the install, and so does an approval by
 somebody without `can_expose`. A public address is never approved with an
 install: it is approved where it is listed with the tenant's public addresses.
+
+It lists, too, the pod-security waivers and the cluster roles that only read
+which the build and those apps ask for and no live grant answers (`waivers`:
+each with `install`, `privilege`, `reason`, `cameWith` and, for a waiver the
+cluster does not permit yet, the `allowlist` entry `{profile, policy, scope}`
+it needs), and whether the caller may approve them (`mayApproveWaivers`, the
+security officer's `cluster#can_approve`). The install names them in
+`approve` like egress requests; for each the allowlist entry is written first
+where one is needed, then the grant, under that person's name and decided by
+`can_approve`. An approval of one by somebody who is not the security officer
+refuses the install. What lets a component write through the cluster's API,
+an API extension or a cluster role that writes, is break-glass's and is never
+approved with an install.
+
+And it says, in `unbuilt`, why the build cannot run on the cluster's nodes,
+if it cannot: the index entry's `architectures` lack one of the architectures
+the operator reads from the nodes (`GET /v1/architectures`). The install, an
+add-on's and an update to that build are refused for the same reason, and the
+catalog listing marks the entry not installable with its
+`missingArchitectures`. An entry that states no architectures, or a cluster
+whose nodes cannot be asked, is not held to any.
 
 ---
 

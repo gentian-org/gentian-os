@@ -281,7 +281,7 @@ func TestASignInBetweenTenantsTakesBothAndGivesThePositionsNamed(t *testing.T) {
 	c := clients[0].(map[string]interface{})
 	if c["name"] != "customers" ||
 		c["redirectURI"] != "https://id.aluvian.io/auth/realms/customers/broker/tenant-team/endpoint" ||
-		c["jwksURL"] != "https://id.aluvian.io/auth/realms/customers/protocol/openid-connect/certs" {
+		c["jwksURL"] != "http://gentian-idp-keycloak-keycloakx-http."+identityNamespace+".svc.cluster.local:8080/auth/realms/customers/protocol/openid-connect/certs" {
 		t.Fatalf("client = %v", c)
 	}
 }

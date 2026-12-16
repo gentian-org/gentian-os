@@ -320,7 +320,7 @@ def check_wiring():
         raise Failure(f"servicesNamespace is {params.get('servicesNamespace')!r}, the destination {app['namespace']!r}")
     if params.get("networkPolicy.enabled") != "true":
         raise Failure(f"the ApplicationSet passes networkPolicy.enabled={params.get('networkPolicy.enabled')!r} by default")
-    for key in ("control", "data", "edge"):
+    for key in ("control", "data", "edge", "authentication"):
         value = params.get(f"networkPolicy.namespaces.{key}")
         if namespaces.get(value, {}).get(FUNCTION) != key:
             raise Failure(f"networkPolicy.namespaces.{key} is {value!r}, which is not the {key} namespace")
@@ -503,12 +503,13 @@ def check_egress():
     ns = app["namespace"]
     own = {NAME_LABEL: ns}
     edge = [name for name, labels in layout().items() if labels.get(FUNCTION) == "edge"][0]
+    identity = [name for name, labels in layout().items() if labels.get(FUNCTION) == "authentication"][0]
     for policy in policies_of(render(app, "-f", MODELS_CLAIM)) + policies_of(render(app)):
         if (policy["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave") != "-1":
             raise Failure(f"{policy['metadata']['name']} is not synced before the pods (sync wave -1)")
 
     # Without a provider and without GPUs: the gateway reaches its database,
-    # its cache, the model servers and the edge, and nothing outside the
+    # its cache, the model servers and Keycloak, and nothing outside the
     # cluster; the mock and the cache reach nothing.
     docs = render(app)
     workloads = pods(docs)
@@ -524,9 +525,11 @@ def check_egress():
     for server, port in (("database", 5432), ("cache", 6379), ("mock", 8000)):
         if not reaches(gateway, ns, own, workloads[WORKLOAD[server]]["labels"], port, ns):
             raise Failure(f"the gateway cannot reach its {server} on {port}")
-    if not reaches(gateway, edge, {NAME_LABEL: edge}, {"app.kubernetes.io/name": "envoy", "gateway.envoyproxy.io/owning-gatewayclass": "gentian-envoy"}, 10443, ns):
-        raise Failure("the gateway cannot reach the edge's Envoy pods, where id.<kernelDomain> resolves inside the cluster")
+    if not reaches(gateway, identity, {NAME_LABEL: identity}, {"app.kubernetes.io/name": "keycloakx"}, 8080, ns):
+        raise Failure("the gateway cannot reach Keycloak's pods on 8080, where the console's sign-in asks for tokens")
     for where, labels, pods_, port in (
+        (edge, {NAME_LABEL: edge}, {"app.kubernetes.io/name": "envoy", "gateway.envoyproxy.io/owning-gatewayclass": "gentian-envoy"}, 10443),
+        (identity, {NAME_LABEL: identity}, {"app.kubernetes.io/name": "keycloakx"}, 9000),
         (edge, {NAME_LABEL: edge}, {"app.kubernetes.io/name": "gentian-os", "app.kubernetes.io/component": "bouncer"}, 8080),
         ("tenant-acme", {NAME_LABEL: "tenant-acme", "gentianos.io/tier": "tenant"}, {"app": "wiki"}, 8080),
         ("kernel-control", {NAME_LABEL: "kernel-control"}, {"app.kubernetes.io/name": "gentian-os"}, 8443),

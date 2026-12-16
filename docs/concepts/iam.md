@@ -389,7 +389,7 @@ administrators: a tenant's administrators can take over any account of their
 realm, so a role held there is in their hands too, and only approving and
 reading are acceptable for that. An entry is keyed by role, tenant and subject, which outlives a changed
 address; `username` and `email` say who it is to a person reading the claim,
-`reason` why they hold it. An entry whose `expiresAt` has passed grants
+`reason`, if the administrator gives one, why they hold it. An entry whose `expiresAt` has passed grants
 nothing: the operator projects no tuple for it and requeues at the next
 expiry. Nor does the entry of a person of another tenant while they do not
 administer it as the store holds it: the entry stays in the claim,
@@ -400,13 +400,13 @@ on). The director's list says of each entry that is not in effect why
 
 The cluster's administrator writes an entry through the director
 (`can_configure`), from the command line
-(`kubectl gentian platform-roles holders add <role> <tenant> <login> --reason <why> [--expires <RFC 3339>] [--scope tenant:<t>]`)
+(`kubectl gentian platform-roles holders add <role> <tenant> <login> [--reason <why>] [--expires <RFC 3339>] [--scope tenant:<t>]`)
 or from the platform console, whose picker lists the candidates -- every
 person of the platform tenant and the administrators of each other tenant,
 read by the registrar across the realms it holds a credential for,
 under `can_configure` on the cluster
 (`GET /v1/clusters/{c}/role-candidates`). The director refuses an entry
-without a reason, one already expired, and a person of another tenant who
+already expired, a `breakGlass` entry without a reason or an end, and a person of another tenant who
 does not administer it as the store holds it.
 
 **The tuple names the realm.** The operator writes each entry into the graph
@@ -536,18 +536,31 @@ Administering a tenant is not administering its apps.
 | Tenant administrator (`tenant-administrator`) | `admin` on the tenant, and no role on any app |
 | a tenant's own (`spec.positions`) | the roles it names, and those of the positions it includes: an executive includes the sales manager |
 
-A person is given positions, and may be given a single role beside them as
-a visible exception. An app reaches people through the positions it is
+**A team** is people who work together, whatever position each holds: CRM,
+or a project. Its members hold the roles the tenant declares for it
+(`spec.teams[].roles`) beside what their positions hold, so two people with
+one position differ by their teams. Rights only add. A team holds `user` or
+a declared role on apps; it holds no role on the tenant itself and never
+`admin`. A team may have leads. Leading is not membership: a lead adds and
+removes the team's members, and holds nothing the team holds unless they
+are a member too.
+
+A person is given positions and places in teams, and may be given a single
+role beside them as a visible exception. An app reaches people through the positions it is
 given to (`spec.apps[].positions`, at install or in the console's position
 grid) and through All apps. There is no install "for everyone":
 `spec.apps[].defaultGrant`, `spec.apps[].addonGrants` and an app given to
 User are accepted and give nothing.
 
-**Who writes what.** What a position is, is declared in git with the tenant
-and written by the director as a commit. Who holds a position or a role is
-in the rights store alone: a tenant's administrator gives and takes it in
-the administration console, through the registrar, and the operator writes
-it -- the operator is the store's one writer. Three things give positions
+**Who writes what.** What a position or a team is, is declared in git with
+the tenant and written by the director as a commit (`PUT` and `DELETE
+/v1/tenants/{t}/positions/{name}`, `…/teams/{name}`, under
+`can_manage_users`). Who holds a position or a role, who is in a team and
+who leads it is in the rights store alone: a tenant's administrator gives
+and takes it through the registrar, positions and roles in the
+administration console, and the operator writes it -- the operator is the
+store's one writer. A team's lead adds and removes members of that team
+through the registrar too, and nothing else (§1.2a). Three things give positions
 without an administrator: an account made on the registration page
 (`spec.signUp.positions`, §1.1b), an arrival from another tenant
 (`spec.signInFrom`, §1.1c), and a component the tenant names in
@@ -565,8 +578,9 @@ the operator, once.
 
 **Taking ends sessions.** A token carries what its person held when it was
 written. So whenever something is taken from a person -- directly, by a
-change of what a position holds or includes, by a position no longer
-declared, or by the sign-in (`signInFrom[].holding`) -- the operator ends
+change of what a position holds or includes or of what a team holds, by a
+position or a team no longer declared, or by the sign-in
+(`signInFrom[].holding`) -- the operator ends
 their sessions in the realm, and the next sign-in carries what they hold
 now (§1.8). A role on an app that is uninstalled ends no session. What is
 given takes effect at the next sign-in.
@@ -586,19 +600,23 @@ screen.
 
 What a person holds is given and taken at the registrar, which asks the
 operator to write it. A person's token opens the first three, under
-`can_manage_users` on the tenant; a component's key the last two
-(`RIGHTS_CHECK_KEY` from its Secret `rights-check-<profile>`, which then also
-carries `REGISTRAR_URL`).
+`can_manage_users` on the tenant, and the three about one team's members,
+under `can_view_members` and `can_manage_members` on the team, which its
+lead holds too; a component's key the last two (`RIGHTS_CHECK_KEY` from its
+Secret `rights-check-<profile>`, which then also carries `REGISTRAR_URL`).
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /v1/tenants/{t}/actions/give` | `{"person", "position"}`, or `{"person", "app", "role"}`; `{"person", "role"}` for a role on the tenant | `200 {"person", "changed", "holds": true, "position"` or `"app", "role"}`, with `"totpRequired": true` when the person now administers |
+| `POST /v1/tenants/{t}/actions/give` | `{"person", "position"}`, `{"person", "team"}` for a place in a team, with `"lead": true` for its lead, or `{"person", "app", "role"}`; `{"person", "role"}` for a role on the tenant | `200 {"person", "changed", "holds": true, "position"`, `"team", "lead"?` or `"app", "role"}`, with `"totpRequired": true` when the person now administers |
 | `POST /v1/tenants/{t}/actions/take` | the same | the same, `"holds": false`; `409` for the tenant's last administrator |
-| `GET /v1/tenants/{t}/people/{id}/assignments` | | `200 {"tenant", "person", "assignments": [{"position"}` or `{"app"?, "role"}]}`: what was given, not what follows |
+| `GET /v1/tenants/{t}/people/{id}/assignments` | | `200 {"tenant", "person", "assignments": [{"position"}`, `{"team", "lead"?}` or `{"app"?, "role"}]}`: what was given, not what follows |
+| `GET /v1/tenants/{t}/teams/{team}/members` | | `200 {"tenant", "team", "members": [{"id", "username", "name"}], "leads": […]}` |
+| `POST /v1/tenants/{t}/teams/{team}/actions/add-member` | `{"person"}` | as `give` of a place in the team; `403` for a team the caller neither leads nor may manage as the tenant's administrator |
+| `POST /v1/tenants/{t}/teams/{team}/actions/remove-member` | the same | as `take` |
 | `POST /v1/tenants/{t}/actions/give-position` | `{"person", "position"}` | as `give`; `403` unless `spec.positionGivers` of `{t}` names the component with that position, and for a position that administers |
 | `POST /v1/tenants/{t}/actions/take-position` | the same | as `take`, with the same refusals |
 
-A person, position, app or role the tenant does not have is `404`, the
+A person, position, team, app or role the tenant does not have is `404`, the
 store out of reach `502`. A take ends the person's sessions; a give takes
 effect at their next sign-in (§1.2).
 

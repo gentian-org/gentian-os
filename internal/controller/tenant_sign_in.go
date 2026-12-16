@@ -104,10 +104,14 @@ func (r *TenantReconciler) tenantSignInProjection(ctx context.Context, tenant *g
 			continue
 		}
 		realm := tenantRealmName(target)
+		// The redirect is where a browser is sent back to, so it is the
+		// public name. The keys are read by Keycloak itself, from another
+		// realm of the same Keycloak, so they are at its Service inside the
+		// cluster.
 		brokeredTo = append(brokeredTo, map[string]interface{}{
 			"name":        target.Name,
 			"redirectURI": fmt.Sprintf("https://id.%s/auth/realms/%s/broker/%s/endpoint", kd, realm, signInAlias(tenant.Name)),
-			"jwksURL":     fmt.Sprintf("https://id.%s/auth/realms/%s/protocol/openid-connect/certs", kd, realm),
+			"jwksURL":     keycloakRealmInternalURL(realm) + "/protocol/openid-connect/certs",
 		})
 	}
 	return signInFrom, brokeredTo, nil

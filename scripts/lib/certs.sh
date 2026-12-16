@@ -10,16 +10,10 @@
 #
 # Before it asks Let's Encrypt to validate, cert-manager checks the challenge
 # TXT record itself: it finds the zone by SOA, the zone's nameservers by NS, and
-# asks those. By default it resolves both through the cluster's DNS — which here
-# cannot answer for the zone. The CoreDNS hairpin serves the kernel domain from
-# a hosts block, and a hosts entry answers EVERY query type for its name, so the
-# apex's SOA and NS come back NOERROR and empty. cert-manager finds no
-# nameservers, and the challenge reports "not yet propagated" while the record
-# sits in the zone — for a new tenant's wildcard and for every renewal alike.
+# asks those. By default it resolves both through the cluster's DNS.
 #
-# So the release is told to resolve through public resolvers instead. Which ones
-# is certificates.dns01RecursiveNameservers on the claim; "cluster" leaves
-# cert-manager on the cluster's DNS, for a zone only an internal server knows.
+# certificates.dns01RecursiveNameservers on the claim names resolvers to use
+# instead; "cluster", the default, leaves cert-manager on the cluster's DNS.
 # =============================================================================
 
 # cert_manager_dns01_args — the controller flags the claim asks for, one per
@@ -163,19 +157,41 @@ gentian_dns_credential_vault_path() {
 # from — the ESO ClusterSecretStore, the custodian, external-dns.
 # Asking the installer's own environment instead is what tied the wildcard to
 # CF_API_TOKEN being exported in the shell that happened to run the install.
+#
+# Two ways to read that record, cheapest first:
+#
+#   - The ExternalSecret that copies it into cert-manager's namespace. Ready
+#     with the same vault path means ESO read the record there, with the
+#     cluster's own vault access. This needs no token on the installer's side,
+#     so an unattended run (no init file, no terminal for the OIDC sign-in)
+#     gets the right answer too. Without it, such a run was told the
+#     credential was missing and skipped issuance on a cluster that had it.
+#   - OpenBao itself, with whatever token the installer can get.
+#
+# Returns 0 when the credential is there, 1 when it is not, and 2 when neither
+# way could answer: "could not check" is not "missing", and the caller says
+# which one it was.
 gentian_dns_credential_present() {
     local path; path="$(gentian_dns_credential_vault_path)"
     [[ -n "${path}" && "${path}" != "null" ]] || return 1
+    local secret_name ready key
+    secret_name="$(gentian_dns_credential_secret_name)"
+    if [[ -n "${secret_name}" && "${secret_name}" != "null" ]]; then
+        read -r ready key < <(kubectl get externalsecret "${secret_name}" \
+            -n "$(gentian_cert_manager_namespace)" -o json 2>/dev/null \
+            | jq -r '[(.status.conditions // [] | map(select(.type == "Ready")) | .[0].status // ""),
+                      (.spec.data // [] | .[0].remoteRef.key // "")] | @tsv' 2>/dev/null) || true
+        [[ "${ready}" == "True" && "${key}" == "${path}" ]] && return 0
+    fi
     # BAO_TOKEN is a by-product of initializing the vault, so a run that skips
     # that step because it is already satisfied arrives here with nothing to
-    # read OpenBao with — and this function's answer, on a cluster that has the
-    # credential, would be "no credential" and the wildcard would be skipped.
-    # Reaching for the token here makes the answer about the cluster again.
+    # read OpenBao with. Reaching for the token here makes the answer about the
+    # cluster again; failing to get one makes it "could not check".
     if [[ -z "${BAO_TOKEN:-}" ]]; then
         OPENBAO_NAMESPACE="${OPENBAO_NAMESPACE:-$(ns_kernel secrets)}" \
-            resolve_openbao_access >/dev/null 2>&1 || return 1
+            resolve_openbao_access >/dev/null 2>&1 || return 2
     fi
-    [[ -n "${BAO_TOKEN:-}" ]] || return 1
+    [[ -n "${BAO_TOKEN:-}" ]] || return 2
     bao kv get -mount=secret "${path}" >/dev/null 2>&1
 }
 
@@ -374,6 +390,7 @@ _detect_platform() {
         gce://*)       echo gcp ;;
         azure://*)     echo azure ;;
         hcloud://*)    echo hetzner ;;
+        kubevirt://*)  echo kubevirt ;;
         *)             echo "" ;;
     esac
 }
@@ -626,7 +643,6 @@ wait_for_gateway_platform() {
         count=$(kubectl get httproute -n "${ns}" -l 'gentianos.io/gateway-component=kernel-route' --no-headers 2>/dev/null | wc -l)
         if [[ "${count}" -ge 4 ]]; then
             success "Kernel HTTPRoutes reconciled (${count} routes)."
-            _reconcile_kernel_https_coredns_hairpin
             print_gateway_tunnel_hints
             return 0
         fi
@@ -711,81 +727,6 @@ print_gateway_tunnel_hints() {
     info "    kubectl get svc -n ${envoy_ns} -l gateway.envoyproxy.io/owning-gatewayclass=gentian-envoy"
     info "  Typical origin: https://<envoy-svc>.${envoy_ns}.svc.cluster.local:443"
     info "  Verify: kubectl get gateway -n ${ns} authenticated -o yaml | grep -A5 conditions"
-}
-
-# Point CoreDNS kernel HTTPS hairpin entries at the Envoy Gateway ClusterIP.
-# mail.<kernelDomain> is left unchanged (Dovecot). The operator reconciles this
-# continuously; install/update runs it once so clusters recover before sync.
-_reconcile_kernel_https_coredns_hairpin() {
-    [[ -n "${KERNEL_DOMAIN:-}" ]] || return 0
-
-    local envoy_ns="${ENVOY_GATEWAY_NAMESPACE:-$(ns_kernel edge)}"
-    local mail_domain="mail.${KERNEL_DOMAIN}"
-    local edge_ip
-    edge_ip=$(kubectl get svc -n "${envoy_ns}" \
-        -l "gateway.envoyproxy.io/owning-gatewayclass=gentian-envoy" \
-        -o jsonpath='{.items[0].spec.clusterIP}' 2>/dev/null || true)
-    if [[ -z "${edge_ip}" ]]; then
-        warn "Envoy kernel Gateway Service not found; skipping CoreDNS hairpin update."
-        return 0
-    fi
-
-    local corefile patched
-    corefile=$(kubectl get configmap coredns -n kube-system \
-        -o jsonpath='{.data.Corefile}' 2>/dev/null || true)
-    if [[ -z "${corefile}" ]]; then
-        warn "CoreDNS ConfigMap not found; skipping kernel hairpin update."
-        return 0
-    fi
-    if ! echo "${corefile}" | grep -q "# BEGIN gentian-hairpin"; then
-        warn "CoreDNS Corefile has no gentian-hairpin block; operator will create it on sync."
-        return 0
-    fi
-
-    # Replace legacy Ingress edge IPs for kernel HTTPS hosts; preserve mail entry.
-    patched=$(echo "${corefile}" | python3 -c '
-import re, sys
-corefile = sys.stdin.read()
-mail = sys.argv[1]
-edge = sys.argv[2]
-begin, end = "# BEGIN gentian-hairpin", "# END gentian-hairpin"
-i, j = corefile.find(begin), corefile.find(end)
-if i < 0 or j < i:
-    sys.stdout.write(corefile)
-    sys.exit(0)
-block = corefile[i:j + len(end)]
-lines = []
-for line in block.splitlines():
-    stripped = line.strip()
-    if stripped in (begin, end) or not stripped:
-        lines.append(line)
-        continue
-    parts = stripped.split()
-    if len(parts) >= 2 and parts[1] == mail:
-        lines.append(line)
-        continue
-    if len(parts) >= 2 and re.match(r"^\d+\.\d+\.\d+\.\d+$", parts[0]):
-        indent = line[: len(line) - len(line.lstrip())]
-        lines.append(f"{indent}{edge} {parts[1]}")
-        continue
-    lines.append(line)
-new_block = "\n".join(lines)
-sys.stdout.write(corefile[:i] + new_block + corefile[j + len(end):])
-' "${mail_domain}" "${edge_ip}")
-
-    if [[ "${corefile}" == "${patched}" ]]; then
-        info "CoreDNS kernel hairpin already points at Envoy (${edge_ip})."
-        return 0
-    fi
-
-    info "Reconciling CoreDNS kernel hairpin → Envoy ${edge_ip}"
-    local patch_json
-    patch_json=$(printf '%s' "${patched}" | python3 -c \
-        'import sys,json; print(json.dumps({"data":{"Corefile":sys.stdin.read()}}))')
-    kubectl patch configmap coredns -n kube-system --type=merge -p "${patch_json}" >/dev/null
-    kubectl rollout restart deployment coredns -n kube-system >/dev/null 2>&1 || true
-    kubectl rollout status deployment coredns -n kube-system --timeout=60s >/dev/null 2>&1 || true
-    success "CoreDNS kernel hairpin updated → ${edge_ip}"
 }
 
 # =============================================================================
@@ -887,7 +828,7 @@ s['metadata'].pop('annotations', None)
 s['metadata']['namespace'] = sys.argv[1]
 s['metadata']['name'] = 'wildcard-tls'
 print(json.dumps(s))
-" "${ns}" | kubectl apply -f -
+" "${ns}" | kubectl apply --server-side --force-conflicts -f -
         success "wildcard-tls propagated to ${ns}."
     done < <(_kernel_wildcard_targets)
 }
@@ -910,9 +851,17 @@ install_kernel_wildcard() {
         info "  certificates from the HTTP-01 issuer instead."
         return
     fi
-    if ! gentian_dns_credential_present; then
-        info "No credential for DNS provider ${dns_provider}; skipping wildcard ISSUANCE."
-        info "  Supply it to the custodian and re-run: ./install.sh --only C-01"
+    local credential=0
+    gentian_dns_credential_present || credential=$?
+    if [[ "${credential}" -ne 0 ]]; then
+        if [[ "${credential}" -eq 2 ]]; then
+            warn "Could not check the credential for DNS provider ${dns_provider}: no OpenBao token,"
+            warn "  and no synced ExternalSecret to read instead. Skipping wildcard ISSUANCE."
+            warn "  Re-run from an interactive shell (it offers the OIDC sign-in), or export BAO_TOKEN."
+        else
+            info "No credential for DNS provider ${dns_provider}; skipping wildcard ISSUANCE."
+            info "  Supply it to the custodian and re-run: ./install.sh --only C-01"
+        fi
         # Distribution is not issuance and does not need the credential. A
         # certificate cert-manager has already renewed still has to reach the
         # namespaces that serve it, and this is the step that owns that copy --

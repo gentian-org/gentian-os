@@ -62,7 +62,7 @@ director. [GETTING-STARTED.md](../../GETTING-STARTED.md) is the walkthrough and
 ./install.sh --status
 kubectl get applications -n kernel-gitops
 kubectl get pods -n kernel-control
-kubectl get tenants
+kubectl get tenants.gentianos.io
 ```
 
 ## 3. Provision a Tenant
@@ -80,7 +80,7 @@ tab, or the CLI:
 kubectl gentian tenants create demo --display-name "Demo AG"   # --no-mfa: no second factor for its admin
 kubectl gentian tenants list
 kubectl gentian tenants show demo
-kubectl get tenant demo -w
+kubectl get tenants.gentianos.io demo -w
 ```
 
 One thing about a tenant is the cluster's administrator's alone to decide,
@@ -221,8 +221,8 @@ in. The recovery address is kept on the account in Keycloak, never in git.
 Check reconciliation:
 
 ```bash
-kubectl get tenant demo -o yaml
-kubectl describe tenant demo
+kubectl get tenants.gentianos.io demo -o yaml
+kubectl describe tenants.gentianos.io demo
 ```
 
 ### A domain of its own
@@ -267,7 +267,7 @@ checks them:
 The operator reports the outcome on the Tenant:
 
 ```bash
-kubectl get tenant demo -o jsonpath='{.status.conditions[?(@.type=="DomainBound")].message}'
+kubectl get tenants.gentianos.io demo -o jsonpath='{.status.conditions[?(@.type=="DomainBound")].message}'
 ```
 
 What the operator provisions for a tenant's mail is `spec.mail.mode`
@@ -1106,8 +1106,8 @@ own credential — which is also the way in when nobody can sign in.
 
 Every cluster role is held by a person the cluster's administrator names on
 the Cluster claim, who keeps their own account; while the claim names no
-`admin`, the account the install made holds that role. Each is an entry of `spec.platformAccess.roleHolders`, with a reason and an
-optional expiry ([iam.md §1.1c](../concepts/iam.md)). The role is held only with a
+`admin`, the account the install made holds that role. Each is an entry of `spec.platformAccess.roleHolders`, with an optional
+reason and an optional expiry ([iam.md §1.1c](../concepts/iam.md)). The role is held only with a
 token of that person's realm, and used from their tenant's console.
 
 | Role | Who may be named | Scope |
@@ -1313,7 +1313,7 @@ kubectl get pods -n kernel-edge
 kubectl get svc -n kernel-edge
 
 # Tenant edge status
-kubectl get tenant -o custom-columns=NAME:.metadata.name,GATEWAY:.status.conditions[?(@.type==\"GatewayReady\")].status,TUNNEL:.status.conditions[?(@.type==\"TunnelIngressReady\")].status
+kubectl get tenants.gentianos.io -o custom-columns=NAME:.metadata.name,GATEWAY:.status.conditions[?(@.type==\"GatewayReady\")].status,TUNNEL:.status.conditions[?(@.type==\"TunnelIngressReady\")].status
 
 # Envoy policies attached to routes
 kubectl get backendtrafficpolicy -n tenant-demo
@@ -1412,7 +1412,7 @@ kubectl get pods -n system-mail
 kubectl get pods,svc -n system-mail-dmz          # the Service has the mail address under EXTERNAL-IP
 kubectl logs -n system-mail-dmz -l app.kubernetes.io/name=mail-edge --tail=20
 kubectl get dnsendpoint -n system-mail-dmz       # mail.<domain>, imap.<domain>, MX, SPF, DKIM, DMARC
-kubectl get tenant <tenant> -o jsonpath='{.status.conditions[?(@.type=="MailReady")]}'
+kubectl get tenants.gentianos.io <tenant> -o jsonpath='{.status.conditions[?(@.type=="MailReady")]}'
 ```
 
 With a DNS provider the operator publishes `mail.<kernel-domain>` and

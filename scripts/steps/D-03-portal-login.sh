@@ -3,7 +3,7 @@
 # phase: applications
 # requires: D-02-dns-wait
 # provides: the kernel realm with its clients and the administrator user, Argo CD and Headlamp signing in against it, the platform tenant Ready and its desktop serving platform.<kernel>
-# mutates: Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; a mail-submission-probe Job in the authentication namespace; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application
+# mutates: Keycloak realm, clients, groups and users; the realm's mail server and the keycloak-smtp-credentials Secret; a mail-submission-probe Job in the authentication namespace; Secrets in the edge and gitops namespaces; the argocd-cm, argocd-rbac-cm and argocd-tls-certs-cm ConfigMaps (Argo CD's local admin off); the argocd-server Deployment (the issuer's name in its pods' host table); the argocd-initial-admin-secret (deleted); the bootstrap Applications (Headlamp's OIDC on); the gentian-portal Application
 
 # _v5_render is B-01's; a step file is a library of verbs and sourcing another
 # one is how they are shared.
@@ -113,7 +113,7 @@ check() {
     # groups exist in it -- which is what this step is for. The operator
     # says so in status.phase; the conditions are the per-function verdicts
     # it derives that from, and none of them is named Ready.
-    [[ "$(kubectl get tenant platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]] || return "${CHECK_MISSING}"
+    [[ "$(kubectl get tenants.gentianos.io platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]] || return "${CHECK_MISSING}"
     # The kernel zone at the edge: the zone client's secret, which the platform
     # tenant's composition writes and this step waits for, and the session
     # policy the operator puts on the kernel UIs once it exists. Without the
@@ -148,6 +148,9 @@ check() {
     # install from before this rule re-runs the step to get there.
     [[ "$(kubectl get configmap argocd-cm -n "${GITOPS_NAMESPACE}" -o jsonpath='{.data.admin\.enabled}' 2>/dev/null)" == "false" ]] || return "${CHECK_MISSING}"
     ! kubectl get secret argocd-initial-admin-secret -n "${GITOPS_NAMESPACE}" >/dev/null 2>&1 || return "${CHECK_MISSING}"
+    # And argocd-server reaches the issuer it is told: its pods hold the
+    # issuer's name at the edge's address, which this step gives them.
+    argocd_issuer_alias_current || return "${CHECK_MISSING}"
     local kubeconfig
     kubeconfig="$(kubectl get secret headlamp-kubeconfig -n "${OBSERVABILITY_NAMESPACE}" \
         -o jsonpath='{.data.config}' 2>/dev/null | base64 -d 2>/dev/null || true)"
@@ -228,10 +231,10 @@ apply() {
     # here applies it; what is waited for is the operator's verdict.
     info "Waiting for Tenant/platform to be Ready..."
     local deadline=$((SECONDS + 900))
-    until [[ "$(kubectl get tenant platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]]; do
+    until [[ "$(kubectl get tenants.gentianos.io platform -o jsonpath='{.status.phase}' 2>/dev/null)" == "Ready" ]]; do
         if (( SECONDS > deadline )); then
             error "Tenant/platform is not Ready after 15 minutes."
-            kubectl get tenant platform -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || \
+            kubectl get tenants.gentianos.io platform -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || \
                 error "  Tenant/platform does not exist: is clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID}/tenants/platform pushed to gentian-deployments?"
             return 1
         fi

@@ -9,6 +9,13 @@ targetRevision: develop
 # Empty uses targetRevision, which is right for a branch or a release tag.
 imageTag: ""
 kernelDomain: ""
+# The realm that holds the platform's people (kernel.realm.placeholder).
+kernelRealm: kernel
+# The address of the platform's Service of the submission way in
+# (in-submission in the mail namespace), from the bootstrap chart. Keycloak's
+# pods are given submission.<kernelDomain> at it in their host table. Empty
+# while the Service does not exist, and then they are given no entry.
+submissionAddress: ""
 gentianOsRepo: https://github.com/gentian-org/gentian-os
 deploymentsRepo: ""
 deploymentsRevision: main
@@ -23,18 +30,11 @@ versions: {}
 # need. Filled by the bootstrap chart from the Cluster claim; a raw file whose
 # function is off is skipped by name in templates/appsets.yaml.
 mailServiceMode: relay
-# The two settings mail.serviceMode is a shorthand for, resolved by the
-# bootstrap chart from the claim: where mailboxes are (none, hosted, outside)
-# and where Postfix hands mail on (provider, direct). Empty: as serviceMode
-# implies (templates/appsets.yaml).
+# Where mailboxes are (none, hosted, outside), resolved by the bootstrap
+# chart from the claim. Empty: as serviceMode implies
+# (templates/appsets.yaml).
 mailMailboxes: ""
-mailLastHop: ""
 llmEnabled: "false"
-# The provider Postfix hands mail on to (the claim's mail.host, mail.port and
-# mail.ssl), when the last hop is provider.
-relayHost: ""
-relayPort: "587"
-relaySSL: "false"
 egressHost: ""
 # Whether the mail edge serves mail clients on 587 and 993: "true", "false",
 # or empty for a claim that names neither, which keeps both served.

@@ -66,10 +66,11 @@ trap cleanup EXIT
 
 # render [extra helm arguments for the edge...] — the charts, as deployed.
 render() {
-    # Mailboxes hosted here and mail handed on directly, as the mail
-    # ApplicationSet resolves mail.mailboxes and mail.lastHop for internal.
+    # Mailboxes hosted here and mail handed on directly: mail.mailboxes as
+    # the mail ApplicationSet resolves it for internal, mail.lastHop as the
+    # claim it hands the charts says.
     local common=(--set env=dev --set kernelDomain=lab.test --set mailServiceMode=internal
-                  --set mailboxes=hosted --set lastHop=direct
+                  --set mailboxes=hosted --set spec.mail.lastHop=direct
                   --set edge.namespace=system-mail-dmz --set mailNamespace=system-mail)
     mkdir -p "${W}/render"
     helm template postfix-dev kernel/services/postfix/manifests -n system-mail \

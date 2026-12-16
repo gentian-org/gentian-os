@@ -180,8 +180,11 @@ counts failures per username and per source address instead and answers
 
 A bridge with a way from `agents` (an Agent, Service or Partner Bridge) runs a
 tool server (MCP). Its callers are the tenant's components that check every
-tool call made for a person: those that declare
-`requires.services.vouching`. A bridge has at most one such way.
+tool call made for a person: those that provide the contract `tool-calls`,
+through which the tenant's agents ask for a tool to be called, and declare
+`requires.services.vouching`. A component that vouches for people for
+another reason, to open a person's files, say, is no caller. A bridge has at
+most one such way.
 
 ```yaml
 spec:
@@ -230,9 +233,32 @@ spec:
   makes it: its sign-in client as the audience and the claims it finds a
   person by. So the list entry of a bridge to a home names the home's scope
   (`home-<app>`) under `scopes`, and the caller asks for it beside the app's.
-  While the tenant has such a bridge, the components that vouch for people
-  with the platform's trust are given that scope; one that vouches narrowly
-  is given only the homes granted to it.
+  While the tenant has such a bridge, the bridges' callers that vouch for
+  people with the platform's trust are given that scope; any other component
+  that vouches is given only the homes granted to it.
+- **A bridge that works in its app's home.** An app that works on a
+  person's files is granted the tenant's home as the person
+  ([app-customization.md §2.3](../guides/app-customization.md)); a tool of
+  its bridge fetches and saves there too. The bridge names the homes it
+  works in under `homes`, by contract, each with the chart value it is told
+  the home's address at:
+
+  ```yaml
+  bridge:
+    app: {profile: editor}
+    homes:
+    - {contract: file-store, endpointKey: home.url}
+  ```
+
+  For each, while the app it connects asks for that contract `asPerson` and
+  the tenant's administrator grants it: the list entry names the home's
+  scope and the bridges' callers are given it, as for a bridge to a home;
+  the bridge's chart is told the home's address; and the bridge's pods reach
+  the home's, which admit them. The grant is the app's, and the bridge acts
+  by it: withdrawn, or the app uninstalled, all three end. A bridge that
+  names no home has none of them, whatever its app is granted. The token
+  covers the person's files at the home, not single ones; what a tool opens
+  is the bridge's to limit.
 - **Callee `outside`.** The bridge may be packaged as `api` with a `baseUrl`:
   a tool server outside the cluster, reached where it is. It runs nothing in
   the tenant; the egress granted to it is given to its callers: a granted

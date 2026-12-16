@@ -642,8 +642,11 @@ export_recovery_kit() {
     # A repository kept inside the cluster goes down with it: the kit carries
     # a copy, which an empty server is given back (scripts/lib/in-cluster-git.sh).
     if deployments_repo_in_cluster; then
+        # Not exported: a bundle passes 128 KiB once the repository has some
+        # history, and Linux refuses to start any program whose environment
+        # holds one value that long (openssl, rm, everything). The kit reads
+        # it by name in this shell.
         GENTIAN_DEPLOYMENTS_BUNDLE="$(in_cluster_git_bundle)"
-        export GENTIAN_DEPLOYMENTS_BUNDLE
         if [[ -n "${GENTIAN_DEPLOYMENTS_BUNDLE}" ]]; then
             info "The deployments repository is in the cluster: this kit carries a copy of it."
         else
@@ -876,7 +879,9 @@ load_recovery_kit() {
         # command line is not silently undone by the kit.
         if [[ -n "${!key:-}" ]]; then continue; fi
         printf -v "${key}" '%s' "$(printf '%s' "${b64}" | openssl base64 -d -A 2>/dev/null)"
-        export "${key?}"
+        # The repository's bundle stays in this shell: exported, a long one
+        # stops every program the restore starts (see export_recovery_kit).
+        [[ "${key}" == "GENTIAN_DEPLOYMENTS_BUNDLE" ]] || export "${key?}"
         loaded+=("${key}")
     done <<< "${plain}"
 

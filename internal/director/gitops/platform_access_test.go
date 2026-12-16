@@ -99,6 +99,7 @@ func TestARoleHolderIsHeldToItsShape(t *testing.T) {
 		"a perimeter approver of the platform":     {Role: "perimeterApprover", Scope: "cluster", Tenant: "platform", Subject: "1", Username: "x", Reason: "r"},
 		"a service administrator of the platform":  {Role: "serviceAdmin", Scope: "cluster", Tenant: "platform", Subject: "1", Username: "x", Reason: "r"},
 		"an auditor of one tenant":                 {Role: "tenantAuditor", Scope: "tenant:acme", Tenant: "platform", Subject: "1", Username: "x", Reason: "r"},
+		"a security officer given no reason":       {Role: "securityOfficer", Scope: "cluster", Tenant: "acme", Subject: "1", Username: "x"},
 	} {
 		if err := validHolder(ok, now); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -114,7 +115,6 @@ func TestARoleHolderIsHeldToItsShape(t *testing.T) {
 		return h
 	}
 	for name, bad := range map[string]RoleHolder{
-		"no reason":                     {Role: "auditor", Scope: "cluster", Tenant: "acme", Subject: "1", Username: "x", Reason: ""},
 		"expired":                       reason(RoleHolder{Role: "auditor", Tenant: "acme", Subject: "1", Username: "x", ExpiresAt: "2026-10-22T11:00:00Z"}),
 		"an expiry that is no time":     reason(RoleHolder{Role: "auditor", Tenant: "acme", Subject: "1", Username: "x", ExpiresAt: "tomorrow"}),
 		"service admin of a tenant":     reason(RoleHolder{Role: "serviceAdmin", Tenant: "acme", Subject: "1", Username: "x"}),
@@ -127,6 +127,7 @@ func TestARoleHolderIsHeldToItsShape(t *testing.T) {
 		"a reason over lines":           reason(RoleHolder{Role: "auditor", Tenant: "acme", Subject: "1", Username: "x", Reason: "a\nb"}),
 		"admin is no holder's":          reason(RoleHolder{Role: "admin", Tenant: "acme", Subject: "1", Username: "x"}),
 		"break glass neither":           reason(RoleHolder{Role: "breakGlass", Tenant: "acme", Subject: "1", Username: "x"}),
+		"break glass with no reason":    {Role: "breakGlass", Scope: "cluster", Tenant: "platform", Subject: "1", Username: "x", ExpiresAt: "2026-10-23T00:00:00Z"},
 		"the graph's spelling":          reason(RoleHolder{Role: "security_officer", Tenant: "acme", Subject: "1", Username: "x"}),
 		"tenant not a name":             reason(RoleHolder{Role: "auditor", Tenant: "Acme", Subject: "1", Username: "x"}),
 		"subject with space":            reason(RoleHolder{Role: "auditor", Tenant: "acme", Subject: "not a subject", Username: "x"}),

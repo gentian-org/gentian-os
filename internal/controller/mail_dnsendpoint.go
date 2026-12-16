@@ -284,7 +284,7 @@ func (r *TenantReconciler) syncKernelMailDNS(ctx context.Context, dkimPublicKey 
 	// verifies it — which is why clients are told to use imap.<domain> rather
 	// than the in-cluster Service name no public CA can sign for.
 	if addr := r.kernelIMAPAddress(ctx); addr != "" {
-		records = append(records, dnsEndpointRecord("imap."+r.KernelDomain, "A", addr))
+		records = append(records, dnsEndpointRecord(imapHost(r.KernelDomain), "A", addr))
 	}
 
 	// The forward half of forward-confirmed reverse DNS.

@@ -12,6 +12,8 @@ package controller
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -272,5 +274,38 @@ func TestARunsDNSIsTheClusters(t *testing.T) {
 		if len(rule.To) == 0 {
 			t.Fatalf("a run may ask any resolver: %+v", rule)
 		}
+	}
+}
+
+// The tests' own host is no cluster: its resolv.conf says nothing about a
+// cluster's resolvers, and the rules a test reads must not depend on it.
+func init() { podResolvConf = os.DevNull }
+
+// The resolvers the cluster gives a pod are the operator's own: a node-local
+// cache the pods ask directly is read from its resolv.conf and admitted by
+// address on 53.
+func TestLoadClusterDNSReadsThePodsResolvers(t *testing.T) {
+	conf := filepath.Join(t.TempDir(), "resolv.conf")
+	if err := os.WriteFile(conf, []byte("search svc.cluster.local\nnameserver 169.254.20.10\noptions ndots:5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := podResolvConf
+	podResolvConf = conf
+	t.Cleanup(func() { podResolvConf = old })
+
+	got := loadClusterDNS(context.Background(), clusterServicesClient(t, clusterDNSService()))
+	if len(got.Resolvers) != 1 || got.Resolvers[0] != "169.254.20.10" {
+		t.Fatalf("Resolvers = %v, want the node-local cache's address", got.Resolvers)
+	}
+	admitted := false
+	for _, rule := range netpolicy.DNSEgress(got) {
+		for _, peer := range rule.To {
+			if peer.IPBlock != nil && peer.IPBlock.CIDR == "169.254.20.10/32" {
+				admitted = true
+			}
+		}
+	}
+	if !admitted {
+		t.Error("the node-local cache is not admitted")
 	}
 }

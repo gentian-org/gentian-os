@@ -209,8 +209,8 @@ func NewRunnableFromEnv(mgr manager.Manager, validator Validator, graph authz.Ch
 
 // clusterRelayResolver reads the upstream relay endpoint off the Cluster claim.
 //
-// The claim is the single place this is written: the Postfix chart's relayHost
-// comes from the same field, so a validator reading anywhere else could pass
+// The claim is the single place this is written: the Postfix chart reads the
+// relay from the same field, so a validator reading anywhere else could pass
 // against a server the cluster does not actually send through.
 //
 // Unstructured, to avoid importing the Crossplane API surface for two strings.

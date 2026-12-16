@@ -35,6 +35,10 @@ spec:
         # commit: the operator's, which the Keycloak event listener shares.
         imageTag: {{ .Values.operator.tag | default .Values.gentianOsBranch | quote }}
         kernelDomain: {{ .Values.kernelDomain | quote }}
+        kernelRealm: {{ .Values.kernelRealm | default "kernel" | quote }}
+        {{- /* Where Keycloak's pods are given submission.<kernelDomain>:
+             the address of the platform's Service of that way in. */}}
+        submissionAddress: {{ dig "submission" "" (.Values.waysIn | default dict) | toString | quote }}
         gentianOsRepo: {{ .Values.osRepo | default "https://github.com/gentian-org/gentian-os" | quote }}
         deploymentsRepo: {{ .Values.deployments.repo | quote }}
         deploymentsRevision: {{ .Values.deployments.revision | quote }}
@@ -47,10 +51,6 @@ spec:
         mailServiceMode: {{ .Values.mailServiceMode | default "relay" | quote }}
         llmEnabled: {{ .Values.llmEnabled | default "false" | quote }}
         mailMailboxes: {{ .Values.mailMailboxes | default "" | quote }}
-        mailLastHop: {{ .Values.mailLastHop | default "" | quote }}
-        relayHost: {{ .Values.smtpHost | default "" | quote }}
-        relayPort: {{ .Values.relayPort | default "587" | quote }}
-        relaySSL: {{ .Values.relaySSL | default "false" | toString | quote }}
         egressHost: {{ .Values.mailEgressHost | default "" | quote }}
         {{- /* toString, not default: a boolean false is empty to default
              and would come out as "", which serves the port. */}}

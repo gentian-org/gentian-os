@@ -93,6 +93,9 @@ type Repository interface {
 	TenantPositions(ctx context.Context, tenant string) ([]gentianov1alpha1.TenantPosition, error)
 	SetTenantPosition(ctx context.Context, tenant string, position gentianov1alpha1.TenantPosition, meta gitops.Meta) (gitops.Result, error)
 	RemoveTenantPosition(ctx context.Context, tenant, name string, meta gitops.Meta) (gitops.Result, error)
+	TenantTeams(ctx context.Context, tenant string) ([]gentianov1alpha1.TenantTeam, error)
+	SetTenantTeam(ctx context.Context, tenant string, team gentianov1alpha1.TenantTeam, meta gitops.Meta) (gitops.Result, error)
+	RemoveTenantTeam(ctx context.Context, tenant, name string, meta gitops.Meta) (gitops.Result, error)
 	TenantSignIn(ctx context.Context, tenant string) ([]gentianov1alpha1.TenantSignInFrom, []string, error)
 	SetTenantSignIn(ctx context.Context, target, source string, positions []string, remove bool, meta gitops.Meta) (gitops.Result, error)
 	SetTenantPartner(ctx context.Context, tenant string, entry gitops.Partner, commissioned bool, meta gitops.Meta) (gitops.Result, error)
@@ -554,6 +557,10 @@ func (s *Server) routes() {
 	s.guarded("GET /v1/tenants/{t}/positions", "can_manage_users", tenantObject, s.tenantPositions)
 	s.guarded("PUT /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.setTenantPosition)
 	s.guarded("DELETE /v1/tenants/{t}/positions/{name}", "can_manage_users", tenantObject, s.removeTenantPosition)
+	// A tenant's teams, declared by whoever manages its people (teams.go).
+	s.guarded("GET /v1/tenants/{t}/teams", "can_manage_users", tenantObject, s.tenantTeams)
+	s.guarded("PUT /v1/tenants/{t}/teams/{name}", "can_manage_users", tenantObject, s.setTenantTeam)
+	s.guarded("DELETE /v1/tenants/{t}/teams/{name}", "can_manage_users", tenantObject, s.removeTenantTeam)
 	// How a sign-up tenant receives the people who sign up: admission,
 	// seats, approvers, texts, consents, the nightly removal's time, the
 	// form's password and where its people are sent (tenant_sign_up.go).
@@ -1386,8 +1393,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 		}
 		c.meta.Decision += " and can_grant " + target
 	}
-	// Approvals given with the install are the perimeter approver's to
-	// give, asked like the rest before anything is fetched or written.
+	// Approvals given with the install are their approver's to give: the
+	// perimeter approver's or the security officer's, asked like the rest
+	// before anything is fetched or written.
 	approving, ok := s.mayApproveWithInstall(w, r, c, tenant, body.Approve)
 	if !ok {
 		return
@@ -1431,6 +1439,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 		}
 		definition = fetched.Definition
 		if s.refusedByFloor(w, r, fetched, "app "+body.Coordinate) {
+			return
+		}
+		if s.refusedByArchitecture(w, r, source.Source, profile, body.Digest, "app "+body.Coordinate) {
 			return
 		}
 		if s.refusedAsAddon(w, r, tenant, profile, fetched.Definition) {
@@ -1484,7 +1495,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 			s.repoError(w, r, err)
 			return
 		}
-		if missing := notAsked(body.Approve, asks.egress); missing != "" {
+		if missing := notAsked(body.Approve, asks); missing != "" {
 			s.fail(w, r, http.StatusUnprocessableEntity, "the install approves "+approveSummary(body.Approve)+
 				", and this build and the apps it comes with do not ask for "+missing+". Nothing was installed")
 			return
@@ -1524,7 +1535,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 	}
 	var approved []approvedRequest
 	if err == nil && len(body.Approve) > 0 {
-		approved = s.grantWithInstall(ctx, c, tenant, approving, body.Approve, asks.egress)
+		approved = s.grantWithInstall(ctx, c, tenant, approving, body.Approve, asks)
 	}
 	var granted []grantedContract
 	if err == nil && len(body.Grant) > 0 {
@@ -1772,8 +1783,10 @@ func (s *Server) fetchEntry(
 
 // fetchOrStored is fetchEntry, except for a build the cluster already holds
 // under builds/ of its catalog directory: that one is read from there and
-// not fetched, so a tenant can be moved back to a build the source no longer
-// serves. Held to the same digest and the same checks; the source is asked
+// not fetched, so a tenant can be moved back to a build another tenant still
+// runs although the source no longer serves it. The directory keeps only
+// the builds a tenant pins and each profile's current one; any other is
+// fetched. Held to the same digest and the same checks; the source is asked
 // only for a build the cluster does not have.
 func (s *Server) fetchOrStored(
 	w http.ResponseWriter, r *http.Request, source visibleSource, tenant, name, digest string,
@@ -2110,6 +2123,9 @@ func (s *Server) setAddons(w http.ResponseWriter, r *http.Request, c call) {
 				return
 			}
 			if s.refusedByFloor(w, r, bundle, "add-on "+entry.Coordinate) {
+				return
+			}
+			if s.refusedByArchitecture(w, r, sources[i].Source, entry.Name, entry.Digest, "add-on "+entry.Coordinate) {
 				return
 			}
 			if why := fetchedTakesReservedAddress(bundle.Definition, sources[i].origin(tenant), zone); why != "" {

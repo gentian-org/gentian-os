@@ -14,6 +14,8 @@ import (
 	"context"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -58,6 +60,14 @@ func TestAChartIsToldWhatItsProfileAskedThePlatformFor(t *testing.T) {
 	profile := materialised(t, shopBundle)
 	h := startDigestHarness(t, profile, "")
 	ctx := context.Background()
+	// Told the issuer, its pods are given the issuer's name at the edge.
+	edge := wayInKey(wayInEdge)
+	if err := h.c.Create(ctx, &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: edge.Name, Namespace: edge.Namespace},
+		Spec:       corev1.ServiceSpec{ClusterIP: "10.96.0.44", Ports: []corev1.ServicePort{{Port: 443}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	stored := h.reconcile()
 	stored.Spec.Config = &gentianov1alpha1.TenantAppConfig{ExtraValues: &runtime.RawExtension{
 		Raw: []byte(`{"customerRealm":{"issuer":"https://elsewhere.example"},"web":{"theme":"dark"}}`)}}

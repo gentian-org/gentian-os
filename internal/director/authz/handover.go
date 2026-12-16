@@ -26,11 +26,11 @@ type RoleHolding struct {
 
 // AppRoleHoldings answers, for each app of tenant named, who holds which of
 // its roles, as a check on the store would: through the positions a person
-// holds and what they include, through declared roles and what they
+// holds and what they include, through the teams they are in, through declared roles and what they
 // include, through a base's administrators, and with the app's
 // administrator holding user and every role it declares. It is what an app
 // that takes its people's roles into its own store is handed (the arbiter's
-// platform path): roles, never the positions they come through.
+// platform path): roles, never the positions or teams they come through.
 //
 // Keyed by profile; each list sorted by subject, with nobody who holds
 // nothing. A profile the tenant has not installed holds nobody.
@@ -43,8 +43,9 @@ func AppRoleHoldings(ctx context.Context, s Store, tenant string, profiles []str
 		return nil, err
 	}
 
-	// held[user] is everything a person holds: what they were given, and
-	// what each position they were given holds.
+	// held[user] is everything a person holds: what they were given, what
+	// each position they were given holds, and what each team they are in
+	// holds.
 	held := map[string]map[grant]bool{}
 	add := func(user string, from map[grant]bool) {
 		if held[user] == nil {
@@ -71,6 +72,22 @@ func AppRoleHoldings(ctx context.Context, s Store, tenant string, profiles []str
 			}
 			if of == nil {
 				of = g.effective(Holders(pos))
+			}
+			add(t.User, of)
+		}
+	}
+	for _, team := range g.teams {
+		members, err := s.Read(ctx, Tuple{Relation: TeamMember, Object: team})
+		if err != nil {
+			return nil, fmt.Errorf("read the members of %s: %w", team, err)
+		}
+		var of map[grant]bool
+		for _, t := range members {
+			if !isPerson(t.User) {
+				continue
+			}
+			if of == nil {
+				of = g.effective(Members(team))
 			}
 			add(t.User, of)
 		}
@@ -123,8 +140,9 @@ func AppRoleHoldings(ctx context.Context, s Store, tenant string, profiles []str
 }
 
 // isPerson reports whether a store user is one person (user:<sub>, as User
-// writes it) and not a set of holders (position:...#holder). Roles on apps,
-// declared roles and positions are given to persons by User alone.
+// writes it) and not a set of holders (position:...#holder,
+// team:...#member). Roles on apps, declared roles, positions and teams are
+// given to persons by User alone.
 func isPerson(user string) bool {
 	return strings.HasPrefix(user, "user:") && !strings.Contains(user, "#")
 }

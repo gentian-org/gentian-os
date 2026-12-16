@@ -75,7 +75,7 @@ const (
 // stated once and used by the log line, the Event, the condition and the
 // director's refusal alike.
 const (
-	RemedyChart = "sync the gentian-os Application in Argo CD at the revision this software was built from"
+	RemedyChart = "sync the gentian-os-crds Application in Argo CD at the revision this software was built from"
 	RemedyXRD   = "sync the gentian-definitions Application in Argo CD at the revision this software was built from; " +
 		"on a cluster that has none yet, run installer step B-06 from a current checkout: ./install.sh --only B-06"
 )

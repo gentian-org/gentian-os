@@ -20,32 +20,40 @@ import (
 
 // Giving and taking.
 //
-// What a position is, is declared and projected (positions.go). Who holds
-// one, and which role a person holds beside their positions, is written
-// here, when it is given, and nowhere else: one entry in the store per
-// assignment, with nothing in between.
+// What a position or a team is, is declared and projected (positions.go,
+// teams.go). Who holds a position, who is in a team or leads it, and which
+// role a person holds beside those, is written here, when it is given, and
+// nowhere else: one entry in the store per assignment, with nothing in
+// between.
 //
 // Every act names a tenant, and touches only that tenant's own things. What
-// is given must exist: a position the tenant has, an app it has installed, a
-// role that app declares. And one thing cannot be taken: the last
+// is given must exist: a position or a team the tenant has, an app it has
+// installed, a role that app declares. And one thing cannot be taken: the last
 // administrator a tenant has of its own, because nobody would be left who
 // may give the role back.
 
 // What an assignment can be refused for.
 var (
-	// ErrNoSuchThing: the position, app or role named is not one the tenant
-	// has.
-	ErrNoSuchThing = errors.New("the tenant has no such position, app or role")
+	// ErrNoSuchThing: the position, team, app or role named is not one the
+	// tenant has.
+	ErrNoSuchThing = errors.New("the tenant has no such position, team, app or role")
 	// ErrLastAdministrator: the act would leave the tenant with no
 	// administrator of its own.
 	ErrLastAdministrator = errors.New("the tenant would be left with no administrator of its own")
 )
 
-// Assignment is one thing a person holds: a position, or a role beside
-// their positions. Exactly one of Position and Role is set.
+// Assignment is one thing a person holds: a position, a team they are in
+// or lead, or a role beside those. Exactly one of Position, Team and Role
+// is set.
 type Assignment struct {
 	// Position is a position of the tenant.
 	Position string `json:"position,omitempty"`
+	// Team is a team of the tenant the person is a member of, or, with
+	// Lead, leads.
+	Team string `json:"team,omitempty"`
+	// Lead says the person leads Team. Leading is not membership: a person
+	// who is both holds two assignments.
+	Lead bool `json:"lead,omitempty"`
 	// Role is user, admin, or a role App's profile declares.
 	Role string `json:"role,omitempty"`
 	// App is the app the role is held on; empty for a role on the tenant
@@ -65,7 +73,22 @@ func assignmentTuple(tenant, user string, a Assignment) (Tuple, error) {
 	if !ValidName(tenant) {
 		return Tuple{}, fmt.Errorf("%w: tenant %q", ErrInvalidID, tenant)
 	}
+	if a.Lead && a.Team == "" {
+		return Tuple{}, fmt.Errorf("%w: lead names a team", ErrInvalidID)
+	}
 	switch {
+	case a.Team != "":
+		if a.Position != "" || a.Role != "" || a.App != "" {
+			return Tuple{}, fmt.Errorf("%w: an assignment is a position, a team, or a role", ErrInvalidID)
+		}
+		if !ValidName(a.Team) {
+			return Tuple{}, fmt.Errorf("%w: team %q", ErrInvalidID, a.Team)
+		}
+		relation := TeamMember
+		if a.Lead {
+			relation = TeamLead
+		}
+		return Tuple{User: user, Relation: relation, Object: Team(tenant, a.Team)}, nil
 	case a.Position != "" && a.Role == "" && a.App == "":
 		if !ValidName(a.Position) {
 			return Tuple{}, fmt.Errorf("%w: position %q", ErrInvalidID, a.Position)
@@ -85,18 +108,18 @@ func assignmentTuple(tenant, user string, a Assignment) (Tuple, error) {
 		}
 		return Tuple{User: user, Relation: "holder", Object: Role(tenant, a.App, a.Role)}, nil
 	}
-	return Tuple{}, fmt.Errorf("%w: an assignment is a position, or a role", ErrInvalidID)
+	return Tuple{}, fmt.Errorf("%w: an assignment is a position, a team, or a role", ErrInvalidID)
 }
 
 // exists reports whether what an assignment's entry is held on is one of
-// the tenant's own things: a position it has, an app it has installed, a
-// role that app declares.
+// the tenant's own things: a position or a team it has, an app it has
+// installed, a role that app declares.
 func exists(ctx context.Context, s Store, tenant string, t Tuple) (bool, error) {
 	var structure Tuple
 	switch {
 	case t.Object == Tenant(tenant):
 		structure = Tuple{Relation: "cluster", Object: t.Object}
-	case strings.HasPrefix(t.Object, "position:"), strings.HasPrefix(t.Object, "app:"):
+	case strings.HasPrefix(t.Object, "position:"), strings.HasPrefix(t.Object, "team:"), strings.HasPrefix(t.Object, "app:"):
 		structure = Tuple{User: Tenant(tenant), Relation: "tenant", Object: t.Object}
 	case strings.HasPrefix(t.Object, "role:"):
 		rest := strings.TrimPrefix(t.Object, "role:"+tenant+"/")
@@ -148,10 +171,11 @@ func Give(ctx context.Context, s Store, tenant, sub string, a Assignment) (chang
 }
 
 // deriveAfter writes what follows for a person once a role given to them
-// directly changed. A position needs nothing: it carries its own.
+// directly changed. A position or a team needs nothing: each carries its
+// own.
 func deriveAfter(ctx context.Context, s Store, tenant, user string, changed ...Tuple) error {
 	for _, t := range changed {
-		if !strings.HasPrefix(t.Object, "position:") {
+		if !strings.HasPrefix(t.Object, "position:") && !strings.HasPrefix(t.Object, "team:") {
 			return deriveFor(ctx, s, tenant, user)
 		}
 	}
@@ -189,9 +213,9 @@ func Take(ctx context.Context, s Store, tenant, sub string, a Assignment) (chang
 	return true, nil
 }
 
-// Assignments reads what the account sub was given in tenant: its positions, and
-// the roles it holds beside them, positions first. Not what follows from
-// those; that is PersonAccess's to say.
+// Assignments reads what the account sub was given in tenant: its positions,
+// its teams, and the roles it holds beside them, in that order. Not what
+// follows from those; that is PersonAccess's to say.
 func Assignments(ctx context.Context, s Store, tenant, sub string) ([]Assignment, error) {
 	user, err := User(sub)
 	if err != nil {
@@ -206,6 +230,8 @@ func Assignments(ctx context.Context, s Store, tenant, sub string) ([]Assignment
 		switch {
 		case strings.HasPrefix(t.Object, "position:"):
 			out = append(out, Assignment{Position: positionNameOf(t.Object, tenant)})
+		case strings.HasPrefix(t.Object, "team:"):
+			out = append(out, Assignment{Team: teamNameOf(t.Object, tenant), Lead: t.Relation == TeamLead})
 		case strings.HasPrefix(t.Object, "tenant:"):
 			out = append(out, Assignment{Role: t.Relation})
 		case strings.HasPrefix(t.Object, "app:"):
@@ -216,8 +242,8 @@ func Assignments(ctx context.Context, s Store, tenant, sub string) ([]Assignment
 			out = append(out, Assignment{App: app, Role: name})
 		}
 	}
-	// Positions first, then the roles beside them: on the tenant, then by
-	// app.
+	// Positions first, then teams, then the roles beside them: on the
+	// tenant, then by app.
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if (a.Position != "") != (b.Position != "") {
@@ -225,6 +251,15 @@ func Assignments(ctx context.Context, s Store, tenant, sub string) ([]Assignment
 		}
 		if a.Position != b.Position {
 			return a.Position < b.Position
+		}
+		if (a.Team != "") != (b.Team != "") {
+			return a.Team != ""
+		}
+		if a.Team != b.Team {
+			return a.Team < b.Team
+		}
+		if a.Lead != b.Lead {
+			return b.Lead
 		}
 		if a.App != b.App {
 			return a.App < b.App
@@ -235,10 +270,11 @@ func Assignments(ctx context.Context, s Store, tenant, sub string) ([]Assignment
 }
 
 // heldBy reads the entries a user holds on the tenant's own things: the
-// positions given to them and the roles beside. Sorted.
+// positions given to them, the teams they are in or lead, and the roles
+// beside. Sorted.
 func heldBy(ctx context.Context, s Store, tenant, user string) ([]Tuple, error) {
 	var out []Tuple
-	for _, kind := range []string{"position:", "tenant:", "app:", "role:"} {
+	for _, kind := range []string{"position:", "team:", "tenant:", "app:", "role:"} {
 		tuples, err := s.Read(ctx, Tuple{User: user, Object: kind})
 		if err != nil {
 			return nil, fmt.Errorf("read what %s holds: %w", user, err)
@@ -257,6 +293,9 @@ func heldBy(ctx context.Context, s Store, tenant, user string) ([]Tuple, error) 
 				continue
 			}
 			if kind == "app:" && p.Relation != RoleUser && p.Relation != RoleAdmin {
+				continue
+			}
+			if kind == "team:" && p.Relation != TeamMember && p.Relation != TeamLead {
 				continue
 			}
 			out = append(out, p)
@@ -331,9 +370,9 @@ func administrators(ctx context.Context, s Store, tenant string, without []Tuple
 }
 
 // holdersAmong is the accounts a list of entries on one object names: the
-// ones named directly, and the holders of every position named, the
-// positions that include such a position among them. Entries in gone are
-// read as if they were not there.
+// ones named directly, the holders of every position named, the positions
+// that include such a position among them, and the members of every team
+// named. Entries in gone are read as if they were not there.
 func holdersAmong(ctx context.Context, s Store, tenant string, on []Tuple, gone map[string]bool) (map[string]bool, error) {
 	users := map[string]bool{}
 	var queue []string
@@ -350,6 +389,17 @@ func holdersAmong(ctx context.Context, s Store, tenant string, on []Tuple, gone 
 		case userset && relation == "holder" && ofTenant(object, "position:", tenant) && !seen[object]:
 			seen[object] = true
 			queue = append(queue, object)
+		case userset && relation == TeamMember && ofTenant(object, "team:", tenant) && !seen[object]:
+			seen[object] = true
+			members, err := s.Read(ctx, Tuple{Relation: TeamMember, Object: object})
+			if err != nil {
+				return nil, fmt.Errorf("read the members of %s: %w", object, err)
+			}
+			for _, m := range members {
+				if p := plain(m); !gone[key(p)] && isPerson(p.User) {
+					users[p.User] = true
+				}
+			}
 		}
 	}
 	for len(queue) > 0 {
@@ -382,8 +432,9 @@ func holdersAmong(ctx context.Context, s Store, tenant string, on []Tuple, gone 
 //
 // Administrators are the accounts given admin on the app, directly or
 // through a position, and for an add-on the administrators of its base.
-// Users are everyone who may use the app: the accounts given user, the
-// holders of each role its profile declares, and its administrators.
+// Users are everyone who may use the app: the accounts given user,
+// directly, through a position or through a team, the holders of each role
+// its profile declares, and its administrators.
 // Subjects, sorted.
 func AppHolders(ctx context.Context, s Store, tenant, profile string) (administrators, users []string, err error) {
 	if !ValidName(tenant) || !ValidName(profile) {

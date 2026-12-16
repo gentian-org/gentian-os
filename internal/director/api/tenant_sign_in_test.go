@@ -39,7 +39,7 @@ func TestASignInBetweenTenantsIsOneCommitOfBothSides(t *testing.T) {
 	base := "/v1/clusters/" + dt.Cluster + "/tenants/"
 
 	before := h.tip(t)
-	code, body := h.do(t, "PUT", base+"demo/sign-in/solo", alice, `{"positions": ["user"]}`)
+	code, body := h.do(t, "PUT", base+"demo/sign-in/solo", alice, `{"positions": ["user", "all-apps"]}`)
 	if code != http.StatusAccepted {
 		t.Fatalf("sign-in: %d %v", code, body)
 	}
@@ -47,7 +47,7 @@ func TestASignInBetweenTenantsIsOneCommitOfBothSides(t *testing.T) {
 		t.Fatalf("%d commits, want one", n)
 	}
 	target, source := h.remoteFile(t, "demo", "sign-in.yaml"), h.remoteFile(t, "solo", "sign-in.yaml")
-	if !strings.Contains(target, "- tenant: solo") || !strings.Contains(target, "positions: [user]") {
+	if !strings.Contains(target, "- tenant: solo") || !strings.Contains(target, "positions: [user, all-apps]") {
 		t.Fatalf("the target's half:\n%s", target)
 	}
 	if !strings.Contains(source, "signInTo: [demo]") {
