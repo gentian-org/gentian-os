@@ -997,6 +997,15 @@ namespaces:
               - peer: envoy
                 why: the challenge arrives on the Gateway's port 80 and is routed to the solver
                 evidence: [kernel/manifests/cert-manager/chart/templates/_issuers.tpl:30]
+      - name: infomaniak-webhook
+        installedBy: step:A-09-cluster-issuers
+        readAt: infomaniak-webhook chart 0.5.0
+        podLabels: {app: infomaniak-webhook, release: infomaniak-webhook}
+        ports:
+          - port: 8443
+            what: on a cluster whose DNS provider is infomaniak, the DNS-01 solver cert-manager asks through the API server (APIService v1alpha1.acme.infomaniak.com)
+            open: called by the API server, which is not a pod
+            evidence: [scripts/steps/A-09-cluster-issuers.sh:104]
       - name: external-dns
         installedBy: bootstrap-application:external-dns
         readAt: external-dns chart 1.22.0
@@ -1004,6 +1013,12 @@ namespaces:
         ports:
           - port: 7979
             what: health and metrics
+            closed: the kubelet's probes only
+          - port: 8080
+            what: >-
+              health and metrics of the webhook provider's container, where the
+              DNS provider is reached through one (infomaniak); external-dns
+              calls it on localhost
             closed: the kubelet's probes only
 
   - name: kernel-admission

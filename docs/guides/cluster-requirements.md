@@ -176,13 +176,16 @@ the others under `acme-dns01`.
 | Entry | Needs, besides the credential |
 |---|---|
 | `cloudflare` (default) | — |
-| `route53` | `region`, `hostedZoneID` |
-| `clouddns` | `project` |
-| `azuredns` | `subscriptionID`, `tenantID`, `resourceGroupName`, `clientID` |
+| `infomaniak` | —; the API token needs the scopes `domain:read`, `dns:read` and `dns:write` |
 | `rfc2136` (BIND, Knot, PowerDNS with TSIG) | `nameserver`, `tsigKeyName`, `zone` |
-| `hetzner`, `infomaniak` | `webhookGroupName`, `webhookSolverName` of a cert-manager webhook |
 | `gardener` | no credential: a Gardener shoot's DNS service publishes the names and its certificate service issues the certificates (§4.3); `acme-http01` only |
 | `none` | no DNS-01 and no published records (§4.2); `acme-http01` only |
+
+Infomaniak has no solver in cert-manager and no provider in external-dns, so
+the platform installs a webhook for each with this entry: Infomaniak's
+cert-manager webhook beside cert-manager (step A-09), and the Infomaniak
+webhook provider as a container of external-dns's pod. Both use the one token,
+and the installer checks its three scopes before the first step.
 
 ### 4.1 What the credential must be allowed to write
 

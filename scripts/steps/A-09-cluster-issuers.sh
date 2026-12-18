@@ -3,7 +3,8 @@
 # phase: control-plane
 # requires: A-02-cert-manager A-03-external-secrets
 # provides: the cluster's trust anchor as ClusterIssuers, and the internal CA gentian-ca on every cluster
-# mutates: cluster-scoped ClusterIssuer objects; the internal CA's ServiceAccount, and the Role and RoleBinding that let cert-manager request its token, in the cert-manager namespace
+# mutates: cluster-scoped ClusterIssuer objects; the internal CA's ServiceAccount, and the Role and RoleBinding that let cert-manager request its token, in the cert-manager namespace; where the DNS provider solves through a webhook, that webhook's release in the edge namespace with its APIService and cluster-scoped RBAC
+# pins: infomaniak-dns-webhook
 
 # v5 reached the issuers only through C-03's install_kernel_wildcard, which
 # returns early when the DNS provider has no DNS-01 solver. So a cluster without DNS-01
@@ -74,6 +75,41 @@ _v5_http01_issuer_name() {
     fi
 }
 
+# The DNS-01 solver of a provider cert-manager has not built in is a webhook
+# of its own (kernel/platforms.yaml, solverWebhook): a chart pinned in
+# versions.yaml, installed beside cert-manager before the issuer that names
+# it. Only under acme-dns01, and only for a provider that has one.
+_v5_solver_webhook_wanted() {
+    [[ "$(_v5_issuer_mode)" == "acme-dns01" && -n "$(gentian_dns_solver_webhook release)" ]]
+}
+
+_v5_solver_webhook_present() {
+    local release pin
+    release="$(gentian_dns_solver_webhook release)"
+    pin="$(gentian_dns_solver_webhook pin)"
+    helm_pinned_ok "${release}" "${pin}" edge &&
+        helm_deployments_available edge "${release}"
+}
+
+_v5_apply_solver_webhook() {
+    local release pin group secret
+    release="$(gentian_dns_solver_webhook release)"
+    pin="$(gentian_dns_solver_webhook pin)"
+    group="$(yq_get ".dnsProviders.\"$(gentian_dns_provider)\".solver.webhook.groupName" \
+        "$(gentian_platforms_values)")"
+    secret="$(gentian_dns_credential_secret_name)"
+    # cert-manager's namespace and ServiceAccount: the chart lets that account
+    # create challenges in the webhook's API group, and lets the webhook read
+    # the one Secret named here, there.
+    helm_pinned "${release}" "${pin}" edge \
+        --set-string "fullnameOverride=${release}" \
+        --set-string "groupName=${group}" \
+        --set-string "certManager.namespace=$(_v5_cert_manager_namespace)" \
+        --set-string "certManager.serviceAccountName=cert-manager" \
+        --set-string "secretsNames[0]=${secret}" \
+        --set-string "image.tag=$(gentian_pin "${pin}" image)"
+}
+
 check() {
     # Without a kernel domain there is no ACME identifier to ask about and
     # nothing for this step to apply -- which is not the same as unsatisfied.
@@ -92,6 +128,9 @@ check() {
             if gentian_dns_provider_solves; then
                 kubectl get clusterissuer "$(gentian_dns01_cluster_issuer_name)" >/dev/null 2>&1 ||
                     return "${CHECK_MISSING}"
+            fi
+            if _v5_solver_webhook_wanted; then
+                _v5_solver_webhook_present || return "${CHECK_MISSING}"
             fi
             ;;
         private-ca)
@@ -134,6 +173,10 @@ apply() {
             # namespace.
             export KERNEL_PUBLIC_GATEWAY_NAMESPACE="${KERNEL_PUBLIC_GATEWAY_NAMESPACE:-$(ns_kernel edge)}"
             _v5_apply_internal_ca
+            if _v5_solver_webhook_wanted; then
+                info "DNS-01 for $(gentian_dns_provider) is solved by a webhook; installing it."
+                _v5_apply_solver_webhook || return 1
+            fi
             apply_gentian_cluster_issuers
             if ! gentian_dns_provider_solves; then
                 success "ClusterIssuer $(_v5_http01_issuer_name) applied."
@@ -195,4 +238,9 @@ destroy() {
         --ignore-not-found=true >/dev/null 2>&1 || true
     kubectl delete rolebinding,role,serviceaccount -n "${ns}" -l gentianos.io/issuer-role=internal-ca \
         --ignore-not-found=true >/dev/null 2>&1 || true
+    # The solver webhook goes with the issuer that named it.
+    local release; release="$(gentian_dns_solver_webhook release)"
+    if [[ -n "${release}" ]]; then
+        helm uninstall "${release}" -n "$(ns_kernel edge)" >/dev/null 2>&1 || true
+    fi
 }

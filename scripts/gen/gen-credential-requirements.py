@@ -45,7 +45,7 @@ def provider_requirements(platforms):
                 "fields": cred["fields"],
                 "consumedBy": [{"kind": "XCluster", "name": "cluster"}],
                 # The vendor, for grouping: the table key unless the table says
-                # otherwise (route53 is AWS, cf-tunnel is Cloudflare).
+                # otherwise (cf-tunnel is Cloudflare).
                 "provider": profile.get("vendor", name),
             }
             if cred.get("description"):

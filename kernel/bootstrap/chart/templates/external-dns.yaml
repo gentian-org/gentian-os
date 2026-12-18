@@ -51,6 +51,24 @@ arguments and publish nothing, which reads as a zone that is merely slow.
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- /*
+The zones external-dns may write, said once: its own domainFilters, and what a
+webhook provider is told to look at (see both below).
+*/ -}}
+{{- $dnsFilters := list -}}
+{{- if index $extdns "enabled" | default false -}}
+  {{- $kd := required "kernelDomain is required for external-dns domainFilters" .Values.kernelDomain -}}
+  {{- $labels := splitList "." $kd -}}
+  {{- range $i, $_ := $labels -}}
+    {{- $suffix := join "." (slice $labels $i) -}}
+    {{- if ge (len (splitList "." $suffix)) 2 -}}
+      {{- $dnsFilters = append $dnsFilters $suffix -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $zone := (.Values.dnsZones | default list) -}}
+    {{- $dnsFilters = append $dnsFilters $zone -}}
+  {{- end -}}
+{{- end -}}
 {{- if index $extdns "enabled" | default false }}
 # The namespace and credential, ahead of the Application.
 #
@@ -93,6 +111,7 @@ spec:
     name: {{ $cred.secretName }}
     creationPolicy: Owner
     deletionPolicy: Retain
+    {{- if index $extdns "secretKeys" }}
     template:
       engineVersion: v2
       mergePolicy: Merge
@@ -109,6 +128,7 @@ spec:
         {{- range $chartKey, $field := (index $extdns "secretKeys" | default dict) }}
         {{ $chartKey }}: '{{ "{{" }} index . {{ $field | quote }} }}'
         {{- end }}
+    {{- end }}
   data:
     {{- range $field := ($cred.fields | default list) }}
     - secretKey: {{ $field.key }}
@@ -169,6 +189,43 @@ spec:
         # under a key named after it, as Bitnami's did.
         provider:
           name: {{ $extdns.provider }}
+          {{- with $extdns.webhook }}
+          # A provider external-dns does not have built in is reached through
+          # a webhook: a container of this pod, called on localhost, which
+          # holds the credential and talks to the provider's API. The image
+          # is named by tag and digest in the provider's entry.
+          webhook:
+            image:
+              repository: {{ .repository }}
+              tag: {{ .tag | quote }}
+            env:
+              {{- if $cred }}
+              {{- range $var, $field := .env }}
+              - name: {{ $var }}
+                valueFrom:
+                  secretKeyRef:
+                    name: {{ $cred.secretName }}
+                    key: {{ $field }}
+              {{- end }}
+              {{- end }}
+              {{- /* The zones it reads, the same ones external-dns may
+                   write: without it the webhook lists every zone the
+                   credential can see. */}}
+              {{- with .domainFilterEnv }}
+              - name: {{ . }}
+                value: {{ join "," $dnsFilters | quote }}
+              {{- end }}
+            # The chart gives the webhook's container none of its own.
+            securityContext:
+              privileged: false
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              capabilities:
+                drop: ["ALL"]
+          {{- end }}
         # Which sources run depends on how traffic arrives, not on preference.
         #
         # static-ip: gateway-httproute + crd, exactly as today. The Gateway has
@@ -250,15 +307,7 @@ spec:
           {{- end }}
           {{- end }}
           {{- end }}
-        {{- $kd := required "kernelDomain is required for external-dns domainFilters" .Values.kernelDomain }}
-        {{- $labels := splitList "." $kd }}
         domainFilters:
-        {{- range $i, $_ := $labels }}
-        {{- $suffix := join "." (slice $labels $i) }}
-        {{- if ge (len (splitList "." $suffix)) 2 }}
-          - {{ $suffix }}
-        {{- end }}
-        {{- end }}
         {{- /*
         Then the zones the claim names (certificates.dnsZones): a tenant
         served on a domain of its own, in a zone that is not the kernel
@@ -267,10 +316,13 @@ spec:
         without a word. Each listed zone is a zone, so it needs no walk;
         the DNS credential has to cover it.
         */}}
-        {{- range $zone := (.Values.dnsZones | default list) }}
-          - {{ $zone }}
+        {{- range $filter := $dnsFilters }}
+          - {{ $filter }}
         {{- end }}
-        {{- if $cred }}
+        {{- /* external-dns's own environment: the credential under the
+             names it reads. A webhook provider's credential goes to the
+             webhook's container above and nowhere else. */}}
+        {{- if and $cred (or $extdns.env $extdns.secretKeys) }}
         env:
           {{- range $var, $key := (or $extdns.env $extdns.secretKeys) }}
           - name: {{ if $extdns.env }}{{ $var }}{{ else }}{{ $var | upper }}{{ end }}
@@ -327,12 +379,7 @@ Rendered with no records too, so that emptying the list prunes the object.
 A name outside every zone external-dns may write would be skipped without a
 word, so it stops here instead.
 */ -}}
-{{- $zones := list -}}
-{{- range $i, $_ := $labels -}}
-  {{- $suffix := join "." (slice $labels $i) -}}
-  {{- if ge (len (splitList "." $suffix)) 2 -}}{{- $zones = append $zones $suffix -}}{{- end -}}
-{{- end -}}
-{{- $zones = concat $zones (.Values.dnsZones | default list) -}}
+{{- $zones := $dnsFilters -}}
 {{- $records := list -}}
 {{- range $record := (.Values.dnsRecords | default list) -}}
   {{- $fields := splitList " " $record -}}
