@@ -343,6 +343,48 @@ _ns_kernel_policies_live() {
         -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>/dev/null
 }
 
+# _ns_kernel_policies_twins <api server> -- the CiliumNetworkPolicy beside
+# every kernel policy that admits the API server by address, on a cluster
+# that runs Cilium. Cilium never lets an ipBlock select the address it
+# knows as the kube-apiserver identity, so where the API server's endpoint
+# is one (Kubermatic's Tunneling puts it on every node) those rules admit
+# nothing. The operator writes these twins for every policy it sees, but it
+# arrives at D-01, and every pod A-01 closes in before then would time out
+# on the API server. Written here with the operator's own name, labels,
+# owner and spec (scripts/lib/apiserver-twins.py), so it takes them over
+# unchanged; owned by their policies, they go with them.
+_ns_kernel_policies_has_cilium() {
+    kubectl get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1
+}
+
+_ns_kernel_policies_twins_wanted() {
+    kubectl get networkpolicy --all-namespaces -l "${KERNEL_NETWORK_POLICY_LABEL}=true" -o json 2>/dev/null |
+        python3 -I "${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}/scripts/lib/apiserver-twins.py" "${1:-}"
+}
+
+_ns_kernel_policies_twins() {
+    [[ -n "${1:-}" ]] || return 0
+    _ns_kernel_policies_has_cilium || return 0
+    local twins
+    twins="$(_ns_kernel_policies_twins_wanted "$1")" || return 1
+    [[ "${twins}" == *'"items": []'* ]] && return 0
+    printf '%s\n' "${twins}" | kubectl apply -f - >/dev/null
+}
+
+# _ns_kernel_policies_twins_ok <api server> -- every twin the policies on the
+# cluster call for is there. Nothing is asked of a cluster without Cilium.
+_ns_kernel_policies_twins_ok() {
+    [[ -n "${1:-}" ]] || return 0
+    _ns_kernel_policies_has_cilium || return 0
+    local want have
+    want="$(_ns_kernel_policies_twins_wanted "$1" |
+        python3 -I -c 'import json,sys; [print(i["metadata"]["namespace"]+"/"+i["metadata"]["name"]) for i in json.load(sys.stdin)["items"]]' |
+        sort)" || return 1
+    have="$(kubectl get ciliumnetworkpolicy --all-namespaces -l gentianos.io/apiserver-twin-of \
+        -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>/dev/null | sort)"
+    ! comm -23 <(printf '%s\n' "${want}") <(printf '%s\n' "${have}") | grep -q .
+}
+
 ns_kernel_policies_ok() {
     if ! ns_kernel_policies_wanted; then
         [[ -z "$(_ns_kernel_policies_live)" ]]
@@ -354,7 +396,8 @@ ns_kernel_policies_ok() {
     want="$(grep -c '^kind: NetworkPolicy$' "${KERNEL_NETWORK_POLICIES_FILE}")"
     have="$(_ns_kernel_policies_live "${KERNEL_NETWORK_POLICY_LABEL}-digest=${digest}" | grep -c .)"
     [[ "${have}" == "${want}" ]] &&
-        [[ -z "$(_ns_kernel_policies_live "${KERNEL_NETWORK_POLICY_LABEL}-digest!=${digest}")" ]]
+        [[ -z "$(_ns_kernel_policies_live "${KERNEL_NETWORK_POLICY_LABEL}-digest!=${digest}")" ]] &&
+        _ns_kernel_policies_twins_ok "${api}"
 }
 
 # _ns_kernel_policies_remove [selector] -- delete the policies these rules own.
@@ -382,6 +425,10 @@ ns_kernel_policies_sync() {
     _ns_kernel_policies_stamped "${digest}" "${api}" | kubectl apply -f - >/dev/null || return 1
     # What an earlier file had and this one has not.
     _ns_kernel_policies_remove "${KERNEL_NETWORK_POLICY_LABEL}-digest!=${digest}"
+    _ns_kernel_policies_twins "${api}" || {
+        error "the Cilium twins of the kernel's NetworkPolicies could not be applied; pods behind them cannot reach the API server"
+        return 1
+    }
 }
 
 # =============================================================================

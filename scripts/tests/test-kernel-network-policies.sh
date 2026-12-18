@@ -44,14 +44,17 @@ check "everything else installed there is in the inventory, read at the version 
 # The installer's side, against a kubectl that stores NetworkPolicies as
 # files named <namespace>__<name> holding the object, and answers for the
 # Service kubernetes' endpoints with STUB_API_ADDRESSES and STUB_API_PORTS.
+# With STUB_CILIUM=1 the cluster has Cilium's CiliumNetworkPolicy type, and
+# those are stored under cilium/ the same way.
 # ---------------------------------------------------------------------------
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
-mkdir -p "${TMP}/bin" "${TMP}/store"
+mkdir -p "${TMP}/bin" "${TMP}/store" "${TMP}/cilium"
 cat > "${TMP}/bin/kubectl" <<'STUB'
 #!/usr/bin/env python3
-import os, sys, pathlib, yaml
+import hashlib, json, os, sys, pathlib, yaml
 store = pathlib.Path(os.environ["STUB_STORE"])
+cilium = pathlib.Path(os.environ["STUB_CILIUM_STORE"])
 args = sys.argv[1:]
 
 def matches(labels, selector):
@@ -70,9 +73,28 @@ if args[:2] == ["apply", "-f"]:
     for doc in yaml.safe_load_all(sys.stdin.read()):
         if not doc:
             continue
-        assert doc["kind"] == "NetworkPolicy" and doc["apiVersion"] == "networking.k8s.io/v1", doc["kind"]
-        m = doc["metadata"]
-        (store / f"{m['namespace']}__{m['name']}").write_text(yaml.safe_dump(doc))
+        for d in (doc["items"] if doc.get("kind") == "List" else [doc]):
+            m = d["metadata"]
+            if d["kind"] == "CiliumNetworkPolicy":
+                assert d["apiVersion"] == "cilium.io/v2" and os.environ.get("STUB_CILIUM") == "1", d
+                (cilium / f"{m['namespace']}__{m['name']}").write_text(json.dumps(d))
+                continue
+            assert d["kind"] == "NetworkPolicy" and d["apiVersion"] == "networking.k8s.io/v1", d["kind"]
+            (store / f"{m['namespace']}__{m['name']}").write_text(yaml.safe_dump(d))
+elif args[:3] == ["get", "crd", "ciliumnetworkpolicies.cilium.io"]:
+    sys.exit(0 if os.environ.get("STUB_CILIUM") == "1" else 1)
+elif args[:2] == ["get", "ciliumnetworkpolicy"]:
+    for f in sorted(cilium.iterdir()):
+        print(f.name.replace("__", "/"))
+elif args[:2] == ["get", "networkpolicy"] and "json" in args:
+    selector = args[args.index("-l") + 1]
+    items = []
+    for f in sorted(store.iterdir()):
+        doc = yaml.safe_load(f.read_text()) or {}
+        if matches(doc.get("metadata", {}).get("labels", {}), selector):
+            doc["metadata"]["uid"] = hashlib.sha256(f.name.encode()).hexdigest()[:12]
+            items.append(doc)
+    print(json.dumps({"kind": "List", "items": items}))
 elif args[:2] == ["get", "networkpolicy"]:
     selector = args[args.index("-l") + 1]
     for f in sorted(store.iterdir()):
@@ -97,7 +119,7 @@ chmod +x "${TMP}/bin/kubectl"
 installer() {
     # installer <KERNEL_NETWORK_POLICIES value or ""> <function> [file]
     local switch="$1" fn="$2" file="${3:-}"
-    PATH="${TMP}/bin:${PATH}" STUB_STORE="${TMP}/store" SCRIPT_DIR="${PWD}" \
+    PATH="${TMP}/bin:${PATH}" STUB_STORE="${TMP}/store" STUB_CILIUM_STORE="${TMP}/cilium" SCRIPT_DIR="${PWD}" \
         STUB_API_ADDRESSES="${STUB_API_ADDRESSES-83.166.143.133 }" STUB_API_PORTS="${STUB_API_PORTS-31099}" \
         KERNEL_NETWORK_POLICIES="${switch}" KERNEL_NETWORK_POLICIES_FILE="${file}" \
         bash -c 'set -uo pipefail
@@ -117,6 +139,7 @@ print(" ".join(t["ipBlock"]["cidr"] for t in rule["to"]) + "|" + " ".join(str(p[
 PY
 }
 stored() { find "${TMP}/store" -type f | wc -l | tr -d ' '; }
+twins() { find "${TMP}/cilium" -type f | wc -l | tr -d ' '; }
 want="$(grep -c '^kind: NetworkPolicy$' kernel/security/network-policies/kernel-network-policies.yaml)"
 
 installer "" ns_kernel_policies_ok
@@ -144,6 +167,37 @@ for ns in ${egress_ns}; do
 done
 check "no placeholder reaches the cluster" \
     test -z "$(grep -l 'API-SERVER\|api-server' "${TMP}"/store/* 2>/dev/null)"
+check "a cluster without Cilium gets no twin" test "$(twins)" = "0"
+
+# On Cilium, the API server's address is an identity no ipBlock selects: A-01
+# writes the operator's twin beside every policy that admits it by address,
+# before the operator exists.
+export STUB_CILIUM=1
+installer "true" ns_kernel_policies_ok
+check "Cilium, the policies there and no twin: the step has work to do" test $? -ne 0
+installer "true" ns_kernel_policies_sync
+check "a twin beside every kernel-egress policy, and none beside another" \
+    test "$(twins)" = "$(wc -w <<<"${egress_ns}" | tr -d ' ')"
+twin_spec() {
+    python3 - "${TMP}/cilium/${1}__kernel-egress-apiserver" <<'PY'
+import json, sys
+t = json.load(open(sys.argv[1]))
+rule = t["spec"]["egress"][0]
+print(t["metadata"]["labels"]["gentianos.io/apiserver-twin-of"],
+      t["metadata"]["ownerReferences"][0]["kind"], t["metadata"]["ownerReferences"][0]["name"],
+      ",".join(rule["toEntities"]), ",".join(p["port"] for p in rule["toPorts"][0]["ports"]),
+      json.dumps(t["spec"]["enableDefaultDeny"], sort_keys=True))
+PY
+}
+for ns in ${egress_ns}; do
+    [[ "$(twin_spec "${ns}")" == 'kernel-egress NetworkPolicy kernel-egress kube-apiserver 31099 {"egress": false, "ingress": false}' ]] ||
+        bad "${ns}: the twin is $(twin_spec "${ns}" 2>&1)"
+done
+check "each admits the kube-apiserver identity on the API server's port, owned by its policy, closing nothing" true
+installer "true" ns_kernel_policies_ok
+check "and the step is satisfied" test $? -eq 0
+unset STUB_CILIUM
+rm -f "${TMP}"/cilium/*
 STUB_API_ADDRESSES="192.168.0.100 192.168.0.101 fd00::1 " STUB_API_PORTS="16443 16443"
 installer "true" ns_kernel_policies_ok
 check "an API server that moved: the step has work to do" test $? -ne 0
