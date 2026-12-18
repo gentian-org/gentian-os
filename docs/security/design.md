@@ -1320,7 +1320,7 @@ gentian-os/
 │   ├── authz/openfga                 #   the rights store's preshared key
 │   ├── oidc/openbao                  #   OpenBao's own sign-in client
 │   ├── mail/                         #   postfix, dovecot, smtp, relay
-│   ├── dns/{provider}                #   DNS-01 credential (cloudflare, route53, …)
+│   ├── dns/{provider}                #   DNS-01 credential (cloudflare, infomaniak, …)
 │   ├── edge/cf-tunnel
 │   ├── repositories/{name}           #   deployments and source repositories
 │   ├── signing/director              #   the director's commit-signing key

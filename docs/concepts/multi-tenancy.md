@@ -258,7 +258,7 @@ The kernel wildcard (`*.<kernel_domain>`) is **never** replicated into tenant na
 
 ### Issuer configuration (portable across DNS providers)
 
-Wildcard certificates require **DNS-01**. The operator uses a single cluster-wide issuer name, configurable via `TENANT_DNS01_CLUSTER_ISSUER` (Helm: `tenantDNS01ClusterIssuer`, default `letsencrypt-dns01-cloudflare`). That `ClusterIssuer` must use a cert-manager DNS webhook matching your provider (Cloudflare, Route53, Azure DNS, Google Cloud DNS, etc.) and must be able to write `_acme-challenge` records in the zone that contains `effectiveDomain`.
+Wildcard certificates require **DNS-01**. The operator uses a single cluster-wide issuer name, configurable via `TENANT_DNS01_CLUSTER_ISSUER` (Helm: `tenantDNS01ClusterIssuer`, default `letsencrypt-dns01-cloudflare`). That `ClusterIssuer` must solve DNS-01 at your provider (see [cluster requirements](../guides/cluster-requirements.md)) and must be able to write `_acme-challenge` records in the zone that contains `effectiveDomain`.
 
 A profile cannot choose an issuer for its own hosts: `ComponentProfile` has no such field.
 

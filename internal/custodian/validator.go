@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/smtp"
+	neturl "net/url"
 	"strings"
 	"time"
 )
@@ -108,6 +109,8 @@ func (v *EndpointValidator) Validate(ctx context.Context, kind, host string, fie
 		return v.cloudflareZoneProbe(ctx, fields["api-token"])
 	case "tsig-secret":
 		return tsigSecretShape(fields["tsig-secret"])
+	case "infomaniak-dns":
+		return v.infomaniakZoneProbe(ctx, fields["api-token"])
 	default:
 		return fmt.Errorf("unknown validator type %q", kind)
 	}
@@ -402,4 +405,72 @@ func (v *EndpointValidator) cloudflareZoneProbe(ctx context.Context, token strin
 	// validation error would disclose them to whoever pasted the token.
 	return fmt.Errorf("the api-token reaches Cloudflare but carries no zone covering %s (%d zone(s) visible to it)",
 		domain, len(payload.Result))
+}
+
+// infomaniakZoneProbe checks that the token sees the zone the kernel domain
+// lies in: the question cert-manager's Infomaniak webhook asks before every
+// challenge (GET /2/zones/<name>/exists, scope dns:read), walked up the labels
+// because the kernel domain is routinely a subdomain of the zone.
+//
+// The API answers in one envelope, {"result", "data", "error": {"code",
+// "description"}}: a name that is no zone is the error object_not_found, and
+// anything else it refuses (a missing scope) is the same for every name, so
+// the walk stops there and says what the API said.
+func (v *EndpointValidator) infomaniakZoneProbe(ctx context.Context, token string) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return fmt.Errorf("api-token is required")
+	}
+	if v.KernelDomain == "" {
+		return fmt.Errorf("cannot check the token: this cluster's kernel domain is not known to the custodian")
+	}
+
+	domain := strings.ToLower(strings.TrimSuffix(v.KernelDomain, "."))
+	for candidate := domain; strings.Contains(candidate, "."); {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+			"https://api.infomaniak.com/2/zones/"+neturl.PathEscape(candidate)+"/exists", nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := v.HTTP.Do(req)
+		if err != nil {
+			return fmt.Errorf("could not reach the Infomaniak API: %w", err)
+		}
+		var payload struct {
+			Result string `json:"result"`
+			Data   bool   `json:"data"`
+			Error  struct {
+				Code        string `json:"code"`
+				Description string `json:"description"`
+			} `json:"error"`
+		}
+		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode == http.StatusUnauthorized {
+			return fmt.Errorf("the Infomaniak API rejected the api-token (HTTP %d)", resp.StatusCode)
+		}
+		if decodeErr != nil {
+			return fmt.Errorf("could not read the Infomaniak API's answer (HTTP %d): %w", resp.StatusCode, decodeErr)
+		}
+		switch {
+		case payload.Result == "success" && payload.Data:
+			return nil
+		case payload.Result == "success" || payload.Error.Code == "object_not_found":
+			// Not a zone of this account; the parent may be.
+		default:
+			return fmt.Errorf("the Infomaniak API refused the api-token (HTTP %d %s: %s); it needs the scopes domain:read, dns:read and dns:write",
+				resp.StatusCode, payload.Error.Code, payload.Error.Description)
+		}
+
+		// Two labels left: the next strip would be a public suffix.
+		if strings.Count(candidate, ".") < 2 {
+			break
+		}
+		candidate = candidate[strings.Index(candidate, ".")+1:]
+	}
+	return fmt.Errorf("the api-token reaches Infomaniak but no zone of its account covers %s", domain)
 }

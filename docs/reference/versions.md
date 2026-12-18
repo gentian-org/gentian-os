@@ -11,19 +11,20 @@ type: reference
 
 Every external component the installer pulls, pinned once for the release, with each value exactly as `versions.yaml` writes it; `scripts/lib/versions.sh` reads the same file for the installer.
 
-| Component | `chart` | `cli` | `repo` | `manifest` | `imageUpdaterChart` |
-|---|---|---|---|---|---|
-| `crossplane` | `2.2.1` | `v2.2.1` | `https://charts.crossplane.io/stable` |  |  |
-| `cert-manager` | `v1.21.0` |  | `https://charts.jetstack.io` |  |  |
-| `external-secrets` | `2.4.1` |  | `https://charts.external-secrets.io` |  |  |
-| `metrics-server` | `3.13.0` |  | `https://kubernetes-sigs.github.io/metrics-server/` |  |  |
-| `envoy-gateway` | `v1.9.3` |  | `oci://docker.io/envoyproxy/gateway-helm` |  |  |
-| `argocd` |  |  | `https://argoproj.github.io/argo-helm` | `v3.5.0` | `1.3.2` |
-| `openbao` | `0.25.5` | `v2.5.0` | `https://openbao.github.io/openbao-helm` |  |  |
-| `headlamp` | `0.45.0` |  | `https://kubernetes-sigs.github.io/headlamp/` |  |  |
-| `reloader` | `2.2.9` |  | `ghcr.io/stakater/charts` |  |  |
-| `cnpg` | `0.23.0` |  | `ghcr.io/cloudnative-pg/charts` |  |  |
-| `kyverno` | `3.3.7` |  | `https://kyverno.github.io/kyverno/` |  |  |
-| `external-dns` | `1.22.0` |  | `https://kubernetes-sigs.github.io/external-dns/` |  |  |
-| `postfix` | `5.1.0` |  | `https://bokysan.github.io/docker-postfix/` |  |  |
-| `logForwarding` | `0.59.0` |  | `https://helm.vector.dev` |  |  |
+| Component | `chart` | `cli` | `repo` | `manifest` | `imageUpdaterChart` | `image` |
+|---|---|---|---|---|---|---|
+| `crossplane` | `2.2.1` | `v2.2.1` | `https://charts.crossplane.io/stable` |  |  |  |
+| `cert-manager` | `v1.21.0` |  | `https://charts.jetstack.io` |  |  |  |
+| `external-secrets` | `2.4.1` |  | `https://charts.external-secrets.io` |  |  |  |
+| `metrics-server` | `3.13.0` |  | `https://kubernetes-sigs.github.io/metrics-server/` |  |  |  |
+| `envoy-gateway` | `v1.9.3` |  | `oci://docker.io/envoyproxy/gateway-helm` |  |  |  |
+| `argocd` |  |  | `https://argoproj.github.io/argo-helm` | `v3.5.0` | `1.3.2` |  |
+| `openbao` | `0.25.5` | `v2.5.0` | `https://openbao.github.io/openbao-helm` |  |  |  |
+| `headlamp` | `0.45.0` |  | `https://kubernetes-sigs.github.io/headlamp/` |  |  |  |
+| `reloader` | `2.2.9` |  | `ghcr.io/stakater/charts` |  |  |  |
+| `cnpg` | `0.23.0` |  | `ghcr.io/cloudnative-pg/charts` |  |  |  |
+| `kyverno` | `3.3.7` |  | `https://kyverno.github.io/kyverno/` |  |  |  |
+| `external-dns` | `1.22.0` |  | `https://kubernetes-sigs.github.io/external-dns/` |  |  |  |
+| `infomaniak-dns-webhook` | `0.5.0` |  | `oci://ghcr.io/infomaniak/cert-manager-webhook-infomaniak/infomaniak-webhook` |  |  | `0.5.0@sha256:1ce58be92e34763d3ca899f47ff3b39600edda69c67cee27a40ccf6e23f928cd` |
+| `postfix` | `5.1.0` |  | `https://bokysan.github.io/docker-postfix/` |  |  |  |
+| `logForwarding` | `0.59.0` |  | `https://helm.vector.dev` |  |  |  |

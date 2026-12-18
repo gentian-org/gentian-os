@@ -39,7 +39,7 @@ GENTIAN_CATALOGUE_FILE="${GENTIAN_CATALOGUE_FILE:-${SCRIPT_DIR}/credentials.yaml
 # Only the ACTIVE provider is exposed to the prompt loop. The catalog
 # describes the platform, so it carries all of them (see
 # scripts/gen/gen-credential-requirements.py); an installer that asked for all
-# of them would ask an operator on Route 53 for a Cloudflare token.
+# of them would ask an operator on Infomaniak for a Cloudflare token.
 # =============================================================================
 GENTIAN_PLATFORMS_FILE="${GENTIAN_PLATFORMS_FILE:-${SCRIPT_DIR}/kernel/platforms.yaml}"
 
@@ -82,7 +82,7 @@ _dns_provider() { printf '%s' "${DNS_PROVIDER:-cloudflare}"; }
 #
 # Only the ACTIVE provider of each table. The catalog describes the platform
 # and carries every provider; an installer that offered all of them would ask
-# an operator on Route 53 for a Cloudflare token.
+# an operator on Infomaniak for a Cloudflare token.
 _provider_requirement_names() {
     local row table prefix selector provider
     for row in "${GENTIAN_PROVIDER_TABLES[@]}"; do
@@ -563,6 +563,12 @@ _validate_requirement() {
             [[ -n "${CF_API_TOKEN:-}" ]] || return 0
             # The zone is the kernel domain: that is the one DNS-01 solves in.
             run_validator cloudflare-dns "${CF_ZONE_NAME:-${KERNEL_DOMAIN:-}}" "${CF_API_TOKEN}"
+            ;;
+        infomaniak-dns)
+            local ik_var
+            ik_var="$(_env_var_for "${name}" api-token)"
+            [[ -n "${ik_var}" && -n "${!ik_var:-}" ]] || return 0
+            run_validator infomaniak-dns "${KERNEL_DOMAIN:-}" "${!ik_var}"
             ;;
         cloudflare-tunnel)
             [[ -n "${CF_TUNNEL_TOKEN:-}" ]] || return 0

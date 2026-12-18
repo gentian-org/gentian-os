@@ -177,7 +177,11 @@ type CredentialValidation struct {
 	// tsig-secret checks the shape of a TSIG key and nothing else: that it is
 	// base64 and long enough to be an HMAC key. Whether the nameserver accepts
 	// it takes a signed DNS query, which is beyond curl and openssl.
-	// +kubebuilder:validation:Enum=oci-registry;git-https;oidc-discovery;cloudflare-dns;cloudflare-tunnel;tsig-secret;smtp;noop
+	// infomaniak-dns asks the Infomaniak API whether the token sees the zone
+	// the kernel domain lies in; the installer also lists the account's
+	// domains and writes and removes one TXT record, one question per scope
+	// the token needs.
+	// +kubebuilder:validation:Enum=oci-registry;git-https;oidc-discovery;cloudflare-dns;cloudflare-tunnel;tsig-secret;infomaniak-dns;smtp;noop
 	Type string `json:"type"`
 
 	// Host is the endpoint probed, when the validator needs one that is not
