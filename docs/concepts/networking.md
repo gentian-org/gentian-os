@@ -130,6 +130,9 @@ identity on the same ports. It only adds (`enableDefaultDeny` off), it is
 owned by its policy and goes with it, and it covers the kernel's policies the
 installer applies as well as the tenants' (`internal/kernel/netpolicy/cilium_apiserver.go`,
 `internal/controller/apiserver_twin.go`). A cluster without Cilium gets none.
+The kernel's policies are applied at step A-01, long before the operator
+runs, so A-01 writes their twins itself, the same objects by the same rules
+(`scripts/lib/apiserver-twins.py`), and the operator takes them over.
 
 Network rules only ever add: a pod the baseline selects cannot be closed again
 by another policy, which is why a bridge's pods are left out of the baseline
