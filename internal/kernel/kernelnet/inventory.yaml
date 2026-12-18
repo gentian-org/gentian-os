@@ -1003,7 +1003,7 @@ namespaces:
         podLabels: {app: infomaniak-webhook, release: infomaniak-webhook}
         ports:
           - port: 8443
-            what: on a cluster whose DNS provider is infomaniak, the DNS-01 solver cert-manager asks through the API server (APIService v1alpha1.acme.infomaniak.com)
+            what: where the DNS provider is infomaniak, the DNS-01 solver cert-manager asks through the API server (APIService v1alpha1.acme.infomaniak.com)
             open: called by the API server, which is not a pod
             evidence: [scripts/steps/A-09-cluster-issuers.sh:104]
       - name: external-dns
