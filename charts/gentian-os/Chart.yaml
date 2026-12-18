@@ -2,8 +2,8 @@ apiVersion: v2
 name: gentian-os
 description: Gentian OS — multi-tenant application orchestrator operator
 type: application
-version: 0.5.8
-appVersion: "0.5.8"
+version: 0.5.9-dev
+appVersion: "0.5.9-dev"
 keywords:
   - gentian
   - operator
