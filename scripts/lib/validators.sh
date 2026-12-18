@@ -354,11 +354,17 @@ _validate_cloudflare_dns_write() {
 #
 # What the API answers is read off its envelope ({"result": "success" | "error",
 # "data": ..., "error": {"code", "description"}}), which names a missing scope.
+#
+# The token goes to curl as a header file, so it is never on a command line.
+# The process substitution sits on curl's own command line: bash closes one
+# when the command that opened it ends, so made in an assignment it is gone
+# before curl reads it.
 _infomaniak_api() {   # <method> <path> <token> [json-body]
     local args=(-s -w $'\n%{http_code}' --max-time "${GENTIAN_VALIDATE_TIMEOUT}" -X "$1"
-        -H @<(printf 'Authorization: Bearer %s\n' "$3") -H "Content-Type: application/json")
+        -H "Content-Type: application/json")
     [[ -n "${4:-}" ]] && args+=(--data "$4")
-    curl "${args[@]}" "https://api.infomaniak.com$2" 2>/dev/null || printf '\n000'
+    curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$3") \
+        "https://api.infomaniak.com$2" 2>/dev/null || printf '\n000'
 }
 
 _infomaniak_error() {   # <body> — "code: description", or nothing

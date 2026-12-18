@@ -144,14 +144,17 @@ check "the token is collected at install, where the wildcard needs it" \
 
 # curl plays the API: example.org is the account's zone. DENY names the scope
 # the token lacks (dns:read, domain:read or dns:write), TOKEN=bad a token the
-# API does not know. Every call is recorded.
+# API does not know. The token is read from the header file curl is handed, as
+# the real API reads it: a header that never reaches curl is a 401. Every call
+# is recorded.
 cat > "${SB}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-method=GET; url=""
+method=GET; url=""; auth=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -X) method="$2"; shift ;;
-        -w|-H|--max-time|--data) shift ;;
+        -H) [[ "$2" == @* ]] && auth="$(cat "${2#@}" 2>/dev/null)"; shift ;;
+        -w|--max-time|--data) shift ;;
         http*) url="$1" ;;
     esac
     shift
@@ -159,6 +162,7 @@ done
 path="${url#https://api.infomaniak.com}"
 echo "${method} ${path}" >> "${STATE}/calls"
 scope() { printf '{"result":"error","error":{"code":"all_scopes","description":"This method require this specific scope: \\"%s\\""}}\n403' "$1"; exit 0; }
+[[ "${auth}" == "Authorization: Bearer tok" ]] || { printf '{"result":"error","error":{"code":"not_authorized"}}\n401'; exit 0; }
 [[ "${TOKEN:-}" == bad ]] && { printf '{"result":"error","error":{"code":"not_authorized"}}\n401'; exit 0; }
 case "${method} ${path}" in
     "GET /2/zones/example.org/exists") [[ "${DENY:-}" == dns:read ]] && scope dns:read
