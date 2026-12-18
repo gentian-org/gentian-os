@@ -337,6 +337,111 @@ _validate_cloudflare_dns_write() {
     return 0
 }
 
+# validate_infomaniak_dns <domain> <token>
+#
+# The Infomaniak API token of dnsProvider infomaniak, asked the three things
+# the cluster will ask with it, one per scope:
+#
+#   dns:read     the zone the kernel domain lies in is one the token sees.
+#                The kernel domain is a hostname and the zone a registrable
+#                domain, so the labels are walked up, as cert-manager's
+#                webhook does (GET /2/zones/<name>/exists).
+#   domain:read  the account's domains can be listed, which is how
+#                external-dns's webhook provider finds the zones.
+#   dns:write    a TXT record under a name of ours is created and removed
+#                again: the API has no "may I write" question, and a token
+#                that only reads passes everything else.
+#
+# What the API answers is read off its envelope ({"result": "success" | "error",
+# "data": ..., "error": {"code", "description"}}), which names a missing scope.
+#
+# The token goes to curl as a header file, so it is never on a command line.
+# The process substitution sits on curl's own command line: bash closes one
+# when the command that opened it ends, so made in an assignment it is gone
+# before curl reads it.
+_infomaniak_api() {   # <method> <path> <token> [json-body]
+    local args=(-s -w $'\n%{http_code}' --max-time "${GENTIAN_VALIDATE_TIMEOUT}" -X "$1"
+        -H "Content-Type: application/json")
+    [[ -n "${4:-}" ]] && args+=(--data "$4")
+    curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$3") \
+        "https://api.infomaniak.com$2" 2>/dev/null || printf '\n000'
+}
+
+_infomaniak_error() {   # <body> — "code: description", or nothing
+    jq -r 'select(.error != null) | [.error.code, .error.description] | map(select(. != null and . != "")) | join(": ")' \
+        <<<"$1" 2>/dev/null || true
+}
+
+validate_infomaniak_dns() {
+    local name="$1" token="${2:-}" candidate answer code body url zone=""
+
+    candidate="${name}"
+    while [[ "${candidate}" == *.* ]]; do
+        url="https://api.infomaniak.com/2/zones/${candidate}/exists"
+        answer="$(_infomaniak_api GET "/2/zones/${candidate}/exists" "${token}")"
+        code="${answer##*$'\n'}"; body="${answer%$'\n'*}"
+        case "${code}" in
+            000) _v_fail "${url}" "unreachable" "no HTTP response within ${GENTIAN_VALIDATE_TIMEOUT}s"
+                 return 1 ;;
+            401) _v_fail "${url}" "token rejected (HTTP 401)" "$(_infomaniak_error "${body}")"
+                 return 1 ;;
+        esac
+        if [[ "$(jq -r '.result // empty' <<<"${body}" 2>/dev/null)" == "success" ]]; then
+            if [[ "$(jq -r '.data' <<<"${body}" 2>/dev/null)" == "true" ]]; then
+                zone="${candidate}"
+                break
+            fi
+        elif [[ "$(jq -r '.error.code // empty' <<<"${body}" 2>/dev/null)" != "object_not_found" ]]; then
+            # Not "no such zone": a refusal, which is the same for every name.
+            _v_fail "${url}" "the token cannot read DNS zones (HTTP ${code})" "$(_infomaniak_error "${body}")"
+            error "  The token needs the scopes domain:read, dns:read and dns:write."
+            return 1
+        fi
+        # Two labels left and still nothing: the next strip is a public suffix.
+        [[ "${candidate}" == *.*.* ]] || break
+        candidate="${candidate#*.}"
+    done
+
+    if [[ -z "${zone}" ]]; then
+        _v_fail "https://api.infomaniak.com/2/zones/${name}/exists" \
+            "no Infomaniak DNS zone found for ${name}" \
+            "the token authenticated, but none of ${name} up to the registrable domain is a zone of its account"
+        return 1
+    fi
+    [[ "${zone}" != "${name}" ]] && info "  Infomaniak zone for ${name}: ${zone}"
+
+    url="https://api.infomaniak.com/2/domains/domains"
+    answer="$(_infomaniak_api GET "/2/domains/domains" "${token}")"
+    code="${answer##*$'\n'}"; body="${answer%$'\n'*}"
+    if [[ "$(jq -r '.result // empty' <<<"${body}" 2>/dev/null)" != "success" ]]; then
+        _v_fail "${url}" "the token cannot list the account's domains (HTTP ${code})" "$(_infomaniak_error "${body}")"
+        error "  external-dns finds the zones it writes through this list: without the"
+        error "  scope domain:read no name this cluster serves is published."
+        return 1
+    fi
+
+    local probe="_gentian-preflight" rec_id
+    url="https://api.infomaniak.com/2/zones/${zone}/records"
+    answer="$(_infomaniak_api POST "/2/zones/${zone}/records" "${token}" \
+        "{\"source\":\"${probe}\",\"type\":\"TXT\",\"target\":\"gentian-os installer permission probe\",\"ttl\":300}")"
+    code="${answer##*$'\n'}"; body="${answer%$'\n'*}"
+    if [[ "$(jq -r '.result // empty' <<<"${body}" 2>/dev/null)" != "success" ]]; then
+        _v_fail "${url}" "the token cannot write DNS records in ${zone} (HTTP ${code})" "$(_infomaniak_error "${body}")"
+        error "  The token can read this zone, and reading is not what the platform"
+        error "  needs: every certificate's challenge and every name the cluster serves"
+        error "  is a record this token writes. Add the scope dns:write."
+        return 1
+    fi
+    # A leftover TXT is harmless, so a failed removal warns.
+    rec_id="$(jq -r '.data.id // empty' <<<"${body}" 2>/dev/null || true)"
+    answer=""
+    [[ -n "${rec_id}" ]] && answer="$(_infomaniak_api DELETE "/2/zones/${zone}/records/${rec_id}" "${token}")"
+    if [[ "$(jq -r '.result // empty' <<<"${answer%$'\n'*}" 2>/dev/null)" != "success" ]]; then
+        warn "Left the permission-probe record ${probe}.${zone} behind; delete it by hand."
+    fi
+    return 0
+}
+
 # _validate_cloudflare_tunnel_scope <token> <account_id>
 #
 # The second scope the same token needs, and the one nothing used to ask about.
@@ -676,6 +781,7 @@ run_validator() {
         git-https)      validate_git_https "$@" ;;
         oidc-discovery) validate_oidc_discovery "$@" ;;
         cloudflare-dns) validate_cloudflare_dns "$@" ;;
+        infomaniak-dns) validate_infomaniak_dns "$@" ;;
         cloudflare-tunnel) validate_cloudflare_tunnel "$@" ;;
         tsig-secret)    validate_tsig_secret "$@" ;;
         *)

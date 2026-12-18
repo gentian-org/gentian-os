@@ -1463,11 +1463,7 @@ spec:
                         Cloudflare zone is ordinary.
                       enum:
                         - cloudflare
-                        - route53
-                        - clouddns
-                        - azuredns
                         - rfc2136
-                        - hetzner
                         - infomaniak
                         - gardener
                         - none
@@ -1477,10 +1473,9 @@ spec:
                       x-kubernetes-preserve-unknown-fields: true
                       description: >
                         What a provider's solver needs beyond its credential:
-                        Route 53's region and hosted zone, Cloud DNS's project,
-                        Azure's subscription and resource group, the nameserver
-                        for a self-hosted zone. Required keys are declared per
-                        provider in kernel/platforms.yaml.
+                        the nameserver, zone and key name of a self-hosted
+                        zone. Required keys are declared per provider in
+                        kernel/platforms.yaml.
                     dnsZones:
                       type: array
                       description: >

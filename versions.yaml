@@ -104,6 +104,16 @@ external-dns:
   chart: "1.22.0"
   repo: https://kubernetes-sigs.github.io/external-dns/
 
+# Infomaniak's cert-manager webhook: the DNS-01 solver of dnsProvider
+# infomaniak (kernel/platforms.yaml, solverWebhook), installed by A-09 beside
+# cert-manager on a cluster that names that provider and on no other. The
+# chart is Infomaniak's own, from their registry; its image is named by tag
+# and digest.
+infomaniak-dns-webhook:
+  chart: "0.5.0"
+  repo: oci://ghcr.io/infomaniak/cert-manager-webhook-infomaniak/infomaniak-webhook
+  image: "0.5.0@sha256:1ce58be92e34763d3ca899f47ff3b39600edda69c67cee27a40ccf6e23f928cd"
+
 # Postfix: the platform's own mail server (bokysan/mail, chart "mail"), where
 # mail.serviceMode is internal. The mail ApplicationSet
 # (kernel/appsets/raw/09a-mail.yaml) hands the pin to the postfix chart, whose

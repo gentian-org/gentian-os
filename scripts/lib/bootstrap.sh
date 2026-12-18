@@ -1182,8 +1182,7 @@ resync_credential_consumers() {
         # Waited out by PROGRESS, not by emptiness. Emptiness never arrives: the
         # credential catalog declares a CredentialRequirement for every DNS
         # provider it supports, so a cluster on Cloudflare carries permanently
-        # unsynced ExternalSecrets for azuredns, clouddns, hetzner, route53 and
-        # the rest — twelve of them on the cluster this was written against.
+        # unsynced ExternalSecrets for the providers it does not use.
         # They are not failures, they are providers this cluster does not use,
         # and a wait for "all Ready" would burn its whole budget on every
         # install and then report a timeout for the normal state of affairs.
@@ -1732,8 +1731,7 @@ _claim_cluster_fields() {
         printf '    acmeEnv: %s\n' "${ae}"
     fi
     if [[ "${im}" == "acme-dns01" ]]; then
-        printf '    # cloudflare, route53, clouddns, azuredns, rfc2136, hetzner,\n'
-        printf '    # infomaniak — independent of platform above.\n'
+        printf '    # cloudflare, infomaniak, rfc2136 — independent of platform above.\n'
         printf '    dnsProvider: %s\n' "${dp}"
         if [[ -n "${DNS_PARAMS:-}" ]]; then
             printf '    dnsParams:\n'
@@ -1742,8 +1740,8 @@ _claim_cluster_fields() {
                 printf '      %s: "%s"\n' "${_p%%=*}" "${_p#*=}"
             done
         else
-            printf '    # dnsParams:                route53 needs region and\n'
-            printf '    #                           hostedZoneID; clouddns a project\n'
+            printf '    # dnsParams:                rfc2136 needs nameserver, zone\n'
+            printf '    #                           and tsigKeyName\n'
         fi
         # No setting for it: external-dns is installed with the DNS provider
         # and writes every record of this zone, in both network modes. With a

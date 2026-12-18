@@ -985,8 +985,8 @@ claim_setting() {
 # claim_map_setting VAR field claim_file — a map-valued claim field, flattened.
 #
 # claim_setting reads scalars. platformParams and certificates.dnsParams are
-# maps whose keys differ per provider — Hetzner's location, Route 53's hosted
-# zone — so there is nothing to enumerate here and nothing that should be.
+# maps whose keys differ per provider — Hetzner's location, a self-hosted
+# zone's nameserver — so there is nothing to enumerate here and nothing that should be.
 #
 # Flattened to the k=v,k=v shape LB_ANNOTATIONS already uses, because both end
 # up as --set-string arguments and a second encoding would need a second parser.
@@ -1673,7 +1673,7 @@ _dns_provider_list() {
 #
 # Each DNS provider names its required params in kernel/platforms.yaml
 # (certificates.dnsParams on the claim): the nameserver, zone and key name of a
-# self-hosted zone, Route 53's region. They were read from the claim and never
+# self-hosted zone. They were read from the claim and never
 # asked for, so a first install that chose such a provider wrote a claim
 # without them and stopped several steps in, at the first chart that needed
 # one. Asked here instead, and added to DNS_PARAMS so the scaffold writes them.

@@ -80,6 +80,18 @@ gentian_dns_provider_solves() {
     [[ -n "${n}" && "${n}" != "0" ]]
 }
 
+# gentian_dns_solver_webhook <field> — the cert-manager webhook this cluster's
+# DNS provider solves DNS-01 through, when it is not one cert-manager has built
+# in: the entry's solverWebhook.release (the Helm release) or .pin (its
+# component in versions.yaml). Nothing for a provider without one.
+gentian_dns_solver_webhook() {
+    local v
+    v="$(yq_get ".dnsProviders.\"$(gentian_dns_provider)\".solverWebhook.${1:?} // \"\"" \
+        "$(gentian_platforms_values)" 2>/dev/null || true)"
+    [[ "${v}" == "null" ]] && v=""
+    printf '%s' "${v}"
+}
+
 # gentian_dns_provider_certificates — who issues the edge's certificates when
 # it is not cert-manager: the provider entry's `certificates` (gardener: the
 # shoot's certificate service), or nothing.
@@ -101,7 +113,7 @@ gentian_kernel_wildcard_issued_by_gardener() {
 # Staging avoids production rate limits; certs are not browser-trusted.
 #
 # The provider is part of the name because the issuers are per-provider: a
-# cluster that switches from Cloudflare to Route 53 gets a new issuer rather
+# cluster that switches from Cloudflare to Infomaniak gets a new issuer rather
 # than one whose solver changed underneath the Certificates pointing at it.
 gentian_dns01_cluster_issuer_name() {
     local provider; provider="$(gentian_dns_provider)"

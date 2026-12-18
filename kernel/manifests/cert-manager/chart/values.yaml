@@ -22,9 +22,8 @@ gatewayName: perimeter
 # and every Certificate pointed at it waits on it.
 dnsProvider: cloudflare
 
-# Everything a provider's solver needs beyond its credential: Route 53's region
-# and hosted zone, Cloud DNS's project, Azure's subscription and resource group,
-# the nameserver for a self-hosted zone. Keys are named per provider in
+# Everything a provider's solver needs beyond its credential: the nameserver,
+# zone and TSIG key name of a self-hosted zone. Keys are named per provider in
 # kernel/platforms.yaml under requiredParams.
 dnsParams: {}
 

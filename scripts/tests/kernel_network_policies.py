@@ -239,12 +239,21 @@ def census():
     # What the installer's own steps install with helm or a manifest.
     versions = yaml.safe_load((ROOT / "versions.yaml").read_text())
     functions = {ns["function"]: ns["name"] for ns in yaml.safe_load((ROOT / "kernel/namespaces.yaml").read_text())["kernel"]}
+    platforms = yaml.safe_load((ROOT / "kernel/platforms.yaml").read_text())
     seen = 0
     for step in sorted((ROOT / "scripts/steps").glob("*.sh")):
         text = step.read_text()
         step_id = re.search(r"^# step: (\S+)", text, re.M).group(1)
         for release, fn in re.findall(r"^\s*helm_pinned (\S+) \S+ (\S+)", text, re.M):
             seen += 1
+            if release.startswith('"$'):
+                # Named by the DNS provider's entry, not by the step: the
+                # cert-manager solver webhook of a provider that needs one.
+                for provider in platforms["dnsProviders"].values():
+                    hook = provider.get("solverWebhook")
+                    if hook:
+                        pinned(f"step:{step_id}", functions[fn], versions[hook["pin"]]["chart"], f"{step_id} (helm release {hook['release']})")
+                continue
             pinned(f"step:{step_id}", functions[fn], versions[release]["chart"], f"{step_id} (helm release {release})")
     if seen < 4:
         raise Failure(f"found {seen} helm_pinned installs in scripts/steps; the pattern this reads them by no longer matches")

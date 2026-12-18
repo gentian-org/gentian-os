@@ -1045,6 +1045,8 @@ metadata:
 spec:
   ingress:
   - ports:
+    - port: 8443
+      protocol: TCP
     - port: 10250
       protocol: TCP
   podSelector: {}
