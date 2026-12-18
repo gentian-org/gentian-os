@@ -702,11 +702,14 @@ registrar sends the invitation when the tenant is ready.
 - A request waits for 24 hours at most (`REGISTRAR_INVITATION_EXPIRY`). After
   that it is deleted and recorded as expired, and nothing is mailed. So the
   address is kept for 24 hours at most.
-- If the realm cannot send mail when the tenant is ready, no link is issued:
-  there is nobody to show it to. The address stays on the account as its
-  recovery address, the request is deleted, and the record says it could not
-  be mailed, with the reason Keycloak gave. The admin is then activated by
-  hand, from the console or the command line.
+- If the realm cannot send mail when the tenant is ready, the request keeps
+  waiting and the mail is tried again each round for 10 minutes. A new
+  tenant's mail logins restart the cluster's Postfix, so the first try can
+  meet a mail server that is coming back. If the mail still cannot go after
+  that, no link is issued: there is nobody to show it to. The address stays
+  on the account as its recovery address, the request is deleted, and the
+  record says it could not be mailed, with the reason Keycloak gave. The
+  admin is then activated by hand, from the console or the command line.
 - If the account holds a platform role, the registrar refuses as it does for
   `activate-admin`; the request is deleted and recorded as refused.
 - `GET /v1/clusters/{c}/tenants/{t}/admin-invitation` answers the state of a

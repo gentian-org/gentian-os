@@ -790,6 +790,13 @@ data:
     # sync. Schema is bokysan/mail, which has no top-level `postfix:` key — values
     # written under one were silently discarded.
     replicaCount: 1
+    # Off: the chart's default stamps a new date/deploy-date on the pod at
+    # every Helm upgrade, so an upgrade that changes nothing still restarts
+    # Postfix, and a mail sent meanwhile is refused. What the pod reads changes
+    # it anyway: the values through the chart's checksum/configmap, the
+    # app-password Secret and the ConfigMap through Reloader (deployment
+    # above), and the pod spec itself rolls the StatefulSet.
+    recreateOnRedeploy: false
     resources:
       limits:
         cpu: 500m

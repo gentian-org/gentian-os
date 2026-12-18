@@ -216,6 +216,8 @@ echo "(a) the rendered chart"
 refuse "no virtual mailbox domain: Postfix delivers nothing itself" "$(cat "${W}/render/postfix-base-values.yaml")" '^\s*virtual_mailbox_(domains|maps):'
 check "Postfix asks the login check in its own pod" "$(cat "${W}/render/postfix-base-values.yaml")" 'smtpd_sasl_path: "inet:127\.0\.0\.1:12345"'
 check "and hands mail to the provider" "$(cat "${W}/work/postfix.env")" '^RELAYHOST=\[provider\.lab\.test\]:587$'
+refuse "an upgrade that changes nothing does not restart Postfix" "$(cat "${W}/render/upstream.yaml")" 'date/deploy-date:'
+check "a change of the values still does" "$(cat "${W}/render/upstream.yaml")" 'checksum/configmap:'
 
 echo "(b) a workspace's login submits; the provider sees Postfix's"
 got="$(submit app@tenant.lab.test someone@outlook.com smtp-tenant smtp-secret)"
