@@ -457,13 +457,30 @@ func TestARequestExpires(t *testing.T) {
 // send mail, saying why the way Keycloak does.
 func startAgainstARealmThatCannotMail(t *testing.T) (*harness, *realm) {
 	t.Helper()
+	return startAgainstARealmThatMailsAfter(t, -1)
+}
+
+// startAgainstARealmThatMailsAfter is that realm, refusing the first
+// failures mails and sending the ones after; a negative count refuses all.
+func startAgainstARealmThatMailsAfter(t *testing.T, failures int) (*harness, *realm) {
+	t.Helper()
 	k := &realm{}
 	kc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/execute-actions-email"):
 			k.mu.Lock()
 			k.writes = append(k.writes, r.Method+" "+r.URL.Path)
+			tries := 0
+			for _, w := range k.writes {
+				if strings.HasSuffix(w, "/execute-actions-email") {
+					tries++
+				}
+			}
 			k.mu.Unlock()
+			if failures >= 0 && tries > failures {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"errorMessage":"Failed to send execute actions email: 535 Authentication failed for ` + owner + `"}`))
@@ -504,7 +521,22 @@ func TestAnInvitationTheRealmCannotMailLeavesNoLink(t *testing.T) {
 		`{"recoveryEmail":"`+owner+`"}`); status != http.StatusAccepted {
 		t.Fatalf("request: %d %v", status, body)
 	}
-	h.registrar.SendInvitations(context.Background())
+	ctx := context.Background()
+	h.registrar.SendInvitations(ctx)
+	// Tried again for a while: the mail server may be coming back.
+	if _, waiting := h.invitations.request("demo"); !waiting {
+		t.Fatal("given up at the first refused mail")
+	}
+	if state := h.invitationState(t, "demo"); state["state"] != "pending" {
+		t.Fatalf("state while it is tried again: %v", state)
+	}
+	h.clock.advance(registrar.InvitationMailRetry - time.Second)
+	h.registrar.SendInvitations(ctx)
+	if _, waiting := h.invitations.request("demo"); !waiting {
+		t.Fatal("given up before its time")
+	}
+	h.clock.advance(time.Second)
+	h.registrar.SendInvitations(ctx)
 
 	var putAccount, mail bool
 	for _, w := range k.wrote() {
@@ -549,6 +581,38 @@ func TestAnInvitationTheRealmCannotMailLeavesNoLink(t *testing.T) {
 	if reason, _ := activation["mailError"].(string); !strings.Contains(reason, "535 Authentication failed") || strings.Contains(reason, owner) {
 		t.Fatalf("the route passes the realm's reason on, without the address: %q", reason)
 	}
+}
+
+// Creating a tenant restarts the cluster's Postfix, and the first mail of
+// the invitation is refused while it comes back. The request waits and is
+// sent on a later round; nothing is recorded as not mailed.
+func TestAnInvitationIsMailedOnceTheMailServerIsBack(t *testing.T) {
+	h, k := startAgainstARealmThatMailsAfter(t, 2)
+	if status, body := h.do(t, http.MethodPost, invitationPath("demo"), h.token(t, "gentian", "alice"),
+		`{"recoveryEmail":"`+owner+`"}`); status != http.StatusAccepted {
+		t.Fatalf("request: %d %v", status, body)
+	}
+	ctx := context.Background()
+	for range 2 {
+		h.registrar.SendInvitations(ctx)
+		if _, waiting := h.invitations.request("demo"); !waiting {
+			t.Fatal("given up while the mail server comes back")
+		}
+		h.clock.advance(30 * time.Second)
+	}
+	h.registrar.SendInvitations(ctx)
+	if _, waiting := h.invitations.request("demo"); waiting {
+		t.Fatal("still waiting after the mail went")
+	}
+	if o := h.invitations.outcome(t, "demo"); o.Action != record.ActionInvitationSent {
+		t.Fatalf("recorded as %+v", o)
+	}
+	for _, w := range k.wrote() {
+		if strings.Contains(w, "/gentian-activation/") {
+			t.Fatalf("a link was issued with nobody to show it to: %v", k.wrote())
+		}
+	}
+	nothingNames(t, "the log", h.logged.String(), owner, shownLink, "one-time-key")
 }
 
 // An account the registrar does not hand over to anybody -- one that holds a

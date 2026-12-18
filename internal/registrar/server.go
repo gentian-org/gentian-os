@@ -49,6 +49,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
@@ -192,6 +193,10 @@ type Server struct {
 	Addr string
 	// retry wakes the loop that sends the waiting invitations.
 	retry chan struct{}
+	// mailFailing is when each waiting request's mail first failed, by
+	// request id (invitations.go, InvitationMailRetry).
+	mailMu      sync.Mutex
+	mailFailing map[string]time.Time
 }
 
 // New returns a Server with every route registered.
@@ -214,7 +219,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	s := &Server{cfg: cfg, mux: http.NewServeMux(), retry: make(chan struct{}, 1)}
+	s := &Server{cfg: cfg, mux: http.NewServeMux(), retry: make(chan struct{}, 1), mailFailing: map[string]time.Time{}}
 	s.routes()
 	return s, nil
 }

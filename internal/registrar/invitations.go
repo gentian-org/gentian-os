@@ -52,6 +52,15 @@ const DefaultInvitationExpiry = 24 * time.Hour
 // defaultInvitationInterval is how often the waiting requests are tried.
 const defaultInvitationInterval = 30 * time.Second
 
+// InvitationMailRetry is how long a request whose mail the realm could not
+// send is tried again before it is recorded as not mailed. Creating a tenant
+// gives the cluster's Postfix new logins, and Postfix restarts to read them:
+// the invitation is sent while the tenant's mail server is coming back, and
+// the realm's first answer is a refused connection. A mail that still cannot
+// go after this long -- no relay credential yet, a relay that refuses the
+// login -- is not about to, and is said so.
+const InvitationMailRetry = 10 * time.Minute
+
 // Invitations is where the requests are kept: record.Store, and an interface
 // so the routes can be tested without a database.
 type Invitations interface {
@@ -220,6 +229,7 @@ func (s *Server) SendInvitations(ctx context.Context) {
 		}
 		return
 	}
+	s.forgetMailFailures(waiting)
 	for _, inv := range waiting {
 		if ctx.Err() != nil {
 			return
@@ -284,8 +294,15 @@ func (s *Server) sendInvitation(ctx context.Context, inv record.Invitation) *rec
 		return nil
 	}
 	if handed.activation.Mailed {
+		s.mailRecovered(inv.RequestID)
 		outcome.Action = record.ActionInvitationSent
 		return outcome
+	}
+	if s.mailMayRecover(inv.RequestID, now) {
+		s.cfg.Log.WarnContext(ctx, "an administrator's invitation could not be mailed yet",
+			"request_id", inv.RequestID, "tenant", inv.Tenant,
+			"error", scrub(handed.activation.MailError, inv.Email))
+		return nil
 	}
 	// The realm cannot send mail. No link was made (identity.WithMailOnly);
 	// the address is on the account as its recovery address, and the
@@ -293,6 +310,48 @@ func (s *Server) sendInvitation(ctx context.Context, inv record.Invitation) *rec
 	outcome.Action = record.ActionInvitationNotMailed
 	outcome.Detail = scrub(handed.activation.MailError, inv.Email)
 	return outcome
+}
+
+// mailMayRecover is whether a request whose mail failed now is still
+// within InvitationMailRetry of its first failure, and so is left waiting.
+// Held in memory: a registrar that restarts starts the time again, which
+// only delays the outcome.
+func (s *Server) mailMayRecover(requestID string, now time.Time) bool {
+	s.mailMu.Lock()
+	defer s.mailMu.Unlock()
+	first, ok := s.mailFailing[requestID]
+	if !ok {
+		s.mailFailing[requestID] = now
+		return true
+	}
+	if now.Sub(first) < InvitationMailRetry {
+		return true
+	}
+	delete(s.mailFailing, requestID)
+	return false
+}
+
+// forgetMailFailures drops the failures of requests that no longer wait:
+// replaced by a newer one, or settled by another replica.
+func (s *Server) forgetMailFailures(waiting []record.Invitation) {
+	ids := make(map[string]bool, len(waiting))
+	for _, inv := range waiting {
+		ids[inv.RequestID] = true
+	}
+	s.mailMu.Lock()
+	defer s.mailMu.Unlock()
+	for id := range s.mailFailing {
+		if !ids[id] {
+			delete(s.mailFailing, id)
+		}
+	}
+}
+
+// mailRecovered forgets a request's failed mail once it went.
+func (s *Server) mailRecovered(requestID string) {
+	s.mailMu.Lock()
+	defer s.mailMu.Unlock()
+	delete(s.mailFailing, requestID)
 }
 
 // logInvitation is the log line for what became of a request: the line every
