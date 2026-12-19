@@ -761,7 +761,7 @@ func TestOnlyApprovedSignInCookiesPass(t *testing.T) {
 			for _, c := range tc.cookies {
 				want = want || c == name
 			}
-			if got := strings.Contains(conf, "map $cookie_"+name+" "); got != want {
+			if got := strings.Contains(conf, `\s*`+name+"=(?<perimeter_value_"); got != want {
 				t.Errorf("%s: cookie %s passed = %v, want %v", tc.what, name, got, want)
 			}
 		}

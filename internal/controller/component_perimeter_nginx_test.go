@@ -759,3 +759,51 @@ func TestTheProxyItselfLogsEachRequestAsJSONWithoutQueryOrCredential(t *testing.
 		}
 	}
 }
+
+// guestEntry is an app's guest pages: no credential passes, and a guest's
+// session in the app is kept in cookies of its own, two of them __Host- ones.
+func guestEntry() *gentianov1alpha1.ExposureSpec {
+	return &gentianov1alpha1.ExposureSpec{
+		Name: "talk-guests", Surface: gentianov1alpha1.SurfacePerimeter, AuthMode: gentianov1alpha1.AuthModeNone,
+		Paths:   []string{"/call", "/ocs/v2.php/apps/spreed/api", "/dist"},
+		Backend: gentianov1alpha1.BackendRef{Service: "nextcloud", Port: 8080},
+		SignInCookies: &gentianov1alpha1.SignInCookies{
+			Names: []string{"gentian_nc_session", "oc_sessionPassphrase", "__Host-nc_sameSiteCookielax", "__Host-nc_sameSiteCookiestrict"},
+			Paths: []string{"/call", "/ocs/v2.php/apps/spreed/api"},
+		},
+	}
+}
+
+// An entry approved with a guest's session cookies: on the session's paths
+// the named cookies reach the application, by exact name, hyphens and all,
+// and nothing else the browser sent -- the zone's session least of all; the
+// application's cookies come back out. No credential passes anywhere, and
+// off the session's paths no cookie passes either way.
+func TestTheProxyItselfPassesOnlyAGuestsSessionCookies(t *testing.T) {
+	rig := startPerimeterRig(t, guestEntry(), false, generousLimits())
+
+	browser := "Cookie: gentian-acme-access=stolen; gentian_nc_session=s1; __Host-nc_sameSiteCookielax=true; " +
+		"RefreshToken-abc=stolen; oc_sessionPassphrase=p%2Bq; __host-nc_samesitecookiestrict=stolen; " +
+		"x__Host-nc_sameSiteCookiestrict=stolen; __Host-nc_sameSiteCookiestrict=true"
+	for _, path := range []string{"/call/abc123", "/ocs/v2.php/apps/spreed/api/v4/room/abc123/participants/active"} {
+		status, head, body := rig.get(path, browser, "Authorization: Bearer stolen")
+		if status != 200 || !reached(body) {
+			t.Fatalf("%s did not reach the application: %d\n%s", path, status, body)
+		}
+		want := "cookie=[__Host-nc_sameSiteCookielax=true; __Host-nc_sameSiteCookiestrict=true; gentian_nc_session=s1; oc_sessionPassphrase=p%2Bq;]\n"
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: the guest's cookies did not reach the application, or not alone:\n%s", path, body)
+		}
+		if strings.Contains(body, "stolen") {
+			t.Errorf("%s: something the entry does not name reached the application:\n%s", path, body)
+		}
+		if !strings.Contains(strings.ToLower(head), "set-cookie: app=1") {
+			t.Errorf("%s: the application's cookie did not come back out:\n%s", path, head)
+		}
+	}
+	// Off the session's paths: no cookie in, none out.
+	status, head, body := rig.get("/dist/core-main.js", browser)
+	if status != 200 || !strings.Contains(body, "cookie=[]\n") || strings.Contains(strings.ToLower(head), "set-cookie") {
+		t.Errorf("a cookie passed off the guest session's paths: %d\n%s\n%s", status, head, body)
+	}
+}

@@ -708,6 +708,26 @@ it and the bouncer's table has no line for it. What guards it is the sidecar
 ([security/design.md §2.12](../security/design.md)). The route is written and removed by the
 component reconciler with the sidecar.
 
+
+**The redirect without a session.** A perimeter entry that publishes an
+app's guest pages may name a gateway entry of the same profile and some of
+its own paths (`redirectWithoutSession`): the app hands out links to those
+pages on its own host, behind sign-in. While the entry is published, the
+gateway entry's host has two more things for each such path
+(`component_guest_redirect.go`):
+
+| Request | Route | Session | Reaches |
+|---|---|---|---|
+| `GET` or `HEAD` of the path with a session cookie of the zone (the policy's two, or a `RefreshToken-` cookie) | a rule of the app's own route, with a `Cookie` header match | yes, and the bouncer's question | the app, as on `/` |
+| `GET` or `HEAD` of the path without one | `<component>-<entry>-guests`, on the same host and listener | **none** | nothing: a `302` to the same path and query on the entry's host |
+
+Gateway API ranks a match by its path, then its method, then its headers:
+both rules name the methods so that the header decides, and both win over the
+app's `/` by the longer path. Any other method of the path meets the app's
+`/` and its session. The redirect leaves from an `oidc` entry only, goes only
+to the entry's own host and only for paths it publishes; once the entry is
+withdrawn or expires, both go.
+
 ### 4.2 Sign-in, sign-out and the session cookies
 
 - **Cookies.** Per host, not per zone (no `cookieDomain`): `HttpOnly`,
@@ -1115,7 +1135,7 @@ main-address setting that is not the entry's, is refused (`422`) and nothing
 is committed (§5). The read is from git: it says where an entry will answer,
 not whether it answers yet.
 
-**Six kinds of entry take an approval**, and the registry records which
+**Seven kinds of entry take an approval**, and the registry records which
 one was approved (`kind`):
 
 | Kind | Declared as | Once approved |
@@ -1123,6 +1143,7 @@ one was approved (`kind`):
 | `public` | `surface: perimeter`, `authMode: none` | The declared paths are published for anyone. No credential reaches the app |
 | `publicAppCredential` | `surface: perimeter`, `authMode: app` | The declared paths are published for anyone, and the caller's `Authorization` header is passed to the app as sent. The app alone checks it; the platform does not know who calls |
 | `publicAppSignIn` | `surface: perimeter`, `authMode: app`, `signInCookies` | As `publicAppCredential`, and on the paths of the app's own browser sign-in the cookies it names pass to the app and its `Set-Cookie` back to the browser. The approval records the cookies and paths; the proxy passes those the entry names that were approved, so a profile narrows them on its own and widening them takes a new approval |
+| `publicAppSession` | `surface: perimeter`, `authMode: none`, `signInCookies` | As `public`, and on the paths the entry names the app's own cookies of a guest's session pass to the app and its `Set-Cookie` back to the browser. No credential reaches the app. The approval records the cookies and paths, as for `publicAppSignIn` |
 | `insideAppCredential` | `surface: inside`, `authMode: app` | Nothing is published on the internet. The declared paths answer pods of this cluster alone, as on `publicAppCredential` otherwise (below) |
 | `signInAppAuthorization` | `surface: gateway`, `authMode: oidc`, `clientAuthorization: app` | Nothing is published. Behind sign-in, the `Authorization` header is left as the app's own page sent it (§4.1) |
 | `tokenEntry` | `surface: gateway`, `authMode: bearer` | Nothing is published. On a host of its own, a program reaches the component as a person, with a token of the tenant's realm made out to that host (§4.1). The approval covers the addresses a program may be sent back to after sign-in |
@@ -1141,7 +1162,8 @@ says that the app's own calls will fail until then.
 **What a published entry is held to.** The proxy forwards the declared paths
 and nothing else, lets a path through only if it has one reading, removes
 every identity header and `Cookie` on the way in and `Set-Cookie` on the way
-out, removes `Authorization` unless the entry was approved as
+out (except the named cookies on the named paths of a `publicAppSignIn` or
+`publicAppSession` entry), removes `Authorization` unless the entry was approved as
 `publicAppCredential` or `publicAppSignIn`, and limits each client address: 10 MB a body,
 20 requests a second with 200 more at once, 100 at a time — and 5 a second,
 50 more at once, 20 at a time on an entry that passes the credential,

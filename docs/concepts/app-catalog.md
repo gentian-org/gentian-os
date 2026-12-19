@@ -893,7 +893,8 @@ An `expose[]` entry declares one entry point. Its fields:
 | `forwardToken` | passes the edge access token to the backend; `trustTier: platform` only, because that token is valid at the director and at every sibling |
 | `exchangeToken` | the bouncer hands the backend a token exchanged at the tenant's realm for one whose audience is this app and nothing else; any trust tier; gateway and `oidc` only |
 | `clientAuthorization: app` | the `Authorization` header is the app's own and the edge leaves it alone; a request, in force once approved |
-| `signInCookies` | `{names, paths}` on a perimeter entry of `authMode: app`: the cookies of the app's own browser sign-in, which pass on those paths alone, in force once approved as `publicAppSignIn` ([security/design.md §2.14](../security/design.md)) |
+| `signInCookies` | `{names, paths}` on a perimeter entry: on `authMode: app` the cookies of the app's own browser sign-in (approved as `publicAppSignIn`), on `authMode: none` the cookies of a guest's session in the app (approved as `publicAppSession`); they pass on those paths alone, in force once approved ([security/design.md §2.14](../security/design.md)) |
+| `redirectWithoutSession` | `{from, paths}` on a perimeter entry of `authMode: none`: while it is published, a page load of those paths on the gateway entry `from`'s host without a session is redirected to the same path on this entry's host ([routing.md §4](routing.md)) |
 | `annotations` | gateway policy for this host: frame ancestors, escaped-slashes action |
 | `tile` | how the entry appears on the desktop (§17.3) |
 | `backend` | `{component?, service, port}`: the Service routed to |
@@ -1024,7 +1025,7 @@ registry.
 # Component.spec
 exposures:
   - exposureName: public-share       # names an entry of the profile
-    kind: public                     # public | publicAppCredential | publicAppSignIn | insideAppCredential | signInAppAuthorization | tokenEntry
+    kind: public                     # public | publicAppCredential | publicAppSignIn | publicAppSession | insideAppCredential | signInAppAuthorization | tokenEntry
     owner: <keycloak subject>        # immutable: a renewal by someone else is a new enablement
     reviewAt: 2026-11-24T00:00:00Z   # always set
     expiresAt: 2026-12-24T00:00:00Z  # optional
@@ -1092,7 +1093,9 @@ On the profile (`api/v1alpha1/componentprofile_types.go`):
   four modes nothing checks (`jwt`, `bearer`, `basic`, `signature`) are refused
   there; `forwardToken` is meaningless on one; `authMode: app` is for a
   perimeter or inside entry; an inside entry is `authMode: app` and names a
-  `subDomain`; `signInCookies` is a perimeter entry of `authMode: app`; `clientAuthorization` and `exchangeToken` are gateway `oidc` only and
+  `subDomain`; `signInCookies` is a perimeter entry of `authMode: app` or `none`;
+  `redirectWithoutSession` is a perimeter entry of `authMode: none` that is no
+  `apex`; `clientAuthorization` and `exchangeToken` are gateway `oidc` only and
   exclude `forwardToken` and each other; `apex` is a perimeter entry with
   `authMode: none` and no `subDomain`; a gateway entry is `oidc`;
 - an OIDC audience is the profile's own name, a dash and a label;

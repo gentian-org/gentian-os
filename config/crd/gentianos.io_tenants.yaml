@@ -704,6 +704,7 @@ spec:
                       - public
                       - publicAppCredential
                       - publicAppSignIn
+                      - publicAppSession
                       - insideAppCredential
                       - signInAppAuthorization
                       - tokenEntry
@@ -756,8 +757,9 @@ spec:
                             Names are the cookies passed to the app, by exact name. Every other
                             cookie the browser holds for the domain is removed, the session of
                             the tenant's own sign-in among them.
+                            A name may hold a hyphen, so that a __Host- cookie can be named.
                           items:
-                            pattern: ^[A-Za-z0-9_]{1,64}$
+                            pattern: ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$
                             type: string
                           maxItems: 4
                           minItems: 1
@@ -766,13 +768,15 @@ spec:
                         paths:
                           description: |-
                             Paths are the path prefixes, by whole segments, where the cookies
-                            pass: the app's sign-in and its return from the identity provider.
-                            A path outside the entry's own paths publishes nothing.
+                            pass: the app's sign-in and its return from the identity provider, or
+                            the pages and calls of a guest's session.
+                            A path outside the entry's own paths publishes nothing. Up to 16: a
+                            guest's pages and the calls they make are more than one sign-in's.
                           items:
                             maxLength: 512
                             pattern: ^/[A-Za-z0-9._~/-]*$
                             type: string
-                          maxItems: 8
+                          maxItems: 16
                           minItems: 1
                           type: array
                           x-kubernetes-list-type: set

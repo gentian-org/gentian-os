@@ -403,18 +403,26 @@ func perimeterProxyConfig(e *gentianov1alpha1.ExposureSpec, upstreamHost string,
 	b.WriteString("  }\n")
 	signInNames := signInNamesOf(signIn)
 	signInPaths, _ := perimeterSafePaths(signInPathsOf(signIn))
-	if !passCredential || len(signInPaths) == 0 || len(signInNames) == 0 {
+	// The caller passes cookies only for an approval of a kind that carries
+	// them (ExposureKind.PassesAppCookies): an app's own sign-in, on an entry
+	// that passes the caller's credential, or a guest's session, on one that
+	// passes none.
+	if len(signInPaths) == 0 || len(signInNames) == 0 ||
+		(!passCredential && e.AuthMode != gentianov1alpha1.AuthModeNone) {
 		signInPaths = nil
 	}
 	signInCookie := ""
 	if len(signInPaths) > 0 {
-		b.WriteString("  # The cookies of the app's own sign-in, each only when the browser\n")
-		b.WriteString("  # sent it, and nothing else the browser holds for the domain.\n")
+		b.WriteString("  # The app's own cookies, each only when the browser sent it, and\n")
+		b.WriteString("  # nothing else the browser holds for the domain. Read from the\n")
+		b.WriteString("  # header by exact, case-sensitive name, which a $cookie_ variable\n")
+		b.WriteString("  # cannot do for a name with a hyphen (__Host-...).\n")
 		var joined strings.Builder
 		for i, name := range signInNames {
-			fmt.Fprintf(&b, "  map $cookie_%s $perimeter_signin_%d {\n", name, i)
+			fmt.Fprintf(&b, "  map $http_cookie $perimeter_signin_%d {\n", i)
 			b.WriteString("    default \"\";\n")
-			fmt.Fprintf(&b, "    \"~.\" \"%s=$cookie_%s; \";\n", name, name)
+			fmt.Fprintf(&b, "    \"~(?:^|;)\\s*%s=(?<perimeter_value_%d>[^;]*)\" \"%s=$perimeter_value_%d; \";\n",
+				regexp.QuoteMeta(name), i, name, i)
 			b.WriteString("  }\n")
 			fmt.Fprintf(&joined, "$perimeter_signin_%d", i)
 		}
@@ -481,7 +489,8 @@ func perimeterProxyConfig(e *gentianov1alpha1.ExposureSpec, upstreamHost string,
 		}
 		b.WriteString("\n")
 		if signIn {
-			b.WriteString("      # The app's own sign-in: its named cookies, rebuilt one by one,\n")
+			b.WriteString("      # The app's own sign-in or guest session: its named cookies,\n")
+			b.WriteString("      # rebuilt one by one,\n")
 			b.WriteString("      # and nothing else of what the browser holds for the domain.\n")
 			fmt.Fprintf(&b, "      proxy_set_header Cookie \"%s\";\n", signInCookie)
 		} else {
@@ -576,8 +585,9 @@ func perimeterPrefixes(e *gentianov1alpha1.ExposureSpec) []string {
 }
 
 // perimeterCookieName is a cookie name the proxy can name in its
-// configuration: nginx reads $cookie_<name> for exactly these characters.
-var perimeterCookieName = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+// configuration: letters, digits, _ and -, which the map that reads the
+// Cookie header quotes as they are and nothing a value could break out of.
+var perimeterCookieName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
 // signInNamesOf are the cookie names of an app's own sign-in the proxy
 // passes: those it can write down, and no other.
