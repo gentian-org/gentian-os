@@ -83,10 +83,6 @@ dns_foreign_records() {
 
 # --- reading and deleting, per provider ----------------------------------------
 
-# _dns_unquote — a TXT value as one string: the quotes a provider or dig puts
-# around each character-string removed, the strings joined.
-_dns_unquote() { sed -E 's/^"//; s/"$//; s/" "//g'; }
-
 # _dns_cf <method> <path> <token> — the Cloudflare API, the token in a header file.
 _dns_cf() {
     curl -s -w $'\n%{http_code}' --max-time "${GENTIAN_VALIDATE_TIMEOUT:-15}" -X "$1" \
