@@ -123,6 +123,14 @@ func TestADeclaredStoreOpensItsOwnServerAndNoOther(t *testing.T) {
 		"object storage": {
 			services{Storage: &gentianov1alpha1.StorageRequirement{S3: &gentianov1alpha1.S3Requirement{}}},
 			[]string{s3 + ":9000"}},
+		// The brand's images are read from the object store, on its port.
+		"the brand's images": {
+			services{Storage: &gentianov1alpha1.StorageRequirement{Branding: &gentianov1alpha1.BrandingStorageRequirement{}}},
+			[]string{s3 + ":9000"}},
+		"a bucket and the brand's images": {
+			services{Storage: &gentianov1alpha1.StorageRequirement{S3: &gentianov1alpha1.S3Requirement{},
+				Branding: &gentianov1alpha1.BrandingStorageRequirement{}}},
+			[]string{s3 + ":9000"}},
 		// Files are another app's to serve, not the object store's.
 		"storage that asks for files only": {
 			services{Storage: &gentianov1alpha1.StorageRequirement{Files: &gentianov1alpha1.FilesRequirement{}}},

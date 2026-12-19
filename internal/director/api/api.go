@@ -104,6 +104,7 @@ type Repository interface {
 	TenantPlacement(ctx context.Context, tenant string) (gitops.TenantPlacement, error)
 	ClusterBranding(ctx context.Context) (*gentianov1alpha1.BrandingSpec, bool, error)
 	SetClusterBranding(ctx context.Context, spec gentianov1alpha1.BrandingSpec, meta gitops.Meta) (gitops.Result, error)
+	SetClusterBackground(ctx context.Context, bg *gentianov1alpha1.BrandBackground, meta gitops.Meta) (gitops.Result, error)
 	ClusterModels(ctx context.Context) (gitops.ModelSettings, error)
 	SetClusterModels(ctx context.Context, want gitops.ModelSettings, meta gitops.Meta) (gitops.Result, error)
 	SetResourcePlan(ctx context.Context, tenant string, plan gitops.Plan, meta gitops.Meta) (gitops.Result, error)
@@ -373,8 +374,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// streamed to the operator as it arrives: the operator bounds what a
 	// tenant's administrator puts into the import storage
 	// (bundlestore.MaxTenantUpload, MaxTenantImports), and a cluster's
-	// administrator's is the storage's to bound.
-	if !bundleUpload(r) {
+	// administrator's is the storage's to bound. A background's is relayed
+	// up to one byte past its limit, which the operator refuses
+	// (setClusterBackground).
+	if !bundleUpload(r) && !backgroundUpload(r) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	}
 	s.mux.ServeHTTP(w, r)
@@ -629,6 +632,12 @@ func (s *Server) routes() {
 		// never this route.
 		s.guarded("GET /v1/clusters/{c}/branding", "can_audit", s.clusterObject, s.clusterBranding)
 		s.guarded("PUT /v1/clusters/{c}/branding", "can_configure", s.clusterObject, s.setClusterBranding)
+		// The default desktop background (branding_background.go): the
+		// image goes to the operator, which stores it, and the brand names
+		// it. Read back for a console's preview.
+		s.guarded("GET /v1/clusters/{c}/branding/background", "can_audit", s.clusterObject, s.clusterBackground)
+		s.guarded("PUT /v1/clusters/{c}/branding/background", "can_configure", s.clusterObject, s.setClusterBackground)
+		s.guarded("DELETE /v1/clusters/{c}/branding/background", "can_configure", s.clusterObject, s.removeClusterBackground)
 		// The cluster's resource plans (resource_plans.go): read like a
 		// setting; written, and removed, by whoever may configure the
 		// cluster, which model v1 names as plans' relation.

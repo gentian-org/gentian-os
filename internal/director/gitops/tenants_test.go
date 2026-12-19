@@ -754,6 +754,37 @@ func TestTheBrandIsCommittedAndABrokenOneIsRefused(t *testing.T) {
 	}
 }
 
+// The background is set and removed by its own commit, and an edit of the
+// rest of the brand keeps it whatever it sends: only the route that stored
+// the image may name it.
+func TestTheBackgroundIsKeptByABrandEdit(t *testing.T) {
+	remote := dt.Remote(t)
+	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
+	ctx := context.Background()
+	bg := &gentianov1alpha1.BrandBackground{SHA256: strings.Repeat("ab", 32), Type: "image/jpeg", Size: 4096}
+
+	if res, err := g.SetClusterBackground(ctx, bg, tenantMeta()); err != nil || !res.Changed {
+		t.Fatalf("set the background: %+v %v", res, err)
+	}
+	edit := gentianov1alpha1.BrandingSpec{Identity: gentianov1alpha1.BrandIdentity{Name: "Acme Cloud",
+		Background: &gentianov1alpha1.BrandBackground{SHA256: strings.Repeat("cd", 32), Type: "image/png", Size: 1}}}
+	if _, err := g.SetClusterBranding(ctx, edit, tenantMeta()); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := g.ClusterBranding(ctx)
+	if err != nil || got.Identity.Name != "Acme Cloud" || got.Identity.Background == nil || *got.Identity.Background != *bg {
+		t.Fatalf("after the edit: %+v %v", got, err)
+	}
+
+	if res, err := g.SetClusterBackground(ctx, nil, tenantMeta()); err != nil || !res.Changed {
+		t.Fatalf("remove the background: %+v %v", res, err)
+	}
+	got, _, err = g.ClusterBranding(ctx)
+	if err != nil || got.Identity.Name != "Acme Cloud" || got.Identity.Background != nil {
+		t.Fatalf("after the removal: %+v %v", got, err)
+	}
+}
+
 // A Branding written when the kind had a field it no longer has is read
 // without error, and the next write of the brand leaves the key out.
 func TestABrandingCarryingARemovedFieldIsReadAndRewrittenWithoutIt(t *testing.T) {

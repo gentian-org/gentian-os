@@ -75,6 +75,12 @@ spec:
         availableKey: llm.available
         baseUrlKey: llm.baseUrl
         secretNameKey: llm.apiKeySecretName
+      branding:
+        # The cluster's default background, read from the object store with
+        # a key that reads the brand's images and nothing else: the name of
+        # the Secret it is in, and whether it is there yet.
+        secretNameKey: brandingStorage.secretName
+        availableKey: brandingStorage.available
       integrations:
         # The credential of the desktop's own contract: whoever presents it
         # is a component the tenant's administrator granted the contract to.
@@ -112,6 +118,10 @@ spec:
       # models the desktop comes up without the assistant.
       llm:
         optional: true
+      # The cluster's default background (Branding.identity.background),
+      # shown where neither the person nor the workspace set their own.
+      storage:
+        branding: {}
   # The desktop's API, for a component of the same tenant that stores what a
   # person chose on their desktop -- the App Store app storing a tile. It is
   # called with the person's own token. A consumer the platform places as

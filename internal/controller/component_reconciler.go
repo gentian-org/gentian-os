@@ -711,6 +711,15 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if models.placed {
 		mergeValues(operatorValues, modelAccessValues(comp, profile, models.delivered))
 	}
+	// The key to the brand's images, for a component that reads them: its
+	// Secret's name once the tenant's reconciler delivered it, and until
+	// then that there is none, so the component runs without the
+	// background meanwhile.
+	brandValues, err := brandReaderValues(ctx, r.Client, comp, profile)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	mergeValues(operatorValues, brandValues)
 	// The key for the rights check, for a component that declares it, before
 	// the chart runs so that its pods find the Secret they are told to read.
 	// Whichever way the chart is delivered: the Secret is this reconciler's,
@@ -2353,6 +2362,7 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(homeScopeChanged())).
 		Watches(&corev1.Secret{}, componentsOfZoneSecret(mgr.GetClient())).
 		Watches(&corev1.Secret{}, componentsOfModelCredentials()).
+		Watches(&corev1.Secret{}, componentsOfBrandReader()).
 		// A partner app's Secret arriving or changing rolls its pods
 		// (partner_rollout.go).
 		Watches(&corev1.Secret{}, componentsOfPartnersSecret(mgr.GetClient())).

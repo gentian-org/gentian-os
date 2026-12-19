@@ -893,3 +893,60 @@ func TestPrefixScopedIdentitiesAgainstAServer(t *testing.T) {
 		t.Errorf("the bucket holds %v; want one snapshot of each", got)
 	}
 }
+
+// A read-only identity on a prefix fetches an object whose key it knows there
+// and does nothing else: no listing, no writing, no deleting, nothing outside
+// the prefix. Removing it leaves the bucket and its objects as they were.
+func TestAReadOnlyIdentityAgainstAServer(t *testing.T) {
+	l := startLiveStore(t)
+	const bucket, job = "kernel-branding", "s3-branding-acme-desktop"
+	const key, secret = "brand-reader-key", "brand-reader-secret-0123456789"
+	l.keySecret(job, key, secret)
+	provision := ObjectStorageProvisionContainerWith("brand-reader", bucket, job,
+		ObjectStorageOptions{Prefix: "background", Identity: "branding_acme_desktop", ReadOnly: true})
+	if out, err := l.pod(job, provision); err != nil || !strings.Contains(out, "identity for "+bucket+"/background/* ready") {
+		t.Fatalf("the reader's Job failed: %v\n%s", err, out)
+	}
+	l.admin("image\n", "rcat", "s:"+bucket+"/background/abc")
+	l.admin("other\n", "rcat", "s:"+bucket+"/elsewhere/abc")
+	try := func(stdin string, args ...string) (string, error) { return l.rclone(key, secret, stdin, args...) }
+
+	// One signed GET, as the desktop makes it: rclone lists before it
+	// reads, which this key may not.
+	get := func(path string) string {
+		endpoint := l.secrets[StorageAdminSecret]["endpoint"]
+		return strings.TrimSpace(l.http(fmt.Sprintf(`apk add -q --no-cache curl >/dev/null 2>&1
+curl -s -o /tmp/body -w '%%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 --user %s:%s %s/%s && printf ' ' && cat /tmp/body`,
+			key, secret, endpoint, path)))
+	}
+	if got := get(bucket + "/background/abc"); got != "200 image" {
+		t.Fatalf("the reader cannot read a background: %q", got)
+	}
+	if got := get(bucket + "/elsewhere/abc"); strings.HasPrefix(got, "200") {
+		t.Errorf("the reader read outside its prefix: %q", got)
+	}
+	if got := get(bucket + "/?list-type=2&prefix=background/"); strings.HasPrefix(got, "200") {
+		t.Errorf("the reader listed the backgrounds: %q", got)
+	}
+	if _, err := try("forged\n", "rcat", "s:"+bucket+"/background/forged"); err == nil {
+		t.Errorf("the reader wrote a background")
+	}
+	if _, err := try("", "deletefile", "s:"+bucket+"/background/abc"); err == nil {
+		t.Errorf("the reader deleted a background")
+	}
+
+	if out, err := l.pod("s3-branding-rm-acme-desktop", ObjectStorageIdentityRemovalContainer("remove-brand-reader", "branding_acme_desktop")); err != nil ||
+		!strings.Contains(out, "identity branding_acme_desktop removed") {
+		t.Fatalf("the removal failed: %v\n%s", err, out)
+	}
+	if got := get(bucket + "/background/abc"); strings.HasPrefix(got, "200") {
+		t.Errorf("the removed identity still reads: %q", got)
+	}
+	if got := l.objects(bucket); len(got) != 2 {
+		t.Errorf("the bucket holds %v after the removal; want both objects", got)
+	}
+	// Removing what is not there is no error.
+	if out, err := l.pod("s3-branding-rm-again", ObjectStorageIdentityRemovalContainer("remove-brand-reader", "branding_acme_desktop")); err != nil {
+		t.Fatalf("a second removal failed: %v\n%s", err, out)
+	}
+}

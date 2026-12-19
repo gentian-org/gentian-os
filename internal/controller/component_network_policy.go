@@ -184,6 +184,11 @@ func (r *ComponentReconciler) ensureNetworkPolicy(ctx context.Context, comp *gen
 	if modelGateway {
 		outside = append(outside, modelGatewayEgress())
 	}
+	// The object store's port, for a component that reads the brand's
+	// images: its key allows that and nothing else there.
+	if matchBrandReaderProfile(profile) {
+		outside = append(outside, objectStoreEgress())
+	}
 	// The bouncer's listener for the rights check, for a component that
 	// declared it: one port of the edge namespace.
 	if wantsRightsCheck(profile) {

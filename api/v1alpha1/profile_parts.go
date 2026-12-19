@@ -1391,7 +1391,18 @@ type StorageRequirement struct {
 	// Files requests WebDAV access to the tenant's file-storage service.
 	// +optional
 	Files *FilesRequirement `json:"files,omitempty"`
+
+	// Branding asks to read the cluster's brand images: the default desktop
+	// background the cluster's Branding names. The component is given a key
+	// that reads those images and can neither write nor list them, nor read
+	// anything else in the store.
+	// +optional
+	Branding *BrandingStorageRequirement `json:"branding,omitempty"`
 }
+
+// BrandingStorageRequirement asks for read access to the brand's images. It
+// has no options: the images are the cluster's, the same for every reader.
+type BrandingStorageRequirement struct{}
 
 // S3Requirement describes S3 storage needs.
 type S3Requirement struct {
@@ -1617,6 +1628,11 @@ type ValueMapping struct {
 	// keys, for a component that declares requires.services.llm.
 	// +optional
 	LLM *LLMValueMapping `json:"llm,omitempty"`
+
+	// Branding tells the chart where its key to the brand's images is, for a
+	// component that declares requires.services.storage.branding.
+	// +optional
+	Branding *BrandingValueMapping `json:"branding,omitempty"`
 
 	// SMTP maps mail submission values to Helm keys.
 	// +optional
@@ -2003,6 +2019,19 @@ type LLMValueMapping struct {
 	// component's key are delivered, and false while an optional requirement
 	// (requires.services.llm.optional) is not met. For a component the
 	// platform places on tenants itself.
+	// +optional
+	AvailableKey string `json:"availableKey,omitempty"`
+}
+
+// BrandingValueMapping tells a chart where its key to the brand's images is.
+// The key is never a chart value: the chart is told the NAME of the Secret it
+// is in (branding-reader-<component>, in the component's namespace), whose
+// keys are the BRANDING_S3_* names a chart takes with envFrom.
+type BrandingValueMapping struct {
+	// SecretNameKey receives the Secret's name, empty until it is there.
+	// +optional
+	SecretNameKey string `json:"secretNameKey,omitempty"`
+	// AvailableKey receives true once the Secret is there, false before.
 	// +optional
 	AvailableKey string `json:"availableKey,omitempty"`
 }

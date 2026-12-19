@@ -488,6 +488,13 @@ func (r *TenantReconciler) reconcileTenantStageAppsAndEdge(ctx context.Context, 
 	if _, err := r.ensureModelAccess(ctx, tenant, profiles); err != nil {
 		return ctrl.Result{}, fmt.Errorf("model access: %w", err)
 	}
+	// The brand's images, for the components that read them -- and their
+	// removal from the ones that no longer do. A store that is not ready
+	// holds nothing up: each such component runs without the background
+	// until its key is delivered.
+	if _, err := r.ensureBrandReaders(ctx, tenant, profiles); err != nil {
+		return ctrl.Result{}, fmt.Errorf("brand readers: %w", err)
+	}
 	// An app whose requirement is optional has its path to the gateway
 	// opened by whether its key is delivered, which the policies written
 	// earlier in this pass could not know yet.

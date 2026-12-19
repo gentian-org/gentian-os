@@ -176,7 +176,8 @@ func kernelEgressTargets(profile *gentianov1alpha1.ComponentProfile, cfg Config,
 		if provisioner.CacheEngineOf(profile) == gentianov1alpha1.CacheEngineRedis {
 			add(layout.System("cache"), provisioner.CachePort)
 		}
-		if provisioner.MatchS3Profile(profile) {
+		// Its own bucket, or the brand's images it reads: one port either way.
+		if provisioner.MatchS3Profile(profile) || provisioner.MatchBrandReaderProfile(profile) {
 			add(layout.System("s3"), provisioner.ObjectStoragePort)
 		}
 		if kr.Mail != nil {

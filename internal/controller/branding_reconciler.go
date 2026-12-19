@@ -13,6 +13,9 @@ package controller
 import (
 	"context"
 	"strings"
+	"time"
+
+	"github.com/minio/minio-go/v7"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -23,10 +26,12 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/branding"
+	"github.com/gentian-org/gentian-os/internal/bundlestore"
 	"github.com/gentian-org/gentian-os/internal/schemacheck/crdcheck"
 )
 
@@ -100,7 +105,67 @@ func (r *BrandingReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctr
 	if err := r.publish(ctx, files); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{}, r.setRendered(ctx, b, metav1.ConditionTrue, "Published", "The pages show this brand")
+	if err := r.setRendered(ctx, b, metav1.ConditionTrue, "Published", "The pages show this brand"); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: r.sweepBackgrounds(ctx, spec)}, nil
+}
+
+// backgroundGrace is how long a stored background may wait to be named: the
+// director stores the image first and commits the brand that names it, which
+// reaches the cluster a sync later.
+const backgroundGrace = time.Hour
+
+// sweepBackgrounds deletes the stored backgrounds the brand no longer names,
+// once they are older than the grace: an image replaced or removed, or one
+// stored for a commit that never came. It answers when to look again, zero
+// when nothing is left to wait for. The store failing is logged and looked at
+// again later: a leftover image harms nothing, and the brand is published.
+func (r *BrandingReconciler) sweepBackgrounds(ctx context.Context, spec *gentianov1alpha1.BrandingSpec) time.Duration {
+	// No Branding, no background ever named: the store is not asked.
+	if spec == nil {
+		return 0
+	}
+	current := ""
+	if spec.Identity.Background != nil {
+		current = branding.BackgroundKey(spec.Identity.Background.SHA256)
+	}
+	logger := log.FromContext(ctx).WithName("branding")
+	mc, err := (&bundlestore.Store{Client: r.Client}).Minio(ctx, &gentianov1alpha1.BundleRef{})
+	if err != nil {
+		logger.Info("the stored backgrounds were not swept", "reason", err.Error())
+		return backgroundGrace
+	}
+	if ok, err := mc.BucketExists(ctx, branding.Bucket); err != nil || !ok {
+		if err != nil {
+			logger.Info("the stored backgrounds were not swept", "reason", err.Error())
+			return backgroundGrace
+		}
+		return 0
+	}
+	var again time.Duration
+	for obj := range mc.ListObjects(ctx, branding.Bucket, minio.ListObjectsOptions{Prefix: branding.BackgroundPrefix + "/", Recursive: true}) {
+		if obj.Err != nil {
+			logger.Info("the stored backgrounds were not swept", "reason", obj.Err.Error())
+			return backgroundGrace
+		}
+		if obj.Key == current {
+			continue
+		}
+		if age := time.Since(obj.LastModified); age < backgroundGrace {
+			if wait := backgroundGrace - age + time.Minute; again == 0 || wait < again {
+				again = wait
+			}
+			continue
+		}
+		if err := mc.RemoveObject(ctx, branding.Bucket, obj.Key, minio.RemoveObjectOptions{}); err != nil {
+			logger.Info("a stored background was not deleted", "key", obj.Key, "reason", err.Error())
+			again = backgroundGrace
+			continue
+		}
+		logger.Info("deleted a background no brand names", "key", obj.Key)
+	}
+	return again
 }
 
 func (r *BrandingReconciler) publish(ctx context.Context, files branding.Files) error {

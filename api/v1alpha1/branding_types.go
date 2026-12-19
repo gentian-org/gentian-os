@@ -51,6 +51,33 @@ type BrandIdentity struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=8
 	Icons []BrandIcon `json:"icons,omitempty"`
+
+	// Background is the desktop background every workspace shows unless the
+	// workspace or the person sets their own. The image is in the cluster's
+	// object storage, not here: a photo is larger than the whole object may
+	// be. Set and removed by the director's background route, which stores
+	// the image first; the brand names it by its hash.
+	// +optional
+	Background *BrandBackground `json:"background,omitempty"`
+}
+
+// BrandBackground names an image in the brand's storage by its content.
+type BrandBackground struct {
+	// SHA256 is the image's hash, lower-case hex: its object key's last
+	// part, so a changed image is a new object and a page may keep one for
+	// as long as it likes.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	SHA256 string `json:"sha256"`
+
+	// Type is the image's media type, read from its bytes when it was
+	// stored.
+	// +kubebuilder:validation:Enum=image/jpeg;image/png;image/webp
+	Type string `json:"type"`
+
+	// Size is the image's length in bytes.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=10485760
+	Size int64 `json:"size"`
 }
 
 // BrandIcon is one Web App Manifest image resource.

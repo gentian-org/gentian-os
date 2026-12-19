@@ -803,6 +803,21 @@ func modelAccessValues(comp *gentianov1alpha1.Component, profile *gentianov1alph
 	return out
 }
 
+// objectStoreEgress is the way to the kernel's object store, its S3 port and
+// nothing else there, for a placed component that reads the brand's images.
+func objectStoreEgress() networkingv1.NetworkPolicyEgressRule {
+	tcp := corev1.ProtocolTCP
+	port := intstr.FromInt32(provisioner.ObjectStoragePort)
+	return networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{"kubernetes.io/metadata.name": s3Namespace},
+			},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
+	}
+}
+
 // modelGatewayEgress is the way to the model gateway for a placed component
 // whose key is delivered: the gateway's namespace on the gateway's port, and
 // nothing else there. An app's is a rule of its kernel-access policy

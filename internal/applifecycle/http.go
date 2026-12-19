@@ -219,6 +219,7 @@ func (h *HTTPServer) routes() *http.ServeMux {
 	h.registerTenantRoutes(guarded)
 	h.registerTenantAdmissionRoutes(guarded)
 	h.registerImportRoutes(guarded)
+	h.registerBrandingRoutes(guarded)
 	h.registerSourceRoutes(guarded)
 	h.registerAPIExtensionRoutes(guarded)
 	h.registerExtensionObjectRoutes(guarded)

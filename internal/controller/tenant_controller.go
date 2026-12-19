@@ -772,7 +772,7 @@ func (r *TenantReconciler) reconcileDelete(ctx context.Context, tenant *gentiano
 		backup.KindModelAccess:   {r.deleteModelAccess},
 		backup.KindAuthorization: {r.deleteAuthorizationStores},
 		backup.KindCache:         {r.deleteCache},
-		backup.KindObjectStorage: {r.deleteStorage},
+		backup.KindObjectStorage: {r.deleteStorage, r.deleteBrandReaders},
 		backup.KindDatabase:      {r.deleteMariaDB, r.deleteDatabase},
 		backup.KindAccessGroup:   {r.deleteIdentity},
 	}

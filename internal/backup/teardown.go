@@ -556,6 +556,10 @@ type ObjectStorageOptions struct {
 	// after the bucket. Empty: the whole bucket, as an app's.
 	Prefix   string
 	Identity string
+	// ReadOnly allows the identity Read alone, on its prefix: it may fetch
+	// an object whose key it knows, and can neither list, write nor delete.
+	// For a reader of what another writes there; needs Prefix.
+	ReadOnly bool
 }
 
 // ObjectStorageProvisionContainerWith is ObjectStorageProvisionContainer
@@ -723,6 +727,9 @@ func objectStorageProvisionScript(bucket string, opts ObjectStorageOptions) stri
 	if opts.Prefix != "" {
 		user, scope = opts.Identity, bucket+"/"+strings.Trim(opts.Prefix, "/")+"/*"
 		actions = "Read,Write,List"
+		if opts.ReadOnly {
+			actions = "Read"
+		}
 	}
 	what := "bucket " + bucket
 	if opts.Prefix != "" {
@@ -893,6 +900,33 @@ else
 fi
 echo "object storage for %[1]s purged"
 `, bucket, objectStoreShell)
+}
+
+// ObjectStorageIdentityRemovalContainer removes one identity from the store
+// and nothing else: for a reader of a bucket that is not its own, whose
+// bucket stays. One that is not there is not an error. A pod running it must
+// be made with ObjectStoreShellPod.
+func ObjectStorageIdentityRemovalContainer(name, identity string) corev1.Container {
+	yes := true
+	user := objectStoreUser
+	sc := meta.RestrictedContainer()
+	sc.RunAsNonRoot, sc.RunAsUser = &yes, &user
+	return corev1.Container{
+		Name:  name,
+		Image: kernel.SeaweedFSImage(),
+		Command: []string{"/bin/sh", "-c", fmt.Sprintf(`set -eu
+%[2]sif shell "s3.configure -user=%[1]s -delete -apply"; then
+  echo "identity %[1]s removed"
+elif grep -q 'not found' /tmp/shell.out; then
+  echo "identity %[1]s is not there"
+else
+  echo "ERROR: the identity %[1]s could not be removed:" >&2; shell_error; exit 1
+fi
+`, identity, objectStoreShell)},
+		SecurityContext: sc,
+		Env:             objectStoreShellEnv(),
+		VolumeMounts:    []corev1.VolumeMount{objectStoreClientTLSMount()},
+	}
 }
 
 // cacheDestroyScript removes the app's ACL user.
