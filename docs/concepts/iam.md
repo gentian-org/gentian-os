@@ -600,10 +600,13 @@ screen.
 
 What a person holds is given and taken at the registrar, which asks the
 operator to write it. A person's token opens the first three, under
-`can_manage_users` on the tenant, and the three about one team's members,
-under `can_view_members` and `can_manage_members` on the team, which its
-lead holds too; a component's key the last two (`RIGHTS_CHECK_KEY` from its
-Secret `rights-check-<profile>`, which then also carries `REGISTRAR_URL`).
+`can_manage_users` on the tenant; the four about one team's members, under
+`can_view_members` and `can_manage_members` on the team, which its lead holds
+too; and the teams the caller leads, under `can_enter`, with a token of the
+tenant's own realm. A component's key opens the last two (`RIGHTS_CHECK_KEY`
+from its Secret `rights-check-<profile>`, which then also carries
+`REGISTRAR_URL`). A team's lead reaches theirs in the desktop, under
+*Account*, *Teams*.
 
 | Route | Body | Answer |
 |---|---|---|
@@ -613,6 +616,8 @@ Secret `rights-check-<profile>`, which then also carries `REGISTRAR_URL`).
 | `GET /v1/tenants/{t}/teams/{team}/members` | | `200 {"tenant", "team", "members": [{"id", "username", "name"}], "leads": […]}` |
 | `POST /v1/tenants/{t}/teams/{team}/actions/add-member` | `{"person"}` | as `give` of a place in the team; `403` for a team the caller neither leads nor may manage as the tenant's administrator |
 | `POST /v1/tenants/{t}/teams/{team}/actions/remove-member` | the same | as `take` |
+| `GET /v1/tenants/{t}/teams/{team}/candidates?search=` | | `200 {"tenant", "team", "people": [{"id", "username", "name"}]}`: at most 20 of the tenant's people who may sign in and whose name, login or address matches; `400` for a search shorter than 2 characters |
+| `GET /v1/tenants/{t}/account/teams` | | `200 {"tenant", "leads": [{"name", "title"?}]}`: the teams the caller leads |
 | `POST /v1/tenants/{t}/actions/give-position` | `{"person", "position"}` | as `give`; `403` unless `spec.positionGivers` of `{t}` names the component with that position, and for a position that administers |
 | `POST /v1/tenants/{t}/actions/take-position` | the same | as `take`, with the same refusals |
 
