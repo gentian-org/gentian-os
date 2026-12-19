@@ -84,7 +84,16 @@ jobs:
         run: go vet ./... ./api/...
 
       - name: go test
-        run: go test $(go list ./... ./api/... | grep -v 'internal/controller') -race -count=1
+        run: go test $(go list ./... ./api/... | grep -v 'internal/controller') -race -count=1 -coverprofile="$RUNNER_TEMP/coverage.out"
+
+      # The lines the tests ran, kept for tools that read coverage from CI.
+      # No gate: no job fails on a coverage number.
+      - name: Keep the coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: coverage-go
+          path: ${{ runner.temp }}/coverage.out
+          retention-days: 14
 
       - name: go build
         run: go build ./... ./api/...
@@ -149,7 +158,14 @@ jobs:
           echo "KUBEBUILDER_ASSETS=${ASSETS}" >> "$GITHUB_ENV"
 
       - name: go test
-        run: go test ./internal/controller/... -count=1 -parallel 8 -timeout 20m
+        run: go test ./internal/controller/... -count=1 -parallel 8 -timeout 20m -coverprofile="$RUNNER_TEMP/coverage.out"
+
+      - name: Keep the coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: coverage-go-controller
+          path: ${{ runner.temp }}/coverage.out
+          retention-days: 14
 
   generate:
     name: Verify generated files
