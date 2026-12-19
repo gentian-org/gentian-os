@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 # ComponentProfile — OpenProject, community edition (per-tenant project management)
 #
 # Source chart: https://charts.openproject.org/ openproject 12.0.0
@@ -25,12 +26,35 @@ metadata:
   name: openproject-ce
   labels:
     gentianos.io/profile-name: openproject-ce
+    gentianos.io/profile-family: openproject
+    gentianos.io/profile-edition: ce
 spec:
   classes:
     - app
   trustTier: certified
-  version: "1.0.0"
+  version: "0.5.10"
   package:
+    # Requests per tenant size, merged over extraValues: small is what
+    # extraValues and the chart state; medium doubles the CPU and takes half
+    # as much memory again, large four times the CPU and twice the memory.
+    # A limit is raised only where the larger request would not fit under it.
+    sizes:
+      medium:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1920Mi
+          limits:
+            memory: 2880Mi
+            cpu: '1'
+      large:
+        resources:
+          requests:
+            cpu: '1'
+            memory: 2560Mi
+          limits:
+            memory: 3840Mi
+            cpu: '2'
     chart:
       repository: "https://charts.openproject.org/"
       name: openproject
@@ -54,6 +78,12 @@ spec:
         portKey: "environment.OPENPROJECT_SMTP__PORT"
         userKey: "environment.OPENPROJECT_SMTP__USER__NAME"
         passwordKey: "environment.OPENPROJECT_SMTP__PASSWORD"
+      platform:
+        # The tenant's own language and time zone. Set by environment, so
+        # OpenProject shows them as fixed; without a tenant zone the
+        # Europe/Berlin below stands.
+        defaultLanguageKey: "environment.OPENPROJECT_DEFAULT__LANGUAGE"
+        timeZoneKey: "environment.OPENPROJECT_USER__DEFAULT__TIMEZONE"
 
     extraValues:
       fullnameOverride: "openproject-ce"
@@ -124,13 +154,32 @@ spec:
       replicaCount: 1
       backgroundReplicaCount: 0
 
+      # good_job takes its threads + 3 connections (the chart's
+      # RAILS_MAX_THREADS: a NOTIFY listener, two cron threads), and its pool
+      # is web threads + 1 like every OpenProject process's: 2 + 3 = 5 = 4 + 1.
+      workers:
+        default:
+          maxThreads: 2
+          # The background worker holds about 600Mi at rest, above the
+          # chart's 512Mi; the limits are the chart's.
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "768Mi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+
+      # The request is what the web container holds at rest, with headroom;
+      # the limit is what it may grow to. The chart gives its hocuspocus
+      # Deployment these same values and has no others for it.
       resources:
         limits:
           cpu: "750m"
           memory: "2Gi"
         requests:
           cpu: "250m"
-          memory: "1Gi"
+          memory: "1280Mi"
 
       containerSecurityContext:
         enabled: true
@@ -172,18 +221,48 @@ spec:
         # signs in with a password here, and the sign-in sidecar signs nobody
         # in to a locked account, so no person at the platform becomes this
         # administrator by holding its address. Who administers OpenProject
-        # is who holds the platform's App Admin role: customization.md.
+        # is who holds the admin role on this app: customization.md.
         admin_user:
           name: "OpenProject Internal Admin"
           mail: "openproject-admin@${TENANT_DOMAIN}"
           password_reset: "false"
           locked: true
         useTmpVolumes: true
+        # Two per pod, /tmp and /app/tmp, generic ephemeral volumes that the
+        # pod owns, each counted against the tenant's storage quota, and a
+        # finished seeder keeps its own for a day. They hold caches and uploads
+        # in transit (attachments default to 5 MB at most); the chart's 5Gi
+        # each would have the release's four pods take 40Gi, and an upgrade's
+        # new pods be refused theirs.
+        tmpVolumesStorage: "1Gi"
+        # The platform's scratch class: the cluster's default class, but its
+        # volume is deleted with the claim. A default class that reclaims with
+        # Retain would keep two volumes per replaced pod until the cloud's
+        # volume quota refuses the next one.
+        tmpVolumesStorageClassName: gentian-scratch
 
       ingress:
         enabled: false
 
       environment:
+      # Every OpenProject process sizes its database pool to the web threads
+      # + 1 (config/initializers/database_pool_size.rb). The default, 16
+      # threads in each of 2 web processes, needs about 75 connections across
+      # the release; the account may hold connectionLimit, on a server every
+      # tenant's apps share. Four threads per process are plenty for one
+      # tenant.
+        OPENPROJECT_WEB_MAX__THREADS: "4"
+      # The root file system is read-only; /tmp and /app/tmp are the chart's
+      # per-pod volumes (useTmpVolumes). Ruby takes a temporary directory
+      # only if it is not world-writable or has the sticky bit, and a storage
+      # class that ignores fsGroup (microk8s-hostpath) makes those volumes
+      # world-writable without it: the seeder then fails with "could not find
+      # a temporary directory" and the web pod waits for it forever. Every
+      # OpenProject process starts from a bash script, and bash expands
+      # BASH_ENV before reading it: the expansion makes a directory only the
+      # app's user can write, and TMPDIR points Ruby there.
+        BASH_ENV: "$(mkdir -p -m 0700 /tmp/openproject)"
+        TMPDIR: "/tmp/openproject"
         OPENPROJECT_LOGIN__REQUIRED: "true"
       # Nobody signs in to OpenProject with a password: its own form answers
       # 404, and with it go registering and resetting a password. People come
@@ -196,14 +275,19 @@ spec:
       # the handler's own tokens end within the hour.
         OPENPROJECT_AUTOLOGIN: "1"
         OPENPROJECT_EMAIL__DELIVERY__METHOD: "smtp"
-      # ADDRESS, PORT and USER__NAME are supplied by the platform through
-      # valueMapping.smtp — this app does not name a mail server.
+      # ADDRESS, PORT, USER__NAME and PASSWORD are supplied by the platform
+      # through valueMapping.smtp — this app names neither a mail server nor
+      # a login. None of them is set here: these values are merged after the
+      # platform's, so a value here would replace the platform's.
+      #
+      # PLAIN after STARTTLS: the platform's mail server stores passwords
+      # hashed and offers PLAIN and LOGIN, never CRAM-MD5. The submission host
+      # is a public name with a publicly signed certificate, which is checked.
         OPENPROJECT_SMTP__SSL: "false"
-        OPENPROJECT_SMTP__AUTHENTICATION: "cram_md5"
+        OPENPROJECT_SMTP__AUTHENTICATION: "plain"
         OPENPROJECT_SMTP__ENABLE__STARTTLS__AUTO: "true"
-        OPENPROJECT_SMTP__OPENSSL__VERIFY__MODE: "none"
+        OPENPROJECT_SMTP__OPENSSL__VERIFY__MODE: "peer"
         OPENPROJECT_SMTP__DOMAIN: "${TENANT_DOMAIN}"
-        OPENPROJECT_SMTP__USER__NAME: "gentian-system@${TENANT_DOMAIN}"
         OPENPROJECT_MAIL__FROM: "noreply@${TENANT_DOMAIN}"
         OPENPROJECT_HOME__URL: "https://projects.${TENANT_DOMAIN}/"
         OPENPROJECT_AUTHENTICATION_GLOBAL__BASIC__AUTH_USER: "api_admin"
@@ -215,6 +299,8 @@ spec:
 
   # Customization ladder — see customization.md
   requires:
+    # The oldest platform version line this build runs on (docs/profile-bundles.md).
+    platform: ">=0.5"
     services:
       identity:
       # OpenProject's own single sign-on needs its paid edition and is not
@@ -237,10 +323,13 @@ spec:
           appPort: 8080
       database:
         engine: postgresql
-        databasePerTenant: true
+        # The most OpenProject's pools can hold: web 2 processes x 5, the
+        # background worker 5, the seeder 5, the sign-in sidecar 4, and a
+        # second web pod while a rollout runs both. The default, 25, is
+        # less than that.
+        connectionLimit: 40
       storage:
-        s3:
-          bucketPerTenant: true
+        s3: {}
       cache:
         engine: memcached
       mail:
@@ -291,7 +380,7 @@ spec:
         displayName: "Projects"
         displayNames:
           de_DE: "Projekte"
-        logo: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAABmJLR0QA/wD/AP+gvaeTAAAOE0lEQVR4nO2de3Bc1X3Hv+e+9ylpJVkW0mpl6+VgbGMLB2PAYCjOQMAhTKBN2nTSxg2haYbEdRMgY2CGxCR4MoRMSkJKm0wppGGmGTDEbeMI2aopj7Gs2NgYW7JjSSvZko0e+7rve/qHZCppJethrL2rez5/nntn72/39z2/c/Z3zvldgjlzL19WdlxRVVuuqlosPvrIl1fGYhXXKz7fMlHk6ziOlHOE84OQgrk/w9sQgFJKhx3HGbYdu1PXjKOJZKbtP1753Ru//OVrQ7JMjfPngxrQal7CM2bLzUIkEvdLUkj+p589ti4aLftTv893JwgpEHgOgiCA4wg4jgMIAQEBIXN4DAOUUlBQgFI4jgPLsmHZNhybmqZl/e/5/vMvbHv4yd+2t5/WhoaK03MRwmw8w5WUNAQKCop9//LcY3ctWlTyDV4UrpJEAZIkQhQF5uh5wjRtmKYJ3TDgOE7vufPDP/rm3z/+wsmT8czAQEcKgDPTz5qhx2rlUEgI/vNzj65ZsaJhpyAKqxRZgixLIz2dkRMopdB1A6qmw7Lt9o72rm9/4YsPtSSTVgro0GfyGfx0N5SWLg82NlYX/vqlH22PxSqeURS5PBj0Q5JE1uNzDCEEgiBAkSVwhBQXFobv+/wXPh3p7u49MDzsOJnMOWO6z7iYAEgkUhveunVL7Ftbt/y73698NhgIEEWRmONdBiEEoihAEATC81zjrbd+cmNhUUFzW9tJXdMGLyqCqQRAioqWhnfs2Lbsjk03vqoo8idCQT8EYdqAwcghPM9BlkRQh5bX18Xuabx6eUtTc9uwpg1NORxM6tFIpDa8Y8e2ZbdsWPf6hZDPxvr8gBACWZZAKYIlpSWfWXPNyn1NTa1DU4kgSwClpcuDW7duiY32/PJg0M9Cfh4iSSIA+EqKI5tr6mL/9dZbx5OqOpAlggkCqJWXLy8veGjb/b/y+eQrmfPzG1EU4DiOL1qxeJPs87/S0ZFQk8kz43IFY+M6FwoJweeeffI7siJ9MhDwMecvAAIBHyRJjP3Z5z71rOM4AaBRHHv9IwGUlDQEnv/Z9tWhoO+BgJ+N+QsFQggCAR9kRb5l12+e+Wo4rIUwJv8zOgTcLJSXy+FvPviXLyiKUq4oUo7MZVwOOI4Dz3HgOG79kproK62tnUPpdJ8JjEaASCTu/8XPH98siMIqn0/OrbWMy8Joul6++YY1P8hkNB9GOz8H3MubJieVLir+usJSuwsav1+BKIkbf/VvOzeUlDT4AYArKzuuvPTCU9fxgrBSllnoX8jwPA9FlrBkSeVDuk5lADynqrYcjS6+TxIF1vs9gCyLEEVh7S+ef6KxrGylwlVVLRb9PuWu0cQBY4HD8zwkUUBdbezPVdWWuUcf+fJKEFIgikKubWPME5IkwudTPrNqVaXMxWIV1ws8x5I+HkIUBYCQ8LZtf7uWU3y+ZYLAer+XIIRAFHhUlJVs4EY3cObaJsY8Iwg8FFm6kuM4Us5m/96D4zgIgtDAEcKFwMZ/z0E4DhxPIhxHiJ/MZXc4I68Z3a4f5uj4JWGGh6AAG/y9DhOAx2EC8DhMAB6HCcDjMAF4HCYAj8ME4HGYADwOE4DHyfuNACOlU6ycPFsU879GQt4JIJVS0dnVg86uM0gMp6BqOkBpTmwhHIdAwIeiwjCWLq1EVfQKCEJ+BdW8EUAmo+Fg2zG0d3TmzOEToY6DVDKNVDKN7u4zkGQJ1zQuR31dLG8iAzlx7BANBQMQRfcWf4jHz2JvywGYxpyroc0rixZFcOst66Ao7j1lZZo2kqm0+yeBH3xwCnua3s4b5wNAf/8AXt+9D4lEOtemTIurh4B4/CzeeufwRUO+osgQcrSl3TBMGPrkJXiSiTT+e8+b2HznTZBl90YC1wogk9Gwt+XApM4PhQNYcVUDqmOLc/7jJhJptHd04sjRdjj2+PJ8qWQa+1pacdufXOfaOYFrBXCw7dikYb++fgmuW7fSNcfYwuEAGtdciZqaKJreeBuJ4dS46z09fTj1xzhqlkZzZOHFccevOIFUSh2Z7U+gvn4Jrl9/9aTOt6wZF8e8LBQWhPDp2zcgGApkXTt48BhsO7f2TYUrI0BnV09W6A+FA1h37YqseztOdqG19X1kMiqCoQCuXbsCVVXl82XqOBRFxq0br8Wu1/eCOv/v8FQqjXj8LGKxK3Ji18VwZQTo6j6b1bbiqgbw/Pi/qv39H+J/9h9EJqMCGBlzm/e9i8GhxLzYORmRSAHq66qz2k939sy/MTPAlQIYHkqObyAE1bHsXt0d78uKFI7toKsrW0DzySeWLclq6+8fyIEl0+M6ATiOM5LeHcOFwtT5QlFRGNIEe9MZDdQlGcyxuE4Apmlm9Wp5iqJVVdHFmHiqiRd4xCaJFvPNxFpL1HFgGNPWbp53XCeA2bzCoLQ0gg03NiIQ8AMYmShuvGktCgtCl8u4S8R9uQBX/guYDTVLo6hZGoVlOXm3EucGFswvxpw/N9iv5nFcPQTE4334cHAIfp/i2kzaVLS1vY+MqqG4qBCVlWW5NmdKXC0A0zKh6yY4wiGVdP/S6lg0zYCum7Ds3GxXmylsCPA4TAAehwnA47h6DlAVvQJV0XKEC4K4e/MtuTZnVryy643RvQHuS/6MxdUC4PmRACUIAiQpf9YCgBGbJ65euhE2BHgcJgCPwwTgcZgAPA4TgMdhAvA4TAAehwnA4zABeBwmAI/DBOBxmAA8DhOAx2EC8DhMAB6HCcDjMAF4HBcKwH0naD8+3PfdXCcASZJAJpSAUVV9irvdizbhiDsIgSi67w3trhMAIQQBv29cm6EbGJxYNMLFaJoOXRt/FNynyK4pbDUW91kEYNGioqy2Y8dO5cCSudHZdSarrbAonANLpseVAqiOVWS1nWg/jYGB4RxYMzts28Hh905ktVdFF+fAmulxpQAqKxcjGBxfbo06Dpqa38keW13GW28fyjrHSDgOVdHcVy2ZDFcKgOc5rF69LKs9lUzjt//ZgqFh980HbNvB/jfb0N5+OutafV01gkH//Bs1A1x7MKRmaRSnTsXR09M3rj0xnMKru97A8itrUV9XjXA4uzDjfKLrBk539uLweycmPcEsShJWX92QA8tmhqvLxeu6jl2v7UUqlZnyHkmWIEm5+XtlmdbFhyRCsOm29ai4YtH8GTVDLpSLd20EAABZlvGpTTfgd79/E8kpSq8bujFlxe6cQgjWr1vlSuePxZVzgLGEwwHcecdNKCsrzrUpM0aUJGy6bT0aGrILRroNVw8BY6GU4kR7Jw60HnVnj8fIbL++rhqrr26Az6fk2pyLkhdDwFgIIWior0bN0ip0x8/g1Kk4BgaHkclocGw7V0bBp8goLAqjKroYVdFy1872pyJvBHABQeCwpLoCS6pHkkWU0pHqojmxRXBlenc25J0AJkIIybvaAW4iv+XLuGSYADwOE4DHYQLwOEwAHocJwOMwAXgcJgCPwwTgcZgAPA5HQHO0ksLINQRwOEqRpC48scK4vFBQUErTnGPTwbHvuWV4BEpBQZOcZdsnHCYAz+E4Dhzb6eU0XT9qWWwa4DUch8Kw7Q6ut+fDFtOyXfleW8blw7IsaKr6Abfz6X98F5QmTNPdb7difHxQSmHZDk6d7N3PHToU11VVe9UwcrOtijH/mKYFUDr4ve8/f4Tz+Xi9vaPzRcO0YOdqcyVjXjEME2pGe62r66zJ9fUd1v5qy/ZW07De0XUWBRY6juPAMC109/S87PPxOgfAlmWid3XHf6jpBosCCxxdN2Cb1pEt93/33b6+wxoHAOfPH8/c9/l/aDYN4/f5WI6FMTMcx4GmG+g92/9Dw0jqAOwLi0G236+oe/e3PWIYps4mhAsTVdVhmdaBrzzwxO6BgcoMMGY1sK/vcObhh585OTCU2JHOqGwoWGAYpgXDMJ0jR9u/k0gMZ4C9FjB+OZgmEkry7nse/KmuGc3ptMqSQwsEx3GQyahIJNM//uu/ebz13LmjH523n3Ai9IwTDleAs0nLipV1d1BKI7k6e8/4eKCUIp1WYejGga89+OjftbenhoBzH2X9so4EJ5NnzPePx83a+uqWaGX5PaDwiWLenyDzLOm0Cl03Tr/4692f27Pnnf50+og29vqkZ8JVdcDYv/9IqvGaVS0lxUWbKaU+Fgnyiws9X9eN/qZ9Bz771FPP/vH8+WOpifdNWRRA04b0pqbWobWNK/YWlxTdbttOUJJEEOLut2EzRsb8Cz1/T3Pb3du3P9k+OHhy0spaF60KoWlDelPzH4aKIsWv1tZWXWdZdjnPCx+91ZvhPkzTRiqdga4ab7/48u77du78yelR5086o5+2LIimDervvdebaT14/Dc3bWgMEGANQIkg8CwauIiRmb4GVVXtRCL94y1f/fbXm5tbz00W9scyCw/WyqGQEHzpX3feWFtf8QOB5+t9igxZlpgQcojjONB1A5puwDSt1j+0nfzW/V979FAyySeBo9PW0pmt57hIpDZYU1Ppf/rpx/6iNFL4DY7jKmRJgiiKrq8ztFBwHAeWZcMwTBimBduyDvee6X/6Kw88sTuRGM6M/s+f0T6/OXbdRrGw8MNAXV21snPHQ7eXLir5oiiKNxAOoigIEAR+pHQKISAgLELMETqycROgdGQPn0NhWRYs2wEoHVQz2mvdPT0vb7n/u+8aRlIfSe/undXOnkv0TKNYUpJSdJ1IX/rSXYX33n3bxlAosFpSlOU8R6o5jisghBTQS36Oh6E0QUFTju30GrbdoanqB6dO9u7/3vefP9LVddb0+Xi9r++wBmBOufv/A15ZVfIrwStBAAAAAElFTkSuQmCC
+        logo: data:image/png;base64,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
         image: assets/tile.png
         relation: can_launch
   customization:
@@ -351,7 +440,7 @@ apiVersion: gentianos.io/v1alpha1
 kind: Customization
 metadata:
   # Named after the profile it travels with. No namespace: a companion in a
-  # profile bundle states none, and the cluster puts it where its catalogue
+  # profile bundle states none, and the cluster puts it where its catalog
   # is applied.
   name: openproject-ce.sign-in-sidecar
   labels:
@@ -445,4 +534,4 @@ spec:
       anything — is what the paid edition sells as single sign-on, reached here
       without it. OpenProject's code is under the GPL, version 3, which does not
       restrict how the program is run; whether the vendor accepts this use of the
-      community edition is a judgement this record does not make.
+      community edition is a judgment this record does not make.

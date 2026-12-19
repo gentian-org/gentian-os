@@ -296,7 +296,8 @@ the newest release the platform's release index lists
 (`GENTIAN_RELEASE_FEED_URL`, `docs/releases/index.yaml` on `main`; `none` on a
 cluster that reaches nothing). A
 profile declares the oldest line it runs on (`spec.requires.platform`), and
-the director refuses a build whose floor this line does not meet.
+the director refuses a build whose floor this line does not meet, or whose
+profile has a field or a value this platform's schema does not have.
 
 ### 7.2 Per-Environment Update Policies
 

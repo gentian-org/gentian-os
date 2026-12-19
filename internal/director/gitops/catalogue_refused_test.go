@@ -111,3 +111,54 @@ func TestAFieldTheSchemaDoesNotDeclareIsTakenOutOfATenantsFile(t *testing.T) {
 		t.Fatal("a pass that found nothing committed something")
 	}
 }
+
+// The builds tenants pin of a profile the catalog directory no longer lists
+// are read back from builds/, the one written last first; a build nobody
+// pins, and the builds of a profile that is still listed, are not.
+func TestPinnedBuildsOfAProfileTakenOutAreListed(t *testing.T) {
+	remote := dt.Remote(t, "demo", "other")
+	dt.Commit(t, remote, map[string]string{dt.CataloguePath("kustomization.yaml"): emptyKustomization})
+	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
+	ctx := context.Background()
+	materialise := func(name, version string) ([]byte, string) {
+		t.Helper()
+		body, digest := buildOf(name, version)
+		if _, err := g.MaterialiseProfile(ctx, name, digest, body, profilebundle.ClusterOrigin("main"), meta("u-ada")); err != nil {
+			t.Fatal(err)
+		}
+		return body, digest
+	}
+	_, first := materialise("shop", "1.0.0")
+	dt.Commit(t, remote, map[string]string{dt.TenantPath("demo"): pinnedTenant("demo", "shop", first)})
+	_, unpinned := materialise("shop", "1.0.1")
+	dt.Commit(t, remote, map[string]string{dt.TenantPath("other"): pinnedTenant("other", "shop", unpinned)})
+	body, last := materialise("shop", "1.0.2")
+	dt.Commit(t, remote, map[string]string{dt.TenantPath("other"): pinnedTenant("other", "shop", last)})
+	_, notes := materialise("notes", "1.0.0")
+	dt.Commit(t, remote, map[string]string{dt.TenantPath("demo"): pinnedTenant("demo", "shop", first) + "  - profile: notes\n    digest: " + notes + "\n"})
+
+	if got, err := g.PinnedWithoutProfile(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("with every profile listed = %v, %v", got, err)
+	}
+	refuser := func(obj map[string]any) ([]string, error) {
+		md, _ := obj["metadata"].(map[string]any)
+		if name, _ := md["name"].(string); obj["kind"] == "ComponentProfile" && name == "shop" {
+			return []string{"spec.next: field not declared in schema"}, nil
+		}
+		return nil, nil
+	}
+	if _, _, err := g.TakeOutRefused(ctx, refuser, meta("platform:catalogue")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := g.PinnedWithoutProfile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "shop" || got[0].Digest != last || got[1].Digest != first {
+		t.Fatalf("listed = %+v, want shop at %s then %s", got, last, first)
+	}
+	if string(got[0].Body) != string(body) || got[0].Origin != profilebundle.ClusterOrigin("main") {
+		t.Fatalf("the build read back is not the one written: %q from %q", got[0].Body, got[0].Origin)
+	}
+}

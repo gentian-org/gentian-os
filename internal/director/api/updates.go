@@ -727,7 +727,7 @@ func (s *Server) materialise(ctx context.Context, c call, what, tenant, profile,
 	if !ok {
 		return visibleSource{}, nil, rec.detail(), fmt.Errorf("fetch refused")
 	}
-	if s.refusedByFloor(rec, req, fetched, what+" "+catalogueName+"/"+profile) {
+	if s.refusedByPlatform(rec, req, fetched, what+" "+catalogueName+"/"+profile) {
 		return visibleSource{}, nil, rec.detail(), fmt.Errorf("floor")
 	}
 	if s.refusedByArchitecture(rec, req, source.Source, profile, digest, what+" "+catalogueName+"/"+profile) {

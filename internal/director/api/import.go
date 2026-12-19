@@ -892,6 +892,10 @@ func (s *Server) importProfiles(ctx context.Context, tenant string, spec *gentia
 			missing = append(missing, w.what+" ("+why+")")
 			continue
 		}
+		if why := schemaRefusal(got.profile.Body); why != "" {
+			missing = append(missing, w.what+" ("+why+")")
+			continue
+		}
 		toCommit = append(toCommit, *got)
 	}
 	if len(missing) > 0 {

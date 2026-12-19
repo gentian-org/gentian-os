@@ -1338,7 +1338,10 @@ Under `latest`, the default, the platform moves apps to the newest build their f
 the cluster's window, one tenant first; under `manual` the cluster's administrator does
 (`kubectl gentian apps move-outdated`); under `tenant` the tenant's administrator may. A profile's
 floor is `spec.requires.platform`: a build whose floor is above this platform's version line is
-listed with the reason and not installed.
+listed with the reason and not installed. A build whose profile has a field or a value this
+platform's schema does not have is not installed or moved to either, whatever its floor says: it was
+written for a newer platform, and the refusal names the fields. The app stays at the build it runs
+until the platform it needs runs here.
 
 ### What a newer build leaves behind
 
@@ -1358,6 +1361,12 @@ running and retained data stays where its purge finds it; removing the profile f
 the residue removal below, as for any profile. A build whose bundle carries a profile of such a
 shape stays in git; the operator refuses it (`Verified=False`, reason `BundleRefused`) and renders
 no tenant from it.
+
+A shape this release does not have is also what a profile written for a newer one looks like. If
+such a profile reached the catalog directory while an older platform ran, and the pass took it
+out, the director writes it back once the platform's schema takes it, from the build a tenant
+pins and under the same `platform:catalogue`: the build written last that the schema takes, byte
+for byte. A profile no tenant pins is not written back.
 
 The cluster's administrator sees what is left, and removes one piece at a time:
 

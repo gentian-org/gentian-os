@@ -303,12 +303,12 @@ func TestTheLargestBundleFitsItsCarrier(t *testing.T) {
 func TestTheBuiltBundlesAreAcceptedAndVerify(t *testing.T) {
 	want := map[string]string{
 		"docmost-ce":            "ConfigMap docmost-ce.sign-in-handler, Customization docmost-ce.sign-in-sidecar",
-		"element-ce":            "Composition app-element-ce, ConfigMap element-ce.jitsi-oidc-overlays, OIDCPackCatalog element-ce-oidc",
-		"nextcloud-base-ce":     "ConfigMap nextcloud-base-ce.portal-bridge-sso, OIDCPackCatalog nextcloud-base-ce-oidc",
-		"nextcloud-base-od":     "OIDCPackCatalog nextcloud-base-od-oidc",
+		"element-ce":            "",
+		"nextcloud-base-ce":     "OIDCPackCatalog nextcloud-base-ce-oidc",
 		"nextcloud-calendar-ce": "",
-		"odoo-base-ce":          "Composition app-odoo-base-ce",
+		"odoo-base-ce":          "",
 		"openproject-ce":        "ConfigMap openproject-ce.sign-in-handler, Customization openproject-ce.sign-in-sidecar",
+		"synapse-ce":            "OIDCPackCatalog synapse-ce-oidc",
 		"xwiki-ce":              "OIDCPackCatalog xwiki-ce-oidc",
 	}
 	files, err := filepath.Glob(filepath.Join("testdata", "bundles", "*.yaml"))

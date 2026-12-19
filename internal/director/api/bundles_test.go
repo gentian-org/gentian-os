@@ -202,7 +202,9 @@ func TestTheBuiltBundlesInstall(t *testing.T) {
 			continue // an add-on is switched on in its base, not installed
 		}
 		code, out := h.do(t, "POST", "/v1/tenants/demo/apps/"+name, tom, fmt.Sprintf(`{"coordinate":"gentian/%s","digest":%q}`, name, sha(bundle)))
-		if code != http.StatusAccepted {
+		// An app another bundle comes with (synapse-ce, with element-ce) is
+		// there already when that one was installed first.
+		if code != http.StatusAccepted && (code != http.StatusOK || out["status"] != "already_installed") {
 			t.Errorf("%s: %d %v", name, code, out)
 			continue
 		}

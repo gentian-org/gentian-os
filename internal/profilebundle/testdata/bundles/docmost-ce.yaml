@@ -1,9 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 # ComponentProfile — Docmost (self-hosted collaborative wiki & docs)
 #
 # Source: no upstream Helm chart exists for Docmost (docker-compose only), so
 #   this profile is backed by a first-party Gentian chart: charts/docmost/
 #   (same pattern as charts/mathesar and charts/odoo — see
-#   docs/app-profile-guide.md §0 Consequence 3). The chart wraps the official
+#   docs/app-profile-guide.md §2). The chart wraps the official
 #   docker.io/docmost/docmost image unmodified.
 #
 # ── Sign-in: the platform's sign-in sidecar ─────────────────────────────────
@@ -54,16 +55,59 @@ metadata:
   name: docmost-ce
   labels:
     gentianos.io/profile-name: docmost-ce
+    gentianos.io/profile-family: docmost
+    gentianos.io/profile-edition: ce
 spec:
   classes:
     - app
   trustTier: certified
-  version: "1.0.0"
+  version: "0.5.6"
+  # Where the app comes from upstream (gentian-os#1881): scripts/upstream.py
+  # proposes each release once it is a week old, with its checksum.
+  upstream:
+    - name: docmost
+      source: oci
+      repository: docker.io/docmost/docmost
+      versionFile: charts/docmost/values.yaml
+      key: image.tag
+      scheme: semver-0
+      checksum: digest
+      checksumKey: image.digest
+      maintainer: brandli
+    - name: valkey
+      source: oci
+      repository: docker.io/valkey/valkey
+      versionFile: charts/docmost/values.yaml
+      key: redis.image.tag
+      series: 8.x
+      checksum: digest
+      checksumKey: redis.image.digest
+      maintainer: brandli
   package:
+    # Requests per tenant size, merged over extraValues: small is what
+    # extraValues and the chart state; medium doubles the CPU and takes half
+    # as much memory again, large four times the CPU and twice the memory.
+    # A limit is raised only where the larger request would not fit under it.
+    sizes:
+      medium:
+        resources:
+          requests:
+            cpu: 300m
+            memory: 768Mi
+          limits:
+            memory: 1152Mi
+      large:
+        resources:
+          requests:
+            cpu: 600m
+            memory: 1Gi
+          limits:
+            memory: 1536Mi
+            cpu: 1200m
     chart:
       repository: "oci://ghcr.io/gentian-org/charts"
       name: docmost
-      version: "0.2.11-develop.6da5d99"
+      version: "0.2.13"
 
     valueMapping:
       database:
@@ -85,7 +129,7 @@ spec:
         passwordKey: "smtp.password"
 
     extraValues:
-      appUrl: "https://docs.${TENANT_DOMAIN}"
+      appUrl: "https://docmost.${TENANT_DOMAIN}"
 
       fullnameOverride: "docmost-ce"
 
@@ -93,7 +137,7 @@ spec:
     # valueMapping above (the per-tenant Postgres the operator provisions),
     # not a static placeholder. Setting them here too would race the
     # composition's own injection at the same values paths — see
-    # docs/app-profile-guide.md §3 and §12 checklist. Redis needs nothing at
+    # docs/app-profile-guide.md §4.2 and §14. Redis needs nothing at
     # all: it is pod-local on 127.0.0.1 with no credentials (see the chart).
 
       s3:
@@ -112,7 +156,7 @@ spec:
     # usage-telemetry ping and (separately) SAML_DISABLE_REQUESTED_AUTHN_CONTEXT
     # as an ee/-adjacent knob; DISABLE_TELEMETRY is the only outbound-call
     # toggle confirmed in CE — audit for others (avatar/gravatar fetches,
-    # update checks) per docs/app-profile-guide.md §6g before going live.
+    # update checks) per docs/app-profile-guide.md §4.5 before going live.
       telemetry:
         disabled: true
 
@@ -145,7 +189,9 @@ spec:
   hooks:
     postInstall:
       # Docmost's own image, for its node and the two libraries below.
-      image: docker.io/docmost/docmost:0.95.0
+      # The image the chart runs, by its digest; scripts/upstream.py moves
+      # this copy with the chart's pin.
+      image: docker.io/docmost/docmost:0.95.0@sha256:41c8d777cf23c74e78f94e676aec328b7d7856f48df5e573543dac68d371e37c
       script: |
         #!/bin/sh
         set -eu
@@ -242,6 +288,8 @@ spec:
         JS
 
   requires:
+    # The oldest platform version line this build runs on (docs/profile-bundles.md).
+    platform: ">=0.5"
     services:
       identity:
       # Docmost can do neither OIDC nor SAML in the free edition (see the
@@ -264,10 +312,8 @@ spec:
           appPort: 3000
       database:
         engine: postgresql
-        databasePerTenant: true
       storage:
-        s3:
-          bucketPerTenant: true
+        s3: {}
     # No cache: requirement — Docmost runs its own dedicated in-pod Redis
     # (charts/docmost, values.yaml "redis"). It cannot use the shared kernel
     # Redis because parseRedisUrl drops the username and so can never
@@ -296,7 +342,7 @@ spec:
     - name: web
       surface: gateway
       authMode: oidc
-      subDomain: "docs"
+      subDomain: "docmost"
       # Docmost's own ways in, refused at the front door: signing in with a
       # password, setting or changing one, creating the workspace, and
       # accepting an invitation. The handler makes the last two calls itself, inside the
@@ -315,7 +361,7 @@ spec:
         port: 3000
       tile:
         displayName: "Docmost"
-        logo: data:image/png;base64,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
+        logo: data:image/png;base64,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
         image: assets/tile.png
         relation: can_launch
   # Customization ladder — see customization.md
@@ -357,7 +403,7 @@ apiVersion: gentianos.io/v1alpha1
 kind: Customization
 metadata:
   # Named after the profile it travels with. No namespace: a companion in a
-  # profile bundle states none, and the cluster puts it where its catalogue
+  # profile bundle states none, and the cluster puts it where its catalog
   # is applied.
   name: docmost-ce.sign-in-sidecar
   labels:
@@ -438,5 +484,5 @@ spec:
       with that person as its only member, through the free edition's own calls.
       Docmost 0.95 sells "personal spaces" in its paid edition; that feature and its
       switch are not used or touched, but what is made here resembles what it gives. Whether making that session from outside the app, in place of the paid
-      single sign-on, is acceptable to the vendor is the owner's judgement and is
+      single sign-on, is acceptable to the vendor is the owner's judgment and is
       not settled by this record.
