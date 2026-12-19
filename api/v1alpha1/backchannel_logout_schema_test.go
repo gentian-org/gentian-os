@@ -133,7 +133,7 @@ func TestTheCataloguesProfilesDeclareSignOutAsTheDefinitionAdmits(t *testing.T) 
 		if profile == "" {
 			t.Fatalf("%s: no ComponentProfile in the bundle", name)
 		}
-		if got := v.check(t, profile, ""); got != "" {
+		if got := v.checkAsApplied(t, profile); got != "" {
 			t.Errorf("%s: the catalogue's profile is refused:\n%s", name, got)
 		}
 		if strings.Contains(profile, "\n          backchannelLogoutUrl:") {

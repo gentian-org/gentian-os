@@ -31,6 +31,7 @@ import (
 	apiextvalidation "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/validation"
 	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema/cel"
+	structuraldefaulting "k8s.io/apiextensions-apiserver/pkg/apiserver/schema/defaulting"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
@@ -115,6 +116,23 @@ func (v *crdValidator) check(t *testing.T, objYAML, oldYAML string) string {
 		msgs = append(msgs, e.Error())
 	}
 	return strings.Join(msgs, "\n")
+}
+
+// checkAsApplied is check of an object as the API server reads it on apply:
+// with the schema's defaults filled in first, so a rule may read a field the
+// object leaves to its default.
+func (v *crdValidator) checkAsApplied(t *testing.T, objYAML string) string {
+	t.Helper()
+	var obj map[string]any
+	if err := yaml.Unmarshal([]byte(objYAML), &obj); err != nil {
+		t.Fatalf("fixture does not parse: %v\n%s", err, objYAML)
+	}
+	structuraldefaulting.Default(obj, v.schema)
+	defaulted, err := yaml.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.check(t, string(defaulted), "")
 }
 
 // celReserved are the words CEL cannot read as a field name. Kubernetes
