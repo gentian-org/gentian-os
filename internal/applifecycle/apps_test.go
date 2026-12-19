@@ -425,3 +425,49 @@ func TestAnAppNamesTheIntegrationsThatWaitForAGrant(t *testing.T) {
 		t.Errorf("an app that waits for nothing does not carry the field: %s", raw)
 	}
 }
+
+// A screen groups a tenant's components by what they are and keeps a bridge
+// with its app, and says what stops working before a provider is removed:
+// the state carries the class, the launch, the bridged app and the
+// providers a profile names.
+func TestAnAppSaysWhatItIsAndWhatItWorksWith(t *testing.T) {
+	engine := component("engine", "Ready", "release deployed", true)
+	engine.Spec.Class = gentianov1alpha1.ComponentClassApp
+	engineProfile := profile("engine", nil)
+	engineProfile.Spec.Launch = gentianov1alpha1.ComponentLaunchNone
+
+	app := component("flows", "Ready", "release deployed", true)
+	app.Spec.Class = gentianov1alpha1.ComponentClassApp
+	appProfile := profile("flows", nil)
+	appProfile.Spec.Launch = gentianov1alpha1.ComponentLaunchTile
+	appProfile.Spec.Integrations = []gentianov1alpha1.IntegrationRef{
+		{Contract: "process-engine", Provider: "engine"},
+		{Contract: "notices"},
+	}
+
+	bridge := component("flows-bridge", "Ready", "release deployed", true)
+	bridge.Spec.Class = gentianov1alpha1.ComponentClassBridge
+	bridgeProfile := profile("flows-bridge", nil)
+	bridgeProfile.Spec.Launch = gentianov1alpha1.ComponentLaunchNone
+	bridgeProfile.Spec.Bridge = &gentianov1alpha1.BridgeSpec{App: &gentianov1alpha1.BridgedApp{Profile: "flows"}}
+
+	s := appsService(t, demoTenant(), engine, engineProfile, app, appProfile, bridge, bridgeProfile)
+	states, err := s.AppStates(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byProfile(t, states)
+	if e := got["engine"]; e.Class != "app" || e.Launch != "none" || len(e.Uses) != 0 {
+		t.Errorf("engine: %+v", e)
+	}
+	f := got["flows"]
+	if f.Class != "app" || f.Launch != "tile" {
+		t.Errorf("flows: %+v", f)
+	}
+	if len(f.Uses) != 1 || f.Uses[0] != (AppUse{Contract: "process-engine", Provider: "engine"}) {
+		t.Errorf("flows uses %+v, want the named provider only", f.Uses)
+	}
+	if b := got["flows-bridge"]; b.Class != "bridge" || b.BridgeOf != "flows" {
+		t.Errorf("bridge: %+v", b)
+	}
+}
