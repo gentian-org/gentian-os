@@ -1483,25 +1483,71 @@ spec:
                           maxItems: 64
                           type: array
                           x-kubernetes-list-type: set
+                        redirectWithoutSession:
+                          description: |-
+                            RedirectWithoutSession sends a browser that has no session from some
+                            paths of an entry behind sign-in to the same paths on this entry's
+                            public address. An app hands out links to its guest pages on its own
+                            host, which is behind sign-in; a guest who opens one would otherwise
+                            meet the realm's sign-in page. A person with a session stays where
+                            they are and is themselves.
+
+                            Only while this entry is published: withdrawn or expired, the paths
+                            are behind sign-in again. Only for paths this entry publishes, and only
+                            a page load (GET); the redirect reaches no backend and grants nothing.
+                          properties:
+                            from:
+                              description: |-
+                                From is a gateway entry of the same profile behind the zone's session
+                                (authMode oidc), whose host the app's links name.
+                              maxLength: 40
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                            paths:
+                              description: |-
+                                Paths are the path prefixes, by whole segments, redirected. Each lies
+                                within one of this entry's own paths: a redirect to a path it does not
+                                publish would be a redirect to a 404.
+                              items:
+                                maxLength: 512
+                                pattern: ^/[A-Za-z0-9._~/-]*$
+                                type: string
+                              maxItems: 8
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: set
+                          required:
+                          - from
+                          - paths
+                          type: object
                         signInCookies:
                           description: |-
-                            SignInCookies are, on a perimeter entry of authMode app, the cookies
-                            of the app's own browser sign-in and the paths it runs on: an app
-                            whose callers present its own token in the Authorization header, but
-                            which signs a person in with a redirect to the identity provider and
-                            keeps the state of that redirect in a cookie of its own. On these
-                            paths alone the publishing proxy passes the named cookies to the app
-                            and the cookies the app sets back to the browser; everywhere else on
-                            the entry no cookie passes, as on any perimeter entry. The tenant's
-                            perimeter approver approves the entry with them.
+                            SignInCookies are cookies of the app's own that pass on a perimeter
+                            entry, and the paths they pass on. Two kinds of app need them:
+
+                              - On an entry of authMode app, the cookies of the app's own browser
+                                sign-in: an app whose callers present its own token in the
+                                Authorization header, but which signs a person in with a redirect
+                                to the identity provider and keeps the state of that redirect in a
+                                cookie of its own (approved as publicAppSignIn).
+                              - On an entry of authMode none, the cookies of a guest's session in
+                                the app: a guest in a call, a visitor who entered a share's
+                                password, whom the app keeps apart from a stranger by a cookie and
+                                a request token tied to it (approved as publicAppSession).
+
+                            On these paths alone the publishing proxy passes the named cookies to
+                            the app and the cookies the app sets back to the browser; everywhere
+                            else on the entry no cookie passes, as on any perimeter entry. The
+                            tenant's perimeter approver approves the entry with them.
                           properties:
                             names:
                               description: |-
                                 Names are the cookies passed to the app, by exact name. Every other
                                 cookie the browser holds for the domain is removed, the session of
                                 the tenant's own sign-in among them.
+                                A name may hold a hyphen, so that a __Host- cookie can be named.
                               items:
-                                pattern: ^[A-Za-z0-9_]{1,64}$
+                                pattern: ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$
                                 type: string
                               maxItems: 4
                               minItems: 1
@@ -1510,7 +1556,8 @@ spec:
                             paths:
                               description: |-
                                 Paths are the path prefixes, by whole segments, where the cookies
-                                pass: the app's sign-in and its return from the identity provider.
+                                pass: the app's sign-in and its return from the identity provider, or
+                                the pages and calls of a guest's session.
                                 A path outside the entry's own paths publishes nothing.
                               items:
                                 maxLength: 512
@@ -1741,10 +1788,18 @@ spec:
                         rule: '!has(self.exchangedBy) || (self.surface == ''gateway''
                           && self.authMode == ''bearer'')'
                       - message: 'signInCookies is for a perimeter entry with authMode
-                          app: it names the cookies of the app''s own sign-in that
-                          pass on a public address where no cookie passes otherwise'
+                          app or none: it names the cookies of the app''s own sign-in
+                          or guest session that pass on a public address where no
+                          cookie passes otherwise'
                         rule: '!has(self.signInCookies) || (self.surface == ''perimeter''
-                          && self.authMode == ''app'')'
+                          && self.authMode in [''app'', ''none''])'
+                      - message: 'redirectWithoutSession is for a perimeter entry
+                          with authMode none on a host of its own: it sends a browser
+                          with no session from an entry behind sign-in to this entry''s
+                          public address'
+                        rule: '!has(self.redirectWithoutSession) || (self.surface
+                          == ''perimeter'' && self.authMode == ''none'' && (!has(self.apex)
+                          || !self.apex))'
                     maxItems: 32
                     type: array
                     x-kubernetes-list-map-keys:

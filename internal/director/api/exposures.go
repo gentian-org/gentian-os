@@ -244,7 +244,7 @@ func (s *Server) publishExposure(w http.ResponseWriter, r *http.Request, c call)
 		// What the profile's entry declares, never the body's word for it.
 		Kind: kind,
 	}
-	if kind == kindPublicAppSignIn {
+	if kind == kindPublicAppSignIn || kind == kindPublicAppSession {
 		// So are the cookies: what the approver was shown with the kind.
 		cookies, err := s.declaredSignInCookies(r.Context(), r.PathValue("t"), install, exposure)
 		if err != nil {
@@ -253,7 +253,7 @@ func (s *Server) publishExposure(w http.ResponseWriter, r *http.Request, c call)
 		}
 		if cookies == nil {
 			s.fail(w, r, http.StatusConflict, fmt.Sprintf(
-				"entry %s of %s names no sign-in cookies that could be recorded. Nothing was changed", exposure, install))
+				"entry %s of %s names no cookies of its own that could be recorded. Nothing was changed", exposure, install))
 			return
 		}
 		e.SignInCookies = cookies

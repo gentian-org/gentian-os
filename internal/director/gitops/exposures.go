@@ -72,8 +72,10 @@ type Exposure struct {
 	Kind string `json:"kind,omitempty"`
 	// SignInCookies are, for "publicAppSignIn" (a public address that passes
 	// the caller's Authorization header and, on the paths of the app's own
-	// sign-in, the cookies it names), those cookies and paths as the entry
-	// declared them when the approver said yes.
+	// sign-in, the cookies it names) and "publicAppSession" (a public address
+	// that passes no credential and, on the paths of a guest's session, the
+	// app's cookies it names), those cookies and paths as the entry declared
+	// them when the approver said yes.
 	SignInCookies *gentianov1alpha1.SignInCookies `json:"signInCookies,omitempty"`
 	// Owner is the subject that enabled it, from the caller's token.
 	Owner string `json:"owner"`
@@ -119,6 +121,7 @@ const (
 	KindPublic                 = "public"
 	KindPublicAppCredential    = "publicAppCredential"
 	KindPublicAppSignIn        = "publicAppSignIn"
+	KindPublicAppSession       = "publicAppSession"
 	KindInsideAppCredential    = "insideAppCredential"
 	KindSignInAppAuthorization = "signInAppAuthorization"
 	KindTokenEntry             = "tokenEntry"
@@ -127,7 +130,7 @@ const (
 // validKind reports a kind the registry records; empty is a public address.
 func validKind(k string) bool {
 	switch k {
-	case "", KindPublic, KindPublicAppCredential, KindPublicAppSignIn, KindInsideAppCredential, KindSignInAppAuthorization, KindTokenEntry:
+	case "", KindPublic, KindPublicAppCredential, KindPublicAppSignIn, KindPublicAppSession, KindInsideAppCredential, KindSignInAppAuthorization, KindTokenEntry:
 		return true
 	}
 	return false
@@ -137,7 +140,7 @@ func validKind(k string) bool {
 // for the cookies of an app's own sign-in, held here too because the
 // registry is written line by line.
 var (
-	signInCookieName = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+	signInCookieName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 	signInCookiePath = regexp.MustCompile(`^/[A-Za-z0-9._~/-]{0,511}$`)
 )
 
@@ -242,8 +245,8 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 	if !validKind(e.Kind) {
 		return Result{}, fmt.Errorf("%w: kind %q", ErrInvalidName, e.Kind)
 	}
-	if (e.Kind == KindPublicAppSignIn) != (e.SignInCookies != nil) {
-		return Result{}, fmt.Errorf("the cookies of an app's own sign-in are recorded with an approval of kind %s, and only with it", KindPublicAppSignIn)
+	if (e.Kind == KindPublicAppSignIn || e.Kind == KindPublicAppSession) != (e.SignInCookies != nil) {
+		return Result{}, fmt.Errorf("the cookies of an app's own are recorded with an approval of kind %s or %s, and only with one", KindPublicAppSignIn, KindPublicAppSession)
 	}
 	if e.SignInCookies != nil && !validSignInCookies(e.SignInCookies) {
 		return Result{}, fmt.Errorf("%w: signInCookies", ErrInvalidName)
@@ -337,6 +340,9 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 	case KindPublicAppSignIn:
 		what += fmt.Sprintf(" (public address that passes the caller's credential to the app, and the cookies %s on %s)",
 			strings.Join(e.SignInCookies.Names, ", "), strings.Join(e.SignInCookies.Paths, ", "))
+	case KindPublicAppSession:
+		what += fmt.Sprintf(" (public address that passes the app's own cookies %s on %s)",
+			strings.Join(e.SignInCookies.Names, ", "), strings.Join(e.SignInCookies.Paths, ", "))
 	case KindInsideAppCredential:
 		if verb == "Publish" {
 			verb = "Approve"
@@ -413,6 +419,9 @@ func renderExposures(tenant string, exposures []Exposure) string {
 	b.WriteString("# passes the caller's Authorization header to the app, which alone\n")
 	b.WriteString("# checks it. publicAppSignIn: the same, and on the paths of the app's\n")
 	b.WriteString("# own sign-in the cookies it names (signInCookies), both ways.\n")
+	b.WriteString("# publicAppSession: a public address that passes no credential, and\n")
+	b.WriteString("# on the paths of a guest's session the app's cookies it names\n")
+	b.WriteString("# (signInCookies), both ways.\n")
 	b.WriteString("# insideAppCredential: NOT a public address -- the same for\n")
 	b.WriteString("# callers inside the cluster alone, at a name only the cluster's DNS\n")
 	b.WriteString("# knows. signInAppAuthorization: NOT a public address -- an entry\n")
@@ -434,7 +443,7 @@ func renderExposures(tenant string, exposures []Exposure) string {
 			b.WriteString("      kind: " + e.Kind + "\n")
 		}
 		if c := e.SignInCookies; c != nil {
-			b.WriteString("      # The cookies of the app's own sign-in, and the paths they pass on.\n")
+			b.WriteString("      # The app's own cookies, and the paths they pass on.\n")
 			b.WriteString("      signInCookies:\n")
 			b.WriteString("        names: [" + strings.Join(c.Names, ", ") + "]\n")
 			b.WriteString("        paths: [" + strings.Join(c.Paths, ", ") + "]\n")

@@ -366,8 +366,10 @@ func (r *ComponentReconciler) ensurePerimeterProxy(
 	// The cookies of the app's own sign-in pass only where the profile
 	// names them now and the approver approved them: a profile may narrow
 	// them on its own, and widening them needs another approval.
+	// The same holds for the cookies of a guest's session in the app
+	// (publicAppSession).
 	var signIn *gentianov1alpha1.SignInCookies
-	if p.on.Kind == gentianov1alpha1.ExposureKindPublicAppSignIn && !p.inside {
+	if p.on.Kind.PassesAppCookies() && !p.inside {
 		signIn = p.spec.SignInCookies.Intersect(p.on.SignInCookies)
 	}
 	// Behind the inside Gateway every caller is a pod of this cluster, and

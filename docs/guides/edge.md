@@ -21,7 +21,7 @@ Component's name in `tenant-<t>`), `<entry>` an `expose[]` name, `<name>` an
 | I want to ... | Way | The profile declares | Who approves | Where it shows |
 | --- | --- | --- | --- | --- |
 | let people reach the app after sign-in | Gateway `authenticated` | `expose[]`: `surface: gateway`, `authMode: oidc` | nobody: always on | an `HTTPRoute` in `tenant-<t>` |
-| publish paths to anyone, no sign-in | Gateway `perimeter`, a proxy in `tenant-<t>-dmz` | `surface: perimeter`, `authMode: none` | the tenant's perimeter approver (kind `public`) | `kubectl gentian exposures requests --tenant <t>` |
+| publish paths to anyone, no sign-in | Gateway `perimeter`, a proxy in `tenant-<t>-dmz` | `surface: perimeter`, `authMode: none` (`signInCookies` for a guest's session in the app, `redirectWithoutSession` to send link openers there) | the tenant's perimeter approver (kind `public`, `publicAppSession`) | `kubectl gentian exposures requests --tenant <t>` |
 | publish paths whose callers present the app's own credential | as above | `surface: perimeter`, `authMode: app` (`signInCookies` for the app's browser sign-in) | the tenant's perimeter approver (kind `publicAppCredential`, `publicAppSignIn`) | as above |
 | let pods of this cluster, and nothing outside, call the app | Gateway `inside`, the same DMZ proxy | `surface: inside`, `authMode: app`, `subDomain` | the tenant's perimeter approver (kind `insideAppCredential`); each caller also needs an egress grant for the host | as above, marked `insideOnly` |
 | let a program call the app with a token of the tenant's realm | Gateway `authenticated`, host of its own | `surface: gateway`, `authMode: bearer`, `subDomain`, `clientRedirectURIs`; the profile is `trustTier: platform` | the tenant's perimeter approver (kind `tokenEntry`) | as above |
@@ -71,6 +71,30 @@ spec:
 
 `apex: true` (no `subDomain`, `authMode: none` only) asks for the bare name
 instead.
+
+Guest pages -- a guest in a call, a share link with a password -- keep a
+guest's session in cookies of the app's own. Name them and the paths they
+pass on (kind `publicAppSession`); no credential passes either way. When the
+app writes links to those pages on its own host, which is behind sign-in, the
+entry can ask that a browser without a session be sent to its host instead:
+
+```yaml
+    - name: share-links
+      surface: perimeter
+      authMode: none
+      subDomain: share
+      paths: [/s, /index.php/s]
+      signInCookies:
+        names: [app_session, app_csrf]
+        paths: [/s, /index.php/s]
+      redirectWithoutSession:
+        from: web            # a gateway entry of this profile, authMode oidc
+        paths: [/s, /index.php/s]
+      backend: {service: myapp, port: 8080}
+```
+
+A signed-in person who opens the same link stays on the app's host and is
+themselves.
 
 ### 2.3 Public, app's own credential (`surface: perimeter`, `authMode: app`)
 

@@ -522,7 +522,7 @@ func TestAnApprovalOfSignInCookiesRecordsThem(t *testing.T) {
 		t.Errorf("the commit does not say which cookies pass: %q", message)
 	}
 	if file := registryOf(t, h, "demo"); !strings.Contains(file,
-		"kind: publicAppSignIn\n      # The cookies of the app's own sign-in, and the paths they pass on.\n      signInCookies:\n        names: [oidc_session]\n        paths: [/remote.php/dav/oidc]\n") {
+		"kind: publicAppSignIn\n      # The app's own cookies, and the paths they pass on.\n      signInCookies:\n        names: [oidc_session]\n        paths: [/remote.php/dav/oidc]\n") {
 		t.Fatalf("the registry does not record the cookies:\n%s", file)
 	}
 	_, body = h.do(t, "GET", exposuresPath("demo"), tom, "")
@@ -538,5 +538,48 @@ func TestAnApprovalOfSignInCookiesRecordsThem(t *testing.T) {
 	if got["state"] != "requested" || got["approval"] == nil || !strings.Contains(note, "with the sign-in cookies oidc_session on /remote.php/dav/oidc") ||
 		!strings.Contains(note, "Only what was approved passes") {
 		t.Fatalf("an entry that names more than was approved = %v", got)
+	}
+}
+
+// guestMode is an entry for anyone that names the cookies of a guest's
+// session in the app, and the redirect from the app's own host.
+func guestMode() string {
+	return "none\n      signInCookies:\n        names: [oc_guest, __Host-nc_sameSiteCookielax]\n        paths: [/remote.php/dav/call]\n" +
+		"      redirectWithoutSession:\n        from: web\n        paths: [/remote.php/dav/call]"
+}
+
+// An entry that keeps a guest's session in the app's own cookies asks to be
+// approved as such: the approver is told that no credential passes, which
+// cookies do and where, and where browsers without a session are sent; the
+// approval records the cookies.
+func TestAnApprovalOfAGuestSessionRecordsItsCookies(t *testing.T) {
+	h := startKinds(t, guestMode(), "", nil)
+	tom := h.token(t, "tenant-demo", "tom")
+	_, body := h.do(t, "GET", exposuresPath("demo"), tom, "")
+	got := entryOf(t, body, "nextcloud", "dav")
+	if got["kind"] != "publicAppSession" || got["publicAddress"] != true || got["passesCredential"] != false || got["signInCookies"] == nil {
+		t.Fatalf("an entry with a guest's session = %v", got)
+	}
+	access, _ := got["access"].(string)
+	for _, says := range []string{
+		"No credential is passed to the app",
+		"On /remote.php/dav/call, the cookies oc_guest, __Host-nc_sameSiteCookielax are passed to the app",
+		"No other cookie the browser holds is passed, the tenant's own sign-in session among them.",
+		"a browser without a sign-in session that opens /remote.php/dav/call on the app's own address is sent here",
+	} {
+		if !strings.Contains(access, says) {
+			t.Errorf("the approver is not told %q: %v", says, access)
+		}
+	}
+	if limit, _ := got["rateLimit"].(string); !strings.Contains(limit, "20 requests a second") {
+		t.Errorf("the limit = %v", got["rateLimit"])
+	}
+	if code, body := h.do(t, "PUT", "/v1/tenants/demo/exposures/nextcloud/dav", tom, `{"kind":"publicAppSession"}`); code != http.StatusAccepted {
+		t.Fatalf("approve = %d %v", code, body)
+	}
+	if file := registryOf(t, h, "demo"); !strings.Contains(file,
+		"kind: publicAppSession\n      # The app's own cookies, and the paths they pass on.\n      signInCookies:\n        names: [__Host-nc_sameSiteCookielax, oc_guest]\n") &&
+		!strings.Contains(file, "kind: publicAppSession\n      # The app's own cookies, and the paths they pass on.\n      signInCookies:\n        names: [oc_guest, __Host-nc_sameSiteCookielax]\n") {
+		t.Fatalf("the registry does not record the cookies:\n%s", file)
 	}
 }

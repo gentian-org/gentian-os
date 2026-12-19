@@ -1009,6 +1009,14 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// every component, so the condition goes when the declaration does.
 	kept := approvedClientAuthorization(comp, profile, routable, time.Now())
 
+	// The redirects without a session the live perimeter entries ask for
+	// (component_guest_redirect.go): known before the routes, which carry
+	// the session's half of them.
+	guests, err := r.guestRedirectsFor(ctx, comp, profile, tenant, zone)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("guest redirect: %w", err)
+	}
+
 	exposed := 0
 	if len(routable) > 0 {
 		zoneReady, err := r.zoneReady(ctx, zone)
@@ -1040,7 +1048,7 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 				authz.keepClientToken = kept[e.Name]
 				authz.idTokenSession = !kept[e.Name]
 			}
-			routeName, err := r.ensureExposureRoute(ctx, comp, tenant.Name, profile, zone, e, authz, signIn, held, visitors)
+			routeName, err := r.ensureExposureRoute(ctx, comp, tenant.Name, profile, zone, e, authz, signIn, guests[e.Name], held, visitors)
 			if err != nil {
 				return ctrl.Result{}, fmt.Errorf("expose %s: %w", e.Name, err)
 			}
@@ -1126,6 +1134,15 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	if tokenServed {
 		exposed++
+	}
+	// The redirects of browsers without a session to a published guest
+	// page, and their removal once the entry is withdrawn or expired.
+	// Asked only of a component that routes anything, as the sign-in route
+	// below: one that publishes nothing on the Gateway never had one.
+	if len(routable) > 0 || len(guests) > 0 {
+		if err := r.ensureGuestRedirectRoutes(ctx, comp, tenant.Name, zone, routable, guests, held); err != nil {
+			return ctrl.Result{}, fmt.Errorf("guest redirect: %w", err)
+		}
 	}
 	// The one route that takes no session, for the realm's answer to the
 	// sidecar -- and its removal, where the profile no longer declares one.
@@ -1727,13 +1744,19 @@ func componentTenant(tenant *gentianov1alpha1.Tenant, namespace string) string {
 //
 // visitors are the desktops of the tenants whose people sign in to this one
 // (signInDesktops), which may frame the component too.
-func (r *ComponentReconciler) ensureExposureRoute(ctx context.Context, comp *gentianov1alpha1.Component, tenantName string, profile *gentianov1alpha1.ComponentProfile, zone edgeZone, e *gentianov1alpha1.ExposureSpec, authz routeAuthz, signIn *signInSidecar, held bool, visitors []string) (string, error) {
+//
+// guests are the redirects without a session that leave from this entry: the
+// route serves their paths to a request that carries a session cookie.
+func (r *ComponentReconciler) ensureExposureRoute(ctx context.Context, comp *gentianov1alpha1.Component, tenantName string, profile *gentianov1alpha1.ComponentProfile, zone edgeZone, e *gentianov1alpha1.ExposureSpec, authz routeAuthz, signIn *signInSidecar, guests []guestRedirect, held bool, visitors []string) (string, error) {
 	host := exposureHost(zone, comp, e)
 	routeName := comp.Name + "-" + e.Name
 	framers := componentFramers(zone, comp, profile, host, visitors)
 	route := buildExposureRoute(comp, tenantName, routeName, host, zone, e, authz, r.KernelDomain, framers)
 	if signIn != nil && signIn.exposure.Name == e.Name {
 		route.Spec.Rules = append(signInRouteRules(comp.Namespace, signIn, frameAncestorsFilters(framers)...), route.Spec.Rules...)
+	}
+	if len(guests) > 0 && e.AuthMode == gentianov1alpha1.AuthModeOIDC {
+		route.Spec.Rules = append(guestSessionRules(e, comp.Namespace, zone, guests, frameAncestorsFilters(framers)...), route.Spec.Rules...)
 	}
 	if err := controllerutil.SetControllerReference(comp, route, r.Scheme); err != nil {
 		return "", err

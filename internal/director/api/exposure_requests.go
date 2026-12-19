@@ -118,8 +118,8 @@ type exposureEntry struct {
 	// be sent back to after the person signed in: approving the entry
 	// registers them at the tenant's sign-in service.
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
-	// SignInCookies are, for publicAppSignIn, the cookies of the app's own
-	// sign-in and the paths they pass on, as the profile declares them.
+	// SignInCookies are, for publicAppSignIn and publicAppSession, the app's
+	// own cookies and the paths they pass on, as the profile declares them.
 	SignInCookies *gentianov1alpha1.SignInCookies `json:"signInCookies,omitempty"`
 	// AuthMode is the profile's own word for who the app expects to call.
 	AuthMode string `json:"authMode,omitempty"`
@@ -148,6 +148,7 @@ const (
 	kindPublic                 = gitops.KindPublic
 	kindPublicAppCredential    = gitops.KindPublicAppCredential
 	kindPublicAppSignIn        = gitops.KindPublicAppSignIn
+	kindPublicAppSession       = gitops.KindPublicAppSession
 	kindInsideAppCredential    = gitops.KindInsideAppCredential
 	kindSignInAppAuthorization = gitops.KindSignInAppAuthorization
 	kindTokenEntry             = gitops.KindTokenEntry
@@ -158,6 +159,7 @@ var kindLabels = map[string]string{
 	kindPublic:                 "Public address",
 	kindPublicAppCredential:    "Public address that passes the caller's credential to the app",
 	kindPublicAppSignIn:        "Public address that passes the caller's credential, and the app's own sign-in cookies, to the app",
+	kindPublicAppSession:       "Public address that passes the app's own guest session cookies to the app",
 	kindInsideAppCredential:    "Inside the cluster only: passes the caller's credential to the app",
 	kindSignInAppAuthorization: "Behind sign-in: keeps the app's own Authorization header",
 	kindTokenEntry:             "Token entry: programs reach it as a person, with a token of the tenant's realm",
@@ -181,6 +183,10 @@ func normalKind(k string) string {
 //   - publicAppCredential: the same proxy, passing the one header on.
 //   - publicAppSignIn: the same, and on the sign-in paths the named cookies
 //     in and the app's Set-Cookie out (signInAccessOf).
+//   - publicAppSession: as public, except that on the paths it names the
+//     named cookies go in and the app's Set-Cookie out (sessionAccessOf);
+//     with redirectWithoutSession, the edge's redirect from the app's own
+//     host (component_guest_redirect.go).
 //   - insideAppCredential: the same proxy and header, behind the inside
 //     Gateway (component_perimeter.go, ways_in.go,
 //     own_served_hosts.go).
@@ -202,6 +208,8 @@ func accessOf(kind string) string {
 			"Cookies are not passed to the app and the app cannot set any, so a client that needs cookies does not work on this address."
 	case kindPublicAppSignIn:
 		return signInAccessOf(nil)
+	case kindPublicAppSession:
+		return sessionAccessOf(nil, nil)
 	case kindInsideAppCredential:
 		return "This is not a public address: nothing on the internet can reach it, and no public DNS record names it. " +
 			"Only programs running in this cluster reach these paths, at a name only the cluster's own DNS answers, " +
@@ -247,6 +255,27 @@ func signInAccessOf(c *gentianov1alpha1.SignInCookies) string {
 		"Everywhere else on this address no cookie is passed and the app cannot set any."
 }
 
+// sessionAccessOf is accessOf's sentence for publicAppSession, naming the
+// cookies and paths, and the redirect, where the entry declares them.
+func sessionAccessOf(c *gentianov1alpha1.SignInCookies, redirect *gentianov1alpha1.RedirectWithoutSession) string {
+	cookies, paths := "the cookies the app's catalog entry names", "the paths the app's catalog entry names"
+	if c != nil {
+		cookies = "the cookies " + strings.Join(c.Names, ", ")
+		paths = strings.Join(c.Paths, ", ")
+	}
+	s := "Reachable by anyone on the internet without sign-in. " +
+		"No credential is passed to the app: the platform removes the Authorization header from every request. " +
+		fmt.Sprintf("On %s, %s are passed to the app, and the cookies the app sets there reach the browser: ", paths, cookies) +
+		"the app keeps a guest's own session with them, for a guest nobody signed in. " +
+		"No other cookie the browser holds is passed, the tenant's own sign-in session among them. " +
+		"Everywhere else on this address no cookie is passed and the app cannot set any."
+	if redirect != nil {
+		s += fmt.Sprintf(" While approved, a browser without a sign-in session that opens %s on the app's own address is sent here instead of to the sign-in page; "+
+			"a signed-in person stays on the app's own address.", strings.Join(redirect.Paths, ", "))
+	}
+	return s
+}
+
 // bridgeAccessOf says what approving a way of a bridge allows: a token entry
 // as accessOf's, except that the bouncer asks for the right to use the app
 // the bridge connects and hands the app an exchanged token, never the one the
@@ -271,7 +300,7 @@ func rateLimitOf(kind string) string {
 	var rate addresses.PerimeterRate
 	why := ""
 	switch kind {
-	case kindPublic:
+	case kindPublic, kindPublicAppSession:
 		rate = addresses.PerimeterRateFor(false)
 	case kindPublicAppCredential, kindPublicAppSignIn:
 		rate = addresses.PerimeterRateFor(true)
@@ -493,6 +522,10 @@ func (v *exposureView) describe(out *exposureEntry, entry *gentianov1alpha1.Expo
 		out.Access = signInAccessOf(entry.SignInCookies)
 		out.SignInCookies = entry.SignInCookies.DeepCopy()
 	}
+	if kind == kindPublicAppSession {
+		out.Access = sessionAccessOf(entry.SignInCookies, entry.RedirectWithoutSession)
+		out.SignInCookies = entry.SignInCookies.DeepCopy()
+	}
 	for _, p := range entry.DenyPaths {
 		if p = strings.TrimSpace(p); p != "" {
 			out.DenyPaths = append(out.DenyPaths, p)
@@ -531,11 +564,15 @@ func (v *exposureView) describe(out *exposureEntry, entry *gentianov1alpha1.Expo
 // the entry declares now, or "".
 func approvedAsAnother(entry *gentianov1alpha1.ExposureSpec, approval *gitops.Exposure) string {
 	was, now := normalKind(approval.Kind), string(entry.RequestKind())
-	if was == now && now == kindPublicAppSignIn && !entry.SignInCookies.Within(approval.SignInCookies) {
+	if was == now && (now == kindPublicAppSignIn || now == kindPublicAppSession) && !entry.SignInCookies.Within(approval.SignInCookies) {
+		which := "sign-in cookies"
+		if now == kindPublicAppSession {
+			which = "guest session cookies"
+		}
 		return fmt.Sprintf(
-			"This entry was approved by %s with the sign-in cookies %s on %s, and the app's catalog entry now names more. "+
+			"This entry was approved by %s with the %s %s on %s, and the app's catalog entry now names more. "+
 				"Only what was approved passes until it is approved again as it is now",
-			approval.Owner, strings.Join(approval.SignInCookies.Names, ", "), strings.Join(approval.SignInCookies.Paths, ", "))
+			approval.Owner, which, strings.Join(approval.SignInCookies.Names, ", "), strings.Join(approval.SignInCookies.Paths, ", "))
 	}
 	if was == now {
 		return ""
