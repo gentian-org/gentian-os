@@ -13,6 +13,7 @@ package gitops
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,9 @@ import (
 	"time"
 
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/yaml"
+
+	"github.com/gentian-org/gentian-os/internal/profilebundle"
 )
 
 // Refuser says why the cluster's schema would not take an object, or nothing
@@ -147,6 +151,14 @@ func refusedIn(file string, refused Refuser) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return RefusedBody(raw, refused)
+}
+
+// RefusedBody is why the schema refuses the ComponentProfile or ProfileBuild
+// documents of a bundle or a catalog file, or nothing where it takes them or
+// the bytes hold neither. What does not parse is not this check's to judge:
+// the bundle's own checks refuse it.
+func RefusedBody(raw []byte, refused Refuser) ([]string, error) {
 	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(raw), 4096)
 	var out []string
 	for {
@@ -155,7 +167,6 @@ func refusedIn(file string, refused Refuser) ([]string, error) {
 			if errors.Is(err, io.EOF) {
 				return out, nil
 			}
-			// What does not parse is not this pass's to judge.
 			return nil, nil
 		}
 		kind, _ := obj["kind"].(string)
@@ -168,4 +179,122 @@ func refusedIn(file string, refused Refuser) ([]string, error) {
 		}
 		out = append(out, reasons...)
 	}
+}
+
+// PinnedBuild is one build a tenant runs whose profile the catalog directory
+// no longer lists, read back from builds/.
+type PinnedBuild struct {
+	Name, Digest, Origin string
+	Body                 []byte
+}
+
+// PinnedWithoutProfile lists the builds tenants pin of every profile that has
+// no file of its own in the catalog directory while builds/ still keeps one
+// of them: what TakeOutRefused took out because the platform running then
+// did not know it yet -- a profile written for the release that came next.
+// The builds of one profile come together, the one written last first. A
+// build file that is not what it says it is, is left out.
+func (g *GitOps) PinnedWithoutProfile(ctx context.Context) ([]PinnedBuild, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.ensureRepo(ctx); err != nil {
+		return nil, err
+	}
+	pinned, err := g.pinnedDigests()
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(g.path, "clusters", g.cluster, CatalogueDir)
+	files, err := filepath.Glob(filepath.Join(dir, BuildsDir, "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	type found struct {
+		build PinnedBuild
+		rank  int
+	}
+	rel, err := filepath.Rel(g.path, filepath.Join(dir, BuildsDir))
+	if err != nil {
+		return nil, err
+	}
+	recent := g.lastWritten(ctx, rel)
+	var all []found
+	for _, file := range files {
+		stem := strings.TrimSuffix(filepath.Base(file), ".yaml")
+		i := strings.LastIndex(stem, "-")
+		if i <= 0 || !shortDigestPattern.MatchString(stem[i+1:]) || !pinned[stem[i+1:]] {
+			continue
+		}
+		name := stem[:i]
+		if !ValidName(name) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, name+".yaml")); err == nil || !os.IsNotExist(err) {
+			continue
+		}
+		build, ok := readBuildFile(file, name)
+		if !ok {
+			continue
+		}
+		rank, ok := recent[filepath.ToSlash(filepath.Join(rel, filepath.Base(file)))]
+		if !ok {
+			rank = len(recent)
+		}
+		all = append(all, found{build: build, rank: rank})
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].build.Name != all[j].build.Name {
+			return all[i].build.Name < all[j].build.Name
+		}
+		return all[i].rank < all[j].rank
+	})
+	out := make([]PinnedBuild, 0, len(all))
+	for _, f := range all {
+		out = append(out, f.build)
+	}
+	return out, nil
+}
+
+// readBuildFile reads one build file of builds/ for a profile, and whether
+// it is what its name says: that profile, at a digest its bundle has.
+func readBuildFile(file, name string) (PinnedBuild, bool) {
+	raw, err := os.ReadFile(file) //nolint:gosec // A file of the catalog directory.
+	if err != nil {
+		return PinnedBuild{}, false
+	}
+	var build struct {
+		Spec struct {
+			Profile, Digest, Origin, Bundle string
+		} `json:"spec"`
+	}
+	if err := yaml.Unmarshal(raw, &build); err != nil {
+		return PinnedBuild{}, false
+	}
+	body, err := base64.StdEncoding.DecodeString(build.Spec.Bundle)
+	if err != nil || build.Spec.Profile != name || !digestPattern.MatchString(build.Spec.Digest) ||
+		profilebundle.Digest(body) != build.Spec.Digest || filepath.Base(file) != BuildFile(name, build.Spec.Digest) {
+		return PinnedBuild{}, false
+	}
+	return PinnedBuild{Name: name, Digest: build.Spec.Digest, Origin: build.Spec.Origin, Body: body}, true
+}
+
+// lastWritten ranks the files under a directory of the checkout by the commit
+// that last wrote them, 0 for the latest; a file git has no commit for is not
+// in it.
+func (g *GitOps) lastWritten(ctx context.Context, rel string) map[string]int {
+	cmd, cancel := g.gitCmd(ctx, "-C", g.path, "log", "--name-only", "--format=", "--", rel)
+	defer cancel()
+	out, err := cmd.Output()
+	if err != nil {
+		return map[string]int{}
+	}
+	rank := map[string]int{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			if _, seen := rank[line]; !seen {
+				rank[line] = len(rank)
+			}
+		}
+	}
+	return rank
 }

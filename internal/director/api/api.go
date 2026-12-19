@@ -133,6 +133,7 @@ type Repository interface {
 	CatalogueDeclares(ctx context.Context, kind, name string) (string, error)
 	RetireProfile(ctx context.Context, name string, meta gitops.Meta) (gitops.Result, error)
 	TakeOutRefused(ctx context.Context, refused gitops.Refuser, meta gitops.Meta) (gitops.Result, map[string][]string, error)
+	PinnedWithoutProfile(ctx context.Context) ([]gitops.PinnedBuild, error)
 	TakeOutUndeclared(ctx context.Context, undeclared gitops.Undeclared, meta gitops.Meta) (res gitops.Result, taken, left map[string][]string, err error)
 	Catalogue(ctx context.Context) (gitops.CatalogueSettings, error)
 	TenantCatalogue(ctx context.Context, tenant string) (gitops.TenantCatalogue, error)
@@ -1447,7 +1448,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 			return
 		}
 		definition = fetched.Definition
-		if s.refusedByFloor(w, r, fetched, "app "+body.Coordinate) {
+		if s.refusedByPlatform(w, r, fetched, "app "+body.Coordinate) {
 			return
 		}
 		if s.refusedByArchitecture(w, r, source.Source, profile, body.Digest, "app "+body.Coordinate) {
@@ -1818,23 +1819,43 @@ func (s *Server) fetchOrStored(
 	return s.fetchEntry(w, r, source, name, digest)
 }
 
-// refusedByFloor refuses a fetched build whose spec.requires.platform is
-// above this platform's version line, and reports that it did. Asked of
-// the bundle itself, after the digest and before anything is written: the
-// index repeats the floor so a listing can say it, but what an install is
-// held to is what the build states.
-func (s *Server) refusedByFloor(w http.ResponseWriter, r *http.Request, fetched *catalogue.Profile, what string) bool {
+// refusedByPlatform refuses a fetched build this platform cannot apply, and
+// reports that it did: one whose spec.requires.platform is above this
+// platform's version line, or one whose profile this release's schema
+// refuses (schemaRefusal). Asked of the bundle itself, after the digest and
+// before anything is written: the index repeats the floor so a listing can
+// say it, but what an install is held to is what the build states.
+func (s *Server) refusedByPlatform(w http.ResponseWriter, r *http.Request, fetched *catalogue.Profile, what string) bool {
 	floor := ""
 	if fetched.Definition != nil && fetched.Definition.Spec.Requires != nil {
 		floor = fetched.Definition.Spec.Requires.Platform
 	}
-	unmet := platformversion.Unmet(floor)
-	if unmet == "" {
-		return false
+	if unmet := platformversion.Unmet(floor); unmet != "" {
+		s.fail(w, r, http.StatusUnprocessableEntity, what+" "+unmet+
+			"; move the platform forward first, or install a build whose floor this cluster meets. Nothing was installed")
+		return true
 	}
-	s.fail(w, r, http.StatusUnprocessableEntity, what+" "+unmet+
-		"; move the platform forward first, or install a build whose floor this cluster meets. Nothing was installed")
-	return true
+	if why := schemaRefusal(fetched.Body); why != "" {
+		s.fail(w, r, http.StatusUnprocessableEntity, what+" "+why+
+			"; move the platform forward first, or install a build this platform takes. Nothing was installed")
+		return true
+	}
+	return false
+}
+
+// schemaRefusal is why this release's schema would not take a bundle's
+// profile, or "": a field it does not declare or an enum value it does not
+// list -- what a later release brings, and what the pass that takes out what
+// the schema refuses looks for (schemacheck.(*Set).Removed). Such a profile is not written to
+// the catalog directory: Argo CD could not apply it, and the pass that takes
+// out what the schema refuses would take it out again. A build is installed
+// once the platform it was written for runs here.
+func schemaRefusal(body []byte) string {
+	why, err := gitops.RefusedBody(body, schemacheck.Embedded().Removed)
+	if err != nil || len(why) == 0 {
+		return ""
+	}
+	return "is written for a newer platform: this platform's schema refuses " + strings.Join(why, "; ")
 }
 
 // commitEntry commits a fetched and verified bundle beside its profile,
@@ -2131,7 +2152,7 @@ func (s *Server) setAddons(w http.ResponseWriter, r *http.Request, c call) {
 			if !ok {
 				return
 			}
-			if s.refusedByFloor(w, r, bundle, "add-on "+entry.Coordinate) {
+			if s.refusedByPlatform(w, r, bundle, "add-on "+entry.Coordinate) {
 				return
 			}
 			if s.refusedByArchitecture(w, r, sources[i].Source, entry.Name, entry.Digest, "add-on "+entry.Coordinate) {

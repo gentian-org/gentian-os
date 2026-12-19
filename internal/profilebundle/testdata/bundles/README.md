@@ -4,10 +4,8 @@ Profile bundles exactly as gentian-apps publishes them: the output of its
 `scripts/build-catalogue-source.py` (`dist/catalogue/profiles/<name>.yaml`),
 copied here unchanged so that these tests need no other repository.
 
-Built from gentian-apps commit `03fcda7` (branch `develop`), all nine. One
-change was made here: each tile logo, an SVG in that build, was rendered to the
-PNG the schema admits (`scripts/tools/render-tiles.py --convert`), and each
-`tile.image` names the PNG. A rebuild from gentian-apps replaces both.
+Built from gentian-apps commit `b3648b8` (branch `develop`), all nine,
+unchanged.
 
 They are fixtures for what the two repositories have to agree on: each must be
 a bundle the director accepts and the operator verifies
@@ -18,10 +16,10 @@ copy the affected files again; do not edit them here.
 | Bundle | Beside the profile |
 |---|---|
 | `docmost-ce` | a ConfigMap (the sign-in handler), a Customization; the profile has a post-install job |
-| `element-ce` | a Composition, a ConfigMap, an OIDCPackCatalog |
-| `nextcloud-base-ce` | a ConfigMap, an OIDCPackCatalog |
-| `nextcloud-base-od` | an OIDCPackCatalog |
+| `element-ce` | nothing; it comes with `synapse-ce` |
+| `nextcloud-base-ce` | an OIDCPackCatalog |
 | `nextcloud-calendar-ce` | nothing: an add-on, a bundle of its own in the same format |
-| `odoo-base-ce` | a Composition |
+| `odoo-base-ce` | nothing |
 | `openproject-ce` | a ConfigMap (the sign-in handler), a Customization |
+| `synapse-ce` | an OIDCPackCatalog |
 | `xwiki-ce` | an OIDCPackCatalog |

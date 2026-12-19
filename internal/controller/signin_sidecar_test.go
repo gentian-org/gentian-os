@@ -688,7 +688,7 @@ func TestTheCataloguesSidecarProfilesAreServed(t *testing.T) {
 		host, appURL string
 		secrets      int
 	}{
-		"docmost-ce": {"docs.acme.k.example", "http://docmost-ce.tenant-acme.svc.cluster.local:3000", 1},
+		"docmost-ce": {"docmost.acme.k.example", "http://docmost-ce.tenant-acme.svc.cluster.local:3000", 1},
 		// Its key and the password of its own service account: its handler
 		// has the app make the account and the session itself.
 		"openproject-ce": {"projects.acme.k.example", "http://openproject-ce.tenant-acme.svc.cluster.local:8080", 2},

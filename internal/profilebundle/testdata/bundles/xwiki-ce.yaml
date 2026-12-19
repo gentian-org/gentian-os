@@ -1,11 +1,12 @@
+# SPDX-License-Identifier: LGPL-2.1
 # ComponentProfile — XWiki (per-tenant enterprise wiki)
 #
-# Source chart: https://xwiki-contrib.github.io/xwiki-helm/ xwiki-ce v1.6.8
-#   Community-maintained chart by xwiki-contrib; Docker Official Image xwiki-ce.
+# Source chart: https://xwiki-contrib.github.io/xwiki-helm/ xwiki v1.6.8
+#   Community-maintained chart by xwiki-contrib; Docker Official Image xwiki.
 #   Chart uses StatefulSet by default (workloadStateful: true).
 #
-# Docker image: ghcr.io/gentian-org/xwiki-ce (see images/xwiki-ce/BUNDLE.md)
-#   Gentian bundle over xwiki-ce:17.10.9-postgres-tomcat. Bakes the Standard Flavor
+# Docker image: ghcr.io/gentian-org/xwiki (see images/xwiki/BUNDLE.md)
+#   Gentian bundle over xwiki:17.10.9-postgres-tomcat. Bakes the Standard Flavor
 #   offline repository (XIP, staged into the PVC and installed headlessly on
 #   first boot) plus the OIDC authenticator + deps as core extensions — so a
 #   fresh wiki works fully offline: no Distribution Wizard, no Extension Manager
@@ -13,15 +14,15 @@
 #
 # Secret inventory:
 #   Kernel-provided:
-#     oidc_client_secret  → customConfigsSecrets (xwiki-ce.properties oidc.secret)
+#     oidc_client_secret  → customConfigsSecrets (xwiki.properties oidc.secret)
 #     pg_*                → externalDB.{host,database,user,password}
-#     smtp_password       → (future: mail.smtp.password via xwiki-ce.properties)
+#     smtp_password       → (future: mail.smtp.password via xwiki.properties)
 #   App-internal (1) → appSecrets:
-#     superadmin_password → customConfigsSecrets (xwiki-ce.cfg xwiki-ce.superadminpassword)
+#     superadmin_password → customConfigsSecrets (xwiki.cfg xwiki.superadminpassword)
 #
 # Bootstrap: none required. On first boot the headless Distribution Job installs
 # the baked Standard Flavor from the staged offline repository, and the OIDC
-# authenticator ships as a core extension — so SSO (xwiki-ce.cfg authclass + the
+# authenticator ships as a core extension — so SSO (xwiki.cfg authclass + the
 # oidc.* properties below) is active from the first start, with no egress.
 apiVersion: gentianos.io/v1alpha1
 kind: ComponentProfile
@@ -29,15 +30,37 @@ metadata:
   name: xwiki-ce
   labels:
     gentianos.io/profile-name: xwiki-ce
+    gentianos.io/profile-family: xwiki
+    gentianos.io/profile-edition: ce
 spec:
   classes:
     - app
   trustTier: certified
-  version: "1.0.0"
+  version: "0.5.2"
   package:
+    # Requests per tenant size, merged over extraValues: small is what
+    # extraValues and the chart state; medium doubles the CPU and takes half
+    # as much memory again, large four times the CPU and twice the memory.
+    # A limit is raised only where the larger request would not fit under it.
+    sizes:
+      medium:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 2304Mi
+          limits:
+            memory: 3456Mi
+      large:
+        resources:
+          requests:
+            cpu: '1'
+            memory: 3Gi
+          limits:
+            memory: 4608Mi
+            cpu: '2'
     chart:
       repository: "https://xwiki-contrib.github.io/xwiki-helm"
-      name: xwiki-ce
+      name: xwiki
       version: "1.6.8"
 
     valueMapping:
@@ -55,11 +78,12 @@ spec:
       fullnameOverride: "xwiki-ce"
 
     # Gentian pre-flavored bundle (Standard Flavor XIP + OIDC authenticator baked
-    # in) — chart's xwiki-ce.imageName is `printf "%s:%s" image.name image.tag`, so
-    # image.name carries the full ghcr path. Bump tag with images/xwiki-ce/versions.env.
+    # in) — chart's xwiki.imageName is `printf "%s:%s" image.name image.tag`, so
+    # image.name carries the full ghcr path. On develop the tag is the develop-<sha7>
+    # build of images/xwiki, and its IMAGE_TAG on a release (docs/releasing.md).
       image:
-        name: ghcr.io/gentian-org/xwiki-ce
-        tag: "17.10.9-gentian1"
+        name: ghcr.io/gentian-org/xwiki
+        tag: "17.10.9-gentian2"
         pullPolicy: IfNotPresent
 
       mysql:
@@ -134,26 +158,26 @@ spec:
           enabled: true
           httpGet:
             enabled: true
-            path: /rest/wikis/xwiki-ce/spaces
+            path: /rest/wikis/xwiki/spaces
           initialDelaySeconds: 30
           timeoutSeconds: 5
           periodSeconds: 30
           failureThreshold: 10
           successThreshold: 1
 
-    # OIDC authenticator config (org.xwiki-ce.contrib.oidc:oidc-authenticator).
+    # OIDC authenticator config (org.xwiki.contrib.oidc:oidc-authenticator).
     # Explicit Keycloak endpoints (not just discovery) so token exchange works on
     # ACME staging where the JVM trusts the injected staging CA truststore.
     # Property names/format per the extension docs: comma-separated scopes, the
-    # authclass in xwiki-ce.cfg, and secret via customConfigsSecrets (never inline).
+    # authclass in xwiki.cfg, and secret via customConfigsSecrets (never inline).
       properties:
-        "property:xwiki-ce:XWiki.XWikiPreferences^XWiki.XWikiPreferences.authenticate_view": 1
-        "property:xwiki-ce:XWiki.XWikiPreferences^XWiki.XWikiPreferences.authenticate_edit": 1
+        "property:xwiki:XWiki.XWikiPreferences^XWiki.XWikiPreferences.authenticate_view": 1
+        "property:xwiki:XWiki.XWikiPreferences^XWiki.XWikiPreferences.authenticate_edit": 1
 
       customConfigs:
-        xwiki-ce.cfg:
-          xwiki-ce.authentication.authclass: "org.xwiki-ce.contrib.oidc.auth.OIDCAuthServiceImpl"
-        xwiki-ce.properties:
+        xwiki.cfg:
+          xwiki.authentication.authclass: "org.xwiki.contrib.oidc.auth.OIDCAuthServiceImpl"
+        xwiki.properties:
           oidc.provider: "https://id.${KERNEL_DOMAIN}/auth/realms/${TENANT_ID}"
           oidc.endpoint.authorization: "https://id.${KERNEL_DOMAIN}/auth/realms/${TENANT_ID}/protocol/openid-connect/auth"
           oidc.endpoint.token: "https://id.${KERNEL_DOMAIN}/auth/realms/${TENANT_ID}/protocol/openid-connect/token"
@@ -163,6 +187,14 @@ spec:
           oidc.clientid: "gentian-xwiki"
           oidc.scope: "openid,profile,email,gentian-xwiki-scope"
           oidc.user.nameFormater: "${oidc.user.gentian_username._clean._lowerCase}"
+          # _clean turns each run of what a page name may not hold into a dash
+          # rather than dropping it: anna@acme.ch is XWiki.anna-acme-ch. The
+          # characters are the authenticator's default set (2.23.0 and later),
+          # less the comma, which xwiki.properties reads as a list separator and
+          # an address never holds, and with a space for its \s, which
+          # xwiki.properties would unescape.
+          oidc.user.nameForbiddenPattern: "[.: @^/]+"
+          oidc.user.nameForbiddenReplacement: "-"
           oidc.user.subjectFormater: "${oidc.user.subject}"
         # oidc.skipped=false: The OIDC authenticator is active. XWiki immediately redirects
         # unauthenticated requests to Keycloak instead of showing an anonymous view with a "Log In" button.
@@ -179,17 +211,17 @@ spec:
           extension.repositories: ""
           distribution.job.interactive: "false"
           distribution.job.interactive.wiki: "false"
-          distribution.defaultUI: "org.xwiki-ce.platform:xwiki-platform-distribution-flavor-mainwiki"
-          distribution.defaultWikiUI: "org.xwiki-ce.platform:xwiki-platform-distribution-flavor-wiki"
+          distribution.defaultUI: "org.xwiki.platform:xwiki-platform-distribution-flavor-mainwiki"
+          distribution.defaultWikiUI: "org.xwiki.platform:xwiki-platform-distribution-flavor-wiki"
 
       customConfigsSecrets:
-        xwiki-ce.properties:
+        xwiki.properties:
           oidc.secret:
             secret:
               name: xwiki-ce-sensitive-values
               key: oidc-client-secret
-        xwiki-ce.cfg:
-          xwiki-ce.superadminpassword:
+        xwiki.cfg:
+          xwiki.superadminpassword:
             secret:
               name: xwiki-ce-sensitive-values
               key: internal-superadmin_password
@@ -232,6 +264,8 @@ spec:
 
   # Customization ladder — see customization.md
   requires:
+    # The oldest platform version line this build runs on (docs/profile-bundles.md).
+    platform: ">=0.5"
     services:
       identity:
         oidc:
@@ -239,12 +273,12 @@ spec:
           name: "XWiki"
           accessType: CONFIDENTIAL
         # XWiki OIDC authenticator callback endpoint (image serves at ROOT context,
-        # so no /xwiki-ce prefix — chart probes /rest, not /xwiki-ce/rest).
+        # so no /xwiki prefix — chart probes /rest, not /xwiki/rest).
           redirectUris:
             - "https://wiki.${TENANT_DOMAIN}/oidc/authenticator/callback"
           postLogoutRedirectUris:
             - "https://wiki.${TENANT_DOMAIN}/"
-            - "https://portal.${KERNEL_DOMAIN}/"
+            - "https://desktop.${TENANT_DOMAIN}/"
         # Where the realm tells XWiki that a person signed out: this path,
         # at the Service and port of the entry "web", inside the cluster. The
         # authenticator checks the token against the keys the realm publishes
@@ -255,7 +289,6 @@ spec:
             path: /oidc/authenticator/backchannel_logout
       database:
         engine: postgresql
-        databasePerTenant: true
       mail:
         smtp: {}
 
@@ -274,6 +307,188 @@ spec:
       - name: superadmin_password
         valuePath: "superadminPassword"
 
+  backup:
+    quiesce:
+      container: xwiki
+    restore:
+      # What the restored data remembers of where it ran. The database
+      # connection needs nothing: the image writes it again on every start
+      # from this pod's DB_* values, and nothing in the wiki names the
+      # database or its role. What does name the old cluster and domain:
+      #   - XWiki finds a returning person by the issuer and subject of their
+      #     sign-in (XWiki.OIDC.UserClass); the issuer is the realm's address,
+      #     https://id.<kernel domain>/auth/realms/<tenant>. Left as it was,
+      #     everybody gets a new, empty account on their next sign-in.
+      #   - the wiki descriptors (XWiki.XWikiServerClass) name the host a wiki
+      #     answers at, and XWiki builds the addresses in its mails from them;
+      #   - the address of each account (XWiki.XWikiUsers), when on the old
+      #     domain;
+      #   - addresses on the old domains in the wiki's settings
+      #     (XWiki.XWikiPreferences) and descriptors.
+      # Rewritten in the database, in every wiki's schema, with the JDBC
+      # driver and Groovy of XWiki's own libraries; page text, comments and
+      # history are left as written. An account made by a sign-in between the
+      # restore and these commands is named, and left. Idempotent; skips what
+      # a bundle that does not say where it was written (GENTIAN_RESTORE_*
+      # empty) cannot tell it. The database password is read from the pod's
+      # environment, never passed in argv or printed. XWiki is started again
+      # afterwards (the default scaleDown pause), so it reads what was written.
+      post:
+        - - sh
+          - -c
+          - |
+            set -eu
+            lib=/usr/local/tomcat/webapps/${CONTEXT_PATH:-ROOT}/WEB-INF/lib
+            cp=
+            for jar in groovy groovy-sql postgresql; do
+              found=$(ls "$lib/$jar"-[0-9]*.jar 2>/dev/null | head -n 1)
+              [ -n "$found" ] || { echo "gentian-restore: no $jar library in $lib" >&2; exit 1; }
+              cp="$cp${cp:+:}$found"
+            done
+            # A small heap: it runs beside XWiki, in the same memory limit.
+            exec java -Xmx128m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
+              -cp "$cp" groovy.ui.GroovyMain -e "$1"
+          - gentian-restore
+          - |
+            import groovy.sql.Sql
+
+            def say = { String m -> println("gentian-restore: " + m) }
+            def given = { String n -> (System.getenv("GENTIAN_RESTORE_" + n) ?: "").trim() }
+
+            // Old domain -> new one, the more specific first: a tenant's
+            // domain is often under the cluster's own.
+            def pairs = ["DOMAIN", "KERNEL_DOMAIN"]
+                .collect { [given("SOURCE_" + it).toLowerCase(), given("TARGET_" + it).toLowerCase()] }
+                .findAll { it[0] && it[1] && it[0] != it[1] }
+                .sort { -it[0].length() }
+
+            // The issuer people signed in with, and the one they sign in with
+            // here: the realm of the tenant, at id.<kernel domain>. A bundle
+            // that does not name its tenant was written by this one.
+            String oldIssuer = null
+            String newIssuer = null
+            def kernel = [given("SOURCE_KERNEL_DOMAIN").toLowerCase(), given("TARGET_KERNEL_DOMAIN").toLowerCase()]
+            def tenant = [given("SOURCE_TENANT"), given("TARGET_TENANT")]
+            if (kernel[0] && kernel[1] && tenant[1]) {
+                oldIssuer = "https://id." + kernel[0] + "/auth/realms/" + (tenant[0] ?: tenant[1])
+                newIssuer = "https://id." + kernel[1] + "/auth/realms/" + tenant[1]
+                if (oldIssuer == newIssuer) {
+                    oldIssuer = null
+                }
+            }
+            if (!oldIssuer && !pairs) {
+                say("the bundle names no other cluster or domain than this one; nothing to rewrite")
+                return
+            }
+
+            def rehost = { String host ->
+                def h = host.toLowerCase()
+                def p = pairs.find { h == it[0] || h.endsWith("." + it[0]) }
+                p ? h.substring(0, h.length() - p[0].length()) + p[1] : host
+            }
+            def rewrite = [
+                issuer : { String v ->
+                    oldIssuer && v.trim().replaceAll('/+$', "").equalsIgnoreCase(oldIssuer) ? newIssuer : v
+                },
+                host   : { String v ->
+                    def m = v =~ /^([A-Za-z0-9.-]+)(:[0-9]+)?$/
+                    m.matches() ? rehost(m.group(1)) + (m.group(2) ?: "") : v
+                },
+                address: { String v ->
+                    def m = v =~ /^([^@\s]+)@([A-Za-z0-9.-]+)$/
+                    m.matches() ? m.group(1) + "@" + rehost(m.group(2)) : v
+                },
+                urls   : { String v ->
+                    v.replaceAll(~/(?i)\b(https?:\/\/)([a-z0-9.-]+)(?![a-z0-9.-])/) { all, scheme, host -> scheme + rehost(host) }
+                },
+            ]
+            // Which rewrite applies to what, by class and property; a class
+            // named with "*" has every property of its rewritten.
+            def rules = [
+                "XWiki.OIDC.UserClass"  : [issuer: "issuer"],
+                "XWiki.XWikiUsers"      : [email: "address"],
+                "XWiki.XWikiServerClass": [server: "host", "*": "urls"],
+                "XWiki.XWikiPreferences": ["*": "urls"],
+            ]
+            def classes = rules.keySet().collect { "'" + it + "'" }.join(", ")
+
+            def db = { String n ->
+                def v = System.getenv(n)
+                if (!v) {
+                    System.err.println("gentian-restore: " + n + " is not set in this container")
+                    System.exit(1)
+                }
+                v
+            }
+            def sql = Sql.newInstance("jdbc:postgresql://" + db("DB_HOST") + "/" + db("DB_DATABASE"), db("DB_USER"), db("DB_PASSWORD"))
+            def quote = { String id -> '"' + id.replace('"', '""') + '"' }
+            int changes = 0
+            sql.withTransaction {
+                // Every wiki: the main one in the database's own schema,
+                // each other in a schema of its own.
+                def schemas = sql.rows("SELECT table_schema AS s FROM information_schema.tables WHERE table_name = 'xwikiobjects' ORDER BY 1")*.s
+                for (String schema in schemas) {
+                    def wiki = schema == "public" ? "" : "wiki " + schema + ": "
+                    def q = quote(schema)
+                    def issuers = []
+                    int addresses = 0
+                    def settings = []
+                    for (store in [["xwikistrings", "xws"], ["xwikilargestrings", "xwl"]]) {
+                        def table = q + "." + store[0]
+                        def c = store[1]
+                        def rows = sql.rows("SELECT o.xwo_name AS doc, o.xwo_classname AS cls, v." + c + "_id AS id, v." + c
+                            + "_name AS prop, v." + c + "_value AS val FROM " + q + ".xwikiobjects o JOIN " + table + " v ON v."
+                            + c + "_id = o.xwo_id WHERE o.xwo_classname IN (" + classes + ")")
+                        for (row in rows) {
+                            String value = row.val
+                            def rule = rules[row.cls]
+                            def how = rule[row.prop] ?: rule["*"]
+                            if (value == null || !how) {
+                                continue
+                            }
+                            String next = rewrite[how].call(value)
+                            if (next == value) {
+                                continue
+                            }
+                            sql.executeUpdate("UPDATE " + table + " SET " + c + "_value = ? WHERE " + c + "_id = ? AND " + c + "_name = ?",
+                                [next, row.id, row.prop])
+                            changes++
+                            if (how == "issuer") {
+                                issuers << row.doc
+                            } else if (how == "address") {
+                                addresses++
+                            } else {
+                                settings << row.doc + " (" + row.prop + ")"
+                            }
+                        }
+                    }
+                    if (issuers) {
+                        say(wiki + issuers.size() + " account(s) now sign in through " + newIssuer)
+                    }
+                    if (addresses) {
+                        say(wiki + addresses + " account address(es) moved to the new domain")
+                    }
+                    settings.unique().each { say(wiki + it + " now names the new domain") }
+                    // A person who signed in after the restore and before
+                    // these commands got an account of their own; they are
+                    // now two accounts of one person, and XWiki signs them
+                    // in as either. Named, not merged.
+                    if (newIssuer) {
+                        sql.rows("SELECT o.xwo_name AS doc, s.xws_value AS sub FROM " + q + ".xwikiobjects o JOIN " + q
+                            + ".xwikistrings i ON i.xws_id = o.xwo_id AND i.xws_name = 'issuer' JOIN " + q
+                            + ".xwikistrings s ON s.xws_id = o.xwo_id AND s.xws_name = 'subject'"
+                            + " WHERE o.xwo_classname = 'XWiki.OIDC.UserClass' AND i.xws_value = ?", [newIssuer])
+                            .groupBy { it.sub }.values().findAll { it.size() > 1 }.each { same ->
+                                say(wiki + same*.doc.sort().join(" and ") + " are one person at the realm; XWiki may sign them in as either. Left as they are.")
+                            }
+                    }
+                }
+            }
+            sql.close()
+            if (!changes) {
+                say("the wiki already names this cluster and domain")
+            }
+
   expose:
     - name: web
       surface: gateway
@@ -284,26 +499,26 @@ spec:
         port: 80
       tile:
         displayName: "Wiki"
-        logo: data:image/png;base64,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
+        logo: data:image/png;base64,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
         image: assets/tile.png
         relation: can_launch
   customization:
     grade: A
     rubricScore: 7
     supportedRungs: [L0, L1, L3, L4]
-    ladderDocs: https://github.com/gentian-org/gentian-apps/blob/main/profiles/xwiki-ce/customization.md
+    ladderDocs: https://github.com/gentian-org/gentian-apps/blob/main/profiles/xwiki/xwiki-ce/customization.md
     configure:
       hotReload: false
     dropIns:
       - name: xwiki-properties
-        path: /usr/local/xwiki-ce/data
+        path: /usr/local/xwiki/data
         format: properties
         source: configMap
         maxBytes: 262144
         upstreamDocumented: true
         tenantEditable: false
       - name: skin
-        path: /usr/local/xwiki-ce/data/skins/gentian
+        path: /usr/local/xwiki/data/skins/gentian
         format: files
         source: configMap
         upstreamDocumented: true
@@ -312,9 +527,9 @@ spec:
     extension:
       mechanism: xwiki-extension
       delivery: [app-store-api, image-layer]
-      registry: https://extensions.xwiki-ce.org
+      registry: https://extensions.xwiki.org
       apiStability: stable
-      apiDocs: https://extensions.xwiki-ce.org/xwiki-ce/bin/view/Documentation/
+      apiDocs: https://extensions.xwiki.org/xwiki/bin/view/Documentation/
       perTenantAddons: true
       testMatrix: ["16"]
     publishes:
@@ -353,9 +568,12 @@ spec:
         access.token.claim: "true"
         userinfo.token.claim: "true"
     gentian_username:
+      # The Keycloak username, which people cannot change themselves. The realm
+      # stores no "uid" attribute; reading one left the claim out of the token.
+      # Keycloak lists the username among a user's attributes.
       protocolMapper: oidc-usermodel-attribute-mapper
       config:
-        user.attribute: uid
+        user.attribute: username
         claim.name: gentian_username
         jsonType.label: String
         id.token.claim: "true"
