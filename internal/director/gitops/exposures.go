@@ -146,7 +146,7 @@ var (
 
 // validSignInCookies reports a set the registry can record as written.
 func validSignInCookies(c *gentianov1alpha1.SignInCookies) bool {
-	if len(c.Names) == 0 || len(c.Names) > 4 || len(c.Paths) == 0 || len(c.Paths) > 8 {
+	if len(c.Names) == 0 || len(c.Names) > 4 || len(c.Paths) == 0 || len(c.Paths) > 16 {
 		return false
 	}
 	for _, n := range c.Names {

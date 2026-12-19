@@ -1497,12 +1497,13 @@ spec:
                             Paths are the path prefixes, by whole segments, where the cookies
                             pass: the app's sign-in and its return from the identity provider, or
                             the pages and calls of a guest's session.
-                            A path outside the entry's own paths publishes nothing.
+                            A path outside the entry's own paths publishes nothing. Up to 16: a
+                            guest's pages and the calls they make are more than one sign-in's.
                           items:
                             maxLength: 512
                             pattern: ^/[A-Za-z0-9._~/-]*$
                             type: string
-                          maxItems: 8
+                          maxItems: 16
                           minItems: 1
                           type: array
                           x-kubernetes-list-type: set

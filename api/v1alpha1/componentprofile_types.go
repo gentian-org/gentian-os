@@ -1342,10 +1342,11 @@ type SignInCookies struct {
 	// Paths are the path prefixes, by whole segments, where the cookies
 	// pass: the app's sign-in and its return from the identity provider, or
 	// the pages and calls of a guest's session.
-	// A path outside the entry's own paths publishes nothing.
+	// A path outside the entry's own paths publishes nothing. Up to 16: a
+	// guest's pages and the calls they make are more than one sign-in's.
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:MaxItems=16
 	// +kubebuilder:validation:items:MaxLength=512
 	// +kubebuilder:validation:items:Pattern=`^/[A-Za-z0-9._~/-]*$`
 	Paths []string `json:"paths"`
