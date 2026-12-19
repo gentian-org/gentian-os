@@ -863,6 +863,8 @@ data:
       font-weight: 600;
       letter-spacing: -0.022em;
       line-height: 1.05;
+      /* A brand name long enough to wrap stays under the logo, as one block. */
+      text-align: center;
     }
 
     .gentian-login__subtitle {
