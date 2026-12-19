@@ -126,6 +126,14 @@ func MatchS3Profile(profile *gentianov1alpha1.ComponentProfile) bool {
 		profile.Services().Storage.S3 != nil
 }
 
+// MatchBrandReaderProfile reports whether a ComponentProfile asks to read the
+// cluster's brand images (requires.services.storage.branding).
+func MatchBrandReaderProfile(profile *gentianov1alpha1.ComponentProfile) bool {
+	return profile.Services() != nil &&
+		profile.Services().Storage != nil &&
+		profile.Services().Storage.Branding != nil
+}
+
 // MatchRedisProfile reports whether a ComponentProfile requires Redis cache provisioning.
 func MatchRedisProfile(profile *gentianov1alpha1.ComponentProfile) bool {
 	return profile.Services() != nil &&

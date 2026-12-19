@@ -92,6 +92,10 @@ func matchS3Profile(profile *gentianov1alpha1.ComponentProfile) bool {
 	return provisioner.MatchS3Profile(profile)
 }
 
+func matchBrandReaderProfile(profile *gentianov1alpha1.ComponentProfile) bool {
+	return provisioner.MatchBrandReaderProfile(profile)
+}
+
 func matchRedisProfile(profile *gentianov1alpha1.ComponentProfile) bool {
 	return provisioner.MatchRedisProfile(profile)
 }

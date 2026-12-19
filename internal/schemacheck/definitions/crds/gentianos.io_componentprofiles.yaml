@@ -2623,6 +2623,13 @@ spec:
                           description: Storage specifies object storage (S3) and/or
                             filesystem (WebDAV) requirements.
                           properties:
+                            branding:
+                              description: |-
+                                Branding asks to read the cluster's brand images: the default desktop
+                                background the cluster's Branding names. The component is given a key
+                                that reads those images and can neither write nor list them, nor read
+                                anything else in the store.
+                              type: object
                             files:
                               description: Files requests WebDAV access to the tenant's
                                 file-storage service.
@@ -3584,6 +3591,20 @@ spec:
                     description: ValueMapping places what the platform granted into
                       the chart's values.
                     properties:
+                      branding:
+                        description: |-
+                          Branding tells the chart where its key to the brand's images is, for a
+                          component that declares requires.services.storage.branding.
+                        properties:
+                          availableKey:
+                            description: AvailableKey receives true once the Secret
+                              is there, false before.
+                            type: string
+                          secretNameKey:
+                            description: SecretNameKey receives the Secret's name,
+                              empty until it is there.
+                            type: string
+                        type: object
                       cache:
                         description: Cache maps caching backend values to Helm keys.
                         properties:
@@ -5501,6 +5522,13 @@ spec:
                         description: Storage specifies object storage (S3) and/or
                           filesystem (WebDAV) requirements.
                         properties:
+                          branding:
+                            description: |-
+                              Branding asks to read the cluster's brand images: the default desktop
+                              background the cluster's Branding names. The component is given a key
+                              that reads those images and can neither write nor list them, nor read
+                              anything else in the store.
+                            type: object
                           files:
                             description: Files requests WebDAV access to the tenant's
                               file-storage service.

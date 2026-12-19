@@ -166,6 +166,10 @@ Branding is the brand every page on the cluster shows: the concierge, the identi
 |---|---|---|---|
 | `spec` | object |  | BrandingSpec is the cluster's brand. |
 | `spec.identity` | object |  | `Identity` is the product's name and icons. |
+| `spec.identity.background` | object |  | `Background` is the desktop background every workspace shows unless the workspace or the person sets their own. |
+| `spec.identity.background.sha256` | string | yes | `SHA256` is the image's hash, lower-case hex: its object key's last part, so a changed image is a new object and a page may keep one for as long as it likes. |
+| `spec.identity.background.size` | integer (int64) | yes | `Size` is the image's length in bytes. |
+| `spec.identity.background.type` | string | yes | `Type` is the image's media type, read from its bytes when it was stored. |
 | `spec.identity.description` | string |  | `Description` is the installed app's description. |
 | `spec.identity.icons` | []object |  | `Icons` are the logo and favicon, as a manifest's icons: the first whose purpose includes "any" is the logo on the pages. |
 | `spec.identity.icons[].purpose` | string |  | `Purpose`, as the manifest says it: any, maskable, monochrome. |
@@ -566,6 +570,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.extensions[].kernelRequirements.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
 | `spec.extensions[].kernelRequirements.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `spec.extensions[].kernelRequirements.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
+| `spec.extensions[].kernelRequirements.storage.branding` | object |  | `Branding` asks to read the cluster's brand images: the default desktop background the cluster's Branding names. |
 | `spec.extensions[].kernelRequirements.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `spec.extensions[].kernelRequirements.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
 | `spec.extensions[].kernelRequirements.storage.files.protocol` | string |  | `Protocol` is the access protocol. |
@@ -671,6 +676,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.sizes.medium` | object (free-form) |  | `Medium` are the values for a tenant of size medium. |
 | `spec.package.sizes.small` | object (free-form) |  | `Small` are the values for a tenant of size small. |
 | `spec.package.valueMapping` | object |  | `ValueMapping` places what the platform granted into the chart's values. |
+| `spec.package.valueMapping.branding` | object |  | `Branding` tells the chart where its key to the brand's images is, for a component that declares requires.services.storage.branding. |
+| `spec.package.valueMapping.branding.availableKey` | string |  | `AvailableKey` receives true once the Secret is there, false before. |
+| `spec.package.valueMapping.branding.secretNameKey` | string |  | `SecretNameKey` receives the Secret's name, empty until it is there. |
 | `spec.package.valueMapping.cache` | object |  | `Cache` maps caching backend values to Helm keys. |
 | `spec.package.valueMapping.cache.hostKey` | string |  | `HostKey` is the Helm value key for the cache host. |
 | `spec.package.valueMapping.cache.passwordKey` | string |  | `PasswordKey` is the Helm value key for the cache password/ACL token. |
@@ -902,6 +910,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.requires.services.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
 | `spec.requires.services.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `spec.requires.services.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
+| `spec.requires.services.storage.branding` | object |  | `Branding` asks to read the cluster's brand images: the default desktop background the cluster's Branding names. |
 | `spec.requires.services.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `spec.requires.services.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
 | `spec.requires.services.storage.files.protocol` | string |  | `Protocol` is the access protocol. |
@@ -1536,6 +1545,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.extensions[].kernelRequirements.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
 | `status.profileSpec.extensions[].kernelRequirements.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `status.profileSpec.extensions[].kernelRequirements.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
+| `status.profileSpec.extensions[].kernelRequirements.storage.branding` | object |  | `Branding` asks to read the cluster's brand images: the default desktop background the cluster's Branding names. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
 | `status.profileSpec.extensions[].kernelRequirements.storage.files.protocol` | string |  | `Protocol` is the access protocol. |
@@ -1641,6 +1651,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.sizes.medium` | object (free-form) |  | `Medium` are the values for a tenant of size medium. |
 | `status.profileSpec.package.sizes.small` | object (free-form) |  | `Small` are the values for a tenant of size small. |
 | `status.profileSpec.package.valueMapping` | object |  | `ValueMapping` places what the platform granted into the chart's values. |
+| `status.profileSpec.package.valueMapping.branding` | object |  | `Branding` tells the chart where its key to the brand's images is, for a component that declares requires.services.storage.branding. |
+| `status.profileSpec.package.valueMapping.branding.availableKey` | string |  | `AvailableKey` receives true once the Secret is there, false before. |
+| `status.profileSpec.package.valueMapping.branding.secretNameKey` | string |  | `SecretNameKey` receives the Secret's name, empty until it is there. |
 | `status.profileSpec.package.valueMapping.cache` | object |  | `Cache` maps caching backend values to Helm keys. |
 | `status.profileSpec.package.valueMapping.cache.hostKey` | string |  | `HostKey` is the Helm value key for the cache host. |
 | `status.profileSpec.package.valueMapping.cache.passwordKey` | string |  | `PasswordKey` is the Helm value key for the cache password/ACL token. |
@@ -1872,6 +1885,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.requires.services.signUps.port` | integer (int32) | yes | `Port` is the Service's port. |
 | `status.profileSpec.requires.services.signUps.service` | string | yes | `Service` is the name of the Service, in the component's namespace. |
 | `status.profileSpec.requires.services.storage` | object |  | `Storage` specifies object storage (S3) and/or filesystem (WebDAV) requirements. |
+| `status.profileSpec.requires.services.storage.branding` | object |  | `Branding` asks to read the cluster's brand images: the default desktop background the cluster's Branding names. |
 | `status.profileSpec.requires.services.storage.files` | object |  | `Files` requests WebDAV access to the tenant's file-storage service. |
 | `status.profileSpec.requires.services.storage.files.capabilities` | []string |  | `Capabilities` lists the required access capabilities. |
 | `status.profileSpec.requires.services.storage.files.protocol` | string |  | `Protocol` is the access protocol. |

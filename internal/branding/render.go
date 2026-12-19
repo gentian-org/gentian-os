@@ -43,6 +43,15 @@ type Identity struct {
 	ShortName   string                       `json:"shortName"`
 	Description string                       `json:"description,omitempty"`
 	Icons       []gentianov1alpha1.BrandIcon `json:"icons,omitempty"`
+	// Background names the default desktop background by its hash and
+	// type; the desktop fetches the image from the object store itself.
+	Background *Background `json:"background,omitempty"`
+}
+
+// Background is brand.json's background: which image, not where it is.
+type Background struct {
+	SHA256 string `json:"sha256"`
+	Type   string `json:"type"`
 }
 
 // Files is a published brand: text files, and the icons a data URL carried,
@@ -100,6 +109,12 @@ func Render(spec *gentianov1alpha1.BrandingSpec) (Files, error) {
 				ic.Src = name
 			}
 			id.Icons = append(id.Icons, ic)
+		}
+		if bg := spec.Identity.Background; bg != nil {
+			if err := checkBackground(bg); err != nil {
+				return files, err
+			}
+			id.Background = &Background{SHA256: bg.SHA256, Type: bg.Type}
 		}
 	}
 	identity, err := json.Marshal(id)
