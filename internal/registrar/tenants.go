@@ -97,6 +97,9 @@ type Tenant struct {
 	// Empty when they have none: removing a person then asks nothing about
 	// their mail.
 	MailboxDomain string
+	// TeamTitles are the titles of the teams it declares, by name; a team
+	// without a title is absent.
+	TeamTitles map[string]string
 }
 
 // Tenants answers what the cluster says about its tenants.
@@ -202,7 +205,22 @@ func (c *ClusterTenants) facts(t *gentianov1alpha1.Tenant) Tenant {
 		SignUp:           t.SignUpEnabled(),
 		SignUpPositions:  signUpPositions(t),
 		MailboxDomain:    strings.ToLower(strings.TrimSpace(t.Status.MailboxDomain)),
+		TeamTitles:       teamTitles(t),
 	}
+}
+
+// teamTitles are the titles of the teams a tenant declares, by name.
+func teamTitles(t *gentianov1alpha1.Tenant) map[string]string {
+	var out map[string]string
+	for _, team := range t.Spec.Teams {
+		if title := strings.TrimSpace(team.Title); title != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[team.Name] = title
+		}
+	}
+	return out
 }
 
 // signUpPositions are the tenant's sign-up positions that administer

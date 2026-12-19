@@ -70,6 +70,8 @@ type fakeIdentity struct {
 	// relay; withPassword is who has set a password (mailless_test.go).
 	mailFails    bool
 	withPassword map[string]bool
+	// search overrides who People answers (teams_lead_test.go).
+	search []identity.Person
 }
 
 func newFakeIdentity(realms ...string) *fakeIdentity {
@@ -112,6 +114,9 @@ func (f *fakeIdentity) realmsSeen() []string {
 
 func (f *fakeIdentity) People(ctx context.Context, r identity.Realm, _ string, _ int) ([]identity.Person, error) {
 	f.note(ctx, r)
+	if f.search != nil {
+		return f.search, nil
+	}
 	return []identity.Person{{ID: "u1", Username: "ada@example.com", Email: "ada@example.com", Enabled: true}}, nil
 }
 

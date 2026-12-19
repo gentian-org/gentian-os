@@ -248,6 +248,7 @@ func routes() []route {
 		{"GET", "/v1/tenants/demo/teams/crm/members", "", "can_view_members", "team:demo/crm"},
 		{"POST", "/v1/tenants/demo/teams/crm/actions/add-member", `{"person":"u1"}`, "can_manage_members", "team:demo/crm"},
 		{"POST", "/v1/tenants/demo/teams/crm/actions/remove-member", `{"person":"u1"}`, "can_manage_members", "team:demo/crm"},
+		{"GET", "/v1/tenants/demo/teams/crm/candidates?search=ad", "", "can_manage_members", "team:demo/crm"},
 		{"POST", c + "/tenants/demo/actions/activate-admin", "", "can_configure", cluster},
 		{"POST", c + "/tenants/demo/actions/request-admin-invitation", `{"recoveryEmail":"owner@example.org"}`, "can_configure", cluster},
 		{"GET", c + "/tenants/demo/admin-invitation", "", "can_configure", cluster},
