@@ -949,7 +949,13 @@ app's grant does not permit. Such an app is `ready` and runs without that
 integration; the entry is gone once the grant covers the binding. An add-on that runs as a Component of its own is
 listed under its app in `addons: [{profile, name, ready, phase, message,
 pendingPrivileges, pendingPrivilegeApprovals}]`; its requests are asked,
-approved and declined under its own `name`, not the app's. The same entries, across every tenant and of every
+approved and declined under its own `name`, not the app's. Each app also
+says what it is and what it works with: `class` (`app`, `shared-app`,
+`bridge`, `action`) and the profile's `launch` (`none` for one that programs
+call and nobody opens), `bridgeOf` for a bridge (the profile of the app it
+connects), and `uses: [{contract, provider}]`, the profile's integrations
+that name their provider. A console groups the tenant's components by them
+and says what stops working before a provider is removed. The same entries, across every tenant and of every
 kind, each with its `approvedBy`, are the cluster's list:
 
 ```

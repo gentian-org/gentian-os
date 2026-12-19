@@ -116,6 +116,39 @@ type AppState struct {
 	// cluster no longer has.
 	TrustTier string `json:"trustTier,omitempty"`
 	Holds     []Hold `json:"holds,omitempty"`
+	// Class is the Component's class (app, shared-app, bridge, action), and
+	// Launch the profile's: an app nobody opens (none) is one programs call,
+	// which a screen lists apart from the apps people open.
+	Class  string `json:"class,omitempty"`
+	Launch string `json:"launch,omitempty"`
+	// BridgeOf is, for a bridge, the profile of the app it connects, so that
+	// a screen lists the bridge with its app.
+	BridgeOf string `json:"bridgeOf,omitempty"`
+	// Uses are the profile's integrations that name their provider: the
+	// components this one works with, so that a screen can say what stops
+	// working before one of them is removed.
+	Uses []AppUse `json:"uses,omitempty"`
+}
+
+// AppUse is one integration of a profile with a named provider.
+type AppUse struct {
+	Contract string `json:"contract"`
+	// Provider is the provider's profile.
+	Provider string `json:"provider"`
+}
+
+// relationsOf fills in what a component is and what it works with, from its
+// profile.
+func relationsOf(state *AppState, cp *gentianov1alpha1.ComponentProfile) {
+	state.Launch = string(cp.Spec.Launch)
+	if cp.Spec.Bridge != nil && cp.Spec.Bridge.App != nil {
+		state.BridgeOf = cp.Spec.Bridge.App.Profile
+	}
+	for _, in := range cp.Spec.Integrations {
+		if in.Provider != "" {
+			state.Uses = append(state.Uses, AppUse{Contract: in.Contract, Provider: in.Provider})
+		}
+	}
 }
 
 // AwaitedIntegration is one contract an app is bound to a provider of and
@@ -377,6 +410,7 @@ func (s *Service) AppStates(ctx context.Context, tenantName string) ([]AppState,
 		if found {
 			state.PendingPrivilegeApprovals = pendingApprovals(comp, cp, allowed, time.Now())
 			state.TrustTier, state.Holds = string(cp.Spec.TrustTier), holdsOf(cp)
+			relationsOf(&state, cp)
 		}
 		state.AwaitingIntegrations = awaited[comp.Name]
 		pods, err := s.componentPods(ctx, comp)
@@ -428,6 +462,7 @@ func componentState(comp *gentianov1alpha1.Component) AppState {
 	state := AppState{
 		Profile:                   comp.Spec.ProfileRef.Name,
 		Name:                      comp.Name,
+		Class:                     string(comp.Spec.Class),
 		Phase:                     AppPhaseInstalling,
 		Message:                   "Provisioning in progress",
 		PendingPrivileges:         comp.Status.PendingPrivileges,
