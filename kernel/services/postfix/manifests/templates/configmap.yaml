@@ -71,16 +71,14 @@ data:
     # read. The operator changes that Secret -- as it does Dovecot's own, where
     # mailboxes are hosted.
     #
-    # Postfix reads its certificate once, too. The operator writes the renewed
-    # wildcard into the TLS Secret, and without a restart Postfix would go on
-    # presenting the old one until it expired.
-    {{- $reload := list }}
-    {{- if not $hosted }}{{ $reload = append $reload "dovecot-app-passwords" }}{{ end }}
-    {{- if .Values.tls.secretName }}{{ $reload = append $reload .Values.tls.secretName }}{{ end }}
-    {{- if $reload }}
+    # The TLS Secret is not listed. Its mount below is a whole directory, so
+    # kubelet swaps a renewed certificate into it, and Postfix's smtpd
+    # processes, which exit after max_idle or max_use, read the files anew as
+    # they start: the next connection gets the new certificate, no restart.
+    {{- if not $hosted }}
     deployment:
       annotations:
-        secret.reloader.stakater.com/reload: {{ join "," $reload | quote }}
+        secret.reloader.stakater.com/reload: "dovecot-app-passwords"
     {{- end }}
     # The chart mounts this Secret at /var/run/certs and runs its own
     # _enable_tls.sh, which points smtpd_tls_cert_file and smtpd_tls_key_file at
