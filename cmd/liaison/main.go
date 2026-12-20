@@ -65,6 +65,13 @@ func run(log *slog.Logger) error {
 	}
 
 	service := liaison.NewService(liaison.NewOAuth(nil), confidant, name)
+	// The clients registered by hand, for the authorization servers that
+	// register none themselves.
+	clients, err := liaison.ClientsFrom(os.Getenv("REGISTERED_CLIENTS"))
+	if err != nil {
+		return fmt.Errorf("REGISTERED_CLIENTS: %w", err)
+	}
+	service.Clients = clients
 	// The desktop calls with the person's own token, made out to the edge
 	// audience, and sends the person to the liaison's own host and back.
 	audiences := []string{audience}

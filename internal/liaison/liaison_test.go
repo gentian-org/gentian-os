@@ -32,6 +32,14 @@ type outside struct {
 	// refuse makes the token endpoint say no.
 	refuse bool
 	issued int
+	// closed: the server registers no clients, and says so in its metadata.
+	closed bool
+	// methods are the ways it says a client shows its secret, where it says.
+	methods []string
+	// refuseWith200 makes the token endpoint say no with status 200.
+	refuseWith200 bool
+	// basic is the Authorization header's client of each token request.
+	basic []string
 }
 
 func newOutside(t *testing.T) *outside {
@@ -39,10 +47,17 @@ func newOutside(t *testing.T) *outside {
 	o := &outside{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		said := map[string]any{
 			"issuer": o.URL, "authorization_endpoint": o.URL + "/authorize", "token_endpoint": o.URL + "/token",
 			"registration_endpoint": o.URL + "/register", "revocation_endpoint": o.URL + "/revoke",
-		})
+		}
+		if o.closed {
+			delete(said, "registration_endpoint")
+		}
+		if o.methods != nil {
+			said["token_endpoint_auth_methods_supported"] = o.methods
+		}
+		_ = json.NewEncoder(w).Encode(said)
 	})
 	mux.HandleFunc("POST /register", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -54,6 +69,12 @@ func newOutside(t *testing.T) *outside {
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		o.exchanged = append(o.exchanged, r.PostForm)
+		id, secret, _ := r.BasicAuth()
+		o.basic = append(o.basic, id+":"+secret)
+		if o.refuseWith200 {
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "bad_refresh_token"})
+			return
+		}
 		if o.refuse {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -387,5 +408,118 @@ func TestNotConnectedNamesTheDesktopsConnectionsTab(t *testing.T) {
 	server.DesktopHost = "desktop.acme.example"
 	if got := server.notConnected(); !strings.Contains(got, "https://desktop.acme.example/?account=connections") {
 		t.Fatalf("with it: %q", got)
+	}
+}
+
+// handRegistered is a world whose service registers no clients, with the
+// liaison configured as one registered there by hand.
+func handRegistered(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t)
+	w.outside.closed = true
+	clients, err := ClientsFrom(`{"recorder": {"issuer": "` + w.outside.URL + `/", "client_id": "app-1", "client_secret": "s3cret"}, "later": {}}`)
+	if err != nil || len(clients) != 1 {
+		t.Fatalf("clients %+v: %v", clients, err)
+	}
+	w.service.Clients = clients
+	return w
+}
+
+func TestAServiceThatRegistersNoClientsIsSignedInAtAsTheConfiguredOne(t *testing.T) {
+	w := newWorld(t)
+	w.outside.closed = true
+	ctx := context.Background()
+	// Without a configured client nobody can connect, and the person is told why.
+	if _, err := w.service.Begin(ctx, "ada", "recorder", back, false); !errors.Is(err, ErrNoClient) {
+		t.Fatalf("no client: %v", err)
+	}
+
+	w = handRegistered(t)
+	address, err := w.service.Begin(ctx, "ada", "recorder", back, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(address)
+	if u.Query().Get("client_id") != "app-1" || len(w.outside.registered) != 0 {
+		t.Fatalf("sent to %s, registered %v", address, w.outside.registered)
+	}
+	if _, _, err := w.service.Complete(ctx, "ada", "ada-token", u.Query().Get("state"), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	// The server does not say how it takes a secret: it is in the form.
+	if got := w.outside.exchanged[0]; got.Get("client_id") != "app-1" || got.Get("client_secret") != "s3cret" || w.outside.basic[0] != ":" {
+		t.Fatalf("exchanged with %+v, header %q", got, w.outside.basic[0])
+	}
+	// The secret is the liaison's configuration, not the person's entry.
+	if kept := w.confidant.held["ada/recorder"]; strings.Contains(kept, "s3cret") || !strings.Contains(kept, `"configured":true`) {
+		t.Fatalf("kept %s", kept)
+	}
+	// A renewal while the person is away shows the configured secret again.
+	w.now = w.now.Add(9 * time.Minute)
+	if credential, _, err := w.service.Credential(ctx, "ada", "recorder"); err != nil || credential != "access-2" {
+		t.Fatalf("renewed %q: %v", credential, err)
+	}
+	if got := w.outside.exchanged[1]; got.Get("grant_type") != "refresh_token" || got.Get("client_secret") != "s3cret" {
+		t.Fatalf("renewed with %+v", got)
+	}
+	// Disconnecting tells the service as that client.
+	if err := w.service.Disconnect(ctx, "ada", "recorder"); err != nil || len(w.outside.revoked) != 1 {
+		t.Fatalf("revoked %v: %v", w.outside.revoked, err)
+	}
+}
+
+func TestAConfiguredClientThatWentOrChangedMeansConnectingAgain(t *testing.T) {
+	w := handRegistered(t)
+	ctx := context.Background()
+	w.connect(t, "ada")
+	w.now = w.now.Add(9 * time.Minute)
+	w.service.Clients = map[string]Client{issuerKey(w.outside.URL): {ID: "app-2", Secret: "other", Configured: true}}
+	if _, _, err := w.service.Credential(ctx, "ada", "recorder"); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("another client: %v", err)
+	}
+	w.service.Clients = nil
+	if _, _, err := w.service.Credential(ctx, "ada", "recorder"); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("no client: %v", err)
+	}
+	if len(w.outside.exchanged) != 1 {
+		t.Fatalf("the service was asked: %+v", w.outside.exchanged)
+	}
+}
+
+func TestAConfiguredClientIsUsedWhereTheServiceRegistersClientsToo(t *testing.T) {
+	w := handRegistered(t)
+	w.outside.closed = false
+	// The server says it takes a secret in the header.
+	w.outside.methods = []string{"client_secret_basic", "client_secret_post"}
+	w.connect(t, "ada")
+	if len(w.outside.registered) != 0 || w.outside.basic[0] != "app-1:s3cret" || w.outside.exchanged[0].Get("client_secret") != "" {
+		t.Fatalf("registered %v, header %q, form %+v", w.outside.registered, w.outside.basic[0], w.outside.exchanged[0])
+	}
+}
+
+func TestARefusalAnsweredWith200IsARefusal(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.connect(t, "ada")
+	w.now = w.now.Add(9 * time.Minute)
+	w.outside.refuseWith200 = true
+	if _, _, err := w.service.Credential(ctx, "ada", "recorder"); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("a renewal refused with 200: %v", err)
+	}
+}
+
+func TestRegisteredClientsThatCannotBeUsedStopTheLiaison(t *testing.T) {
+	for name, raw := range map[string]string{
+		"not an object":      `[]`,
+		"no https issuer":    `{"a": {"issuer": "http://x.example", "client_id": "i"}}`,
+		"no id":              `{"a": {"issuer": "https://x.example", "client_secret": "s"}}`,
+		"two for one server": `{"a": {"issuer": "https://x.example", "client_id": "i"}, "b": {"issuer": "https://x.example/", "client_id": "j"}}`,
+	} {
+		if _, err := ClientsFrom(raw); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if clients, err := ClientsFrom(" "); err != nil || clients != nil {
+		t.Errorf("nothing configured: %v, %v", clients, err)
 	}
 }
