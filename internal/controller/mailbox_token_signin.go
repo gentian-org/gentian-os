@@ -12,9 +12,14 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/applifecycle"
 )
 
 // Opening a mailbox with a sign-in token is a declared requirement.
@@ -119,4 +124,23 @@ func (r *ComponentReconciler) mailboxTokenSignIn(
 		return false
 	}
 	return tenantHasTokenMailboxes(tenant, clusterMailboxes(ctx, r.Client, ""), r.kernelRealm())
+}
+
+// TenantTokenMailboxes answers, for the director, whether a tenant by name
+// has mailboxes a token of its realm opens (tenantHasTokenMailboxes): asked
+// before it installs an agent bridge that opens a person's mailbox.
+func TenantTokenMailboxes(c client.Reader, kernelRealm string) applifecycle.TokenMailboxesFunc {
+	if kernelRealm == "" {
+		kernelRealm = "kernel"
+	}
+	return func(ctx context.Context, name string) (bool, error) {
+		tenant := &gentianov1alpha1.Tenant{}
+		if err := c.Get(ctx, client.ObjectKey{Name: name}, tenant); err != nil {
+			if apierrors.IsNotFound(err) {
+				return false, applifecycle.ErrNoSuchTenant
+			}
+			return false, fmt.Errorf("read tenant %s: %w", name, err)
+		}
+		return tenantHasTokenMailboxes(tenant, clusterMailboxes(ctx, c, ""), kernelRealm), nil
+	}
 }

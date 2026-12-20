@@ -114,6 +114,11 @@ type HTTPServer struct {
 	// have (NodeArchitectures). Nil on an operator that does not read nodes,
 	// which the route then answers as unavailable.
 	Architectures func(ctx context.Context) ([]string, error)
+	// TokenMailboxes answers whether a tenant's people have mailboxes on
+	// the cluster's own mail server that a token of its realm opens. Nil on
+	// an operator that does not reconcile tenants, which the route then
+	// answers as unavailable.
+	TokenMailboxes TokenMailboxesFunc
 	// SignUps lists and decides the waiting accounts of sign-up tenants.
 	// Nil on an operator that does not admit them, which the routes then
 	// answer as unavailable.
@@ -226,6 +231,7 @@ func (h *HTTPServer) routes() *http.ServeMux {
 	h.registerDefinitionRoutes(guarded)
 	h.registerPlacementRoutes(guarded)
 	h.registerArchitectureRoutes(guarded)
+	h.registerMailboxRoutes(guarded)
 	h.registerRolloutRoutes(guarded)
 	h.registerResidueRoutes(guarded)
 	h.registerApprovalRoutes(guarded)
