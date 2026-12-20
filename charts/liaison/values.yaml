@@ -39,6 +39,20 @@ chaperone:
 # what the person reads on the service's consent screen.
 clientName: "Gentian workspace"
 
+# Clients registered by hand, for the authorization servers that register
+# none themselves: where a service is named here, the liaison signs people in
+# as this client and registers nothing. One entry per authorization server,
+# under a name of the writer's choosing:
+#
+#   clients:
+#     example:
+#       issuer: https://sign-in.example.org   # as the bridge names it
+#       id: "the client's id"
+#       secret: "its secret; empty for a public client"
+#
+# An entry with nothing filled in is left out.
+clients: {}
+
 resources:
   requests:
     cpu: 20m

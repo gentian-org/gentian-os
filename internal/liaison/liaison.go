@@ -104,7 +104,11 @@ type Service struct {
 	Confidant Confidant
 	// ClientName is the name the liaison registers under at a service.
 	ClientName string
-	Now        func() time.Time
+	// Clients are the clients registered by hand, by the authorization
+	// server each is a client of (ClientsFrom). The liaison signs people in
+	// as one of them where it has one, and registers itself where not.
+	Clients map[string]Client
+	Now     func() time.Time
 
 	mu          sync.Mutex
 	connections map[string]Connection
@@ -174,10 +178,13 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 	if err != nil {
 		return "", err
 	}
-	client, err := s.OAuth.Register(ctx, server, s.ClientName, redirect)
-	if err != nil {
-		return "", err
+	client, configured := s.configured(connection.Issuer)
+	if !configured {
+		if client, err = s.OAuth.Register(ctx, server, s.ClientName, redirect); err != nil {
+			return "", err
+		}
 	}
+	client = client.As(server)
 	state, verifier := random(24), Verifier()
 	now := s.Now()
 	s.mu.Lock()
@@ -245,7 +252,71 @@ func (s *Service) take(entry *kept, grant Grant) {
 	}
 }
 
+// issuerKey is an authorization server's address as clients are looked up by.
+func issuerKey(issuer string) string { return strings.TrimRight(issuer, "/") }
+
+// ClientsFrom reads the clients registered by hand from raw: a JSON object
+// of entries, each with the authorization server (issuer), the client's id
+// (client_id) and its secret (client_secret, absent for a public client).
+// The entries' names are for whoever writes them. An entry without an https
+// issuer or an id is an error, as are two for one server.
+func ClientsFrom(raw string) (map[string]Client, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var entries map[string]struct {
+		Issuer string `json:"issuer"`
+		ID     string `json:"client_id"`
+		Secret string `json:"client_secret"`
+	}
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		return nil, errors.New("the registered clients are not a JSON object of entries")
+	}
+	clients := map[string]Client{}
+	for name, e := range entries {
+		// An entry nobody has filled in yet is no client.
+		if e.Issuer == "" && e.ID == "" && e.Secret == "" {
+			continue
+		}
+		if !secure(e.Issuer) || e.ID == "" {
+			return nil, fmt.Errorf("the registered client %s needs an https issuer and a client_id", name)
+		}
+		key := issuerKey(e.Issuer)
+		if _, twice := clients[key]; twice {
+			return nil, fmt.Errorf("two registered clients name the authorization server %s", e.Issuer)
+		}
+		clients[key] = Client{ID: e.ID, Secret: e.Secret, Configured: true}
+	}
+	return clients, nil
+}
+
+// configured is the client registered by hand at issuer, where there is one.
+func (s *Service) configured(issuer string) (Client, bool) {
+	client, ok := s.Clients[issuerKey(issuer)]
+	return client, ok
+}
+
+// own puts the secret of a configured client back into what was kept
+// without it. A client that is configured no longer, or under another id,
+// cannot be signed in as: the person connects again.
+func (s *Service) own(entry *kept, issuer string) error {
+	if !entry.Client.Configured {
+		return nil
+	}
+	client, ok := s.configured(issuer)
+	if !ok || client.ID != entry.Client.ID {
+		return ErrNotConnected
+	}
+	entry.Client.Secret = client.Secret
+	return nil
+}
+
 func (s *Service) keep(ctx context.Context, person, name string, entry kept, personToken string) error {
+	// A configured client's secret is the liaison's configuration: it is
+	// not kept with each person, so replacing it there replaces it for all.
+	if entry.Client.Configured {
+		entry.Client.Secret = ""
+	}
 	raw, err := json.Marshal(entry)
 	if err != nil {
 		return err
@@ -296,6 +367,9 @@ func (s *Service) Credential(ctx context.Context, person, name string) (string, 
 	if entry.Refresh == "" {
 		return "", 0, ErrNotConnected
 	}
+	if err := s.own(&entry, connection.Issuer); err != nil {
+		return "", 0, err
+	}
 	grant, err := s.OAuth.Refresh(ctx, entry.Token, entry.Client, entry.Refresh, entry.Resource)
 	if errors.Is(err, ErrGrantRefused) {
 		return "", 0, ErrNotConnected
@@ -334,7 +408,10 @@ func (s *Service) Disconnect(ctx context.Context, person, name string) error {
 		}
 		// Best effort: a service that cannot be told must not keep the
 		// person connected here.
-		_ = s.OAuth.Revoke(ctx, entry.Revocation, entry.Client, token)
+		connection, _ := s.connection(name)
+		if s.own(&entry, connection.Issuer) == nil {
+			_ = s.OAuth.Revoke(ctx, entry.Revocation, entry.Client, token)
+		}
 	}
 	return s.Confidant.Delete(ctx, person, name)
 }

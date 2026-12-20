@@ -29,7 +29,9 @@ import (
 // with PKCE (RFC 7636). The service's authorization server is found by its
 // metadata (RFC 8414), and the liaison registers itself there as a client
 // when a person connects (RFC 7591): a public client, which holds no secret
-// of its own unless the server hands it one.
+// of its own unless the server hands it one. A server that registers no
+// clients is signed in at as a client somebody registered there by hand,
+// whose id and secret the liaison is configured with.
 
 // Authority is what an authorization server says of itself, as far as the
 // liaison asks.
@@ -39,12 +41,48 @@ type Authority struct {
 	Token         string `json:"token_endpoint"`
 	Registration  string `json:"registration_endpoint"`
 	Revocation    string `json:"revocation_endpoint"`
+	// Methods are the ways a client shows its secret at the token endpoint;
+	// empty where the server does not say.
+	Methods []string `json:"token_endpoint_auth_methods_supported"`
 }
 
 // Client is the liaison as an authorization server knows it.
 type Client struct {
 	ID     string `json:"client_id"`
 	Secret string `json:"client_secret,omitempty"`
+	// Configured marks a client registered by hand: its secret is the
+	// liaison's configuration, and is not kept with a person's connection.
+	Configured bool `json:"configured,omitempty"`
+	// SecretInBody: the secret goes in the request's form
+	// (client_secret_post), not in its Authorization header.
+	SecretInBody bool `json:"secret_in_body,omitempty"`
+}
+
+// As is client as it signs in at server. A server that says how it takes a
+// secret is shown it that way; one that does not is shown a configured
+// client's secret in the form, which is where servers that register no
+// clients read it, and a registered client's in the header (RFC 6749 §2.3.1).
+func (c Client) As(server Authority) Client {
+	basic, post := false, false
+	for _, m := range server.Methods {
+		basic = basic || m == "client_secret_basic"
+		post = post || m == "client_secret_post"
+	}
+	c.SecretInBody = (post && !basic) || (len(server.Methods) == 0 && c.Configured)
+	return c
+}
+
+// authenticate puts client's secret, where it has one, on a request to its
+// authorization server.
+func (c Client) authenticate(req *http.Request, form url.Values) {
+	if c.Secret == "" {
+		return
+	}
+	if c.SecretInBody {
+		form.Set("client_secret", c.Secret)
+		return
+	}
+	req.SetBasicAuth(url.QueryEscape(c.ID), url.QueryEscape(c.Secret))
 }
 
 // Grant is what a token endpoint answers.
@@ -122,12 +160,16 @@ func (o *OAuth) Discover(ctx context.Context, issuer string) (Authority, error) 
 	return server, nil
 }
 
+// ErrNoClient is a server the liaison cannot sign anybody in at: it registers
+// no clients, and the liaison is configured with none for it.
+var ErrNoClient = errors.New("the authorization server registers no clients, and none is configured for it")
+
 // Register makes the liaison a client of server, with the one address a
 // sign-in comes back to.
 func (o *OAuth) Register(ctx context.Context, server Authority, name, redirect string) (Client, error) {
 	var client Client
 	if server.Registration == "" {
-		return client, errors.New("the authorization server registers no clients, and none is configured for it")
+		return client, ErrNoClient
 	}
 	body, _ := json.Marshal(map[string]any{
 		"client_name":                name,
@@ -202,15 +244,14 @@ func (o *OAuth) token(ctx context.Context, endpoint string, client Client, form 
 		return grant, errors.New("the token endpoint is not an https address")
 	}
 	form.Set("client_id", client.ID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return grant, err
 	}
+	client.authenticate(req, form)
+	req.Body = io.NopCloser(strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	if client.Secret != "" {
-		req.SetBasicAuth(url.QueryEscape(client.ID), url.QueryEscape(client.Secret))
-	}
 	resp, err := o.HTTP.Do(req)
 	if err != nil {
 		return grant, fmt.Errorf("the service could not be asked for a token: %w", err)
@@ -222,10 +263,21 @@ func (o *OAuth) token(ctx context.Context, endpoint string, client Client, form 
 	if resp.StatusCode != http.StatusOK {
 		return grant, fmt.Errorf("the service answered %d for a token", resp.StatusCode)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&grant); err != nil || grant.AccessToken == "" {
+	var answer struct {
+		Grant
+		// Error is a refusal: some services answer one with 200.
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil {
 		return grant, errors.New("the service's token answer could not be read")
 	}
-	return grant, nil
+	if answer.Error != "" {
+		return grant, ErrGrantRefused
+	}
+	if answer.AccessToken == "" {
+		return grant, errors.New("the service's token answer could not be read")
+	}
+	return answer.Grant, nil
 }
 
 // Exchange turns the code a sign-in came back with into a grant.
@@ -258,14 +310,13 @@ func (o *OAuth) Revoke(ctx context.Context, endpoint string, client Client, toke
 		return errors.New("the revocation endpoint is not an https address")
 	}
 	form := url.Values{"token": {token}, "client_id": {client.ID}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return err
 	}
+	client.authenticate(req, form)
+	req.Body = io.NopCloser(strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if client.Secret != "" {
-		req.SetBasicAuth(url.QueryEscape(client.ID), url.QueryEscape(client.Secret))
-	}
 	resp, err := o.HTTP.Do(req)
 	if err != nil {
 		return err

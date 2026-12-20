@@ -61,6 +61,11 @@ spec:
                 secretKeyRef:
                   name: {{ include "liaison.fullname" . }}
                   key: CHAPERONE_KEY
+            - name: REGISTERED_CLIENTS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "liaison.fullname" . }}
+                  key: REGISTERED_CLIENTS
           envFrom:
             # RIGHTS_CHECK_KEY, the liaison's component key, and CONFIDANT_URL.
             # Optional: a platform that has no confidant writes no such
