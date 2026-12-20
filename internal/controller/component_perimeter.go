@@ -695,6 +695,10 @@ func (r *ComponentReconciler) ensurePerimeterRoute(
 	})
 }
 
+// perimeterRouteMatchesPerRule is the most matches Gateway API takes on
+// one HTTPRoute rule.
+const perimeterRouteMatchesPerRule = 64
+
 // perimeterRoute is the route of one published surface.
 func perimeterRoute(name, dmz string, labels map[string]string, p *perimeterEnablement) *gatewayv1.HTTPRoute {
 	edge := gatewayv1.Namespace(layout.Namespace(layout.Edge))
@@ -707,14 +711,26 @@ func perimeterRoute(name, dmz string, labels map[string]string, p *perimeterEnab
 	svcKind := gatewayv1.Kind("Service")
 	port := gatewayv1.PortNumber(perimeterProxyPort)
 
+	// Every prefix goes to the same proxy, so they are matches of one rule:
+	// Gateway API allows an HTTPRoute 16 rules and a rule 64 matches, and a
+	// surface such as Nextcloud's guests declares more than 16 prefixes.
+	// Envoy picks the longest matching prefix across all matches, so how
+	// the prefixes are grouped into rules changes nothing about where a
+	// request goes.
 	var rules []gatewayv1.HTTPRouteRule
-	for _, prefix := range perimeterRoutePrefixes(p) {
-		pathType := gatewayv1.PathMatchPathPrefix
-		value := prefix
-		rules = append(rules, gatewayv1.HTTPRouteRule{
-			Matches: []gatewayv1.HTTPRouteMatch{{
+	prefixes := perimeterRoutePrefixes(p)
+	for start := 0; start < len(prefixes); start += perimeterRouteMatchesPerRule {
+		end := min(start+perimeterRouteMatchesPerRule, len(prefixes))
+		var matches []gatewayv1.HTTPRouteMatch
+		for _, prefix := range prefixes[start:end] {
+			pathType := gatewayv1.PathMatchPathPrefix
+			value := prefix
+			matches = append(matches, gatewayv1.HTTPRouteMatch{
 				Path: &gatewayv1.HTTPPathMatch{Type: &pathType, Value: &value},
-			}},
+			})
+		}
+		rules = append(rules, gatewayv1.HTTPRouteRule{
+			Matches: matches,
 			BackendRefs: []gatewayv1.HTTPBackendRef{{
 				BackendRef: gatewayv1.BackendRef{BackendObjectReference: gatewayv1.BackendObjectReference{
 					Name: gatewayv1.ObjectName(name), Kind: &svcKind, Port: &port,

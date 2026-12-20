@@ -702,3 +702,37 @@ func TestTheClientAddressFollowsHowTheGatewayIsReached(t *testing.T) {
 		t.Errorf("the administrator named a header: reads %q", got)
 	}
 }
+
+// A surface may declare more prefixes than an HTTPRoute takes rules: all of
+// them go to the one proxy, as matches of as few rules as Gateway API allows.
+func TestAPerimeterRouteCarriesMorePrefixesThanAnHTTPRouteTakesRules(t *testing.T) {
+	for _, n := range []int{1, 27, perimeterRouteMatchesPerRule + 6} {
+		spec := &gentianov1alpha1.ExposureSpec{Name: "guests"}
+		for i := range n {
+			spec.Paths = append(spec.Paths, fmt.Sprintf("/p%03d", i))
+		}
+		route := perimeterRoute("perimeter-x-guests", "tenant-acme-dmz", nil,
+			&perimeterEnablement{spec: spec, host: "share.acme.k.example"})
+		if len(route.Spec.Rules) > 16 {
+			t.Fatalf("%d prefixes: %d rules; Gateway API refuses more than 16", n, len(route.Spec.Rules))
+		}
+		var got []string
+		for _, rule := range route.Spec.Rules {
+			if len(rule.Matches) > perimeterRouteMatchesPerRule {
+				t.Fatalf("%d prefixes: a rule with %d matches", n, len(rule.Matches))
+			}
+			if len(rule.BackendRefs) != 1 || string(rule.BackendRefs[0].Name) != "perimeter-x-guests" {
+				t.Fatalf("%d prefixes: a rule goes to %+v, not the proxy", n, rule.BackendRefs)
+			}
+			for _, m := range rule.Matches {
+				if m.Path == nil || m.Path.Type == nil || *m.Path.Type != gatewayv1.PathMatchPathPrefix {
+					t.Fatalf("%d prefixes: match %+v is not a path prefix", n, m)
+				}
+				got = append(got, *m.Path.Value)
+			}
+		}
+		if strings.Join(got, ",") != strings.Join(spec.Paths, ",") {
+			t.Fatalf("%d prefixes: routed %v, want %v", n, got, spec.Paths)
+		}
+	}
+}
