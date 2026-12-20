@@ -97,7 +97,7 @@ _v5_keep_chart_version() {
         printf '%s' "${have}"
         return 0
     fi
-    have="$(kubectl get componentprofile "${profile}" \
+    have="$(kubectl get componentprofiles.gentianos.io "${profile}" \
         -o jsonpath='{.spec.package.chart.version}' 2>/dev/null || true)"
     # What the operator chart renders while nobody has named a version.
     [[ "${have}" != "0.0.0-unresolved" ]] || have=""

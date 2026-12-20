@@ -312,7 +312,7 @@ whose Application exists, is refused with the reason). Purge first commits
 `deletionPolicy: Delete` (and the `gentianos.io/purge-requested` annotation),
 waits until the live Tenant carries it, then removes the directory; the tenant
 is listed as purging until then. A purge deletes the tenant's mailboxes
-too, where the cluster runs its own mail. Not `kubectl delete tenant`: git is what the
+too, where the cluster runs its own mail. Not `kubectl delete tenants.gentianos.io`: git is what the
 cluster reconciles towards, so deleting the object just brings it back. The
 platform tenant can be neither retired nor purged.
 
@@ -639,7 +639,7 @@ nothing is installed. A public address is never approved with an install.
 Inspect app reconciliation:
 
 ```bash
-kubectl get component -A | grep xwiki     # Ready when it runs
+kubectl get components.gentianos.io -A | grep xwiki     # Ready when it runs
 kubectl get pods -n tenant-demo | grep xwiki
 ```
 
@@ -1242,7 +1242,7 @@ Given KERNEL_DOMAIN, the main URLs are:
 ```bash
 kubectl get events -A --sort-by=.lastTimestamp | tail -n 50
 kubectl logs -n kernel-control deploy/gentian-os -f
-kubectl get integrationbindings -A
+kubectl get integrationbindings.gentianos.io -A
 kubectl describe application -n kernel-gitops gentian-os
 ```
 
@@ -1323,7 +1323,7 @@ kubectl get backendtrafficpolicy -n kernel-edge -l app.kubernetes.io/managed-by=
 kubectl get gatewayclass gentian-envoy-inside gentian-envoy-out
 kubectl get gateway inside -n kernel-edge                 # exists while an inside entry is approved
 kubectl get gateway -n kernel-edge | grep outgoing        # outgoing-<n>, from the first grant on
-kubectl get component <app> -n tenant-demo -o jsonpath='{.status.outgoingHosts}'
+kubectl get components.gentianos.io <app> -n tenant-demo -o jsonpath='{.status.outgoingHosts}'
 kubectl -n kernel-edge logs <outgoing Envoy pod> -c envoy # one JSON line per connection: host, port, client, bytes
 ```
 
@@ -1345,13 +1345,13 @@ profiles alone). Check that the pack is on the cluster before debugging pack
 Jobs or missing client scopes:
 
 ```bash
-kubectl get oidcpackcatalog -l gentianos.io/profile-name=demo-app -o yaml
+kubectl get oidcpackcatalogs.gentianos.io -l gentianos.io/profile-name=demo-app -o yaml
 ```
 
 List pack keys and confirm a profile's `clientId` is present:
 
 ```bash
-kubectl get oidcpackcatalog -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.packs}{"\n"}{end}'
+kubectl get oidcpackcatalogs.gentianos.io -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.packs}{"\n"}{end}'
 ```
 
 An app whose client the operator renders with its release (Odoo, for one)
@@ -1502,8 +1502,8 @@ metadata:
 spec: {}                 # every installed app; platform-key encryption
 EOF
 
-kubectl get tenantexports -n tenant-demo
-kubectl describe tenantexport nightly-2026-08-18 -n tenant-demo
+kubectl get tenantexports.gentianos.io -n tenant-demo
+kubectl describe tenantexports.gentianos.io nightly-2026-08-18 -n tenant-demo
 ```
 
 To one of the tenant's own stores (§12a), whose keys are set:
@@ -1523,7 +1523,7 @@ in place of the cluster's.
 
 ```bash
 # Phase, bundle location, and which apps are paused right now
-kubectl get tenantexport nightly-2026-08-18 -n tenant-demo \
+kubectl get tenantexports.gentianos.io nightly-2026-08-18 -n tenant-demo \
   -o custom-columns=PHASE:.status.phase,BUNDLE:.status.bundle.prefix,PAUSED:.status.quiesced
 
 # The capture Jobs themselves. Each runs where its credential is: a database
@@ -1545,7 +1545,7 @@ reconcile, including after a restart.
 Tenant admins delete exports from the Export tab; this is the same operation:
 
 ```bash
-kubectl delete tenantexport nightly-2026-08-18 -n tenant-demo
+kubectl delete tenantexports.gentianos.io nightly-2026-08-18 -n tenant-demo
 ```
 
 A finalizer holds the resource until a cleanup Job has removed the bundle's
@@ -1650,7 +1650,7 @@ rclone lsf ext:<bucket>/<prefix>/
 rclone cat ext:<bucket>/<prefix>/bundle-info.json
 ```
 
-`kubectl get tenantexport <name> -n tenant-<t> -o jsonpath='{.status.bundle}'`
+`kubectl get tenantexports.gentianos.io <name> -n tenant-<t> -o jsonpath='{.status.bundle}'`
 names the endpoint, bucket, prefix and credential for any given export, so
 nothing here has to be guessed.
 
@@ -1768,7 +1768,7 @@ a console compares a bundle's with, is in the usher's `GET /v1/tenants/{t}/me`
    half-restored data.
 
 ```bash
-kubectl get tenantrestore restore-2026-08-18 -n tenant-demo -o jsonpath='{.status}' | jq \
+kubectl get tenantrestores.gentianos.io restore-2026-08-18 -n tenant-demo -o jsonpath='{.status}' | jq \
   '{phase, complete, notRestored, nameDerivation, bundleSchemaVersion, notes}'
 ```
 
@@ -1962,7 +1962,7 @@ metadata: {name: drill-before, namespace: tenant-demo}
 spec: {}
 EOF
 kubectl wait --for=jsonpath='{.status.phase}'=Ready \
-  tenantexport/drill-before -n tenant-demo --timeout=30m
+  tenantexports.gentianos.io/drill-before -n tenant-demo --timeout=30m
 
 # 2. Change something you can recognise — a file, a user, a project.
 
@@ -1978,10 +1978,10 @@ spec:
     identitySecretRef: {name: backup-identity}
 EOF
 kubectl wait --for=jsonpath='{.status.phase}'=Ready \
-  tenantrestore/drill-restore -n tenant-demo --timeout=60m
+  tenantrestores.gentianos.io/drill-restore -n tenant-demo --timeout=60m
 
 # 4. Check the change is gone, other tenants are untouched, and time it.
-kubectl get tenantrestore drill-restore -n tenant-demo \
+kubectl get tenantrestores.gentianos.io drill-restore -n tenant-demo \
   -o jsonpath='{.status.startedAt} -> {.status.completedAt}{"\n"}'
 ```
 
