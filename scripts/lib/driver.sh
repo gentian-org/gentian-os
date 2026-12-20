@@ -540,6 +540,10 @@ drive_status() {
     # or every stage-scoped and cluster-scoped check answers about a different
     # cluster than the one in front of it.
     load_status_context
+    # A repository kept in the cluster is named in-cluster in install.env, and
+    # the checkout's origin is its address: resolved first, as a validation
+    # resolves it, or the two never compare equal. Read-only: check.
+    resolve_in_cluster_deployments_repo check || exit 1
     # And of the cluster in front of it: a report that holds one cluster's
     # definition against another cluster is a wrong answer that looks like a
     # right one (cluster-identity.sh). Read-only, so it reports and stops.
