@@ -22,15 +22,16 @@ import (
 	"github.com/gentian-org/gentian-os/internal/addresses"
 )
 
-// ensureKernelGatewayTunnelIngress programs explicit kernel and tenant apex hostnames
-// on the Cloudflare tunnel to reach the edge Gateways. Wildcard tunnel hostname
+// ensureKernelGatewayTunnelIngress programs explicit kernel and tenant apex hostnames,
+// and every host the perimeter publishes, on the Cloudflare tunnel to reach the
+// edge Gateways. Wildcard tunnel hostname
 // rules such as *.platform.example.com are unreliable for multi-label kernel domains;
 // tenant app wildcards (*.demo.platform.example.com) are handled per-tenant separately.
 func ensureKernelGatewayTunnelIngress(
 	ctx context.Context,
 	c client.Client,
 	ing EdgeIngress,
-	kernelDomain, tenancyMode, kernelRealm string,
+	kernelDomain, tenancyMode, mainAddressTenant, kernelRealm string,
 ) error {
 	if ing == nil || kernelDomain == "" {
 		return nil
@@ -91,6 +92,26 @@ func ensureKernelGatewayTunnelIngress(
 				hosts[alias] = struct{}{}
 			}
 		}
+	}
+
+	// What the perimeter publishes, each host with a rule of its own.
+	// cloudflared keeps one connection pool per rule, and matchSNItoHost
+	// names a host only when a connection is opened: a published host left
+	// to the tenant's wildcard rule rides a connection opened for a host
+	// behind sign-in, arrives on the authenticated listener, and is answered
+	// 421 there (misdirected.go), which cloudflared does not retry. A rule
+	// of its own carries one Host only, so its connections name that host.
+	profileList := &gentianov1alpha1.ComponentProfileList{}
+	if err := c.List(ctx, profileList); err != nil {
+		return fmt.Errorf("list profiles for kernel tunnel ingress: %w", err)
+	}
+	profiles := make(map[string]*gentianov1alpha1.ComponentProfile, len(profileList.Items))
+	for i := range profileList.Items {
+		profiles[profileList.Items[i].Name] = &profileList.Items[i]
+	}
+	perimeter := buildPerimeterGateway(kernelDomain, tenancyMode, mainAddressTenant, kernelRealm, tenantList.Items, profiles)
+	for _, host := range perimeterHTTPSHosts(perimeter) {
+		hosts[host] = struct{}{}
 	}
 
 	logger := ctrl.LoggerFrom(ctx)
