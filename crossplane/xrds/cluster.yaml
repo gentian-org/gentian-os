@@ -1818,10 +1818,18 @@ spec:
                       description: Where that release's notes are.
                     pendingManual:
                       type: string
-                      description: What a person does for the pending release, from its index entry, where that is what keeps the mode from taking it; absent where the mode alone does.
+                      description: >-
+                        What a person does for the pending release, from its
+                        index entry, where that is what keeps the mode from
+                        taking it; absent where the mode alone does.
                     unconfirmed:
                       type: string
-                      description: The newest release with steps by hand, at or below the one the cluster runs, that nobody has confirmed (spec.release.confirmed), "v0.5.7". While it is set, autoUpgrade takes nothing. Absent under autoUpgrade none.
+                      description: >-
+                        The newest release with steps by hand, at or below the
+                        one the cluster runs, that nobody has confirmed
+                        (spec.release.confirmed), "v0.5.7". While it is set,
+                        autoUpgrade takes nothing. Absent under autoUpgrade
+                        none.
                     unconfirmedManual:
                       type: string
                       description: What a person does for that release, from its index entry.
