@@ -161,6 +161,19 @@ in_cluster_git_bundle() {
     rm -f "${tmp}"
 }
 
+# resolve_in_cluster_deployments_repo [check] — what every run does before it
+# compares the deployments checkout with its settings: under --lite an unset
+# GENTIAN_DEPLOYMENTS_REPO is in-cluster, and a repository kept in the cluster
+# has its server made (or, with check, found) and the settings pointed at its
+# address. A repository elsewhere is left as it is.
+resolve_in_cluster_deployments_repo() {
+    if [[ "${GENTIAN_LITE:-}" == "1" && -z "${GENTIAN_DEPLOYMENTS_REPO:-}" ]]; then
+        GENTIAN_DEPLOYMENTS_REPO="in-cluster"
+    fi
+    deployments_repo_in_cluster || return 0
+    ensure_in_cluster_deployments_repo "${1:-apply}"
+}
+
 # ensure_in_cluster_deployments_repo [check] — the server running, reachable
 # from this machine, and this run's settings pointing at it.
 #

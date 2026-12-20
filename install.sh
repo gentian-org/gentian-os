@@ -435,16 +435,11 @@ prepare_run() {
     # what --lite takes when nothing names one): its server runs before the
     # checkout is synced, since everything below reads or writes it. The one
     # thing before step 0 that touches the cluster, and only for this choice.
-    if [[ "${GENTIAN_LITE:-}" == "1" && -z "${GENTIAN_DEPLOYMENTS_REPO:-}" ]]; then
-        GENTIAN_DEPLOYMENTS_REPO="in-cluster"
-    fi
-    if deployments_repo_in_cluster; then
-        if [[ "${INSTALL_VALIDATE_ONLY:-0}" == "1" || "${GENTIAN_DRY_RUN:-0}" == "1" \
-              || "${GENTIAN_DIRECTION}" != "forward" ]]; then
-            ensure_in_cluster_deployments_repo check || exit 1
-        else
-            ensure_in_cluster_deployments_repo || exit 1
-        fi
+    if [[ "${INSTALL_VALIDATE_ONLY:-0}" == "1" || "${GENTIAN_DRY_RUN:-0}" == "1" \
+          || "${GENTIAN_DIRECTION}" != "forward" ]]; then
+        resolve_in_cluster_deployments_repo check || exit 1
+    else
+        resolve_in_cluster_deployments_repo || exit 1
     fi
     # One run, one cluster (scripts/lib/cluster-identity.sh). First: the
     # checkout is the repository and branch the settings name -- before it is

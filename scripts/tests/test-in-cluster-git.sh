@@ -11,7 +11,9 @@
 #     address the claim and Argo CD name;
 #   - the installer's token check reaches it the same way;
 #   - the recovery kit's bundle holds the repository, and an empty server is
-#     given it back, from the checkout or from that bundle.
+#     given it back, from the checkout or from that bundle;
+#   - --status resolves an in-cluster setting, read-only, before it compares
+#     the checkout with it, and leaves a repository elsewhere alone.
 #
 # No cluster: ensure_in_cluster_deployments_repo's kubectl half is not run.
 # =============================================================================
@@ -118,5 +120,21 @@ SCRIPT="HOST=${D}; ${point}"' _in_cluster_git_restore check; echo "rc=$?"; git l
 out="$(run)"
 check "a dry run says what it would push and pushes nothing" \
     '[[ "${out}" == *"rc=0"* && "${out}" == *"0" ]]' "${out}"
+
+# --status: the server's kubectl half replaced by what it leaves behind, the
+# settings pointed at the in-cluster address; the checkout comparison is the
+# real one. The run stops right after it, at the cluster-identity check.
+status='source scripts/lib/driver.sh; load_status_context() { :; }
+ensure_in_cluster_deployments_repo() { echo "ensure:$1"; GENTIAN_DEPLOYMENTS_REPO="$(in_cluster_git_url)"; }
+gentian_check_one_cluster() { echo compared; exit 0; }
+( drive_status ); echo "rc=$?"'
+SCRIPT="${status}"
+out="$(run GENTIAN_DEPLOYMENTS_REPO=in-cluster GENTIAN_DEPLOYMENTS_BRANCH=main)"
+check "--status resolves in-cluster read-only, and the checkout then matches its settings" \
+    '[[ "${out}" == *"ensure:check"*compared*"rc=0"* && "${out}" != *"different repository"* ]]' "${out}"
+SCRIPT="${status}"
+out="$(run GENTIAN_DEPLOYMENTS_REPO=https://git.example.test/d GENTIAN_DEPLOYMENTS_BRANCH=main)"
+check "--status leaves a repository elsewhere alone" \
+    '[[ "${out}" != *ensure:* && "${out}" == *"different repository"* ]]' "${out}"
 
 finish
