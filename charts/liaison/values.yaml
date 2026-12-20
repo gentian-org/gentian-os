@@ -50,7 +50,9 @@ clientName: "Gentian workspace"
 #       id: "the client's id"
 #       secret: "its secret; empty for a public client"
 #
-# An entry with nothing filled in is left out.
+# An entry with nothing filled in is left out. In a tenant the operator fills
+# this in: one entry per bridge whose sign-in names a client
+# (signIn.oauth.client), from what the tenant's administrator set.
 clients: {}
 
 resources:

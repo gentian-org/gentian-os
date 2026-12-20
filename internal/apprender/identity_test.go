@@ -261,7 +261,7 @@ func TestABridgesRenderIsTheClientOfItsEntryAlone(t *testing.T) {
 		Profile:  &gentianov1alpha1.ComponentProfileSpec{},
 		Observed: map[string]*unstructured.Unstructured{},
 	}
-	out, err := RenderTokenEntryClient(in)
+	out, err := RenderWithoutRelease(in)
 	if err != nil || len(out.Objects) != 0 {
 		t.Fatalf("not served: %v %d objects", err, len(out.Objects))
 	}
@@ -269,7 +269,7 @@ func TestABridgesRenderIsTheClientOfItsEntryAlone(t *testing.T) {
 		Host: "sync.demo.example.org", RedirectURIs: []string{"http://127.0.0.1/", "http://localhost/"},
 		Exchangers: []string{"gentian-edge-exchange"},
 	}
-	out, err = RenderTokenEntryClient(in)
+	out, err = RenderWithoutRelease(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestABridgesRenderIsTheClientOfItsEntryAlone(t *testing.T) {
 	if clients != 1 || len(audiences) != 2 || !audiences["https://sync.demo.example.org"] || !audiences["gentian-edge-exchange"] {
 		t.Fatalf("%d clients, audiences %v", clients, audiences)
 	}
-	if _, err := RenderTokenEntryClient(&Input{App: "x"}); err == nil {
+	if _, err := RenderWithoutRelease(&Input{App: "x"}); err == nil {
 		t.Fatal("rendered with no profile")
 	}
 }

@@ -12,7 +12,10 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"net/url"
+	"sort"
+	"strings"
 	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -20,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/apprender"
 	"github.com/gentian-org/gentian-os/internal/hostnames"
 	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/security"
@@ -49,6 +53,129 @@ func signInIssuers(profile *gentianov1alpha1.ComponentProfile) []string {
 		}
 	}
 	return out
+}
+
+// signInClientOf is the client registered by hand one sign-in names: the
+// supplied credential of the bridge's profile, and the keys of the two
+// fields that hold the client's id and its secret. ok is false for a
+// sign-in that names none; problem says what keeps a named one from being
+// read.
+func signInClientOf(profile *gentianov1alpha1.ComponentProfile, oauth *gentianov1alpha1.OutsideOAuth) (credential, idKey, secretKey, problem string, ok bool) {
+	if oauth == nil || oauth.Client == "" {
+		return "", "", "", "", false
+	}
+	if profile.Spec.Secrets != nil {
+		for _, sc := range profile.Spec.Secrets.Supplied {
+			if sc.Name != oauth.Client {
+				continue
+			}
+			for _, f := range sc.Fields {
+				switch f.ValuePath {
+				case "id":
+					idKey = f.Key
+				case "secret":
+					secretKey = f.Key
+				}
+			}
+			if idKey == "" || secretKey == "" {
+				return "", "", "", fmt.Sprintf("the sign-in at %s names the client %s, and that supplied credential has no field with valuePath id and one with valuePath secret", oauth.Issuer, oauth.Client), true
+			}
+			return sc.Name, idKey, secretKey, "", true
+		}
+	}
+	return "", "", "", fmt.Sprintf("the sign-in at %s names the client %s, and the profile asks for no supplied credential of that name (spec.secrets.supplied)", oauth.Issuer, oauth.Client), true
+}
+
+// signInClientProblem says what keeps a client a sign-in of the profile
+// names from being read, or nothing.
+func signInClientProblem(profile *gentianov1alpha1.ComponentProfile) string {
+	if profile == nil || profile.Spec.Bridge == nil {
+		return ""
+	}
+	for _, w := range profile.Spec.Bridge.Ways {
+		if w.Outside == nil || w.Outside.SignIn == nil {
+			continue
+		}
+		if _, _, _, problem, _ := signInClientOf(profile, w.Outside.SignIn.OAuth); problem != "" {
+			return problem
+		}
+	}
+	return ""
+}
+
+// signInClients are the clients registered by hand the liaison signs people
+// in as: what the tenant's bridges name at their sign-ins
+// (signIn.oauth.client), each only for a bridge whose own privileges are
+// all answered, as its hosts are (bridgeHosts). Approving the bridge is
+// what hands the liaison the client its administrator set; a bridge that
+// goes, or loses a grant, takes the client with it.
+//
+// An authorization server has one client: where two bridges name one for
+// the same server, the liaison is handed that of the bridge first by name.
+//
+// For any other component there are none.
+func signInClients(ctx context.Context, c client.Client, profile *gentianov1alpha1.ComponentProfile, comp *gentianov1alpha1.Component, tenant *gentianov1alpha1.Tenant) ([]apprender.SignInClient, error) {
+	if !isLiaison(profile) || comp == nil || tenant == nil {
+		return nil, nil
+	}
+	comps := &gentianov1alpha1.ComponentList{}
+	if err := c.List(ctx, comps, client.InNamespace(comp.Namespace)); err != nil {
+		return nil, err
+	}
+	sort.Slice(comps.Items, func(i, j int) bool { return comps.Items[i].Name < comps.Items[j].Name })
+	now := time.Now()
+	taken := map[string]bool{}
+	var out []apprender.SignInClient
+	for i := range comps.Items {
+		bridge := &comps.Items[i]
+		if !bridge.DeletionTimestamp.IsZero() || bridge.Name == comp.Name {
+			continue
+		}
+		bp := &gentianov1alpha1.ComponentProfile{}
+		if err := c.Get(ctx, client.ObjectKey{Name: bridge.Spec.ProfileRef.Name}, bp); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				return nil, err
+			}
+			continue
+		}
+		if bp.Spec.Bridge == nil {
+			continue
+		}
+		var named []apprender.SignInClient
+		for _, w := range bp.Spec.Bridge.Ways {
+			if w.Outside == nil || w.Outside.SignIn == nil {
+				continue
+			}
+			oauth := w.Outside.SignIn.OAuth
+			credential, idKey, secretKey, problem, ok := signInClientOf(bp, oauth)
+			if !ok || problem != "" {
+				continue
+			}
+			named = append(named, apprender.SignInClient{
+				Name: bridge.Name + "-" + w.Name, Issuer: oauth.Issuer,
+				Bridge: bridge.Name, Credential: credential, IDKey: idKey, SecretKey: secretKey,
+			})
+		}
+		if len(named) == 0 {
+			continue
+		}
+		answered, err := answeredEgress(ctx, c, bp, tenant)
+		if err != nil {
+			return nil, err
+		}
+		if len(security.PendingPrivilegesUnder(bp, bridge, now, answered)) > 0 {
+			continue
+		}
+		for _, named := range named {
+			server := strings.TrimRight(named.Issuer, "/")
+			if taken[server] {
+				continue
+			}
+			taken[server] = true
+			out = append(out, named)
+		}
+	}
+	return out, nil
 }
 
 // bridgeHosts are the hosts outside the cluster a component reaches for the

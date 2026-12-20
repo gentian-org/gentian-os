@@ -977,16 +977,21 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		// at the door, below.
 		if b := profile.Spec.Package.API.Backend; b != nil {
 			releaseMessage = fmt.Sprintf("routes to %s:%d", b.Service, b.Port)
-			// The one thing the realm holds for a bridge: the client a
-			// program signs a person in through, for as long as the bridge
-			// is approved.
-			ready, message, err := r.ensureBridgeClient(ctx, comp, profile, tenant, zone, pull, signIn, operatorValues)
-			if err != nil {
-				return ctrl.Result{}, fmt.Errorf("bridge client: %w", err)
-			}
-			if !ready {
-				releaseReady, releaseMessage = false, message
-			}
+		}
+		// A client a sign-in names and the profile does not ask for is
+		// never set: said here, where whoever wrote the profile reads it.
+		if problem := signInClientProblem(profile); problem != "" {
+			return r.status(ctx, comp, metav1.ConditionFalse, "ProfileInvalid", problem, 0)
+		}
+		// What the platform holds for a component that installs nothing:
+		// the client a program signs a person in through, for as long as
+		// the bridge is approved, and what it asks a person to set.
+		ready, message, err := r.ensureBridgeKept(ctx, comp, profile, tenant, zone, pull, signIn, operatorValues)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("bridge: %w", err)
+		}
+		if !ready {
+			releaseReady, releaseMessage = false, message
 		}
 
 	default:

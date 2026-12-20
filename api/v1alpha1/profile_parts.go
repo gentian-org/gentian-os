@@ -2487,7 +2487,9 @@ type SuppliedField struct {
 	// ValuePath is the Helm value key that receives the value, as for a
 	// generated secret. For an action, which has no chart, it is the name
 	// the value has in the credential's file, /run/credentials/{name}.env
-	// in a run's pod: letters, digits and underscores.
+	// in a run's pod: letters, digits and underscores. For the client a
+	// bridge's sign-in names (signIn.oauth.client) it is id for the
+	// client's id and secret for its secret.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	ValuePath string `json:"valuePath"`

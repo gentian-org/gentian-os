@@ -343,30 +343,37 @@ func (r *ComponentReconciler) doorPathTaken(
 	return "", "", nil
 }
 
-// ensureBridgeClient keeps the realm client programs sign people in through
-// to reach a bridge, while a way of it is approved, and removes it when none
-// is: without an approval the realm issues nobody a token for the door in
-// this bridge's name. One client serves every way: what a token reaches is
-// decided at the door, by the ways approved.
+// ensureBridgeKept keeps what the platform holds for a bridge that installs
+// nothing.
 //
-// The client's tokens are made out to the door, and name the edge's exchange
-// client beside it: the bouncer exchanges one for a token of the app the
-// bridge connects, and the realm exchanges a token only for a client the
-// token names.
-func (r *ComponentReconciler) ensureBridgeClient(
+// The realm client programs sign people in through to reach it, while a way
+// of it is approved, and removes it when none is: without an approval the
+// realm issues nobody a token for the door in this bridge's name. One client
+// serves every way: what a token reaches is decided at the door, by the ways
+// approved. The client's tokens are made out to the door, and name the
+// edge's exchange client beside it: the bouncer exchanges one for a token of
+// the app the bridge connects, and the realm exchanges a token only for a
+// client the token names.
+//
+// And the requirement of each credential only a person can provide
+// (spec.secrets.supplied), which the tenant's Admin Console lists: the
+// client registered by hand a sign-in names (signIn.oauth.client) is one.
+func (r *ComponentReconciler) ensureBridgeKept(
 	ctx context.Context, comp *gentianov1alpha1.Component, profile *gentianov1alpha1.ComponentProfile,
 	tenant *gentianov1alpha1.Tenant, zone edgeZone, pull pullSecrets, signIn *signInSidecar, operatorValues map[string]interface{},
 ) (ready bool, message string, err error) {
 	e := bridgeEntryOf(profile)
-	if e == nil {
+	asks := profile.Spec.Secrets != nil && len(profile.Spec.Secrets.Supplied) > 0
+	if e == nil && !asks && len(inventoryOf(comp)) == 0 {
 		return true, "", nil
 	}
 	in, err := r.renderInput(ctx, comp, profile, tenant, zone, pull, false, signIn, operatorValues)
 	if err != nil {
 		return false, "", err
 	}
+	in.Consumer = gentianov1alpha1.CredentialConsumer{Kind: "Component", Name: comp.Name}
 	waived := tokenEntryApprovalWaived(tenant, clusterAllowsTokenEntryWaiver(ctx, r.Client))
-	if len(approvedBridgeWays(comp, profile, waived, time.Now())) > 0 {
+	if e != nil && len(approvedBridgeWays(comp, profile, waived, time.Now())) > 0 {
 		in.TokenEntry = &apprender.TokenEntry{
 			Host:          exposureHost(zone, comp, e),
 			RedirectURIs:  e.ClientRedirectURIs,
@@ -374,7 +381,7 @@ func (r *ComponentReconciler) ensureBridgeClient(
 			SessionMaxAge: tokenEntrySessionMaxAge(tenant, clusterAllowsTokenEntrySessions(ctx, r.Client)),
 		}
 	}
-	rendered, err := apprender.RenderTokenEntryClient(in)
+	rendered, err := apprender.RenderWithoutRelease(in)
 	if err != nil {
 		return false, "", err
 	}
