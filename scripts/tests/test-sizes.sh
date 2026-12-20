@@ -121,7 +121,7 @@ check "row: the size's row as a values document, every component of the table in
     '[[ "$(grep -c "^  [a-z]" "${TMP}/large.yaml")" == "$(python3 -c "import yaml,sys; print(len(yaml.safe_load(open(sys.argv[1]))[\"cluster\"][\"large\"]))" "${TABLE}")" ]] &&
      python3 -c "import yaml,sys; a=yaml.safe_load(open(sys.argv[1]))[\"sizes\"]; b=yaml.safe_load(open(sys.argv[2]))[\"cluster\"][\"large\"]; sys.exit(a!=b)" "${TMP}/large.yaml" "${TABLE}"'
 
-bootstrap() { helm template b "${REPO}/kernel/bootstrap/chart" -f "${TMP}/namespaces.yaml" -f "${TMP}/versions.yaml" -f "${REPO}/kernel/platforms.yaml" "$@" 2>&1; }
+bootstrap() { helm template b "${REPO}/kernel/bootstrap/chart" -f "${TMP}/namespaces.yaml" -f "${TMP}/versions.yaml" -f "${REPO}/kernel/platforms.yaml" --set-string spec.certificates.dnsProvider=none "$@" 2>&1; }
 out="$(bootstrap -f "${TMP}/large.yaml" | grep -A1 'resources.requests' | grep -v '^--' | awk '{print $NF}' | tr '\n' ' ')"
 check "bootstrap chart: kernel-postgres and the vault get the row's requests as parameters" \
     '[[ "${out}" == "resources.requests.cpu \"500m\" resources.requests.memory \"2Gi\" server.resources.requests.cpu \"500m\" server.resources.requests.memory \"2Gi\" " ]]' "${out}"

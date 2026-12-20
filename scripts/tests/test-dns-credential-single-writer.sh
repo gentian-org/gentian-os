@@ -46,7 +46,7 @@ for provider in $(python3 -c "import yaml; print(' '.join(k for k,v in yaml.safe
         --set-string certManagerNamespace="${EDGE}" --set-string kernelDomain=k.example \
         --set-string dnsProvider="${provider}" "${params[@]+"${params[@]}"}" 2>&1 | pick "${name}")"
     bo="$(helm template boot kernel/bootstrap/chart -f "${TMP}/ns.yaml" -f kernel/platforms.yaml \
-        --set-string dnsProvider="${provider}" --set-string kernelDomain=k.example --set-string cluster=c \
+        --set-string spec.certificates.dnsProvider="${provider}" --set-string spec.kernelDomain=k.example --set-string cluster=c \
         --set-string versions.headlamp.chart=0.0.0 --set-string versions.headlamp.repo=https://example.invalid \
         "${params[@]+"${params[@]}"}" 2>&1 | pick "${name}")"
 

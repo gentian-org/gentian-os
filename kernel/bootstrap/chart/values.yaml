@@ -7,25 +7,23 @@ gentianOsBranch: develop
 # (gentian_os_revision). Empty follows gentianOsBranch.
 gentianOsRevision: ""
 osRepo: https://github.com/gentian-org/gentian-os
-storageClass: ""
 
-# Who hosts the zone, for external-dns; an entry in kernel/platforms.yaml.
-# "none" emits no external-dns Application.
-dnsProvider: none
+# The Cluster claim's spec. clusters/<cluster>/kernel/claims/cluster.yaml is
+# passed as a values file as it is, so its spec lands here, and every setting
+# the claim models is read from it (the "claim" helper): kernelDomain,
+# networkMode, tenancyMode, storageClass, certificates.dnsProvider and its
+# dnsParams, dnsZones and dnsRecords, certificates.acmeEnv, llm.enabled,
+# monitoring.chart.repository and mail. A field the claim leaves out has the
+# default the Cluster XRD gives it (templates/_claim-defaults.tpl, generated).
+# The installer names each field again on the command line, as spec.<field>,
+# from the variables it read the claim into; they differ from the file only
+# where its environment says something else.
+spec: {}
+
+# The table of DNS providers, kernel/platforms.yaml, which is passed in
+# whole. The claim's certificates.dnsProvider names an entry; "none" emits no
+# external-dns Application.
 dnsProviders: {}
-kernelDomain: ""
-# What the provider needs beyond its credential (the claim's
-# certificates.dnsParams): the nameserver and zone of a self-hosted zone, for
-# one. The keys a provider requires are in its entry in kernel/platforms.yaml.
-dnsParams: {}
-# Zones external-dns may write besides the kernel domain's (the claim's
-# certificates.dnsZones): the zones of tenants served on a domain of their
-# own. A list; B-01 writes it from the claim. Empty is the kernel domain alone.
-dnsZones: []
-# Records external-dns publishes with nothing on the cluster behind them (the
-# claim's certificates.dnsRecords), each "<name> <A|CNAME> <target>". B-01
-# writes the list.
-dnsRecords: []
 # The cluster's id in gentian-deployments: what external-dns owns records as,
 # so two clusters never fight over one zone.
 cluster: ""
@@ -39,10 +37,6 @@ cluster: ""
 waysIn:
   edge: ""
   submission: ""
-# How traffic reaches this cluster (the Cluster claim's networkMode):
-# tunnel (the claim's default), or static-ip.
-networkMode: tunnel
-
 # Filled by the installer from kernel/namespaces.yaml. Never set by hand.
 namespaces: {}
 
@@ -76,10 +70,6 @@ versions:
 
 # The realm the kernel signs people in against. Tenants have their own.
 kernelRealm: kernel
-# The repository of the chart the Cluster claim names for the monitoring stack
-# (spec.monitoring.chart.repository), which the gentian project then admits
-# as a source. Empty on a cluster that names none.
-monitoringChartRepository: ""
 
 headlamp:
   oidc:
@@ -103,16 +93,6 @@ deployments:
 # The app of apps is applied by C-02, once its children's prerequisites exist.
 appsets:
   enabled: false
-
-# What the kernel-services ConfigMap says beyond the layout.
-tenancyMode: multi
-acmeStaging: "true"
-smtpHost: ""
-
-# Whether this cluster serves LLM, from the Cluster claim's llm.enabled. The
-# portal turns it into a capability, and a tile appears only for a capability
-# the cluster actually has.
-llmEnabled: "false"
 
 # The desktop -- a component every tenant gets from the profile the operator
 # chart ships (admin-console.md §1.2). What the bootstrap decides is which
@@ -182,28 +162,6 @@ usageStatistics:
   defaultUrl: https://statistics.aluvian.io/api/v1/usage-statistics
   # Another address for this cluster, from the installer. Empty is the default.
   url: ""
-
-# The ClusterIssuer tenant wildcard certificates are requested from. The
-# installer sets it to the issuer it created; empty leaves the stage
-# profile's, or the operator chart's default.
-tenantDNS01ClusterIssuer: ""
-
-# The cluster's mail, from the Cluster claim. Postfix runs on every cluster.
-# mailMailboxes (spec.mail.mailboxes: none, hosted, outside) says where
-# people's mailboxes are; Dovecot and the mail edge run only where they are
-# hosted. Empty, it follows mailServiceMode (spec.mail.serviceMode), its
-# shorthand: internal is hosted, external outside, relay none. How Postfix
-# hands mail on, and to which provider, it reads from the claim itself.
-mailServiceMode: relay
-mailMailboxes: ""
-# The name mail leaves from, when the cluster sends from an address it owns
-# (spec.mail.egressHost). Empty means the shared egress or a smarthost.
-mailEgressHost: ""
-# Whether the mail edge serves mail clients on 587 (submission) and 993
-# (imaps), from the Cluster claim (spec.mail.listeners). "true" or "false";
-# empty, for a claim that names neither, keeps both served.
-mailSubmission: ""
-mailImaps: ""
 
 # Whether the shared stores of the system tier -- PostgreSQL, MariaDB, the cache,
 # SeaweedFS -- each get the NetworkPolicy that says who may connect to them. On by

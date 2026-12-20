@@ -384,8 +384,8 @@ def check_operator():
                              (("--set-string", "storeNetworkPolicies=true"), "true")):
             docs = helm("boot", "kernel/bootstrap/chart", "-f", str(ns_values), "-f", str(pins), "-f", "kernel/platforms.yaml",
                         "--set-string", "appsets.enabled=true", "--set-string", "operator.enabled=true",
-                        "--set-string", "operator.tag=develop-abc1234", "--set-string", "kernelDomain=k.example",
-                        "--set-string", "cluster=c", "--set-string", "dnsProvider=cloudflare", *(passed or ()))
+                        "--set-string", "operator.tag=develop-abc1234", "--set-string", "spec.kernelDomain=k.example",
+                        "--set-string", "cluster=c", "--set-string", "spec.certificates.dnsProvider=cloudflare", *(passed or ()))
             apps = {d["metadata"]["name"]: d for d in docs if d.get("kind") == "Application"}
             appsets_got = apps["gentian-appsets"]["spec"]["source"]["helm"]["valuesObject"].get("storeNetworkPolicies")
             source = next(s for s in apps["gentian-os"]["spec"]["sources"] if s.get("path") == "charts/gentian-os")

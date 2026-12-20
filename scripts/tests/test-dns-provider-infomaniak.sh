@@ -53,11 +53,11 @@ check "and the token as that webhook reads it (apiTokenSecretRef)" \
 
 boot() {
     helm template boot kernel/bootstrap/chart -f "${SB}/ns.yaml" -f kernel/platforms.yaml \
-        --set-string kernelDomain=k.example.org --set-string cluster=c \
+        --set-string spec.kernelDomain=k.example.org --set-string cluster=c \
         --set-string versions.headlamp.chart=0.0.0 --set-string versions.headlamp.repo=https://example.invalid \
         -s templates/external-dns.yaml "$@" 2>&1
 }
-boot --set-string dnsProvider=infomaniak --set 'dnsZones={tenant.example}' > "${SB}/boot.yaml"
+boot --set-string spec.certificates.dnsProvider=infomaniak --set 'spec.certificates.dnsZones={tenant.example}' > "${SB}/boot.yaml"
 yq_json "${SB}/boot.yaml" | jq -r 'select(.kind == "Application" and .metadata.name == "external-dns") | .spec.sources[] | select(.helm.values != null) | .helm.values' > "${SB}/values.yaml"
 values="$(yq_json "${SB}/values.yaml")"
 v() { jq -c "$1" <<<"${values}" 2>/dev/null; }
@@ -81,8 +81,8 @@ check "records are published with the TTL Infomaniak accepts" \
 check "nothing but the token is asked for: the provider requires no params" \
     '[[ "$(yq_json kernel/platforms.yaml | jq -r ".dnsProviders.infomaniak.requiredParams | length")" == "0" ]]'
 check "cloudflare gets no webhook container" \
-    '! boot --set-string dnsProvider=cloudflare | grep -q "webhook:"'
-out="$(boot --set-string dnsProvider=route53)"
+    '! boot --set-string spec.certificates.dnsProvider=cloudflare | grep -q "webhook:"'
+out="$(boot --set-string spec.certificates.dnsProvider=route53)"
 check "a provider the table does not carry stops the render, by name" \
     '[[ "${out}" == *"unknown dnsProvider \"route53\""* ]]' "${out}"
 

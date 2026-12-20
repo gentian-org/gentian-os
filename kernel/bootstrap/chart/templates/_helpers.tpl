@@ -55,9 +55,69 @@ address a namespace by a name of its own.
      address. */ -}}
 {{- define "issuerHostAliases" -}}
 {{- $address := toString (dig "edge" "" (.Values.waysIn | default dict)) -}}
-{{- if and $address .Values.kernelDomain -}}
+{{- $claim := include "claim" . | fromYaml -}}
+{{- if and $address $claim.kernelDomain -}}
 - ip: {{ $address | quote }}
   hostnames:
-  - {{ printf "id.%s" .Values.kernelDomain | quote }}
+  - {{ printf "id.%s" $claim.kernelDomain | quote }}
 {{- end -}}
+{{- end -}}
+
+{{- /*
+  claim -- the Cluster claim's spec as this chart reads it, as YAML: what the
+  claim says (.Values.spec; clusters/<cluster>/kernel/claims/cluster.yaml is
+  passed as a values file as it is, and its spec is the key) laid over the
+  defaults the Cluster XRD gives (claimDefaults, generated). A template reads
+  it once: {{- $claim := include "claim" . | fromYaml }}. Every setting the
+  claim models is read here and nowhere else, so the chart rendered from the
+  file alone is the chart the cluster's settings describe.
+*/ -}}
+{{- define "claim" -}}
+{{- mergeOverwrite (include "claimDefaults" . | fromYaml) (deepCopy (.Values.spec | default dict)) | toYaml -}}
+{{- end -}}
+
+{{- /* claim.acmeStaging -- "true" where the claim asks Let's Encrypt's
+     staging endpoint (certificates.acmeEnv), "false" otherwise. */ -}}
+{{- define "claim.acmeStaging" -}}
+{{- $claim := include "claim" . | fromYaml -}}
+{{- eq (dig "certificates" "acmeEnv" "" $claim | toString) "staging" | toString -}}
+{{- end -}}
+
+{{- /* claim.dns01Issuer -- the ClusterIssuer tenant certificates are
+     requested from, by the rule the installer names the issuers it creates
+     with (gentian_dns01_cluster_issuer_name): the ACME endpoint and the DNS
+     provider. */ -}}
+{{- define "claim.dns01Issuer" -}}
+{{- $claim := include "claim" . | fromYaml -}}
+{{- $provider := dig "certificates" "dnsProvider" "" $claim | default "cloudflare" -}}
+{{- if eq (include "claim.acmeStaging" .) "true" -}}
+{{- printf "letsencrypt-staging-dns01-%s" $provider -}}
+{{- else -}}
+{{- printf "letsencrypt-dns01-%s" $provider -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* claim.mailboxes -- where people's mailboxes are (mail.mailboxes: none,
+     hosted, outside). A claim that does not say follows mail.serviceMode,
+     its shorthand: internal is hosted, external outside, relay none. */ -}}
+{{- define "claim.mailboxes" -}}
+{{- $claim := include "claim" . | fromYaml -}}
+{{- $named := dig "mail" "mailboxes" "" $claim | toString -}}
+{{- if $named -}}
+{{- $named -}}
+{{- else -}}
+{{- $mode := dig "mail" "serviceMode" "" $claim | toString -}}
+{{- if eq $mode "internal" -}}hosted{{- else if eq $mode "external" -}}outside{{- else -}}none{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* claim.listener (list . "<submission|imaps>") -- whether the mail edge
+     serves that port for mail clients (mail.listeners.<port>), as "true" or
+     "false"; empty where the claim does not say, which keeps it served. A
+     boolean false is a statement, so it is told from an absent key. */ -}}
+{{- define "claim.listener" -}}
+{{- $claim := include "claim" (index . 0) | fromYaml -}}
+{{- $listeners := dig "mail" "listeners" dict $claim | default dict -}}
+{{- $value := index $listeners (index . 1) -}}
+{{- if not (kindIs "invalid" $value) -}}{{- toString $value -}}{{- end -}}
 {{- end -}}

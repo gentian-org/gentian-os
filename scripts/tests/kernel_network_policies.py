@@ -66,8 +66,8 @@ def bootstrap(*extra):
         return helm("boot", "kernel/bootstrap/chart", "-f", str(layout), "-f", str(pins), "-f", "kernel/platforms.yaml",
                     "--set-string", "appsets.enabled=true", "--set-string", "operator.enabled=true",
                     "--set-string", "operator.tag=develop-abc1234",
-                    "--set-string", "headlamp.oidc.enabled=true", "--set-string", "kernelDomain=k.example",
-                    "--set-string", "cluster=c", "--set-string", "dnsProvider=cloudflare", *extra)
+                    "--set-string", "headlamp.oidc.enabled=true", "--set-string", "spec.kernelDomain=k.example",
+                    "--set-string", "cluster=c", "--set-string", "spec.certificates.dnsProvider=cloudflare", *extra)
 
 
 def pod_template(doc):

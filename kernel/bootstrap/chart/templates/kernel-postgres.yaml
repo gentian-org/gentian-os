@@ -1,3 +1,4 @@
+{{- $claim := include "claim" . | fromYaml }}
 ---
 # kernel-postgres: the CNPG cluster for Keycloak, its extensions, OpenFGA and
 # the console. Kernel identity does not share a data plane with tenants; the
@@ -21,7 +22,7 @@ spec:
       {{- /* The server's requests at the cluster's size. */}}
       {{- include "sizeParameters" (list . "kernel-postgres" "resources.requests") | nindent 6 }}
       - name: storageClass
-        value: {{ .Values.storageClass | quote }}
+        value: {{ $claim.storageClass | default "" | quote }}
       {{- /* The NetworkPolicy on the server's pods: the same switch as the
            stores' (storeNetworkPolicies), compared as a string the way it is
            for them, and the namespaces of its clients from the layout. */}}

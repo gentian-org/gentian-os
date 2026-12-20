@@ -136,14 +136,6 @@ _v5_tier_guard_ok() {
 _v5_render() {
     # The layout goes in as a values file under its own key; platforms.yaml
     # already is one (its top-level dnsProviders table is what the chart reads).
-    # Production unless the claim asks for staging, which is what every other
-    # reader of this setting assumes. Defaulting the other way here meant a
-    # cluster that said nothing got a certificate nothing trusts, while every
-    # check reported success: the edge terminates TLS with its own
-    # certificate, so only something INSIDE the cluster ever sees this one,
-    # and what it sees is an unknown authority.
-    local acme_staging=false
-    [[ "${ACME_ENV:-production}" == "staging" ]] && acme_staging=true
 
     # Each instance's backend, read before anything is rendered: a failure to
     # read what the vault's volume holds stops the render, where a command
@@ -188,44 +180,67 @@ _v5_render() {
     # --set-string would split the list at its commas and read the second
     # zone as a second key.
     local dns_zones_values="${tmp}/dns-zones.yaml" _zone
-    {
-        echo "dnsZones:"
-        printf '%s\n' "${DNS_ZONES:-}" | tr ',' '\n' | while IFS= read -r _zone; do
-            _zone="${_zone// /}"
-            # An if, not [[ ]] &&: the last line read is empty when no zone
-            # is named, and a false test as the loop's last command fails the
-            # pipeline -- and with it the install.
-            if [[ -n "${_zone}" ]]; then printf '  - "%s"\n' "${_zone}"; fi
-        done
-        # The records external-dns publishes with nothing on the cluster
-        # behind them (certificates.dnsRecords), the same way. Each holds
-        # spaces, which the chart splits; only the empty line is dropped.
-        echo "dnsRecords:"
-        printf '%s\n' "${DNS_RECORDS:-}" | tr ',' '\n' | while IFS= read -r _zone; do
-            if [[ -n "${_zone}" ]]; then printf '  - "%s"\n' "${_zone}"; fi
-        done
-    } > "${dns_zones_values}"
+    # A key only where there is something under it: a key with nothing is
+    # null to Helm, which takes the claim's own value away.
+    local dns_zones="${DNS_ZONES:-}"
+    dns_zones="${dns_zones// /}"
+    if [[ -z "${dns_zones}" && -z "${DNS_RECORDS:-}" ]]; then
+        echo "{}" > "${dns_zones_values}"
+    else
+        {
+            echo "spec:"
+            echo "  certificates:"
+            if [[ -n "${dns_zones}" ]]; then
+                echo "    dnsZones:"
+                printf '%s\n' "${dns_zones}" | tr ',' '\n' | while IFS= read -r _zone; do
+                    # An if, not [[ ]] &&: a false test as the loop's last
+                    # command fails the pipeline -- and with it the install.
+                    if [[ -n "${_zone}" ]]; then printf '    - "%s"\n' "${_zone}"; fi
+                done
+            fi
+            # The records external-dns publishes with nothing on the cluster
+            # behind them (certificates.dnsRecords), the same way. Each holds
+            # spaces, which the chart splits; only the empty line is dropped.
+            if [[ -n "${DNS_RECORDS:-}" ]]; then
+                echo "    dnsRecords:"
+                printf '%s\n' "${DNS_RECORDS}" | tr ',' '\n' | while IFS= read -r _zone; do
+                    if [[ -n "${_zone}" ]]; then printf '    - "%s"\n' "${_zone}"; fi
+                done
+            fi
+        } > "${dns_zones_values}"
+    fi
 
     # What the zone's host needs beyond its credential (the claim's
     # certificates.dnsParams), the same pairs the cert-manager chart is
     # rendered with: the solver and external-dns have to name one server.
     local dns_args=() _dns_arg
     while IFS= read -r _dns_arg; do dns_args+=("${_dns_arg}"); done \
-        < <(gentian_set_args_from_pairs dnsParams "${DNS_PARAMS:-}")
+        < <(gentian_set_args_from_pairs spec.certificates.dnsParams "${DNS_PARAMS:-}")
+
+    # The Cluster claim, as the file it is: the chart reads the cluster's
+    # settings from its spec (the "claim" helper of the chart). The settings
+    # are named again below, as spec.<field>, from the variables the claim
+    # was read into (load_deployments_cluster_settings): they say the same
+    # unless this run's environment says otherwise, and they are all there is
+    # on a run that has no claim file yet.
+    local claim_args=()
+    local claim_file="${GENTIAN_DEPLOYMENTS_PATH:-}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}/kernel/claims/cluster.yaml"
+    [[ -r "${claim_file}" ]] && claim_args=(-f "${claim_file}")
 
     helm template gentian-bootstrap "${SCRIPT_DIR}/kernel/bootstrap/chart" \
+        "${claim_args[@]+"${claim_args[@]}"}" \
         -f "${tmp}/namespaces.yaml" -f "${tmp}/versions.yaml" -f "${tmp}/sizes.yaml" -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
         -f "${signing_values}" -f "${installer_values}" -f "${dns_zones_values}" \
-        --set-string "dnsProvider=$(gentian_dns_provider)" \
-        --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
+        --set-string "spec.certificates.dnsProvider=$(gentian_dns_provider)" \
+        --set-string "spec.kernelDomain=${KERNEL_DOMAIN:-}" \
         --set-string "waysIn.edge=$(gentian_way_in_address edge)" \
         --set-string "waysIn.submission=$(gentian_way_in_address submission)" \
         --set-string "cluster=${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}" \
-        --set-string "networkMode=${NETWORK_MODE:-tunnel}" \
+        --set-string "spec.networkMode=${NETWORK_MODE:-tunnel}" \
         --set-string "osRepo=${GENTIAN_OS_REPO:-https://github.com/gentian-org/gentian-os}" \
         --set-string "gentianOsBranch=$(gentian_os_ref)" \
         --set-string "gentianOsRevision=$(gentian_os_revision)" \
-        --set-string "storageClass=${STORAGE_CLASS:-}" \
+        --set-string "spec.storageClass=${STORAGE_CLASS:-}" \
         --set-string "openbao.storage=${vault_storage}" \
         --set-string "openbao.transitStorage=${transit_storage}" \
         --set-string "stage=${GENTIAN_DEPLOYMENTS_STAGE:-dev}" \
@@ -237,23 +252,22 @@ _v5_render() {
         --set-string "operator.tag=${GENTIAN_OS_IMAGE_TAG:-}" \
         --set-string "headlamp.oidc.enabled=${V5_HEADLAMP_OIDC:-$(_v5_reached headlamp-oidc)}" \
         --set-string "kernelRealm=${KERNEL_REALM:-kernel}" \
-        --set-string "monitoringChartRepository=${MONITORING_CHART_REPOSITORY:-}" \
+        --set-string "spec.monitoring.chart.repository=${MONITORING_CHART_REPOSITORY:-}" \
         --set-string "desktop.chartVersion=$(_v5_keep_chart_version desktop "${DESKTOP_CHART_VERSION:-}")" \
         --set-string "adminConsole.chartVersion=$(_v5_keep_chart_version admin-console "${ADMIN_CONSOLE_CHART_VERSION:-}")" \
         --set-string "concierge.chartVersion=$(_v5_keep_chart_version concierge "${CONCIERGE_CHART_VERSION:-}")" \
         --set-string "homesync.chartVersion=$(_v5_keep_build_version homesync "${HOMESYNC_CHART_VERSION:-}")" \
         --set-string "porter.chartVersion=$(_v5_keep_build_version porter "${PORTER_CHART_VERSION:-}")" \
         --set-string "liaison.chartVersion=$(_v5_keep_build_version liaison "${LIAISON_CHART_VERSION:-}")" \
-        --set-string "llmEnabled=${LLM_SUPPORT:-false}" \
-        --set-string "tenancyMode=${TENANCY_MODE:-multi}" \
-        --set-string "acmeStaging=${acme_staging}" \
-        --set-string "tenantDNS01ClusterIssuer=$(gentian_dns01_cluster_issuer_name)" \
-        --set-string "smtpHost=${EXTERNAL_SMTP_HOST:-}" \
-        --set-string "mailServiceMode=$(gentian_mail_service_mode)" \
-        --set-string "mailMailboxes=$(gentian_mail_mailboxes)" \
-        --set-string "mailEgressHost=${MAIL_EGRESS_HOST:-}" \
-        --set-string "mailSubmission=${MAIL_SUBMISSION:-}" \
-        --set-string "mailImaps=${MAIL_IMAPS:-}" \
+        --set-string "spec.llm.enabled=${LLM_SUPPORT:-false}" \
+        --set-string "spec.tenancyMode=${TENANCY_MODE:-multi}" \
+        --set-string "spec.certificates.acmeEnv=${ACME_ENV:-production}" \
+        --set-string "spec.mail.host=${EXTERNAL_SMTP_HOST:-}" \
+        --set-string "spec.mail.serviceMode=$(gentian_mail_service_mode)" \
+        --set-string "spec.mail.mailboxes=${MAIL_MAILBOXES:-}" \
+        --set-string "spec.mail.egressHost=${MAIL_EGRESS_HOST:-}" \
+        --set-string "spec.mail.listeners.submission=${MAIL_SUBMISSION:-}" \
+        --set-string "spec.mail.listeners.imaps=${MAIL_IMAPS:-}" \
         --set-string "storeNetworkPolicies=${STORE_NETWORK_POLICIES:-true}" \
         --set-string "kernelNetworkPolicies=${KERNEL_NETWORK_POLICIES:-true}" \
         --set-string "usageStatistics.enabled=$(gentian_usage_statistics_enabled)" \

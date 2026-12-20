@@ -1,3 +1,4 @@
+{{- $claim := include "claim" . | fromYaml }}
 ---
 # The operator, in the control namespace. It takes the namespace layout as
 # values, so it addresses kernel namespaces by function rather than by name.
@@ -79,7 +80,7 @@ spec:
           {{- range .Values.namespaces.kernel }}
           {{ .function }}: {{ .name }}
           {{- end }}
-        {{- with .Values.tenantDNS01ClusterIssuer }}
+        {{- with include "claim.dns01Issuer" . }}
         # The issuer tenant certificates are requested from: the one this
         # install created, by the rule that named it (ACME_ENV and the DNS
         # provider). Stated here because a stage profile names one too, and
@@ -91,8 +92,8 @@ spec:
         # Who issues the edge's certificates: the DNS provider's own service
         # where its entry in kernel/platforms.yaml names one, cert-manager
         # otherwise.
-        edgeCertificates: {{ dig (.Values.dnsProvider | default "none") "certificates" "" (.Values.dnsProviders | default dict) | quote }}
-        {{- if and (ne (.Values.dnsProvider | default "none") "cloudflare") (ne (toString .Values.networkMode) "tunnel") }}
+        edgeCertificates: {{ dig (dig "certificates" "dnsProvider" "" $claim | default "none") "certificates" "" (.Values.dnsProviders | default dict) | quote }}
+        {{- if and (ne (dig "certificates" "dnsProvider" "" $claim | default "none") "cloudflare") (ne (toString $claim.networkMode) "tunnel") }}
         # No Cloudflare here: neither the zone nor a tunnel. The chart's
         # default would read a Cloudflare token from the vault that no step
         # writes on this cluster, and the ExternalSecret held the operator
@@ -112,7 +113,7 @@ spec:
         # How traffic reaches this cluster, the claim's networkMode. The
         # operator chooses its edge ingress by it, and whether a TURN edge can
         # be reached; left out, every cluster reads as a tunnel.
-        networkMode: {{ .Values.networkMode | quote }}
+        networkMode: {{ $claim.networkMode | quote }}
         # The Gateway, its routes and its reference grants live at the edge.
         servicesNamespace: {{ include "ns" (list . "edge") }}
         # The switch for the kernel's network rules, compared as a string

@@ -1,3 +1,4 @@
+{{- $claim := include "claim" . | fromYaml }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -26,7 +27,7 @@ spec:
   {{- /* The chart the Cluster claim names for the monitoring stack
        (spec.monitoring.chart.repository), which the Cluster Composition
        composes an Application of. */}}
-  {{- with .Values.monitoringChartRepository }}
+  {{- with dig "monitoring" "chart" "repository" "" $claim }}
   - {{ . | quote }}
   {{- end }}
   - https://helm.vector.dev

@@ -26,7 +26,7 @@ render() {
         --set-string "operator.enabled=$2" \
         --set-string "operator.tag=develop-abc1234" \
         --set-string "headlamp.oidc.enabled=$3" \
-        --set-string "kernelDomain=k.example" \
+        --set-string "spec.kernelDomain=k.example" \
         --set-string "cluster=c" \
         --set-string "versions.headlamp.chart=0.0.0" \
         --set-string "versions.headlamp.repo=https://example.invalid" "${@:4}" 2>&1
@@ -80,7 +80,7 @@ check "usage statistics report: an empty address from the installer is the defau
 # its edge ingress by it and whether a TURN edge can be reached, and a cluster
 # whose value never arrived read as a tunnel (#749).
 check "networkMode: static-ip from the installer reaches the operator" \
-    "$(has "$(render true true true --set-string networkMode=static-ip)" '^        networkMode: "static-ip"$' && echo 1 || echo 0)"
+    "$(has "$(render true true true --set-string spec.networkMode=static-ip)" '^        networkMode: "static-ip"$' && echo 1 || echo 0)"
 check "networkMode: the chart's default (tunnel) reaches the operator" \
     "$(has "$(render true true true)" '^        networkMode: "tunnel"$' && echo 1 || echo 0)"
 
@@ -90,19 +90,19 @@ check "networkMode: the chart's default (tunnel) reaches the operator" \
 # listed is the walk alone.
 zones_of() { awk '/^        domainFilters:$/{f=1;next} f&&/^          - /{print $2;next} f{exit}' <<<"$1" | tr '\n' ' '; }
 # A provider named, since "none" installs no external-dns at all.
-filter_default="$(zones_of "$(render true true true --set-string dnsProvider=cloudflare)")"
+filter_default="$(zones_of "$(render true true true --set-string spec.certificates.dnsProvider=cloudflare)")"
 check "external-dns: no dnsZones renders the kernel domain's walk alone" \
     "$([[ "${filter_default}" == "k.example " ]] && echo 1 || echo 0)"
-filter_zones="$(zones_of "$(render true true true --set-string dnsProvider=cloudflare --set 'dnsZones={gentian.org,example.ch}')")"
+filter_zones="$(zones_of "$(render true true true --set-string spec.certificates.dnsProvider=cloudflare --set 'spec.certificates.dnsZones={gentian.org,example.ch}')")"
 check "external-dns: the claim's dnsZones follow the walk, in order" \
     "$([[ "${filter_zones}" == "k.example gentian.org example.ch " ]] && echo 1 || echo 0)"
-filter_empty="$(zones_of "$(render true true true --set-string dnsProvider=cloudflare --set 'dnsZones=null')")"
+filter_empty="$(zones_of "$(render true true true --set-string spec.certificates.dnsProvider=cloudflare --set 'spec.certificates.dnsZones=null')")"
 check "external-dns: an empty dnsZones list is the walk alone" \
     "$([[ "${filter_empty}" == "k.example " ]] && echo 1 || echo 0)"
 
 # The Applications follow the commit the installer passes, the one the
 # operator image is built from, not the branch tip; without one, the branch.
-pinned="$(render true true true --set-string dnsProvider=cloudflare --set-string gentianOsBranch=develop \
+pinned="$(render true true true --set-string spec.certificates.dnsProvider=cloudflare --set-string gentianOsBranch=develop \
     --set-string gentianOsRevision=0123456789abcdef0123456789abcdef01234567 --set-string operator.tag=develop-0123456)"
 check "revision: every Application follows the commit passed" \
     "$(has "${pinned}" 'targetRevision: "?0123456789abcdef' && ! has "${pinned}" 'targetRevision: "?develop' && echo 1 || echo 0)"
@@ -115,13 +115,13 @@ check "revision: none passed follows the branch" \
 # as data; a name outside every zone stops the render, since external-dns would
 # skip it without a word. The Application is there with none, so that emptying
 # the list prunes the object.
-records_render() { render true true true --set-string dnsProvider=cloudflare "$@"; }
+records_render() { render true true true --set-string spec.certificates.dnsProvider=cloudflare "$@"; }
 check "dnsRecords: the Application is rendered with none" \
     "$(has "$(records_render)" 'records: \[\]$' && echo 1 || echo 0)"
-rec="$(records_render --set-string 'dnsZones[0]=gentian.org' --set-string 'dnsRecords[0]=docs.gentian.org CNAME gentian-org.github.io')"
+rec="$(records_render --set-string 'spec.certificates.dnsZones[0]=gentian.org' --set-string 'spec.certificates.dnsRecords[0]=docs.gentian.org CNAME gentian-org.github.io')"
 check "dnsRecords: a record reaches the Application as name, type and target" \
     "$(has "${rec}" '"name":"docs\.gentian\.org"' && has "${rec}" '"target":"gentian-org\.github\.io"' && has "${rec}" '"type":"CNAME"' && echo 1 || echo 0)"
-outside="$(records_render --set-string 'dnsRecords[0]=docs.gentian.org CNAME gentian-org.github.io')"
+outside="$(records_render --set-string 'spec.certificates.dnsRecords[0]=docs.gentian.org CNAME gentian-org.github.io')"
 check "dnsRecords: a name in no zone stops the render, naming the setting" \
     "$(has "${outside}" 'lies in no zone' && has "${outside}" 'certificates\.dnsZones' && echo 1 || echo 0)"
 endpoint="$(helm template d kernel/manifests/dns-records/chart --set 'records[0].name=docs.gentian.org' --set 'records[0].type=CNAME' --set 'records[0].target=gentian-org.github.io' 2>&1)"
@@ -297,9 +297,9 @@ check "liaison: placed in no tenant" \
 # the key under a variable it does not read -- so it published nothing (#1329).
 # Everything it needs comes from the claim's dnsParams through the provider's
 # entry in kernel/platforms.yaml.
-rfc() { render true true true --set-string dnsProvider=rfc2136 --set-string dnsParams.tsigKeyName=gentian-key \
-    --set-string dnsParams.zone=example.org "$@" 2>&1; }
-rfc_out="$(rfc --set-string dnsParams.nameserver=192.0.2.10 --set 'dnsZones={tenant.example}')"
+rfc() { render true true true --set-string spec.certificates.dnsProvider=rfc2136 --set-string spec.certificates.dnsParams.tsigKeyName=gentian-key \
+    --set-string spec.certificates.dnsParams.zone=example.org "$@" 2>&1; }
+rfc_out="$(rfc --set-string spec.certificates.dnsParams.nameserver=192.0.2.10 --set 'spec.certificates.dnsZones={tenant.example}')"
 for arg in '--rfc2136-host=192.0.2.10' '--rfc2136-port=53' '--rfc2136-zone=example.org' '--rfc2136-zone=tenant.example' \
     '--rfc2136-tsig-keyname=gentian-key' '--rfc2136-tsig-secret-alg=hmac-sha512' '--rfc2136-axfr'; do
     check "rfc2136: external-dns is started with ${arg}" \
@@ -307,18 +307,18 @@ for arg in '--rfc2136-host=192.0.2.10' '--rfc2136-port=53' '--rfc2136-zone=examp
 done
 check "rfc2136: the key reaches external-dns under the variable it reads" \
     "$(has "${rfc_out}" 'name: EXTERNAL_DNS_RFC2136_TSIG_SECRET$' && echo 1 || echo 0)"
-rfc_port="$(rfc --set-string 'dnsParams.nameserver=[2001:db8::1]:5353' --set-string dnsParams.tsigAlgorithm=HMACSHA256)"
+rfc_port="$(rfc --set-string 'spec.certificates.dnsParams.nameserver=[2001:db8::1]:5353' --set-string spec.certificates.dnsParams.tsigAlgorithm=HMACSHA256)"
 check "rfc2136: an address with a port is taken apart, and the algorithm respelled" \
     "$(grep -qF -- '--rfc2136-host=2001:db8::1"' <<<"${rfc_port}" && grep -qF -- '--rfc2136-port=5353"' <<<"${rfc_port}" \
         && grep -qF -- '--rfc2136-tsig-secret-alg=hmac-sha256"' <<<"${rfc_port}" && echo 1 || echo 0)"
 check "rfc2136: no zone named stops the render, naming it" \
-    "$(has "$(render true true true --set-string dnsProvider=rfc2136 --set-string dnsParams.tsigKeyName=k \
-        --set-string dnsParams.nameserver=192.0.2.10 2>&1)" 'requires dnsParams\.zone' && echo 1 || echo 0)"
+    "$(has "$(render true true true --set-string spec.certificates.dnsProvider=rfc2136 --set-string spec.certificates.dnsParams.tsigKeyName=k \
+        --set-string spec.certificates.dnsParams.nameserver=192.0.2.10 2>&1)" 'requires certificates\.dnsParams\.zone' && echo 1 || echo 0)"
 check "rfc2136: a nameserver by name stops the render (cert-manager takes an address)" \
-    "$(has "$(rfc --set-string dnsParams.nameserver=ns1.example.org)" 'dnsParams\.nameserver is "ns1\.example\.org", which does not match' && echo 1 || echo 0)"
+    "$(has "$(rfc --set-string spec.certificates.dnsParams.nameserver=ns1.example.org)" 'certificates\.dnsParams\.nameserver is "ns1\.example\.org", which does not match' && echo 1 || echo 0)"
 check "rfc2136: an algorithm only one of the two speaks stops the render" \
-    "$(has "$(rfc --set-string dnsParams.nameserver=192.0.2.10 --set-string dnsParams.tsigAlgorithm=HMACSHA384)" 'dnsParams\.tsigAlgorithm' && echo 1 || echo 0)"
+    "$(has "$(rfc --set-string spec.certificates.dnsParams.nameserver=192.0.2.10 --set-string spec.certificates.dnsParams.tsigAlgorithm=HMACSHA384)" 'certificates\.dnsParams\.tsigAlgorithm' && echo 1 || echo 0)"
 check "cloudflare: no provider arguments are added" \
-    "$(has "$(render true true true --set-string dnsProvider=cloudflare)" 'rfc2136' && echo 0 || echo 1)"
+    "$(has "$(render true true true --set-string spec.certificates.dnsProvider=cloudflare)" 'rfc2136' && echo 0 || echo 1)"
 
 finish

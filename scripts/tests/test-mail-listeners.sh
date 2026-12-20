@@ -48,11 +48,11 @@ NAMESPACES="$(mktemp)"
 boot() {
     helm template boot kernel/bootstrap/chart -f "${NAMESPACES}" -f kernel/platforms.yaml \
         --set-string appsets.enabled=true --set-string operator.enabled=false \
-        --set-string headlamp.oidc.enabled=false --set-string kernelDomain=k.example \
+        --set-string headlamp.oidc.enabled=false --set-string spec.kernelDomain=k.example \
         --set-string cluster=c --set-string versions.headlamp.chart=0.0.0 \
         --set-string versions.headlamp.repo=https://example.invalid "$@" 2>&1
 }
-out="$(boot --set-string mailSubmission=false --set-string mailImaps=true)"
+out="$(boot --set-string spec.mail.listeners.submission=false --set-string spec.mail.listeners.imaps=true)"
 check "the bootstrap chart hands the claim's values to the wrapper" \
     'grep -q "mailSubmission: \"false\"" <<<"${out}" && grep -q "mailImaps: \"true\"" <<<"${out}"' "${out}"
 out="$(boot)"

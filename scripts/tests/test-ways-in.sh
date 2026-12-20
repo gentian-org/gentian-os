@@ -39,7 +39,8 @@ trap 'rm -rf "${SB}"' EXIT
 bootstrap() {
     helm template b kernel/bootstrap/chart \
         -f "${SB}/namespaces.yaml" -f "${SB}/versions.yaml" -f kernel/platforms.yaml \
-        --set-string headlamp.oidc.enabled=true --set-string appsets.enabled=true "$@" 2>&1
+        --set-string headlamp.oidc.enabled=true --set-string appsets.enabled=true \
+        --set-string spec.certificates.dnsProvider=none "$@" 2>&1
 }
 
 # aliases <render> -- one line per component the chart installs: its name and
@@ -76,7 +77,7 @@ echo "the kernel's own components are given the issuer's name at the edge's addr
 echo ""
 
 WANT='[{"ip": "10.96.0.44", "hostnames": ["id.k.example"]}]'
-render="$(bootstrap --set-string kernelDomain=k.example --set-string waysIn.edge=10.96.0.44 --set-string waysIn.submission=10.96.0.45)"
+render="$(bootstrap --set-string spec.kernelDomain=k.example --set-string waysIn.edge=10.96.0.44 --set-string waysIn.submission=10.96.0.45)"
 got="$(aliases "${render}")"
 for component in kube-oidc-proxy headlamp openbao; do
     check "${component} holds id.<kernelDomain> at waysIn.edge" \
@@ -86,7 +87,7 @@ check "the vault's seal is given none" '[[ "$(of openbao-transit "${got}")" == n
 check "the submission address is handed on to the ApplicationSets" \
     '[[ "$(of gentian-appsets "${got}")" == "\"10.96.0.45\"" ]]' "${got}"
 
-render="$(bootstrap --set-string kernelDomain=k.example)"
+render="$(bootstrap --set-string spec.kernelDomain=k.example)"
 got="$(aliases "${render}")"
 for component in kube-oidc-proxy headlamp openbao; do
     check "${component} without an address: no entry" '[[ "$(of "${component}" "${got}")" == null ]]' "${got}"
