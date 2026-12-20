@@ -1,0 +1,80 @@
+---
+# The Crossplane providers: the activation policy, the provider and function
+# packages with their runtime configurations, the providers' RBAC and their
+# ProviderConfigs, as crossplane/providers has them, at the revision the
+# cluster follows.
+#
+# Installer step B-05 applies them once, from the checkout, with the waits a
+# first install needs: a ProviderConfig is an instance of a CRD its provider
+# creates. From then on they arrive here, so a release that changes a
+# package, the activation policy or a provider's rights reaches the cluster
+# with the release and needs no installer run.
+#
+# Wave 4, before the definitions (5): a Composition calls the functions.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: gentian-providers
+  namespace: ns.gitops.placeholder
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  # Deleting this ApplicationSet must not delete the providers: a provider
+  # deleted takes its CRDs, and with them every object it manages.
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+  - list:
+      elements:
+      - env: dev
+  template:
+    metadata:
+      name: 'gentian-providers-{{.env}}'
+      annotations:
+        argocd.argoproj.io/sync-wave: "4"
+    spec:
+      project: gentian
+      source:
+        repoURL: https://github.com/gentian-org/gentian-os
+        targetRevision: develop
+        path: crossplane/providers
+        directory:
+          # The manifests only: the directory also holds the list
+          # provider-rbac.yaml is generated from, and the activation types.
+          include: '{activation.yaml,providers.yaml,provider-rbac.yaml,provider-configs.yaml}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: ns.provisioning.placeholder
+      # What each provider requests is the cluster's size, which the files do
+      # not know: they carry the figures of size small, and B-05 writes the
+      # row of kernel/sizes.yaml the claim's size names. Left as the cluster
+      # has them, or every sync would make a larger cluster small again.
+      ignoreDifferences:
+      - group: pkg.crossplane.io
+        kind: DeploymentRuntimeConfig
+        jqPathExpressions:
+        - .spec.deploymentTemplate.spec.template.spec.containers[].resources.requests
+      syncPolicy:
+        automated:
+          # No prune: a file removed or a path mistyped would delete a
+          # provider and everything it manages. A provider is retired
+          # deliberately.
+          prune: false
+          selfHeal: true
+        retry:
+          limit: 10
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 5m
+        # Client-side apply, as B-05 applies them: the two then share one
+        # last-applied record, and a field removed from a file is removed
+        # from the object whichever of the two applied it last.
+        syncOptions:
+        - CreateNamespace=false
+        - RespectIgnoreDifferences=true
+        # A ProviderConfig's kind exists once its provider has installed its
+        # CRDs; until then the sync is retried, not refused before it starts.
+        - SkipDryRunOnMissingResource=true

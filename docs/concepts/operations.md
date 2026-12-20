@@ -338,6 +338,17 @@ reach it by different roads:
 | The operator's own CRDs (`Tenant`, `Component`, `ComponentProfile`, …) | `charts/gentian-os/crds/` | The `gentian-os-crds` Application in Argo CD, at the same revision as the `gentian-os` Application that rolls the operator and the director, and one sync wave ahead of it. The `gentian-os` Application skips them: it is compared server-side, against the schemas on the cluster, so a profile there that uses a new field needs the new schema applied first. |
 | The kinds Crossplane generates (`App`/`XApp`, `XTenant`, `Cluster`, `Repository`, …) and the Compositions | `crossplane/xrds/`, `crossplane/compositions/` | The `gentian-definitions` Application in Argo CD, at the revision the cluster follows. On a first install, installer step B-06 applies them from the checkout before Argo CD syncs this repository: `./install.sh --only B-06`. |
 
+The Crossplane providers reach a cluster the same way: the activation
+policy, the provider and function packages with their runtime
+configurations, the providers' RBAC and their ProviderConfigs
+(`crossplane/providers/`) are applied by the `gentian-providers` Application
+at the revision the cluster follows, one sync wave before the definitions.
+Installer step B-05 applies them on a first install, with the waits that
+needs, and stays the one that writes each provider's requests at the
+cluster's size: the Application leaves that field as it finds it. A release
+that moves provider-helm to another package restarts it; a Helm install that
+restart cut off stays pending until `./install.sh --only B-05` has cleared it.
+
 An API server prunes what it does not know. When a definition on the cluster is
 older than the software — Argo CD following a branch that moved back under a
 pinned image, a plain `helm upgrade` (which never touches `crds/`), a new image

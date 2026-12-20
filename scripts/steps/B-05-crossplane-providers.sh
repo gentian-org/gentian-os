@@ -3,7 +3,7 @@
 # phase: secrets
 # credentials: none
 # requires: B-04-vault-auth
-# provides: the activation policy naming the provider resource types the platform uses, from this checkout, and those types as established CRDs; Crossplane providers kubernetes, helm and vault with their ProviderConfigs, in the provisioning namespace; provider-helm's second ProviderConfig tenant-apps, acting as the narrow account tenant apps are installed as
+# provides: the activation policy naming the provider resource types the platform uses, from this checkout, and those types as established CRDs; Crossplane providers kubernetes, helm and vault with their ProviderConfigs, in the provisioning namespace, from this checkout, until the gentian-providers Application delivers them, and each provider's requests at the cluster's size, which stay this step's; provider-helm's second ProviderConfig tenant-apps, acting as the narrow account tenant apps are installed as
 # mutates: the ManagedResourceActivationPolicy gentian-platform, Provider packages, cluster-scoped RBAC for the providers, the ServiceAccount provider-helm-tenant-apps and the Secret provider-helm-tenant-apps (a kubeconfig holding no credential) in the provisioning namespace, ProviderConfigs, and a Release whose install a provider-helm restart cut off (its pending-install Helm record and its create-pending mark)
 
 # The CRDs the three providers install, which their ProviderConfigs are
