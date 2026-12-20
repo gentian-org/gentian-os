@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"sigs.k8s.io/yaml"
 
@@ -248,6 +249,25 @@ type Cluster struct {
 	Current   string
 	Mode      Mode
 	Confirmed string
+	// DelayDays is how many days after a release's date the mode takes it
+	// (spec.release.delayDays); 0 takes it at once. Now is the clock the
+	// delay is counted against; the zero time counts no delay.
+	DelayDays int
+	Now       time.Time
+}
+
+// DefaultDelayDays is the delay of a claim that names none.
+const DefaultDelayDays = 3
+
+// TakenFrom is the first moment a cluster with this delay takes the release
+// by itself: the start of the day, in UTC, that many days after its date. A
+// release without a readable date is taken at once.
+func (r Release) TakenFrom(delayDays int) time.Time {
+	day, err := time.Parse("2006-01-02", strings.TrimSpace(r.Date))
+	if err != nil {
+		return time.Time{}
+	}
+	return day.AddDate(0, 0, delayDays)
 }
 
 // Offer is what the index offers a cluster.
@@ -264,6 +284,10 @@ type Offer struct {
 	// one the cluster runs, that nobody has confirmed. While it is set a mode
 	// takes nothing: the cluster may be half upgraded.
 	Unconfirmed *Release
+	// Waiting is a release the mode takes once the cluster's delay has
+	// passed, newer than Take; WaitingUntil is when. It waits for nobody.
+	Waiting      *Release
+	WaitingUntil time.Time
 }
 
 // Offer decides what a cluster does under its mode. A release that is not
@@ -272,7 +296,9 @@ type Offer struct {
 // A release that needs a person (Manual) is a barrier: it is not taken, and
 // neither is any release beyond it, so its steps are never skipped. A
 // cluster that runs such a release, or one beyond it, takes nothing until a
-// person has confirmed the steps.
+// person has confirmed the steps. A release younger than the cluster's delay
+// is not taken yet: the newest one that is old enough is, and the newest of
+// the younger ones is reported as waiting.
 //
 // Under ModeMinor a cluster two lines behind moves one line at a time: to
 // the newest release that is in place from its line, then on from there.
@@ -314,20 +340,26 @@ func (idx Index) Offer(c Cluster) Offer {
 			continue
 		}
 		v, _ := ParseVersion(r.Version)
+		allowed := false
 		switch c.Mode {
 		case ModePatch:
-			if v.Line() == line && r.InPlaceFrom(line) {
-				offer.Take = &newer[i]
-			}
+			allowed = v.Line() == line && r.InPlaceFrom(line)
 		case ModeMinor:
-			if v.Major == cur.Major && r.InPlaceFrom(line) {
-				offer.Take = &newer[i]
-			}
+			allowed = v.Major == cur.Major && r.InPlaceFrom(line)
 		}
+		if !allowed {
+			continue
+		}
+		if from := r.TakenFrom(c.DelayDays); !c.Now.IsZero() && c.Now.Before(from) {
+			offer.Waiting, offer.WaitingUntil = &newer[i], from
+			continue
+		}
+		offer.Take, offer.Waiting, offer.WaitingUntil = &newer[i], nil, time.Time{}
 	}
 	newest := &newer[len(newer)-1]
 	switch {
 	case offer.Take != nil && offer.Take.Version == newest.Version:
+	case offer.Waiting != nil && offer.Waiting.Version == newest.Version:
 	case moves && barrier != nil:
 		offer.Pending, offer.PendingManual = barrier, barrier.Manual
 	default:

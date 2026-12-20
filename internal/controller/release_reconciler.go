@@ -57,6 +57,8 @@ import (
 // administration console. A release that needs a person (the index entry's
 // manual) is offered to nobody's mode, and holds the releases beyond it
 // until a person has set it and confirmed its steps (spec.release.confirmed).
+// A release the mode takes is taken once the cluster's delay has passed
+// since its date (spec.release.delayDays); until then it waits for nobody.
 //
 // +kubebuilder:rbac:groups=argoproj.io,resources=applications,verbs=get;list;patch
 type ReleaseReconciler struct {
@@ -162,6 +164,8 @@ type releaseSpec struct {
 	// Confirmed is the newest release whose steps by hand a person has
 	// confirmed as done.
 	Confirmed string
+	// DelayDays is how long after a release's date the mode takes it.
+	DelayDays int
 }
 
 // releasePlan is what a spec resolves to.
@@ -222,7 +226,7 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 			if mode == "" {
 				mode = releaseindex.ModeNone
 			}
-			offer := idx.Offer(releaseindex.Cluster{Current: current, Mode: mode, Confirmed: spec.Confirmed})
+			offer := idx.Offer(releaseindex.Cluster{Current: current, Mode: mode, Confirmed: spec.Confirmed, DelayDays: spec.DelayDays, Now: now()})
 			if offer.Take != nil {
 				status["available"] = offer.Take.Version
 			}
@@ -235,6 +239,10 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 				if offer.PendingManual != "" {
 					status["pendingManual"] = offer.PendingManual
 				}
+			}
+			if waiting := offer.Waiting; waiting != nil {
+				status["waiting"] = waiting.Version
+				status["waitingUntil"] = offer.WaitingUntil.UTC().Format(time.RFC3339)
 			}
 			if held := offer.Unconfirmed; held != nil {
 				status["unconfirmed"] = held.Version
@@ -257,7 +265,13 @@ func readReleaseSpec(claim *unstructured.Unstructured) releaseSpec {
 	version, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "version")
 	mode, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "autoUpgrade")
 	confirmed, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "confirmed")
-	return releaseSpec{Track: strings.TrimSpace(track), Version: strings.TrimSpace(version), AutoUpgrade: strings.TrimSpace(mode), Confirmed: strings.TrimSpace(confirmed)}
+	delay := releaseindex.DefaultDelayDays
+	if days, found, err := unstructured.NestedInt64(claim.Object, "spec", "release", "delayDays"); found && err == nil && days >= 0 {
+		delay = int(days)
+	} else if days, found, err := unstructured.NestedFloat64(claim.Object, "spec", "release", "delayDays"); found && err == nil && days >= 0 {
+		delay = int(days)
+	}
+	return releaseSpec{Track: strings.TrimSpace(track), Version: strings.TrimSpace(version), AutoUpgrade: strings.TrimSpace(mode), Confirmed: strings.TrimSpace(confirmed), DelayDays: delay}
 }
 
 func (r *ReleaseReconciler) index(ctx context.Context) (releaseindex.Index, error) {

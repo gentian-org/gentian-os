@@ -185,6 +185,10 @@ spec:
                       message: >-
                         autoUpgrade has no meaning with track: a cluster on a
                         branch follows every build of it.
+                    - rule: "!(has(self.delayDays) && has(self.track))"
+                      message: >-
+                        delayDays has no meaning with track: a cluster on a
+                        branch follows every build of it.
                     - rule: "!(has(self.confirmed) && has(self.track))"
                       message: >-
                         confirmed has no meaning with track: a branch has no
@@ -232,6 +236,17 @@ spec:
                         runs, or has moved past, a release that needs a
                         person and is not confirmed, autoUpgrade takes
                         nothing.
+                    delayDays:
+                      type: integer
+                      minimum: 0
+                      maximum: 90
+                      description: >-
+                        How many days after a release's date autoUpgrade
+                        takes it, counted from the start of that day in UTC.
+                        Absent, 3; 0 takes a release in the first maintenance
+                        window after the index lists it. A release inside its
+                        delay waits for nobody (status.release.waiting). A
+                        person sets a release at any time.
                 catalogue:
                   type: object
                   description: >
@@ -1822,6 +1837,15 @@ spec:
                         What a person does for the pending release, from its
                         index entry, where that is what keeps the mode from
                         taking it; absent where the mode alone does.
+                    waiting:
+                      type: string
+                      description: >-
+                        A release the mode takes once the cluster's delay has
+                        passed (spec.release.delayDays), "v0.5.9"; absent when
+                        there is none.
+                    waitingUntil:
+                      type: string
+                      description: From when that release is taken, inside the maintenance window.
                     unconfirmed:
                       type: string
                       description: >-

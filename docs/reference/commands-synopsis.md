@@ -110,7 +110,7 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
 
   kubectl gentian settings show                the Cluster claim's settings, as JSON
   kubectl gentian release show                 the release this cluster runs, what it may take by itself and what waits for a person
-  kubectl gentian release set <vX.Y.Z> [--auto-upgrade none|patch|minor]   run this release; one signed commit by the director
+  kubectl gentian release set <vX.Y.Z> [--auto-upgrade none|patch|minor] [--delay-days N]   run this release; one signed commit by the director
   kubectl gentian release confirm [vX.Y.Z]     the steps by hand of the release this cluster runs are done; the cluster takes releases by itself again
   kubectl gentian release track <branch>       follow a gentian-os branch build by build (a development cluster)
   kubectl gentian settings set <path>=<value> [...]   change them, in one commit: tenancyMode=multi,

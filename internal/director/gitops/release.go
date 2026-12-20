@@ -39,7 +39,13 @@ type ReleaseSpec struct {
 	// mover takes nothing while the cluster runs, or has moved past, a
 	// release that needs a person and is not confirmed.
 	Confirmed string `json:"confirmed,omitempty"`
+	// DelayDays is how many days after a release's date the mover takes it;
+	// nil reads as three, 0 takes a release at once. Only with Version.
+	DelayDays *int `json:"delayDays,omitempty"`
 }
+
+// MaxReleaseDelayDays is the longest delay a claim may name.
+const MaxReleaseDelayDays = 90
 
 // Declared says whether the claim names a release at all.
 func (r ReleaseSpec) Declared() bool { return r.Track != "" || r.Version != "" }
@@ -85,6 +91,10 @@ func CheckRelease(r ReleaseSpec) error {
 		return fmt.Errorf("%w: autoUpgrade is none, patch or minor, not %q", ErrInvalidRelease, r.AutoUpgrade)
 	case r.Track != "" && r.Confirmed != "":
 		return fmt.Errorf("%w: confirmed has no meaning with a track; a branch has no release to confirm", ErrInvalidRelease)
+	case r.Track != "" && r.DelayDays != nil:
+		return fmt.Errorf("%w: delayDays has no meaning with a track; a cluster on a branch follows every build of it", ErrInvalidRelease)
+	case r.DelayDays != nil && (*r.DelayDays < 0 || *r.DelayDays > MaxReleaseDelayDays):
+		return fmt.Errorf("%w: delayDays is between 0 and %d, not %d", ErrInvalidRelease, MaxReleaseDelayDays, *r.DelayDays)
 	case r.Confirmed != "" && !releaseVersion.MatchString(r.Confirmed):
 		return fmt.Errorf("%w: confirmed %q is not a release tag of the form vMAJOR.MINOR.PATCH", ErrInvalidRelease, r.Confirmed)
 	}
@@ -219,6 +229,9 @@ func (r releaseLeaf) children() []string {
 	}
 	if r.Confirmed != "" {
 		out = append(out, "confirmed: "+quoteScalar(r.Confirmed))
+	}
+	if r.DelayDays != nil {
+		out = append(out, fmt.Sprintf("delayDays: %d", *r.DelayDays))
 	}
 	return out
 }

@@ -109,7 +109,7 @@
 #
 #   kubectl gentian settings show                the Cluster claim's settings, as JSON
 #   kubectl gentian release show                 the release this cluster runs, what it may take by itself and what waits for a person
-#   kubectl gentian release set <vX.Y.Z> [--auto-upgrade none|patch|minor]   run this release; one signed commit by the director
+#   kubectl gentian release set <vX.Y.Z> [--auto-upgrade none|patch|minor] [--delay-days N]   run this release; one signed commit by the director
 #   kubectl gentian release confirm [vX.Y.Z]     the steps by hand of the release this cluster runs are done; the cluster takes releases by itself again
 #   kubectl gentian release track <branch>       follow a gentian-os branch build by build (a development cluster)
 #   kubectl gentian settings set <path>=<value> [...]   change them, in one commit: tenancyMode=multi,
@@ -1724,27 +1724,31 @@ cmd_release() {
                 line("Applied";     (if (.status.revision // "") != "" then "\(.status.revision) (image \(.status.image)), \(.status.state): \(.status.message)" else .status.state end)),
                 line("Operator";    (if (.platform.version // "") != "" then "\(.platform.version) build \(.platform.build)" else "" end)),
                 line("Available";   (if (.status.available // "") != "" then "\(.status.available), taken in the window by autoUpgrade" else "" end)),
+                line("Waiting";     (if (.status.waiting // "") != "" then "\(.status.waiting), taken by autoUpgrade from \(.status.waitingUntil) on (delay \(.spec.delayDays // 3) days)" else "" end)),
                 line("Pending";     (if (.status.pending // "") != "" then "\(.status.pending) waits for a person" + (if (.status.pendingManual // "") != "" then ", and needs: \(.status.pendingManual)" else "" end) + ": kubectl gentian release set \(.status.pending)" + (if (.status.pendingNotes // "") != "" then "  (\(.status.pendingNotes))" else "" end) else "" end)),
                 line("Confirmed";   (if (.spec.confirmed // "") != "" then "the steps by hand up to \(.spec.confirmed)" else "" end)),
                 line("Unconfirmed"; (if (.status.unconfirmed // "") != "" then "\(.status.unconfirmed) needs: \(.status.unconfirmedManual // "a person"). Nothing is taken by autoUpgrade until that is done and confirmed: kubectl gentian release confirm" + (if (.status.unconfirmedNotes // "") != "" then "  (\(.status.unconfirmedNotes))" else "" end) else "" end)),
                 line("Window";      (if .window then "\(.window.start)-\(.window.end) \(.window.timezone // "UTC"), " + (if .windowOpen then "open now" else "closed now" end) else "any time" end))'
             ;;
         set|track)
-            local ref="${1:-}" mode="" body
-            [[ -n "${ref}" ]] || die "usage: kubectl gentian release ${sub} <$([[ "${sub}" == set ]] && echo vX.Y.Z || echo branch)> [--auto-upgrade none|patch|minor]"
+            local ref="${1:-}" mode="" delay="" body
+            [[ -n "${ref}" ]] || die "usage: kubectl gentian release ${sub} <$([[ "${sub}" == set ]] && echo "vX.Y.Z> [--auto-upgrade none|patch|minor] [--delay-days N]" || echo "branch>")"
             shift
             while [[ $# -gt 0 ]]; do
                 case "$1" in
                     --auto-upgrade) mode="${2:?--auto-upgrade needs none, patch or minor}"; shift 2 ;;
                     --auto-upgrade=*) mode="${1#*=}"; shift ;;
+                    --delay-days) delay="${2:?--delay-days needs a number of days}"; shift 2 ;;
+                    --delay-days=*) delay="${1#*=}"; shift ;;
                     *) die "unknown option: $1" ;;
                 esac
             done
+            [[ -z "${delay}" || "${delay}" =~ ^[0-9]+$ ]] || die "--delay-days needs a number of days, not ${delay}"
             need jq
             if [[ "${sub}" == set ]]; then
-                body="$(jq -cn --arg v "${ref}" --arg m "${mode}" '{version: $v} + (if $m != "" then {autoUpgrade: $m} else {} end)')"
+                body="$(jq -cn --arg v "${ref}" --arg m "${mode}" --arg d "${delay}" '{version: $v} + (if $m != "" then {autoUpgrade: $m} else {} end) + (if $d != "" then {delayDays: ($d | tonumber)} else {} end)')"
             else
-                [[ -z "${mode}" ]] || die "--auto-upgrade has no meaning with a track: a cluster on a branch follows every build of it"
+                [[ -z "${mode}${delay}" ]] || die "--auto-upgrade and --delay-days have no meaning with a track: a cluster on a branch follows every build of it"
                 body="$(jq -cn --arg t "${ref}" '{track: $t}')"
             fi
             _discover
@@ -1771,7 +1775,7 @@ cmd_release() {
                 echo "  kubectl gentian release show"
             fi
             ;;
-        *) die "usage: kubectl gentian release show|set <vX.Y.Z> [--auto-upgrade none|patch|minor]|confirm [vX.Y.Z]|track <branch>" ;;
+        *) die "usage: kubectl gentian release show|set <vX.Y.Z> [--auto-upgrade none|patch|minor] [--delay-days N]|confirm [vX.Y.Z]|track <branch>" ;;
     esac
 }
 
