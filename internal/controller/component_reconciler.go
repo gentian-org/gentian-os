@@ -1176,7 +1176,11 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// (AD-6). Declaring one publishes nothing; this only acts on enablements.
 	published, inside, err := r.ensurePerimeterSurfaces(ctx, comp, profile, tenant, zone)
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("perimeter: %w", err)
+		// Said on the component, not only in the log: a surface an approver
+		// published and the cluster does not serve is not a Ready component.
+		logger.Error(err, "perimeter", "component", comp.Name, "namespace", comp.Namespace)
+		return r.status(ctx, comp, metav1.ConditionFalse, "PerimeterFailed",
+			fmt.Sprintf("the perimeter's published surfaces could not be set up: %v", err), componentRequeue)
 	}
 
 	// What Ready MEANS differs by package, so the message says which it is
