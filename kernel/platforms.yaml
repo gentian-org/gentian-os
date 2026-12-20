@@ -73,6 +73,13 @@ platforms:
       # presents as intermittent TLS resets across every hostname the cluster
       # serves. Upstream calls this out: cloud-provider-openstack#2866.
       loadbalancer.openstack.org/enable-health-monitor: "true"
+      # Octavia opens its own connection to the node, so without the PROXY
+      # protocol every visitor reaches the edge as the balancer's address, and
+      # whatever counts by address counts everyone together (#1997). The
+      # second key is what the operator reads to have Envoy expect the header
+      # (internal/controller/edge_proxy_protocol.go); the two go together.
+      loadbalancer.openstack.org/proxy-protocol: "true"
+      gentianos.io/proxy-protocol: "true"
 
   # Infomaniak Public Cloud is OpenStack, so it inherits the Octavia behavior
   # above rather than describing it twice. Kept as its own name because that is
@@ -83,6 +90,8 @@ platforms:
     lbAnnotations:
       loadbalancer.openstack.org/keep-floatingip: "true"
       loadbalancer.openstack.org/enable-health-monitor: "true"
+      loadbalancer.openstack.org/proxy-protocol: "true"
+      gentianos.io/proxy-protocol: "true"
 
   # ── Hetzner ────────────────────────────────────────────────────────────────
   # hcloud-cloud-controller-manager. The load balancer has to be placed, so

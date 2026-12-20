@@ -58,9 +58,11 @@ func gatewayClientTrafficPolicyName(gateway string) string {
 }
 
 // gatewayClientTrafficPolicySpec is the client policy of a whole Gateway:
-// what every listener without a policy of its own takes.
-func gatewayClientTrafficPolicySpec(gateway string) map[string]interface{} {
-	return map[string]interface{}{
+// what every listener without a policy of its own takes. proxyProtocol is
+// whether the load balancer in front of the edge sends the PROXY header
+// (edge_proxy_protocol.go); only the two Gateways behind it read one.
+func gatewayClientTrafficPolicySpec(gateway string, proxyProtocol bool) map[string]interface{} {
+	spec := map[string]interface{}{
 		"targetRefs": []interface{}{
 			map[string]interface{}{
 				"group": gatewayv1.GroupName,
@@ -70,6 +72,8 @@ func gatewayClientTrafficPolicySpec(gateway string) map[string]interface{} {
 		},
 		"tls": edgeTLSSettings(nil),
 	}
+	behindTheBalancer := gateway == AuthenticatedGatewayName || gateway == PerimeterGatewayName
+	return withEdgeProxyProtocol(spec, proxyProtocol && behindTheBalancer)
 }
 
 // ensureGatewayClientTrafficPolicies writes the client policy of each Gateway
@@ -78,6 +82,7 @@ func gatewayClientTrafficPolicySpec(gateway string) map[string]interface{} {
 // gets none: a policy without its target only reports that it has none.
 func (r *GatewayPlatformReconciler) ensureGatewayClientTrafficPolicies(ctx context.Context) ([]string, error) {
 	var written []string
+	proxyProtocol := edgeProxyProtocol(ctx, r.Client)
 	for _, gateway := range edgeTLSGateways {
 		gw := &gatewayv1.Gateway{}
 		err := r.Get(ctx, types.NamespacedName{Namespace: servicesNamespace, Name: gateway}, gw)
@@ -95,7 +100,7 @@ func (r *GatewayPlatformReconciler) ensureGatewayClientTrafficPolicies(ctx conte
 			managedByLabel:        managedByValue,
 			gatewayComponentLabel: gatewayComponentKernel,
 		})
-		if err := unstructured.SetNestedField(desired.Object, gatewayClientTrafficPolicySpec(gateway), "spec"); err != nil {
+		if err := unstructured.SetNestedField(desired.Object, gatewayClientTrafficPolicySpec(gateway, proxyProtocol), "spec"); err != nil {
 			return nil, err
 		}
 		if err := ensureSpec(ctx, r.Client, desired); err != nil {
