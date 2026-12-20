@@ -1269,7 +1269,7 @@ func (r *GatewayPlatformReconciler) ensureKernelClientTrafficPolicyNamed(
 	policyName, sectionName string,
 	clientPolicy map[string]interface{},
 ) error {
-	policySpec := cloneMap(clientPolicy)
+	policySpec := withEdgeProxyProtocol(cloneMap(clientPolicy), edgeProxyProtocol(ctx, r.Client))
 	attachKernelClientTrafficPolicyTarget(policySpec, sectionName)
 
 	desired := &unstructured.Unstructured{}

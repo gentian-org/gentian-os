@@ -69,6 +69,12 @@ check "no nested key is left behind" \
 check "the platform's own annotations stay" \
     '[[ "$(jq -r ".\"loadbalancer.openstack.org/keep-floatingip\"" <<<"${got}")" == true ]]' "${got}"
 
+for platform in openstack infomaniak; do
+    got="$(PLATFORM_UNDER_TEST="${platform}" annotations '')"
+    check "${platform}: the load balancer passes the client's address, and the operator is told so (#1997)" \
+        '[[ "$(jq -r ".\"loadbalancer.openstack.org/proxy-protocol\"" <<<"${got}")" == true && "$(jq -r ".\"gentianos.io/proxy-protocol\"" <<<"${got}")" == true ]]' "${got}"
+done
+
 got="$(annotations 'loadbalancer.openstack.org/keep-floatingip=false')"
 check "an annotation of the platform's is overridden" \
     '[[ "$(jq -r ".\"loadbalancer.openstack.org/keep-floatingip\"" <<<"${got}")" == false ]]' "${got}"

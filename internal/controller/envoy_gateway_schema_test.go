@@ -268,8 +268,14 @@ func TestWhatIsWrittenForEnvoyGatewayIsValidForThePinnedRelease(t *testing.T) {
 	}
 
 	for _, gateway := range edgeTLSGateways {
-		create("the client policy of Gateway "+gateway, clientTrafficPolicyGVK, gatewayClientTrafficPolicySpec(gateway))
+		for _, proxyProtocol := range []bool{false, true} {
+			create(fmt.Sprintf("the client policy of Gateway %s (PROXY header: %v)", gateway, proxyProtocol),
+				clientTrafficPolicyGVK, gatewayClientTrafficPolicySpec(gateway, proxyProtocol))
+		}
 	}
+	proxied := withEdgeProxyProtocol(wildcardListenerClientTrafficPolicySpec(true), true)
+	attachKernelClientTrafficPolicyTarget(proxied, wildcardListenerName)
+	create("a wildcard listener's client policy behind a load balancer that sends the PROXY header", clientTrafficPolicyGVK, proxied)
 
 	// The EnvoyProxy, as the installer renders it for each network mode.
 	for _, proxy := range []*unstructured.Unstructured{
