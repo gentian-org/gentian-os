@@ -11,6 +11,12 @@
 #   notes         the release notes
 #   upgradesFrom  the version lines a cluster moves from in place; [] is a
 #                 release that is installed fresh and never taken automatically
+#   manual        what a person does on a cluster that takes the release in
+#                 place, in a few words; "" when it needs nothing by hand.
+#                 Stated by every entry from v0.5.9 on. A release with it is
+#                 taken under no autoUpgrade mode, and none beyond it is until
+#                 a person has set it and confirmed its steps (kubectl gentian
+#                 release confirm)
 #   ui            the gentian-ui chart versions of this release (absent before
 #                 gentian-ui published charts under its tags)
 #   catalogue     the catalog a cluster on this release reads
@@ -106,10 +112,11 @@ releases:
     line: "0.5"
     date: 2026-12-11
     notes: https://github.com/gentian-org/gentian-os/releases/tag/v0.5.6
-    # Applied in place from any release of the line; the installer runs once
-    # right after the move, or before the window of a cluster with
-    # autoUpgrade (docs/releases/v0.5.md, v0.5.6, Deployment notes).
-    upgradesFrom: ["0.5"]
+    # A person moves the cluster and runs the installer right after
+    # (docs/releases/v0.5.md, v0.5.6, Deployment notes). upgradesFrom is
+    # empty for the movers of v0.5.8 and before, which do not read manual.
+    upgradesFrom: []
+    manual: "installer run"
     ui:
       desktop: 0.5.6
       adminConsole: 0.5.6
@@ -119,10 +126,12 @@ releases:
     line: "0.5"
     date: 2026-12-16
     notes: https://github.com/gentian-org/gentian-os/releases/tag/v0.5.7
-    # Applied in place from any release of the line; the installer runs once
-    # right after the move, then the vault restarts and the hairpin block
-    # leaves the Corefile (docs/releases/v0.5.md, v0.5.7, Upgrade notes).
-    upgradesFrom: ["0.5"]
+    # A person moves the cluster, runs the installer, restarts the vault and
+    # takes the hairpin block out of the Corefile (docs/releases/v0.5.md,
+    # v0.5.7, Upgrade notes). upgradesFrom is empty for the movers of v0.5.8
+    # and before, which do not read manual.
+    upgradesFrom: []
+    manual: "installer run, vault restart, Corefile edit"
     ui:
       desktop: 0.5.7
       adminConsole: 0.5.7

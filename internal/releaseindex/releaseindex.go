@@ -50,6 +50,11 @@ type Release struct {
 	UI map[string]string `json:"ui,omitempty"`
 	// Catalogue is the catalog a cluster on this release reads.
 	Catalogue string `json:"catalogue,omitempty"`
+	// Manual says what a person does on a cluster that takes this release in
+	// place, "installer run, vault restart"; "" when the release needs
+	// nothing by hand. A release with it is never taken by a mode, and none
+	// beyond it is until a person has set it and confirmed its steps.
+	Manual string `json:"manual,omitempty"`
 }
 
 // Index is the release index.
@@ -236,50 +241,97 @@ func (r Release) InPlaceFrom(line string) bool {
 	return false
 }
 
-// Next decides what a cluster running `current` does under a mode: `take` is
-// the release the mode moves to by itself, if any, and `pending` the newest
-// release the mode does not take and a person has to decide about. A release
-// that is not applied in place from the cluster's line is never taken;
-// a prerelease never counts; a release older than or equal to current is
-// nothing.
+// Cluster is what a cluster brings to the index: the release it runs, its
+// autoUpgrade mode, and the newest release whose steps by hand a person has
+// confirmed as done (spec.release.confirmed), "" when none was.
+type Cluster struct {
+	Current   string
+	Mode      Mode
+	Confirmed string
+}
+
+// Offer is what the index offers a cluster.
+type Offer struct {
+	// Take is the release the mode moves to by itself, if any.
+	Take *Release
+	// Pending is the release a person has to decide about: the first newer
+	// release that needs a person where the mode would otherwise move, else
+	// the newest release the mode does not take.
+	Pending *Release
+	// PendingManual is that release's Manual where it is what holds the mode.
+	PendingManual string
+	// Unconfirmed is the newest release with steps by hand, at or below the
+	// one the cluster runs, that nobody has confirmed. While it is set a mode
+	// takes nothing: the cluster may be half upgraded.
+	Unconfirmed *Release
+}
+
+// Offer decides what a cluster does under its mode. A release that is not
+// applied in place from the cluster's line is never taken; a prerelease
+// never counts; a release older than or equal to the current one is nothing.
+// A release that needs a person (Manual) is a barrier: it is not taken, and
+// neither is any release beyond it, so its steps are never skipped. A
+// cluster that runs such a release, or one beyond it, takes nothing until a
+// person has confirmed the steps.
 //
 // Under ModeMinor a cluster two lines behind moves one line at a time: to
 // the newest release that is in place from its line, then on from there.
-func (idx Index) Next(current string, mode Mode) (take, pending *Release) {
-	cur, err := ParseVersion(current)
+func (idx Index) Offer(c Cluster) Offer {
+	var offer Offer
+	cur, err := ParseVersion(c.Current)
 	if err != nil {
-		return nil, nil
+		return offer
 	}
+	moves := c.Mode == ModePatch || c.Mode == ModeMinor
+	confirmed, confirmedErr := ParseVersion(c.Confirmed)
 	line := cur.Line()
 	var newer []Release
 	for _, r := range idx.Releases {
 		v, _ := ParseVersion(r.Version)
-		if v.Prerelease != "" || v.Compare(cur) <= 0 {
+		if v.Prerelease != "" {
 			continue
 		}
-		newer = append(newer, r)
+		if v.Compare(cur) > 0 {
+			newer = append(newer, r)
+			continue
+		}
+		if moves && r.Manual != "" && (confirmedErr != nil || v.Compare(confirmed) > 0) {
+			held := r
+			offer.Unconfirmed = &held
+		}
 	}
 	if len(newer) == 0 {
-		return nil, nil
+		return offer
 	}
-	for i := len(newer) - 1; i >= 0; i-- {
+	var barrier *Release
+	for i := range newer {
 		r := newer[i]
-		v, _ := ParseVersion(r.Version)
-		allowed := false
-		switch mode {
-		case ModePatch:
-			allowed = v.Line() == line && r.InPlaceFrom(line)
-		case ModeMinor:
-			allowed = v.Major == cur.Major && r.InPlaceFrom(line)
-		}
-		if allowed {
-			take = &newer[i]
+		if r.Manual != "" {
+			barrier = &newer[i]
 			break
 		}
+		if offer.Unconfirmed != nil {
+			continue
+		}
+		v, _ := ParseVersion(r.Version)
+		switch c.Mode {
+		case ModePatch:
+			if v.Line() == line && r.InPlaceFrom(line) {
+				offer.Take = &newer[i]
+			}
+		case ModeMinor:
+			if v.Major == cur.Major && r.InPlaceFrom(line) {
+				offer.Take = &newer[i]
+			}
+		}
 	}
-	newest := newer[len(newer)-1]
-	if take == nil || take.Version != newest.Version {
-		pending = &newest
+	newest := &newer[len(newer)-1]
+	switch {
+	case offer.Take != nil && offer.Take.Version == newest.Version:
+	case moves && barrier != nil:
+		offer.Pending, offer.PendingManual = barrier, barrier.Manual
+	default:
+		offer.Pending = newest
 	}
-	return take, pending
+	return offer
 }

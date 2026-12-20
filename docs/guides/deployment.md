@@ -457,6 +457,10 @@ run it.
    release contains and what an operator must do differently after it,
    with the commit count against the previous release in the header. A
    patch release adds a section to its line's file.
+6. Whether the release needs a person on a cluster that takes it in place
+   is decided: an installer run, a restart, an edit. It is written into the
+   index entry's `manual` with the version commit (below), and a release
+   whose `manual` is not empty is taken by no cluster by itself.
 
 **1. gentian-apps**
 
@@ -497,6 +501,13 @@ release's number, `X.Y.Z`. A cluster that pins the tag reads nothing from
    `:X.Y.Z`). The same target points the composition's infra charts
    (`charts/infra/packages`) at the tag `vX.Y.Z`, so the release installs
    its own charts and not `develop`'s.
+   The same target writes the release's entry into
+   `docs/releases/index.yaml` with `manual: ""` and prints the files changed
+   since the release before that only the installer applies
+   (`scripts/steps/`, `kernel/bootstrap/chart/`, `versions.yaml`). Where the
+   notes ask a person for anything on a cluster that takes the release in
+   place, write it into `manual` in a few words ("installer run"), in the
+   same commit; the tests refuse an entry that does not state the key.
 2. Open the pull request `release/vX.Y.Z` → `main`. Its body is the
    release notes' summary. Merge it once CI is green.
 3. Tag the merge commit on `main`, annotated, with a message that
@@ -558,6 +569,16 @@ cluster with the monitoring stack, by the alert `ReleasePending`
 ([versioning](../concepts/versioning.md) §2.1). A release whose notes say the cluster layout
 changed lists no line under `upgradesFrom` and is never taken by itself: it
 is a fresh install and a tenant import, as the notes' upgrade section says.
+
+A release whose index entry names steps by hand (`manual`) is taken by no
+mode and holds every release beyond it. Set it, do what its notes say, and
+confirm; from then on the cluster takes releases by itself again:
+
+```bash
+kubectl gentian release set vX.Y.Z
+./install.sh                       # and whatever else the notes name
+kubectl gentian release confirm
+```
 
 A cluster installed before the claim carried `spec.release` gets the field
 on its next `./install.sh` run, naming what that run renders; after that

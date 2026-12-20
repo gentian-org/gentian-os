@@ -185,6 +185,10 @@ spec:
                       message: >-
                         autoUpgrade has no meaning with track: a cluster on a
                         branch follows every build of it.
+                    - rule: "!(has(self.confirmed) && has(self.track))"
+                      message: >-
+                        confirmed has no meaning with track: a branch has no
+                        release to confirm.
                   properties:
                     track:
                       type: string
@@ -211,7 +215,23 @@ spec:
                         never a minor. minor: the next minor too, where the
                         release index says it is applied in place from this
                         line; a release that is not stays pending for a
-                        person. There is no automatic major.
+                        person. There is no automatic major. A release whose
+                        index entry says it needs a person (manual) is taken
+                        under no mode, and none beyond it is until a person
+                        has set it and confirmed its steps.
+                    confirmed:
+                      type: string
+                      pattern: '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+                      description: >-
+                        The newest release whose steps by hand a person has
+                        confirmed as done, "v0.5.7": the installer run, a
+                        restart, whatever its index entry's manual names. The
+                        director writes it (kubectl gentian release confirm),
+                        for the release the cluster runs at that moment; it
+                        covers every release before it. While the cluster
+                        runs, or has moved past, a release that needs a
+                        person and is not confirmed, autoUpgrade takes
+                        nothing.
                 catalogue:
                   type: object
                   description: >
@@ -1794,6 +1814,26 @@ spec:
                       type: string
                       description: The newest release the mode does not take, waiting for a person, "v0.6.0"; absent when there is none.
                     pendingNotes:
+                      type: string
+                      description: Where that release's notes are.
+                    pendingManual:
+                      type: string
+                      description: >-
+                        What a person does for the pending release, from its
+                        index entry, where that is what keeps the mode from
+                        taking it; absent where the mode alone does.
+                    unconfirmed:
+                      type: string
+                      description: >-
+                        The newest release with steps by hand, at or below the
+                        one the cluster runs, that nobody has confirmed
+                        (spec.release.confirmed), "v0.5.7". While it is set,
+                        autoUpgrade takes nothing. Absent under autoUpgrade
+                        none.
+                    unconfirmedManual:
+                      type: string
+                      description: What a person does for that release, from its index entry.
+                    unconfirmedNotes:
                       type: string
                       description: Where that release's notes are.
                 openbaoSnapshots:

@@ -54,7 +54,9 @@ import (
 // What was done is written on the claim's status (status.release), with
 // what the index offers this cluster under its autoUpgrade mode: the
 // director moves spec.release by that, and a person reads it in the
-// administration console.
+// administration console. A release that needs a person (the index entry's
+// manual) is offered to nobody's mode, and holds the releases beyond it
+// until a person has set it and confirmed its steps (spec.release.confirmed).
 //
 // +kubebuilder:rbac:groups=argoproj.io,resources=applications,verbs=get;list;patch
 type ReleaseReconciler struct {
@@ -157,6 +159,9 @@ func (r *ReleaseReconciler) Start(ctx context.Context) error {
 // releaseSpec is spec.release as read from the claim.
 type releaseSpec struct {
 	Track, Version, AutoUpgrade string
+	// Confirmed is the newest release whose steps by hand a person has
+	// confirmed as done.
+	Confirmed string
 }
 
 // releasePlan is what a spec resolves to.
@@ -217,15 +222,25 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 			if mode == "" {
 				mode = releaseindex.ModeNone
 			}
-			take, pending := idx.Next(current, mode)
-			if take != nil {
-				status["available"] = take.Version
+			offer := idx.Offer(releaseindex.Cluster{Current: current, Mode: mode, Confirmed: spec.Confirmed})
+			if offer.Take != nil {
+				status["available"] = offer.Take.Version
 			}
-			if pending != nil {
+			if pending := offer.Pending; pending != nil {
 				status["pending"] = pending.Version
 				metrics.pending = append(metrics.pending, [2]string{pending.Version, current})
 				if pending.Notes != "" {
 					status["pendingNotes"] = pending.Notes
+				}
+				if offer.PendingManual != "" {
+					status["pendingManual"] = offer.PendingManual
+				}
+			}
+			if held := offer.Unconfirmed; held != nil {
+				status["unconfirmed"] = held.Version
+				status["unconfirmedManual"] = held.Manual
+				if held.Notes != "" {
+					status["unconfirmedNotes"] = held.Notes
 				}
 			}
 		}
@@ -241,7 +256,8 @@ func readReleaseSpec(claim *unstructured.Unstructured) releaseSpec {
 	track, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "track")
 	version, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "version")
 	mode, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "autoUpgrade")
-	return releaseSpec{Track: strings.TrimSpace(track), Version: strings.TrimSpace(version), AutoUpgrade: strings.TrimSpace(mode)}
+	confirmed, _, _ := unstructured.NestedString(claim.Object, "spec", "release", "confirmed")
+	return releaseSpec{Track: strings.TrimSpace(track), Version: strings.TrimSpace(version), AutoUpgrade: strings.TrimSpace(mode), Confirmed: strings.TrimSpace(confirmed)}
 }
 
 func (r *ReleaseReconciler) index(ctx context.Context) (releaseindex.Index, error) {

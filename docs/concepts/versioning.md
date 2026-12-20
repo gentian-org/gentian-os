@@ -60,6 +60,7 @@ spec:
   release:
     version: v0.5.1       # a release the cluster runs exactly, or
     autoUpgrade: patch    # none | patch | minor; absent, none
+    confirmed: v0.5.1     # the steps by hand are done up to this release
     # track: develop      # a branch the cluster follows build by build
 ```
 
@@ -70,9 +71,11 @@ that runs a release declares its version. An install from `main` writes the
 newest release as `version`, the operator refuses `track: main`, and so does
 the director. The index (`docs/releases/index.yaml`, written by the version commit
 of every release) lists for each release its line, the day, the notes, the
-gentian-ui charts built for it, the catalog it reads and `upgradesFrom`, the
-version lines it is applied onto in place; a release that is installed
-fresh lists none.
+gentian-ui charts built for it, the catalog it reads, `upgradesFrom`, the
+version lines it is applied onto in place (a release that is installed
+fresh lists none), and `manual`, what a person does on a cluster that takes
+it in place: an installer run, a restart. `manual` is empty for a release
+that needs nothing by hand.
 
 The operator applies the claim. For a version, every Application the
 installer applied on the gentian-os repository follows the tag, the
@@ -103,6 +106,27 @@ minor too, where the index says it is applied in place; the commits name
 the status, in the console and in `kubectl gentian release show`, until a
 person sets it. The director publishes a notice in the platform tenant's
 console once per pending release, and once for each move the mover made.
+
+A release that needs a person is taken under no mode, and it is a barrier:
+the mover takes the newest release below it and nothing beyond, so its
+steps are never skipped. It is `pending`, and `status.release.pendingManual`,
+the notice and `release show` say what it needs. A person sets it, does what
+its notes say, and confirms:
+
+```bash
+kubectl gentian release set v0.5.7
+# the installer run and whatever else the release notes name
+kubectl gentian release confirm
+```
+
+`confirm` goes through `POST /v1/clusters/{c}/actions/confirm-release`
+(`can_configure`) and writes `spec.release.confirmed`, the release the
+cluster runs at that moment, in a signed commit that names who confirmed. It
+covers every release before it. While the cluster runs a release that needs
+a person, or one beyond it, and `confirmed` is older or absent, the mover
+takes nothing: `status.release.unconfirmed` names the release, with what it
+needs, and a notice says so once. Setting a release confirms nothing, and a
+cluster with `autoUpgrade: none` is not asked to confirm.
 
 Mail is the monitoring stack's, as for every other alert. The operator
 exports the release as metrics (`gentianos_release_info`,

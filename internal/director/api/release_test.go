@@ -116,13 +116,47 @@ func TestAClusterAdministratorSetsTheReleaseAndTheCatalogueFollows(t *testing.T)
 	if code != http.StatusOK || spec["version"] != "v0.5.1" || spec["autoUpgrade"] != "patch" || status["pending"] != "v0.6.0" || out["platform"].(map[string]any)["build"] != "0.5.0" {
 		t.Fatalf("after: %d %v", code, out)
 	}
-	// Back to a track: the mode goes, the catalog comes back.
+	// Setting a release confirms nothing, and a confirmation is not set there.
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"version":"v0.5.1","confirmed":"v0.5.1"}`); code != http.StatusBadRequest {
+		t.Fatalf("set-release took a confirmation: %d", code)
+	}
+	// A person confirms the steps of the release the cluster runs: not a
+	// tenant administrator, and not of another release than it runs.
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/confirm-release", tom, ""); code != http.StatusForbidden {
+		t.Fatalf("a tenant administrator confirmed the release: %d", code)
+	}
+	if code, out := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/confirm-release", alice, `{"version":"v0.5.0"}`); code != http.StatusConflict {
+		t.Fatalf("another release was confirmed: %d %v", code, out)
+	}
+	if code, out := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/confirm-release", alice, ""); code != http.StatusAccepted {
+		t.Fatalf("confirm-release: %d %v", code, out)
+	}
+	claim = directortest.RemoteFile(t, h.remote, directortest.ClaimPath)
+	if !strings.Contains(claim, "  release:\n    version: v0.5.1\n    autoUpgrade: patch\n    confirmed: v0.5.1") {
+		t.Fatalf("the claim after confirm-release: %q", claim)
+	}
+	if code, out := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/confirm-release", alice, `{"version":"v0.5.1"}`); code != http.StatusOK || out["status"] != "unchanged" {
+		t.Fatalf("confirmed again: %d %v", code, out)
+	}
+	// A later release set by a person keeps what was confirmed.
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"version":"v0.5.2"}`); code != http.StatusAccepted {
+		t.Fatalf("set-release v0.5.2: %d", code)
+	}
+	claim = directortest.RemoteFile(t, h.remote, directortest.ClaimPath)
+	if !strings.Contains(claim, "    version: v0.5.2\n    autoUpgrade: patch\n    confirmed: v0.5.1") {
+		t.Fatalf("the claim after the next release: %q", claim)
+	}
+	// Back to a track: the mode goes, the catalog comes back, and there is
+	// nothing to confirm.
 	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"track":"develop"}`); code != http.StatusAccepted {
 		t.Fatalf("track: %d", code)
 	}
 	claim = directortest.RemoteFile(t, h.remote, directortest.ClaimPath)
-	if !strings.Contains(claim, "  release:\n    track: develop") || strings.Contains(claim, "autoUpgrade") || !strings.Contains(claim, "url: "+gitops.DevelopmentCatalogueURL) {
+	if !strings.Contains(claim, "  release:\n    track: develop") || strings.Contains(claim, "autoUpgrade") || strings.Contains(claim, "confirmed") || !strings.Contains(claim, "url: "+gitops.DevelopmentCatalogueURL) {
 		t.Fatalf("the claim after the track:\n%s", claim)
+	}
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/confirm-release", alice, ""); code != http.StatusConflict {
+		t.Fatalf("a track was confirmed: %d", code)
 	}
 }
 

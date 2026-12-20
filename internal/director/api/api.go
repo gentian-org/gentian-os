@@ -128,6 +128,7 @@ type Repository interface {
 	// it and the gentian catalog source in one signed commit.
 	Release(ctx context.Context) (gitops.ReleaseSpec, error)
 	SetRelease(ctx context.Context, want gitops.ReleaseSpec, meta gitops.Meta) (gitops.Result, error)
+	ConfirmRelease(ctx context.Context, version string, meta gitops.Meta) (gitops.Result, error)
 	SetAppUpdateMode(ctx context.Context, tenant, profile, mode string, meta gitops.Meta) (gitops.Result, error)
 	ProfileDefinition(ctx context.Context, name string) (*gentianov1alpha1.ComponentProfile, error)
 	CatalogueDeclares(ctx context.Context, kind, name string) (string, error)
@@ -319,6 +320,8 @@ type Server struct {
 	releaseNotices struct {
 		sync.Mutex
 		pending string
+		// unconfirmed is the release they were last told nobody confirmed.
+		unconfirmed string
 	}
 	// placementAbsent is what the last placement found withdrawn, by
 	// tenant and app; held under platformApps (platform_apps.go).
@@ -626,6 +629,7 @@ func (s *Server) routes() {
 		// one write, which the auto-upgrade mover shares.
 		s.guarded("GET /v1/clusters/{c}/release", "can_audit", s.clusterObject, s.clusterRelease)
 		s.action("POST /v1/clusters/{c}/actions/set-release", "can_configure", s.clusterObject, s.setRelease)
+		s.action("POST /v1/clusters/{c}/actions/confirm-release", "can_configure", s.clusterObject, s.confirmRelease)
 		s.guarded("PUT /v1/clusters/{c}/tenants/{t}/apps/{p}/update-mode", "can_configure", s.clusterObject, s.setAppUpdateMode)
 		s.guarded("PATCH /v1/clusters/{c}/settings", "can_configure", s.clusterObject, s.setClusterSettings)
 		// The brand every page shows: read like a setting, written like one.

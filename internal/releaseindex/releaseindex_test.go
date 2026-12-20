@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 )
 
 const sample = `
@@ -84,6 +86,45 @@ func TestTheCommittedIndexParses(t *testing.T) {
 	}
 }
 
+// From v0.5.9 on every entry says whether the release needs a person: the
+// key is there, empty or not. An entry without it would be taken by every
+// cluster's mode with nobody having decided that it may be.
+func TestEveryNewEntryStatesWhetherItNeedsAPerson(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join("..", "..", "docs", "releases", "index.yaml"))
+	if err != nil {
+		t.Skip(err)
+	}
+	var raw struct {
+		Releases []map[string]any `json:"releases"`
+	}
+	if err := yaml.Unmarshal(text, &raw); err != nil {
+		t.Fatal(err)
+	}
+	last, _ := ParseVersion("v0.5.8")
+	for _, r := range raw.Releases {
+		version, _ := r["version"].(string)
+		v, err := ParseVersion(version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Compare(last) <= 0 {
+			continue
+		}
+		if _, ok := r["manual"].(string); !ok {
+			t.Errorf(`%s does not state manual: write what a person does on a cluster that takes it in place, or manual: "" when nothing`, version)
+		}
+	}
+	idx, err := Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"v0.5.6", "v0.5.7"} {
+		if r, _ := idx.Find(version); r.Manual == "" || len(r.UpgradesFrom) != 0 {
+			t.Errorf("%s needs an installer run: manual and an empty upgradesFrom, got %+v", version, r)
+		}
+	}
+}
+
 func TestWhatAModeTakes(t *testing.T) {
 	idx, _ := Parse([]byte(sample))
 	cases := []struct {
@@ -103,7 +144,8 @@ func TestWhatAModeTakes(t *testing.T) {
 		{"nonsense", ModePatch, "", ""},
 	}
 	for _, c := range cases {
-		take, pending := idx.Next(c.current, c.mode)
+		offer := idx.Offer(Cluster{Current: c.current, Mode: c.mode})
+		take, pending := offer.Take, offer.Pending
 		got := func(r *Release) string {
 			if r == nil {
 				return ""
@@ -111,7 +153,68 @@ func TestWhatAModeTakes(t *testing.T) {
 			return r.Version
 		}
 		if got(take) != c.take || got(pending) != c.pending {
-			t.Errorf("Next(%s, %s) = take %q pending %q, want %q %q", c.current, c.mode, got(take), got(pending), c.take, c.pending)
+			t.Errorf("Offer(%s, %s) = take %q pending %q, want %q %q", c.current, c.mode, got(take), got(pending), c.take, c.pending)
+		}
+	}
+}
+
+// held is an index with a release that needs a person in the middle of a
+// line, as v0.5.6 and v0.5.7 are in the real one.
+const held = `
+releases:
+  - {version: v0.5.5, upgradesFrom: ["0.5"]}
+  - {version: v0.5.6, upgradesFrom: [], manual: "installer run"}
+  - {version: v0.5.7, upgradesFrom: [], manual: "installer run, vault restart"}
+  - {version: v0.5.8, upgradesFrom: ["0.5"]}
+  - {version: v0.5.9, upgradesFrom: ["0.5"], manual: ""}
+  - {version: v0.6.0, upgradesFrom: ["0.5"]}
+`
+
+func TestAReleaseThatNeedsAPersonHoldsTheMode(t *testing.T) {
+	idx, err := Parse([]byte(held))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name               string
+		current, confirmed string
+		mode               Mode
+		take, pending      string
+		manual             string
+		unconfirmed        string
+	}{
+		{name: "the mover stops before the first release that needs a person, whatever is newer",
+			current: "v0.5.4", mode: ModePatch, take: "v0.5.5", pending: "v0.5.6", manual: "installer run"},
+		{name: "right below it nothing is taken, and the reason is said",
+			current: "v0.5.5", mode: ModePatch, pending: "v0.5.6", manual: "installer run"},
+		{name: "minor is held by it as well",
+			current: "v0.5.5", mode: ModeMinor, pending: "v0.5.6", manual: "installer run"},
+		{name: "none is told of the newest release, as before",
+			current: "v0.5.5", mode: ModeNone, pending: "v0.6.0"},
+		{name: "set by a person and not confirmed, the next one is the barrier still",
+			current: "v0.5.6", mode: ModePatch, pending: "v0.5.7", manual: "installer run, vault restart", unconfirmed: "v0.5.6"},
+		{name: "past the barriers without a confirmation, nothing is taken",
+			current: "v0.5.8", mode: ModePatch, pending: "v0.6.0", unconfirmed: "v0.5.7"},
+		{name: "an older confirmation does not cover a later release's steps",
+			current: "v0.5.8", confirmed: "v0.5.6", mode: ModePatch, pending: "v0.6.0", unconfirmed: "v0.5.7"},
+		{name: "confirmed, the cluster takes patches again",
+			current: "v0.5.7", confirmed: "v0.5.7", mode: ModePatch, take: "v0.5.9", pending: "v0.6.0"},
+		{name: "a confirmation of a later release covers the earlier ones",
+			current: "v0.5.8", confirmed: "v0.5.8", mode: ModeMinor, take: "v0.6.0"},
+		{name: "none is not asked for a confirmation",
+			current: "v0.5.8", mode: ModeNone, pending: "v0.6.0"},
+	}
+	got := func(r *Release) string {
+		if r == nil {
+			return ""
+		}
+		return r.Version
+	}
+	for _, c := range cases {
+		o := idx.Offer(Cluster{Current: c.current, Mode: c.mode, Confirmed: c.confirmed})
+		if got(o.Take) != c.take || got(o.Pending) != c.pending || o.PendingManual != c.manual || got(o.Unconfirmed) != c.unconfirmed {
+			t.Errorf("%s: take %q pending %q (%q) unconfirmed %q, want %q %q (%q) %q", c.name,
+				got(o.Take), got(o.Pending), o.PendingManual, got(o.Unconfirmed), c.take, c.pending, c.manual, c.unconfirmed)
 		}
 	}
 }

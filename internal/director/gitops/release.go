@@ -34,6 +34,11 @@ type ReleaseSpec struct {
 	Version string `json:"version,omitempty"`
 	// AutoUpgrade is none, patch or minor; "" reads as none. Only with Version.
 	AutoUpgrade string `json:"autoUpgrade,omitempty"`
+	// Confirmed is the newest release whose steps by hand a person has
+	// confirmed as done, "v0.5.7"; "" when none was. Only with Version. The
+	// mover takes nothing while the cluster runs, or has moved past, a
+	// release that needs a person and is not confirmed.
+	Confirmed string `json:"confirmed,omitempty"`
 }
 
 // Declared says whether the claim names a release at all.
@@ -78,6 +83,10 @@ func CheckRelease(r ReleaseSpec) error {
 		return fmt.Errorf("%w: autoUpgrade has no meaning with a track; a cluster on a branch follows every build of it", ErrInvalidRelease)
 	case !releaseModes[r.AutoUpgrade]:
 		return fmt.Errorf("%w: autoUpgrade is none, patch or minor, not %q", ErrInvalidRelease, r.AutoUpgrade)
+	case r.Track != "" && r.Confirmed != "":
+		return fmt.Errorf("%w: confirmed has no meaning with a track; a branch has no release to confirm", ErrInvalidRelease)
+	case r.Confirmed != "" && !releaseVersion.MatchString(r.Confirmed):
+		return fmt.Errorf("%w: confirmed %q is not a release tag of the form vMAJOR.MINOR.PATCH", ErrInvalidRelease, r.Confirmed)
 	}
 	return nil
 }
@@ -115,7 +124,37 @@ func (g *GitOps) SetRelease(ctx context.Context, want ReleaseSpec, meta Meta) (R
 	if what == "" {
 		what = "track " + want.Track
 	}
-	message := fmt.Sprintf("feat(cluster): release %s (via %s)", what, meta.actor())
+	return g.writeRelease(ctx, want, fmt.Sprintf("feat(cluster): release %s (via %s)", what, meta.actor()), meta)
+}
+
+// ErrNothingToConfirm is a confirmation on a cluster that runs no release,
+// or of a release other than the one it runs.
+var ErrNothingToConfirm = errors.New("nothing to confirm")
+
+// ConfirmRelease records that a person has done the steps by hand of the
+// release the cluster runs, and with them those of every release before it
+// (spec.release.confirmed), in one signed commit. version, where given, is
+// the release the person means: a claim that has moved on since they looked
+// is not confirmed in its place.
+func (g *GitOps) ConfirmRelease(ctx context.Context, version string, meta Meta) (Result, error) {
+	current, err := g.Release(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	switch {
+	case current.Version == "":
+		return Result{}, fmt.Errorf("%w: the cluster runs no release; a branch has none to confirm", ErrNothingToConfirm)
+	case version != "" && version != current.Version:
+		return Result{}, fmt.Errorf("%w: the cluster runs %s, not %s", ErrNothingToConfirm, current.Version, version)
+	}
+	current.Confirmed = current.Version
+	if err := CheckRelease(current); err != nil {
+		return Result{}, err
+	}
+	return g.writeRelease(ctx, current, fmt.Sprintf("feat(cluster): the steps of release %s are done (via %s)", current.Version, meta.actor()), meta)
+}
+
+func (g *GitOps) writeRelease(ctx context.Context, want ReleaseSpec, message string, meta Meta) (Result, error) {
 	return g.applyClaim(ctx, message, meta, func(text string) (string, string, bool, error) {
 		out, changed, err := releaseEdit(text, want)
 		if err != nil {
@@ -177,6 +216,9 @@ func (r releaseLeaf) children() []string {
 	}
 	if r.AutoUpgrade != "" && r.AutoUpgrade != "none" {
 		out = append(out, "autoUpgrade: "+r.AutoUpgrade)
+	}
+	if r.Confirmed != "" {
+		out = append(out, "confirmed: "+quoteScalar(r.Confirmed))
 	}
 	return out
 }
