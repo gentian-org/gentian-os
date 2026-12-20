@@ -123,7 +123,46 @@ provider may go on charging for it. Release it when you no longer need it:
 openstack floating ip delete 203.0.113.10
 ```
 
-## 3. Mail on a fixed address
+## 3. KubeVirt with KubeLB (Kubermatic KKP)
+
+On a managed Kubernetes built on Kubermatic KKP with KubeVirt machines, a
+`LoadBalancer` Service gets its public address from **KubeLB**. There is no
+floating IP to reserve in a dashboard: KubeLB hands out the address, and a
+Service that names an address it was given before gets that address back.
+
+### 3.1 Get an address
+
+Let KubeLB give one to a short-lived Service, note it, and remove the Service:
+
+```bash
+kubectl create service loadbalancer lb-test --tcp=80:80
+kubectl get svc lb-test -w                       # wait for EXTERNAL-IP
+kubectl delete svc lb-test
+```
+
+Note the address, for example `203.0.113.20`.
+
+### 3.2 What to answer in the installer
+
+| Question | Answer |
+|---|---|
+| `networkMode` | `static-ip` |
+| `NODE_IP` (the edge's public address) | the address KubeLB gave |
+| `platform` | leave it empty: the installer detects `kubevirt` from the cluster's nodes |
+
+The installer gives the edge's Service that address as `loadBalancerIP`, and
+the DNS records point at the same one
+([cluster-requirements.md §3](cluster-requirements.md#3-the-platform)).
+DNS works as in [§2.3](#23-dns).
+
+### 3.3 Check it
+
+After the install, `kubectl get svc -n kernel-edge` shows one `LoadBalancer`
+Service whose `EXTERNAL-IP` is the address you answered with. If it has
+another one, the infrastructure did not take the requested address, and
+`kubectl describe svc -n kernel-edge <name>` shows an event saying so.
+
+## 4. Mail on a fixed address
 
 A cluster that runs the platform's own mail server needs three public
 addresses, not one: the edge's address of this guide, a second load-balancer
@@ -132,7 +171,7 @@ needs reverse DNS for the sending address, and outbound port 25.
 [mail.md §9c](../concepts/mail.md#9c-installing-a-cluster-with-its-own-mail-what-is-yours-to-do)
 has the list. Skip it if the cluster relays its mail.
 
-## 4. Next
+## 5. Next
 
 The repository that holds the cluster's definition:
 [github-deployments.md](github-deployments.md).
