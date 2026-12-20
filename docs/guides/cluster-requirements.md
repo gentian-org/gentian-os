@@ -214,7 +214,12 @@ transfer) and lists every such record at the domain itself and at `www.`,
 another cluster owns is listed with that cluster's id. For each record it asks
 whether to delete it, and it deletes nothing without a yes. A record that
 stays, or any record when `GENTIAN_NONINTERACTIVE=1`, stops the install until
-you remove it at the provider.
+you remove it at the provider. The exception is a record that already points
+where external-dns would point the name: a CNAME to the cluster's
+`<tunnel-id>.cfargotunnel.com`, or on a static-ip cluster an A record to
+`NODE_IP`. The name resolves to this cluster as it is, so such a record is
+listed and the install goes on. external-dns does not change or remove it;
+delete it at the provider if external-dns should take it over.
 
 ### 4.2 Records kept by hand
 

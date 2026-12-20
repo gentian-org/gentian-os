@@ -20,6 +20,11 @@
 # that answer. Without one (GENTIAN_NONINTERACTIVE=1, or "no"), the install
 # stops until the record is removed by hand.
 #
+# A record that already points where external-dns would point the name (the
+# tunnel's <id>.cfargotunnel.com, or NODE_IP on a static-ip cluster) is the
+# exception: the name resolves to this cluster as it is. Such a record, left
+# by an earlier owner id or made by hand, is reported and the install goes on.
+#
 # Every provider that runs external-dns is read: cloudflare and infomaniak
 # through their APIs with the token just validated, rfc2136 by zone transfer
 # and dynamic update with the TSIG key (dig and nsupdate, as its validator).
@@ -78,6 +83,37 @@ dns_foreign_records() {
                 if (k in marker && (owner == "" || marker[k] == owner)) continue
                 print rec[i], (k in marker) ? marker[k] : ""
             }
+        }'
+}
+
+# dns_cluster_targets — what external-dns points this cluster's names at, one
+# per line: <id>.cfargotunnel.com on a cluster reached through a Cloudflare
+# Tunnel, NODE_IP on a static-ip one. Empty while it is not known, as on a
+# first install before the tunnel's Secret exists.
+dns_cluster_targets() {
+    local id
+    if [[ "$(_edge_ingress_provider)" == "cf-tunnel" ]]; then
+        id="$(_cloudflare_tunnel_id)"
+        [[ -n "${id}" ]] && printf '%s.cfargotunnel.com\n' "${id}"
+    elif [[ "${NETWORK_MODE:-tunnel}" == "static-ip" && -n "${NODE_IP:-}" ]]; then
+        printf '%s\n' "${NODE_IP}"
+    fi
+    return 0
+}
+
+# dns_records_at_targets <targets> [--not] — of the records on stdin, as
+# dns_foreign_records prints them, the A, AAAA and CNAME records whose value is
+# one of <targets> (one per line); with --not, every other one. Values compare
+# without case and without a trailing dot.
+dns_records_at_targets() {
+    awk -F'\t' -v targets="$1" -v invert="${2:-}" '
+        function norm(v) { v = tolower(v); sub(/\.$/, "", v); return v }
+        BEGIN { split(targets, ts, "\n"); for (i in ts) if (ts[i] != "") target[norm(ts[i])] = 1 }
+        NF == 0 { next }
+        {
+            t = toupper($3)
+            here = (t == "A" || t == "AAAA" || t == "CNAME") && (norm($4) in target)
+            if (here != (invert == "--not")) print
         }'
 }
 
@@ -212,6 +248,19 @@ _dns_delete_rfc2136() {   # <nameserver> <zone> <keyname> <algorithm> <secret> <
 
 # --- the check -------------------------------------------------------------------
 
+# _dns_list_records — the records on stdin, as dns_foreign_records prints them,
+# one warning line each.
+_dns_list_records() {
+    local id name type value marker
+    while IFS=$'\t' read -r id name type value marker; do
+        if [[ -n "${marker}" ]]; then
+            warn "  ${name}  ${type}  ${value}   (owned by external-dns of cluster '${marker}')"
+        else
+            warn "  ${name}  ${type}  ${value}"
+        fi
+    done
+}
+
 # check_dns_names_free — the install's check, for the configured provider.
 # Returns 0 when nothing at a published name is in external-dns's way (or the
 # provider runs no external-dns), and 1 when a record stays.
@@ -264,21 +313,25 @@ check_dns_names_free() {
         return 0
     fi
 
+    local id name type value marker left=0 targets here
     foreign="$(dns_foreign_records "${owner}" "${names}" <<<"${records}")"
+    targets="$(dns_cluster_targets)"
+    here="$(dns_records_at_targets "${targets}" <<<"${foreign}")"
+    foreign="$(dns_records_at_targets "${targets}" --not <<<"${foreign}")"
+
+    if [[ -n "${here}" ]]; then
+        warn "Records in ${zone} that point at this cluster, not owned by its external-dns:"
+        _dns_list_records <<<"${here}"
+        warn "  They resolve to this cluster, so the install goes on. external-dns will not"
+        warn "  change or remove them; delete them at the DNS provider to let it take them over."
+    fi
     if [[ -z "${foreign}" ]]; then
-        info "  No record in ${zone} keeps external-dns from publishing this cluster's names."
+        [[ -n "${here}" ]] || info "  No record in ${zone} keeps external-dns from publishing this cluster's names."
         return 0
     fi
 
     warn "Records in ${zone} at names this cluster publishes, not owned by it:"
-    local id name type value marker left=0
-    while IFS=$'\t' read -r id name type value marker; do
-        if [[ -n "${marker}" ]]; then
-            warn "  ${name}  ${type}  ${value}   (owned by external-dns of cluster '${marker}')"
-        else
-            warn "  ${name}  ${type}  ${value}"
-        fi
-    done <<<"${foreign}"
+    _dns_list_records <<<"${foreign}"
     warn "external-dns publishes nothing at a name that holds a record it does not own:"
     warn "  while these stay, the names above do not resolve to this cluster."
 

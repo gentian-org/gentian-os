@@ -10,7 +10,9 @@
 #   - each provider that runs external-dns reads its zone and deletes the
 #     record asked about, against a stand-in for its API or server;
 #   - nothing is deleted without a yes, and a record that stays stops the
-#     install, with or without a terminal.
+#     install, with or without a terminal;
+#   - a record that already points at this cluster's tunnel or NODE_IP is
+#     reported and does not stop it.
 # =============================================================================
 # Checks are strings handed to eval; child shells expand their own variables.
 # shellcheck disable=SC2016,SC2034
@@ -71,6 +73,36 @@ check "and nothing else: not this cluster's own record, its markers, an NS, nor 
 out="$(run -- 'dns_foreign_records c1 "$(dns_published_names example.org)" < /dev/null')"
 check "an empty zone has nothing in the way" '[[ -z "${out}" ]]' "${out}"
 
+# --- records that already point at this cluster ----------------------------------
+# kubectl plays the cluster: the tunnel's Secret holds TEST_TUNNEL_ID when it is set.
+cat > "${SB}/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+[[ -n "${TEST_TUNNEL_ID:-}" && " $* " == *" cf-tunnel "* ]] || exit 1
+printf '{"a":"acct","t":"%s","s":"x"}' "${TEST_TUNNEL_ID}" | base64 -w0 | base64 -w0
+STUB
+chmod +x "${SB}/bin/kubectl"
+out="$(run TEST_TUNNEL_ID=t1 -- 'dns_cluster_targets')"
+check "a tunnel cluster's target is the tunnel's cfargotunnel.com name, read from its Secret" '[[ "${out}" == "t1.cfargotunnel.com" ]]' "${out}"
+out="$(run -- 'dns_cluster_targets')"
+check "without the tunnel's Secret there is no target yet" '[[ -z "${out}" ]]' "${out}"
+out="$(run NETWORK_MODE=static-ip NODE_IP=192.0.2.50 TEST_TUNNEL_ID=t1 -- 'dns_cluster_targets')"
+check "a static-ip cluster's target is NODE_IP, and no tunnel" '[[ "${out}" == "192.0.2.50" ]]' "${out}"
+
+foreign="1${T}example.org${T}CNAME${T}T1.cfargotunnel.com.${T}
+2${T}www.example.org${T}CNAME${T}t1.cfargotunnel.com${T}old-id
+3${T}id.example.org${T}CNAME${T}t2.cfargotunnel.com${T}
+4${T}example.org${T}TXT${T}t1.cfargotunnel.com${T}
+5${T}platform.example.org${T}A${T}192.0.2.50${T}"
+printf '%s\n' "${foreign}" > "${SB}/foreign.tsv"
+here="$(run -- 'dns_records_at_targets "t1.cfargotunnel.com" < "${STATE}/foreign.tsv" | cut -f1 | tr "\n" " "')"
+rest="$(run -- 'dns_records_at_targets "t1.cfargotunnel.com" --not < "${STATE}/foreign.tsv" | cut -f1 | tr "\n" " "')"
+check "a CNAME to the target is at it, whatever its case, trailing dot or old owner" '[[ "${here}" == "1 2 " ]]' "${here}"
+check "another tunnel, a TXT with the same text and an address are not" '[[ "${rest}" == "3 4 5 " ]]' "${rest}"
+here="$(run -- 'dns_records_at_targets "192.0.2.50" < "${STATE}/foreign.tsv" | cut -f1')"
+check "an A record at NODE_IP is at the target" '[[ "${here}" == "5" ]]' "${here}"
+here="$(run -- 'dns_records_at_targets "" < "${STATE}/foreign.tsv"')"
+check "with no target known, no record is at it" '[[ -z "${here}" ]]' "${here}"
+
 # --- infomaniak --------------------------------------------------------------------
 # curl plays the API: example.org is the account's zone, with Infomaniak's
 # apex TXT and one record of this cluster's. Every call is recorded.
@@ -108,7 +140,7 @@ case "${url}" in
             "GET /zones?name="*) printf '{"success":true,"result":[]}\n200' ;;
             "GET /zones/z1/dns_records?per_page=1000&page=1")
                 printf '%s\n200' '{"success":true,"result_info":{"total_pages":1},"result":[
-                    {"id":"r1","name":"www.example.org","type":"CNAME","content":"old.example.net"},
+                    {"id":"r1","name":"www.example.org","type":"CNAME","content":"'"${CF_WWW_TARGET:-old.example.net}"'"},
                     {"id":"r2","name":"_extdns-cname.www.example.org","type":"TXT","content":"\"heritage=external-dns,external-dns/owner=old-cluster\""},
                     {"id":"r3","name":"blog.example.org","type":"A","content":"192.0.2.7"}]}' ;;
             "DELETE /zones/z1/dns_records/r1") printf '{"success":true,"result":{"id":"r1"}}\n200' ;;
@@ -147,6 +179,13 @@ check "cloudflare: a record of another cluster at www is reported with its owner
 out="$(checked "yes" DNS_PROVIDER=cloudflare CF_API_TOKEN=tok)"
 check "cloudflare: answered yes, it is deleted by its id" \
     '[[ "${out}" == *"rc=0"* && "${out}" == *"DELETE /zones/z1/dns_records/r1,"* ]]' "${out}"
+out="$(checked "" DNS_PROVIDER=cloudflare CF_API_TOKEN=tok TEST_TUNNEL_ID=t1 CF_WWW_TARGET=t1.cfargotunnel.com GENTIAN_NONINTERACTIVE=1)"
+check "cloudflare: another cluster id's record that points at this cluster's tunnel is reported, not asked about, and the install goes on" \
+    '[[ "${out}" == *"point at this cluster, not owned by its external-dns"* && "${out}" == *"www.example.org  CNAME  t1.cfargotunnel.com   (owned by external-dns of cluster '"'"'old-cluster'"'"')"* &&
+        "${out}" == *"rc=0"* && "${out}" != *"Delete www"* && "${out}" != *"DELETE"* && "${out}" != *"No record in"* ]]' "${out}"
+out="$(checked "" DNS_PROVIDER=cloudflare CF_API_TOKEN=tok TEST_TUNNEL_ID=t2 CF_WWW_TARGET=t1.cfargotunnel.com GENTIAN_NONINTERACTIVE=1)"
+check "cloudflare: one that points at another tunnel still stops it" \
+    '[[ "${out}" == *"rc=1"* && "${out}" != *"point at this cluster"* ]]' "${out}"
 
 # --- rfc2136 -----------------------------------------------------------------------
 # dig answers the zone transfer, nsupdate records the update it is sent, and
