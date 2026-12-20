@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/yaml"
 )
@@ -215,6 +216,71 @@ func TestAReleaseThatNeedsAPersonHoldsTheMode(t *testing.T) {
 		if got(o.Take) != c.take || got(o.Pending) != c.pending || o.PendingManual != c.manual || got(o.Unconfirmed) != c.unconfirmed {
 			t.Errorf("%s: take %q pending %q (%q) unconfirmed %q, want %q %q (%q) %q", c.name,
 				got(o.Take), got(o.Pending), o.PendingManual, got(o.Unconfirmed), c.take, c.pending, c.manual, c.unconfirmed)
+		}
+	}
+}
+
+func TestAReleaseIsTakenOnceTheClustersDelayHasPassed(t *testing.T) {
+	idx, err := Parse([]byte(`
+releases:
+  - {version: v0.5.8, date: 2026-12-18, upgradesFrom: ["0.5"]}
+  - {version: v0.5.9, date: 2026-12-20, upgradesFrom: ["0.5"]}
+  - {version: v0.5.10, date: 2026-12-27, upgradesFrom: ["0.5"]}
+  - {version: v0.5.11, upgradesFrom: ["0.5"]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(s string) time.Time {
+		d, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	got := func(r *Release) string {
+		if r == nil {
+			return ""
+		}
+		return r.Version
+	}
+	cases := []struct {
+		name                          string
+		upTo                          string // the newest release the index lists in this case
+		now                           string
+		delay                         int
+		mode                          Mode
+		take, waiting, until, pending string
+	}{
+		{name: "inside its delay a release waits, for nobody",
+			upTo: "v0.5.9", now: "2026-12-22T23:59:00Z", delay: 3, mode: ModePatch, waiting: "v0.5.9", until: "2026-12-23"},
+		{name: "the delay ends with the start of the day",
+			upTo: "v0.5.9", now: "2026-12-23T00:00:00Z", delay: 3, mode: ModePatch, take: "v0.5.9"},
+		{name: "no delay takes it at once",
+			upTo: "v0.5.9", now: "2026-12-20T00:00:00Z", delay: 0, mode: ModePatch, take: "v0.5.9"},
+		{name: "the older one is taken while the newer one waits",
+			upTo: "v0.5.10", now: "2026-12-28T12:00:00Z", delay: 3, mode: ModePatch, take: "v0.5.9", waiting: "v0.5.10", until: "2026-12-30"},
+		{name: "a release without a date is taken at once",
+			upTo: "v0.5.11", now: "2026-12-28T12:00:00Z", delay: 3, mode: ModePatch, take: "v0.5.11"},
+		{name: "none waits for a person, not for a day",
+			upTo: "v0.5.9", now: "2026-12-21T00:00:00Z", delay: 3, mode: ModeNone, pending: "v0.5.9"},
+	}
+	for _, c := range cases {
+		cut := Index{}
+		for _, r := range idx.Releases {
+			cut.Releases = append(cut.Releases, r)
+			if r.Version == c.upTo {
+				break
+			}
+		}
+		o := cut.Offer(Cluster{Current: "v0.5.8", Mode: c.mode, DelayDays: c.delay, Now: day(c.now)})
+		until := ""
+		if !o.WaitingUntil.IsZero() {
+			until = o.WaitingUntil.Format("2006-01-02")
+		}
+		if got(o.Take) != c.take || got(o.Waiting) != c.waiting || until != c.until || got(o.Pending) != c.pending {
+			t.Errorf("%s: take %q waiting %q until %q pending %q, want %q %q %q %q", c.name,
+				got(o.Take), got(o.Waiting), until, got(o.Pending), c.take, c.waiting, c.until, c.pending)
 		}
 	}
 }

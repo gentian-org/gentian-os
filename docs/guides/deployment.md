@@ -544,6 +544,7 @@ installer. One command, as the cluster's administrator:
 ```bash
 kubectl gentian release set vX.Y.Z                      # this release, moved by a person from here on
 kubectl gentian release set vX.Y.Z --auto-upgrade patch # ... and every later patch of the line by itself
+kubectl gentian release set vX.Y.Z --delay-days 0       # ... and each one as soon as the index lists it
 ```
 
 The director writes `spec.release` and points the `gentian` catalog source
@@ -563,7 +564,10 @@ kubectl -n kernel-control get deploy gentian-os \
 Under `autoUpgrade: patch` the director commits the next patch of the line
 by itself inside the maintenance window (`spec.catalogue.updates.window`);
 under `minor` the next minor too, where the index says it is applied in
-place. A release the mode does not take is `pending` on the status and in
+place. It does so `spec.release.delayDays` days after the release's date,
+three unless the claim says otherwise (`--delay-days N` with `release set`;
+`0` for a cluster that goes first). A cluster installed from a release
+starts on `patch`; one that exists keeps the mode its claim has. A release the mode does not take is `pending` on the status and in
 the console, for a person, who is told once by a console notice and, on a
 cluster with the monitoring stack, by the alert `ReleasePending`
 ([versioning](../concepts/versioning.md) §2.1). A release whose notes say the cluster layout

@@ -61,6 +61,7 @@ spec:
     version: v0.5.1       # a release the cluster runs exactly, or
     autoUpgrade: patch    # none | patch | minor; absent, none
     confirmed: v0.5.1     # the steps by hand are done up to this release
+    delayDays: 3          # days after a release's date before it is taken; absent, 3
     # track: develop      # a branch the cluster follows build by build
 ```
 
@@ -102,7 +103,21 @@ that moves apps every five minutes moves the platform: under `patch` it
 commits the next patch of the line inside the maintenance window
 (`spec.catalogue.updates.window`, the apps' window), under `minor` the next
 minor too, where the index says it is applied in place; the commits name
-`policy:autoUpgrade`. A release the mode does not take stays `pending`, on
+`policy:autoUpgrade`. A release is taken once `delayDays` days have passed
+since the date its index entry states, counted from the start of that day in
+UTC: three where the claim names none, and `0` for a cluster that takes a
+release in its first window. Until then the release waits for nobody:
+`status.release.waiting` names it and `waitingUntil` the moment, and it is
+neither `pending` nor announced. An older release whose delay has passed is
+taken meanwhile. A person sets a release at any time. The delay is set with
+the release: `kubectl gentian release set vX.Y.Z --delay-days 7`.
+
+A cluster installed from a release starts with `autoUpgrade: patch` and
+`confirmed` at the release it was installed from: the installer's scaffold
+writes both into a new claim. A claim that exists is not given a mode by
+anything but its administrator.
+
+A release the mode does not take stays `pending`, on
 the status, in the console and in `kubectl gentian release show`, until a
 person sets it. The director publishes a notice in the platform tenant's
 console once per pending release, and once for each move the mover made.

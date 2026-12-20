@@ -146,13 +146,27 @@ func TestAClusterAdministratorSetsTheReleaseAndTheCatalogueFollows(t *testing.T)
 	if !strings.Contains(claim, "    version: v0.5.2\n    autoUpgrade: patch\n    confirmed: v0.5.1") {
 		t.Fatalf("the claim after the next release: %q", claim)
 	}
+	// A delay is set with the release and kept by a later one.
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"version":"v0.5.2","delayDays":91}`); code != http.StatusBadRequest {
+		t.Fatalf("a delay of 91 days: %d", code)
+	}
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"version":"v0.5.2","delayDays":7}`); code != http.StatusAccepted {
+		t.Fatalf("set-release with a delay: %d", code)
+	}
+	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"version":"v0.5.3"}`); code != http.StatusAccepted {
+		t.Fatalf("set-release v0.5.3: %d", code)
+	}
+	claim = directortest.RemoteFile(t, h.remote, directortest.ClaimPath)
+	if !strings.Contains(claim, "    version: v0.5.3\n    autoUpgrade: patch\n    confirmed: v0.5.1\n    delayDays: 7") {
+		t.Fatalf("the claim after a delay and the next release: %q", claim)
+	}
 	// Back to a track: the mode goes, the catalog comes back, and there is
 	// nothing to confirm.
 	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/set-release", alice, `{"track":"develop"}`); code != http.StatusAccepted {
 		t.Fatalf("track: %d", code)
 	}
 	claim = directortest.RemoteFile(t, h.remote, directortest.ClaimPath)
-	if !strings.Contains(claim, "  release:\n    track: develop") || strings.Contains(claim, "autoUpgrade") || strings.Contains(claim, "confirmed") || !strings.Contains(claim, "url: "+gitops.DevelopmentCatalogueURL) {
+	if !strings.Contains(claim, "  release:\n    track: develop") || strings.Contains(claim, "autoUpgrade") || strings.Contains(claim, "confirmed") || strings.Contains(claim, "delayDays") || !strings.Contains(claim, "url: "+gitops.DevelopmentCatalogueURL) {
 		t.Fatalf("the claim after the track:\n%s", claim)
 	}
 	if code, _ := h.do(t, "POST", "/v1/clusters/"+directortest.Cluster+"/actions/confirm-release", alice, ""); code != http.StatusConflict {

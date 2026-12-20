@@ -2266,24 +2266,39 @@ _claim_catalogue_section() {
 # _claim_release_section -- spec.release: the platform release this cluster
 # runs (docs/concepts/versioning.md §2), from the ref this install renders. A
 # tag is a version the cluster runs exactly; a branch is a track it follows
-# build by build. Written once by the scaffold; from then on the claim is
-# where the release is declared, the director writes it (kubectl gentian
-# release set) and the operator applies it.
+# build by build. A new cluster on a version takes its line's patches by
+# itself (autoUpgrade: patch). Written once by the scaffold; from then on the
+# claim is where the release is declared, the director writes it (kubectl
+# gentian release set) and the operator applies it. With "existing", for a
+# claim that was there before the section, no mode is written: a cluster
+# that exists takes releases by itself only once its administrator says so.
 _claim_release_section() {
-    local ref
+    local ref existing="${1:-}"
     ref="$(gentian_os_ref)"
     printf '\n'
     printf '  # The platform release this cluster runs. version: a release tag the\n'
     printf '  # cluster runs exactly, moved by a person (kubectl gentian release set)\n'
     printf '  # or, inside the maintenance window, by autoUpgrade: patch takes the\n'
     printf '  # next patch of the line, minor the next minor too where the release\n'
-    printf '  # index says it is applied in place; absent, none. track: a gentian-os\n'
-    printf '  # branch the cluster follows build by build (a development cluster).\n'
+    printf '  # index says it is applied in place; none, or absent, takes nothing.\n'
+    printf '  # A release is taken delayDays after its date (absent, 3), and one\n'
+    printf '  # that needs a person waits for them; confirmed is the release up to\n'
+    printf '  # which their steps are done (kubectl gentian release confirm). track:\n'
+    printf '  # a gentian-os branch the cluster follows build by build (a\n'
+    printf '  # development cluster).\n'
     printf '  release:\n'
     case "${ref}" in
         v[0-9]*.[0-9]*.[0-9]*)
             printf '    version: %s\n' "${ref}"
-            printf '    # autoUpgrade: patch\n'
+            if [[ "${existing}" == existing ]]; then
+                printf '    # autoUpgrade: patch\n'
+            else
+                # A cluster installed from a release takes its line's patches
+                # by itself, and has nothing left to do by hand for the
+                # release it was installed from.
+                printf '    autoUpgrade: patch\n'
+                printf '    confirmed: %s\n' "${ref}"
+            fi
             ;;
         "")
             printf '    # version: v0.5.1\n'
@@ -2313,7 +2328,7 @@ ensure_claim_release_section() {
         return 0
     fi
     [[ -z "$(tail -c 1 "${claim}")" ]] || printf '\n' >> "${claim}"
-    _claim_release_section >> "${claim}"
+    _claim_release_section existing >> "${claim}"
     info "claims/cluster.yaml: spec.release added, naming $(gentian_os_ref); the claim declares the cluster's release from here on."
 }
 

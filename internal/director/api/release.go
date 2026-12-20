@@ -87,13 +87,13 @@ func (s *Server) releaseView(ctx context.Context) (*releaseView, error) {
 }
 
 // setRelease is POST /v1/clusters/{c}/actions/set-release: {"version":
-// "v0.5.1", "autoUpgrade": "patch"} or {"track": "develop"}. A version
-// without a mode keeps the mode the claim has, and the confirmation the
-// claim records stays: setting a release confirms nothing.
+// "v0.5.1", "autoUpgrade": "patch", "delayDays": 3} or {"track": "develop"}.
+// A version without a mode or a delay keeps what the claim has, and the
+// confirmation the claim records stays: setting a release confirms nothing.
 func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, c call) {
 	var want gitops.ReleaseSpec
 	if err := decode(r, &want); err != nil || !want.Declared() || want.Confirmed != "" {
-		s.fail(w, r, http.StatusBadRequest, `body must be {"version": "vX.Y.Z", "autoUpgrade": "none|patch|minor"} or {"track": "<branch>"}; a release's steps are confirmed with actions/confirm-release`)
+		s.fail(w, r, http.StatusBadRequest, `body must be {"version": "vX.Y.Z", "autoUpgrade": "none|patch|minor", "delayDays": N} or {"track": "<branch>"}; a release's steps are confirmed with actions/confirm-release`)
 		return
 	}
 	if want.Version != "" {
@@ -102,6 +102,9 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, c call) {
 				want.AutoUpgrade = current.AutoUpgrade
 			}
 			want.Confirmed = current.Confirmed
+			if want.DelayDays == nil {
+				want.DelayDays = current.DelayDays
+			}
 		}
 	}
 	res, err := s.cfg.Repo.SetRelease(r.Context(), want, c.meta)
@@ -175,7 +178,7 @@ func (s *Server) runReleaseMove(ctx context.Context) bool {
 		log.InfoContext(ctx, "a release waits for the maintenance window", "available", available, "running", view.Spec.Version)
 		return false
 	}
-	want := gitops.ReleaseSpec{Version: available, AutoUpgrade: view.Spec.AutoUpgrade, Confirmed: view.Spec.Confirmed}
+	want := gitops.ReleaseSpec{Version: available, AutoUpgrade: view.Spec.AutoUpgrade, Confirmed: view.Spec.Confirmed, DelayDays: view.Spec.DelayDays}
 	meta := gitops.Meta{Principal: releaseMoverPrincipal, Decision: "policy autoUpgrade " + view.Spec.AutoUpgrade + " inside the window"}
 	res, err := s.cfg.Repo.SetRelease(ctx, want, meta)
 	if err != nil {

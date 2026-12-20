@@ -496,3 +496,45 @@ func TestAReleaseThatNeedsAPersonIsReportedWithWhatItNeeds(t *testing.T) {
 		}
 	}
 }
+
+func TestAReleaseInsideTheClustersDelayWaitsForNobody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`releases:
+  - {version: v0.5.1, date: 2026-11-01, upgradesFrom: ["0.5"]}
+  - {version: v0.5.2, date: 2026-11-08, upgradesFrom: ["0.5"]}
+`))
+	}))
+	defer srv.Close()
+	// The reconciler's clock is 2026-11-09T03:00:00Z; the default delay is three days.
+	c := releaseClient(releaseFixtures(map[string]any{"version": "v0.5.1", "autoUpgrade": "patch"}))
+	r := newReconciler(c, srv.URL, fakeResolver{})
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status := releaseStatus(t, c)
+	if status["waiting"] != "v0.5.2" || status["waitingUntil"] != "2026-11-11T00:00:00Z" {
+		t.Fatalf("the release inside its delay = %v", status)
+	}
+	for _, k := range []string{"available", "pending"} {
+		if _, ok := status[k]; ok {
+			t.Fatalf("a release that waits for a day is neither taken nor a person's: %v", status)
+		}
+	}
+	// The cluster says one day: the release is old enough.
+	claim := &unstructured.Unstructured{}
+	claim.SetGroupVersionKind(clusterClaimGVK)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: clusterConfigNamespace, Name: "cluster"}, claim); err != nil {
+		t.Fatal(err)
+	}
+	_ = unstructured.SetNestedField(claim.Object, int64(1), "spec", "release", "delayDays")
+	if err := c.Update(context.Background(), claim); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status = releaseStatus(t, c)
+	if _, ok := status["waiting"]; ok || status["available"] != "v0.5.2" {
+		t.Fatalf("after the delay = %v", status)
+	}
+}
