@@ -63,7 +63,7 @@ _cc_render() {
 # unwanted moments later, once Crossplane had caught up (#1750).
 _cc_composed_paths() {
     {
-        kubectl get credentialrequirements -o json 2>/dev/null \
+        kubectl get credentialrequirements.gentianos.io -o json 2>/dev/null \
             | jq -r '.items[] | select((.metadata.ownerReferences // []) | length > 0) | .spec.vaultPath' \
             2>/dev/null || true
         kubectl get repositories.gentianos.io -A -o json 2>/dev/null \
@@ -115,10 +115,10 @@ _cc_prune() {
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
         grep -qxF -- "${name}" <<<"${wanted}" && continue
-        kubectl get credentialrequirement "${name}" >/dev/null 2>&1 || continue
-        [[ -z "$(kubectl get credentialrequirement "${name}" -o jsonpath='{.metadata.ownerReferences}' 2>/dev/null)" ]] || continue
+        kubectl get credentialrequirements.gentianos.io "${name}" >/dev/null 2>&1 || continue
+        [[ -z "$(kubectl get credentialrequirements.gentianos.io "${name}" -o jsonpath='{.metadata.ownerReferences}' 2>/dev/null)" ]] || continue
         info "  ${name}: not requested on this cluster; removing its declaration (a stored value stays in OpenBao)"
-        kubectl delete credentialrequirement "${name}" --ignore-not-found >/dev/null 2>&1 || true
+        kubectl delete credentialrequirements.gentianos.io "${name}" --ignore-not-found >/dev/null 2>&1 || true
         kubectl delete externalsecret "credreq-${name}" -n "${ns}" --ignore-not-found >/dev/null 2>&1 || true
     done < <(catalogue_names)
 }
@@ -143,12 +143,12 @@ check() {
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
         grep -qxF -- "${name}" <<<"${wanted}" && continue
-        [[ -n "$(kubectl get credentialrequirement "${name}" -o jsonpath='{.metadata.ownerReferences}' 2>/dev/null)" ]] && continue
-        kubectl get credentialrequirement "${name}" >/dev/null 2>&1 && return 1
+        [[ -n "$(kubectl get credentialrequirements.gentianos.io "${name}" -o jsonpath='{.metadata.ownerReferences}' 2>/dev/null)" ]] && continue
+        kubectl get credentialrequirements.gentianos.io "${name}" >/dev/null 2>&1 && return 1
     done < <(catalogue_names)
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
-        kubectl get credentialrequirement "${name}" >/dev/null 2>&1 || return 1
+        kubectl get credentialrequirements.gentianos.io "${name}" >/dev/null 2>&1 || return 1
 
         want="$(catalogue_field_keys "${name}" | sort | tr '\n' ' ')"
         have="$(kubectl get externalsecret "credreq-${name}" -n "${ns}" \

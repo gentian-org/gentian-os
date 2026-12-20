@@ -274,7 +274,7 @@ locate_bundle() {
     fi
 
     local json
-    json="$(kubectl get tenantexport "${OPT_EXPORT}" -n "${ns}" -o json 2>/dev/null || true)"
+    json="$(kubectl get tenantexports.gentianos.io "${OPT_EXPORT}" -n "${ns}" -o json 2>/dev/null || true)"
     [[ -n "${json}" ]] || { error "No export ${OPT_EXPORT} in ${ns}."; return 1; }
 
     BUNDLE_ENDPOINT="$(printf '%s' "${json}" | jq -r '.status.bundle.endpoint // ""')"
@@ -542,12 +542,12 @@ ${source_block}
 
     info "waiting; this can take an hour on a large workspace"
     kubectl wait --for=jsonpath='{.status.phase}'=Ready \
-        "tenantrestore/${name}" -n "${ns}" --timeout=90m || true
+        "tenantrestores.gentianos.io/${name}" -n "${ns}" --timeout=90m || true
 
     kubectl delete secret "${secret}" -n "${ns}" >/dev/null 2>&1 || true
 
     banner "Result"
-    kubectl get tenantrestore "${name}" -n "${ns}" \
+    kubectl get tenantrestores.gentianos.io "${name}" -n "${ns}" \
         -o jsonpath='  phase   : {.status.phase}{"\n"}  elapsed : {.status.startedAt} -> {.status.completedAt}{"\n"}  resets  : {.status.passwordResetRequired}{"\n"}'
     echo ""
     info "Send members through a reset in Admin Console -> Members."

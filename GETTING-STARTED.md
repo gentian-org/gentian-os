@@ -653,8 +653,8 @@ of addresses; every bundle is still held to the digest of its install
 **When the tile is missing, or the App Store lists nothing**, check in this
 order:
 
-1. *Is the app placed?* `kubectl get component -A | grep app-store` shows
-   one for the tenant. If it does not, first `kubectl get componentprofile
+1. *Is the app placed?* `kubectl get components.gentianos.io -A | grep app-store` shows
+   one for the tenant. If it does not, first `kubectl get componentprofiles.gentianos.io
    app-store-pe`: none means step 0 did not place it (installed with `--no-extra-services`, or
    the catalog's index did not list it yet; step 0 says which). Otherwise:
 
@@ -836,7 +836,7 @@ differs is listed here, in the order you meet it.
    ```bash
    kubectl gentian apps install <profile> --tenant <tenant>
    kubectl gentian apps list --tenant <tenant>
-   kubectl get component -A | grep <profile>        # Ready when it runs
+   kubectl get components.gentianos.io -A | grep <profile>        # Ready when it runs
    ```
 
    A service whose profile asks to reach hosts outside the cluster

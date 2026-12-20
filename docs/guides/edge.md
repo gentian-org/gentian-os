@@ -368,9 +368,9 @@ All commands below are read-only.
 
 | Symptom | Run | Look for |
 | --- | --- | --- |
-| the app does not start | `kubectl -n tenant-<t> get component <app> -o jsonpath='{.status.conditions[?(@.type=="Ready")]}'` | reason `PrivilegesPending` (message: `waiting for approval of egress/<name>`), `EgressHostRefused` (a host that is not outside), `OutgoingGatewayPending` (the listener is missing; on a cluster without class `gentian-envoy-out`, run A-05) |
-| which requests wait | `kubectl -n tenant-<t> get component <app> -o jsonpath='{.status.pendingPrivileges}'` or `kubectl gentian apps approve <app> --tenant <t>` | `egress/<name>` entries |
-| which hosts are granted | `kubectl -n tenant-<t> get component <app> -o jsonpath='{.status.outgoingHosts}'` | the host; absent for a host the cluster serves itself |
+| the app does not start | `kubectl -n tenant-<t> get components.gentianos.io <app> -o jsonpath='{.status.conditions[?(@.type=="Ready")]}'` | reason `PrivilegesPending` (message: `waiting for approval of egress/<name>`), `EgressHostRefused` (a host that is not outside), `OutgoingGatewayPending` (the listener is missing; on a cluster without class `gentian-envoy-out`, run A-05) |
+| which requests wait | `kubectl -n tenant-<t> get components.gentianos.io <app> -o jsonpath='{.status.pendingPrivileges}'` or `kubectl gentian apps approve <app> --tenant <t>` | `egress/<name>` entries |
+| which hosts are granted | `kubectl -n tenant-<t> get components.gentianos.io <app> -o jsonpath='{.status.outgoingHosts}'` | the host; absent for a host the cluster serves itself |
 | the pod resolves the host's real address | `kubectl -n tenant-<t> get pod <pod> -o jsonpath='{.spec.hostAliases}'` | the host, at the ClusterIP of `out-<hash>` in `kernel-edge` |
 | the listener exists | `kubectl -n kernel-edge get svc,tlsroute -l gentianos.io/outgoing -o custom-columns=NAME:.metadata.name,HOST:.metadata.annotations.gentianos\.io/outgoing-host-name` | the host |
 | the connection is refused at the pod | `kubectl -n tenant-<t> get networkpolicy component-<app> -o yaml` | an egress rule to pods with `gateway.envoyproxy.io/owning-gatewayclass: gentian-envoy-out` on the listener port; for `rule`, the address and port |
@@ -407,7 +407,7 @@ An agent that writes a profile or asks for access follows these rules.
    `exposures approve`, `trusted-domains add`, `apps install --approve-egress`
    or `--yes` on a person's behalf. It reports what waits and who answers.
 6. **Read whether a request is pending** with
-   `kubectl -n tenant-<t> get component <app> -o jsonpath='{.status.pendingPrivileges}'`,
+   `kubectl -n tenant-<t> get components.gentianos.io <app> -o jsonpath='{.status.pendingPrivileges}'`,
    `kubectl gentian apps approve <app> --tenant <t>` (without a request named:
    read-only), or `kubectl gentian exposures requests --tenant <t>` (state
    `requested`). The Ready condition's reason says what holds the app (§5).

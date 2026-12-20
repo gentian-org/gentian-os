@@ -588,8 +588,8 @@ same cluster or another. A profile's `spec.backup` says how its app is
 quiesced and what of it is captured. The cluster itself is rebuilt from git
 and its recovery kit.
 
-State is read through the Kubernetes API: `kubectl get tenants`,
-`kubectl get components -A`, `kubectl get integrationbindings -A`, and
+State is read through the Kubernetes API: `kubectl get tenants.gentianos.io`,
+`kubectl get components.gentianos.io -A`, `kubectl get integrationbindings.gentianos.io -A`, and
 `crossplane beta trace` on a composite show what was provisioned and what
 is waiting.
 

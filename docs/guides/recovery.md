@@ -84,7 +84,7 @@ Then pick **one** of these three ways to name it:
 | | Use when |
 |---|---|
 | `--tenant corp` | the cluster is up. Takes the newest completed backup and says which one it chose. |
-| `--tenant corp --export <name>` | you want a specific one — `kubectl get tenantexports -n tenant-corp` lists them. |
+| `--tenant corp --export <name>` | you want a specific one — `kubectl get tenantexports.gentianos.io -n tenant-corp` lists them. |
 | `--s3-endpoint URL --s3-bucket B --s3-prefix P` | there is no cluster to ask. Set `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, or add `--s3-access-key` / `--s3-secret-key` (see the warning below). |
 
 `show-key` needs none of them — it only deals with the key.
@@ -306,7 +306,7 @@ for exactly this reason; by hand:
 
 ```bash
 age-keygen -y id.txt
-kubectl get tenantexport <export> -n tenant-<t> -o jsonpath='{.status.encryption.recipients}'
+kubectl get tenantexports.gentianos.io <export> -n tenant-<t> -o jsonpath='{.status.encryption.recipients}'
 ```
 
 ### Restore
@@ -333,7 +333,7 @@ spec:
 YAML
 
 kubectl wait --for=jsonpath='{.status.phase}'=Ready \
-  tenantrestore/restore-<date> -n tenant-<t> --timeout=60m
+  tenantrestores.gentianos.io/restore-<date> -n tenant-<t> --timeout=60m
 ```
 
 Use `bundle:` instead of `exportRef:` when the `TenantExport` object is gone —
@@ -345,7 +345,7 @@ credential.
 
 ```bash
 kubectl delete secret backup-identity -n tenant-<t>
-kubectl get tenantrestore restore-<date> -n tenant-<t> \
+kubectl get tenantrestores.gentianos.io restore-<date> -n tenant-<t> \
   -o jsonpath='{.status.startedAt} -> {.status.completedAt}{"\n"}'
 ```
 

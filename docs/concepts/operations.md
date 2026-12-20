@@ -107,14 +107,14 @@ NAME   STATUS   APPS   READY   ADMIN               AGE
 demo   Ready    2      2       admin@example.com   30d
 
 # What is installed for a tenant (Component → helm Release, cluster-scoped)
-kubectl get components -n tenant-demo
+kubectl get components.gentianos.io -n tenant-demo
 kubectl get releases.helm.crossplane.io -l gentianos.io/tenant=demo
 
 # The tenant's composite (namespace, quota, policy)
-kubectl get xtenant demo
+kubectl get xtenants.gentianos.io demo
 
 # Integration contract health
-kubectl get integrationbindings -n tenant-demo
+kubectl get integrationbindings.gentianos.io -n tenant-demo
 
 # Kernel / GitOps (not per-tenant app charts)
 kubectl get applications -n kernel-gitops

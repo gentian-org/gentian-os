@@ -129,14 +129,14 @@ check() {
     # platform.<kernel> behind the kernel session. Ready means its chart is
     # deployed and its routes exist -- the chart the profile pins, not an
     # earlier one still deployed.
-    [[ "$(kubectl get component desktop -n tenant-platform -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == "True" ]] || return "${CHECK_MISSING}"
+    [[ "$(kubectl get components.gentianos.io desktop -n tenant-platform -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == "True" ]] || return "${CHECK_MISSING}"
     local pinned deployed
-    pinned="$(kubectl get componentprofile desktop -o jsonpath='{.spec.package.chart.version}' 2>/dev/null)"
+    pinned="$(kubectl get componentprofiles.gentianos.io desktop -o jsonpath='{.spec.package.chart.version}' 2>/dev/null)"
     deployed="$(kubectl get release tenant-platform-desktop -o jsonpath='{.spec.forProvider.chart.version}' 2>/dev/null)"
     [[ -n "${pinned}" && "${pinned}" == "${deployed}" ]] || return "${CHECK_MISSING}"
     # And the administration console beside it, on the same terms.
-    [[ "$(kubectl get component admin-console -n tenant-platform -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == "True" ]] || return "${CHECK_MISSING}"
-    pinned="$(kubectl get componentprofile admin-console -o jsonpath='{.spec.package.chart.version}' 2>/dev/null)"
+    [[ "$(kubectl get components.gentianos.io admin-console -n tenant-platform -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == "True" ]] || return "${CHECK_MISSING}"
+    pinned="$(kubectl get componentprofiles.gentianos.io admin-console -o jsonpath='{.spec.package.chart.version}' 2>/dev/null)"
     deployed="$(kubectl get release tenant-platform-admin-console -o jsonpath='{.spec.forProvider.chart.version}' 2>/dev/null)"
     [[ -n "${pinned}" && "${pinned}" == "${deployed}" ]] || return "${CHECK_MISSING}"
     # Headlamp signs in with the client secret its kubeconfig names, and this
@@ -324,7 +324,7 @@ _d03_wait_component() {
     info "Waiting for Component tenant-platform/${name} on chart ${want}..."
     deadline=$((SECONDS + 900))
     until [[ "$(kubectl get release "tenant-platform-${name}" -o jsonpath='{.spec.forProvider.chart.version}' 2>/dev/null)" == "${want}" \
-        && "$(kubectl get component "${name}" -n tenant-platform -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == "True" ]]; do
+        && "$(kubectl get components.gentianos.io "${name}" -n tenant-platform -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == "True" ]]; do
         if (( SECONDS > deadline )); then
             error "Component tenant-platform/${name} is not Ready after 15 minutes."
             # Both halves of the condition, because reporting one of two is
@@ -337,12 +337,12 @@ _d03_wait_component() {
                 error "  chart: release is on ${have_version:-<no release>}, waiting for ${want}"
                 kubectl get release "tenant-platform-${name}" -o jsonpath='{range .status.conditions[*]}  release {.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || true
             fi
-            kubectl get component "${name}" -n tenant-platform -o jsonpath='{range .status.conditions[*]}  component {.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || \
+            kubectl get components.gentianos.io "${name}" -n tenant-platform -o jsonpath='{range .status.conditions[*]}  component {.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>/dev/null || \
                 error "  Component tenant-platform/${name} does not exist: is the operator running and the ${name} profile installed?"
             # A Component stuck terminating cannot be repaired or removed by
             # anything the installer does, and it is invisible in the
             # conditions above.
-            if [[ -n "$(kubectl get component "${name}" -n tenant-platform -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]]; then
+            if [[ -n "$(kubectl get components.gentianos.io "${name}" -n tenant-platform -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]]; then
                 error "  the Component is terminating and its finalizer is not clearing; the operator cannot reconcile it"
             fi
             return 1
