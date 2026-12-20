@@ -13,8 +13,9 @@
 #     strings) renders the same as the file;
 #   - no template reads a claim setting from anywhere but the claim.
 # =============================================================================
-# Every check is a string handed to eval, so what it names is expanded there.
-# shellcheck disable=SC2016
+# Every check is a string handed to eval, so what it names is expanded there,
+# and the functions it calls are called there.
+# shellcheck disable=SC2016,SC2329
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 

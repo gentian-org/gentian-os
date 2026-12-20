@@ -62,7 +62,10 @@ func renderTierGuard(t *testing.T) (*admissionregistrationv1.ValidatingAdmission
 	}
 	var stderr bytes.Buffer
 	cmd := exec.Command("helm", "template", "gentian-bootstrap", bootstrapChart, "-s", tierGuardTemplate,
-		"-f", filepath.Join(dir, "namespaces.yaml"), "-f", filepath.Join(dir, "installer.yaml"))
+		"-f", filepath.Join(dir, "namespaces.yaml"), "-f", filepath.Join(dir, "installer.yaml"),
+		// The guard reads none of the claim; without a table of DNS
+		// providers the claim's default provider would stop the render.
+		"--set-string", "spec.certificates.dnsProvider=none")
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {

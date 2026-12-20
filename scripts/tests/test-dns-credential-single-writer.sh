@@ -37,8 +37,14 @@ for provider in $(python3 -c "import yaml; print(' '.join(k for k,v in yaml.safe
     # few of them a form (paramPatterns): an address satisfies the one param
     # that has a form among the required ones, rfc2136's nameserver, and is
     # as good a placeholder as any for the rest.
-    params=()
-    while IFS= read -r p; do [[ -n "${p}" ]] && params+=(--set-string "dnsParams.${p}=192.0.2.1"); done < <(
+    # The cert-manager chart is passed them as dnsParams; the bootstrap chart
+    # reads the claim's certificates.dnsParams.
+    params=() claim_params=()
+    while IFS= read -r p; do
+        [[ -n "${p}" ]] || continue
+        params+=(--set-string "dnsParams.${p}=192.0.2.1")
+        claim_params+=(--set-string "spec.certificates.dnsParams.${p}=192.0.2.1")
+    done < <(
         python3 -c "import yaml,sys; print('\n'.join(yaml.safe_load(open('kernel/platforms.yaml'))['dnsProviders'][sys.argv[1]].get('requiredParams',[])))" "${provider}")
 
     cm="$(helm template gentian-cert-manager kernel/manifests/cert-manager/chart -f kernel/platforms.yaml \
@@ -48,7 +54,7 @@ for provider in $(python3 -c "import yaml; print(' '.join(k for k,v in yaml.safe
     bo="$(helm template boot kernel/bootstrap/chart -f "${TMP}/ns.yaml" -f kernel/platforms.yaml \
         --set-string spec.certificates.dnsProvider="${provider}" --set-string spec.kernelDomain=k.example --set-string cluster=c \
         --set-string versions.headlamp.chart=0.0.0 --set-string versions.headlamp.repo=https://example.invalid \
-        "${params[@]+"${params[@]}"}" 2>&1 | pick "${name}")"
+        "${claim_params[@]+"${claim_params[@]}"}" 2>&1 | pick "${name}")"
 
     if [[ -z "${cm}" ]]; then
         printf '  %sFAIL%s  %s: cert-manager chart rendered no ExternalSecret %s\n' "${RED}" "${NC}" "${provider}" "${name}"; fail=$((fail + 1))
