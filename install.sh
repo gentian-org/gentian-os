@@ -562,6 +562,9 @@ prepare_run() {
         info "Teardown: skipping credential collection — destroy() reads none."
     elif ! selected_steps_read_credentials; then
         info "No step of this run reads a credential: none is asked for."
+        # check_prereqs below asks the same question of the credential
+        # variables; it reads this answer rather than deciding again.
+        export GENTIAN_CREDENTIALS_UNREAD=1
     else
         collect_bootstrap_credentials
     fi
