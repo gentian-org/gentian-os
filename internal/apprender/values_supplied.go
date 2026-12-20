@@ -160,11 +160,26 @@ func (r *valuesRender) signInClients(v *valuesSensitive) []*unstructured.Unstruc
 		}
 		name := r.in.App + "-client-" + c.Name
 		path := secrets.CategoryPath(r.tenant, c.Bridge, "supplied/"+c.Credential)
-		key, _ := json.Marshal(c.Name)
-		issuer, _ := json.Marshal(c.Issuer)
-		document := fmt.Sprintf(
-			`{{ if and (index . "id") (index . "secret") }}{"clients":{%s:{"issuer":%s,"id":{{ index . "id" | toJson }},"secret":{{ index . "secret" | toJson }}}}}{{ end }}`,
-			key, issuer)
+		// The document is written whole, so that the name and the issuer
+		// are quoted as JSON, and the two values are put in afterwards as
+		// what the store's template fills in. Neither may carry a template
+		// of its own into it.
+		if strings.Contains(c.Name+c.Issuer, "{{") || strings.Contains(c.Name+c.Issuer, "}}") {
+			continue
+		}
+		const idMark, secretMark = "\x00id\x00", "\x00secret\x00"
+		whole, err := json.Marshal(map[string]interface{}{"clients": map[string]interface{}{
+			c.Name: map[string]interface{}{"issuer": c.Issuer, "id": idMark, "secret": secretMark},
+		}})
+		if err != nil {
+			continue
+		}
+		quoted := func(mark string) string { q, _ := json.Marshal(mark); return string(q) }
+		document := strings.NewReplacer(
+			quoted(idMark), `{{ index . "id" | toJson }}`,
+			quoted(secretMark), `{{ index . "secret" | toJson }}`,
+		).Replace(string(whole))
+		document = `{{ if and (index . "id") (index . "secret") }}` + document + `{{ end }}`
 		target := map[string]interface{}{
 			"name":           name,
 			"creationPolicy": "Owner",

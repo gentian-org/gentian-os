@@ -72,6 +72,8 @@ func TestSignInClientsReachTheReleaseAsOptionalValues(t *testing.T) {
 	in.SignInClients = []SignInClient{
 		{Name: "tracker-tools", Issuer: "https://auth.example/login", Bridge: "tracker", Credential: "app", IDKey: "client_id", SecretKey: "client_secret"},
 		{Name: "unnamed"},
+		// Nothing a profile writes is carried into the store's template.
+		{Name: "sly", Issuer: "https://auth.example/{{ .secret }}", Bridge: "sly", Credential: "app", IDKey: "client_id", SecretKey: "client_secret"},
 	}
 	out := &Rendered{}
 	if err := renderValues(in, out); err != nil {
@@ -83,7 +85,7 @@ func TestSignInClientsReachTheReleaseAsOptionalValues(t *testing.T) {
 		case o.GetKind() == "ExternalSecret" && o.GetName() == in.App+"-client-tracker-tools":
 			secret = o
 		case o.GetKind() == "ExternalSecret" && strings.Contains(o.GetName(), "-client-"):
-			t.Errorf("a client that names nothing is read: %s", o.GetName())
+			t.Errorf("a client that is not to be read is read: %s", o.GetName())
 		case o.GetKind() == "Release":
 			release = o
 		}
@@ -105,7 +107,7 @@ func TestSignInClientsReachTheReleaseAsOptionalValues(t *testing.T) {
 		t.Errorf("the fields read: %v", read)
 	}
 	document, _, _ := unstructured.NestedString(secret.Object, "spec", "target", "template", "data", "values")
-	for _, want := range []string{`"clients":{"tracker-tools":{"issuer":"https://auth.example/login"`, `{{ index . "id" | toJson }}`, `{{ index . "secret" | toJson }}`, `{{ if and (index . "id") (index . "secret") }}`} {
+	for _, want := range []string{`{"clients":{"tracker-tools":{"id":{{ index . "id" | toJson }},"issuer":"https://auth.example/login","secret":{{ index . "secret" | toJson }}}}}`, `{{ if and (index . "id") (index . "secret") }}`} {
 		if !strings.Contains(document, want) {
 			t.Errorf("the values document %q lacks %q", document, want)
 		}
