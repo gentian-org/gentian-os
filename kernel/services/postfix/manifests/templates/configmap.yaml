@@ -62,15 +62,25 @@ data:
     persistence:
       enabled: true
       existingClaim: postfix-{{ .Values.env }}-queue
-    {{- if not $hosted }}
-    # The logins are checked by the container loginCheck in this pod, and
-    # Dovecot reads which passwd-files there are once, when it starts: a
-    # workspace added later has a file it has never read. Restarted when the
-    # operator changes the Secret -- as Dovecot's own Deployment is, where
-    # mailboxes are hosted. The queue is on its volume, so nothing is lost.
+    # Restarted when a Secret it reads only at start changes. The queue is on
+    # its volume, so nothing is lost.
+    #
+    # Where no mailboxes are hosted, the logins are checked by the container
+    # loginCheck in this pod, and Dovecot reads which passwd-files there are
+    # once, when it starts: a workspace added later has a file it has never
+    # read. The operator changes that Secret -- as it does Dovecot's own, where
+    # mailboxes are hosted.
+    #
+    # Postfix reads its certificate once, too. The operator writes the renewed
+    # wildcard into the TLS Secret, and without a restart Postfix would go on
+    # presenting the old one until it expired.
+    {{- $reload := list }}
+    {{- if not $hosted }}{{ $reload = append $reload "dovecot-app-passwords" }}{{ end }}
+    {{- if .Values.tls.secretName }}{{ $reload = append $reload .Values.tls.secretName }}{{ end }}
+    {{- if $reload }}
     deployment:
       annotations:
-        secret.reloader.stakater.com/reload: dovecot-app-passwords
+        secret.reloader.stakater.com/reload: {{ join "," $reload | quote }}
     {{- end }}
     # The chart mounts this Secret at /var/run/certs and runs its own
     # _enable_tls.sh, which points smtpd_tls_cert_file and smtpd_tls_key_file at

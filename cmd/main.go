@@ -434,6 +434,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := (&controller.KernelWildcardReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "KernelWildcard")
+		os.Exit(1)
+	}
+
 	if err := (&controller.OutgoingGatewayReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "OutgoingGateway")
 		os.Exit(1)

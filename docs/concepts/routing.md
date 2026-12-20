@@ -211,7 +211,14 @@ the DNS record or the certificate.
 
 TLS issuance is handled by cert-manager:
 
-- Kernel wildcard certificate for kernel hosts.
+- Kernel wildcard certificate for kernel hosts, issued into
+  `wildcard-kernel-tls` in the edge namespace. Its readers take it as
+  `wildcard-tls` in their own namespace: the edge, GitOps and, where the
+  cluster runs its own mail, mail namespaces. The installer's step C-03
+  makes the first copies. From then on the operator keeps every copy equal to
+  the certificate, so a renewal reaches the Gateway, which takes a changed
+  Secret as it comes, and Postfix and Dovecot, which Reloader restarts when
+  their copy changes.
 - One wildcard certificate per tenant:
   - DNS names: `*.${effectiveDomain}` — the apex is **deliberately absent**
   - Secret name: `tenant-<name>-wildcard-tls`

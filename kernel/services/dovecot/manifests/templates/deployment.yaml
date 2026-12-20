@@ -429,7 +429,15 @@ metadata:
     # is not a restart per reconcile. A restart drops IMAP connections, which
     # clients reopen, and interrupts LMTP, which Postfix retries — no mail is lost
     # either way.
+    #
+    # Dovecot reads its certificate once, too. The operator writes the renewed
+    # wildcard into the TLS Secret, and without a restart Dovecot would go on
+    # presenting the old one until it expired.
+    {{- if .Values.tls.secretName }}
+    secret.reloader.stakater.com/reload: {{ printf "dovecot-app-passwords,%s" .Values.tls.secretName | quote }}
+    {{- else }}
     secret.reloader.stakater.com/reload: dovecot-app-passwords
+    {{- end }}
   labels:
     app.kubernetes.io/name: dovecot
     app.kubernetes.io/instance: dovecot-{{ .Values.env }}

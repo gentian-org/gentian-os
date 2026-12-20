@@ -13,6 +13,11 @@
 # imap.<kernelDomain>, and read it from their own namespace. That namespace
 # exists only where mail.serviceMode is internal; the copy skips a namespace the
 # cluster does not have, and apply() refuses to go on without one it should.
+#
+# This step makes the first copies. Once the operator runs, it keeps them equal
+# to the certificate as it is renewed (internal/controller/
+# kernel_wildcard_copies.go, the same three namespaces); check() still reports
+# a copy that differs.
 _v5_wildcard_targets() { echo "$(ns_kernel edge) $(ns_kernel gitops) $(ns_system mail)"; }
 
 check() {

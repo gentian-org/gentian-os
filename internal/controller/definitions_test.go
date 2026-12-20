@@ -463,6 +463,7 @@ func TestEveryReconcilerThatWritesIsBehindTheCheck(t *testing.T) {
 		"model_gateway_database_egress.go": "writes the model gateway database's egress policy",
 		"load_balancer_nodes.go":           "writes one annotation on a LoadBalancer Service",
 		"apiserver_twin.go":                "writes a CiliumNetworkPolicy beside a NetworkPolicy",
+		"kernel_wildcard_copies.go":        "writes the kernel wildcard's copies, Secrets",
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
