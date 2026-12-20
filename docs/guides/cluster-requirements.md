@@ -205,6 +205,17 @@ installer's checks and certificates are issued, but external-dns cannot write
 its ownership records and so publishes none of the cluster's names. Ask the
 provider for these rights before you install.
 
+external-dns publishes nothing at a name that already holds an A, AAAA,
+CNAME, TXT or MX record it does not own for this cluster. Infomaniak, for
+example, puts `TXT "v=spf1 -all"` at the apex of every new zone. With the
+credential checked, the installer reads the zone (on `rfc2136` by zone
+transfer) and lists every such record at the domain itself and at `www.`,
+`desktop.`, `platform.`, `id.`, `argocd.` and `turn.` under it. A record
+another cluster owns is listed with that cluster's id. For each record it asks
+whether to delete it, and it deletes nothing without a yes. A record that
+stays, or any record when `GENTIAN_NONINTERACTIVE=1`, stops the install until
+you remove it at the provider.
+
 ### 4.2 Records kept by hand
 
 With `dnsProvider: none` nothing publishes the cluster's names, and you keep

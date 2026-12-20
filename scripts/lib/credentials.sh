@@ -847,6 +847,11 @@ collect_bootstrap_credentials() {
         return 1
     fi
 
+    # With the DNS credential known good: what is already in the zone at the
+    # names this cluster publishes, before external-dns finds it there and
+    # quietly publishes nothing (scripts/lib/dns-names.sh).
+    check_dns_names_free || return 1
+
     # DERIVATION_SALT is generated rather than supplied on a first install.
     #
     # Generating is only ever correct when this cluster has no salt yet: every
