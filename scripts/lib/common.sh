@@ -2277,6 +2277,56 @@ gentian_age_makes_hybrid_keys() {
     age-keygen --help 2>&1 | grep -q -- '-pq'
 }
 
+# check_credential_variables — the credential part of check_prereqs. Returns 1
+# when a credential this run needs is missing, after printing what it found.
+# The comment in check_prereqs above its call says which runs need none.
+check_credential_variables() {
+    local missing=0
+    if gentian_read_only; then
+        info "Dry run or validation: credential variables not checked (none were collected)."
+    elif [[ "${GENTIAN_DIRECTION:-forward}" == "reverse" ]]; then
+        info "Teardown: credential variables not checked (none were collected)."
+    elif [[ "${GENTIAN_CREDENTIALS_UNREAD:-0}" == "1" ]]; then
+        # prepare_run found that no selected step reads a credential
+        # (`# credentials: none`) and collected none.
+        info "No step of this run reads a credential: credential variables not checked."
+    else
+        if [[ -z "${MASTER_PASSWORD:-}" ]]; then
+            error "MASTER_PASSWORD is not set"
+            missing=1
+        else
+            success "MASTER_PASSWORD set"
+        fi
+
+        # The relay credential is NOT a prerequisite. credentials.yaml declares
+        # smtp-relay as phase: runtime and optional, which means the credential
+        # manager supplies it once the cluster is up — so requiring it here made
+        # the installer a second, stricter opinion about the same credential, and
+        # the catalog is the one that decides (§4).
+        #
+        # It aborted every install that relays, which is the default. The
+        # values used to arrive from install.secrets.env; nothing has loaded that
+        # file since it was removed, so the check could no longer be satisfied by
+        # the means it was written for.
+        #
+        # A cluster with no relay credential comes up and cannot send mail. That
+        # is a reported gap, not a failed install: `make check-credentials` names
+        # it, and the claim that needs it says so itself.
+        if mail_last_hop_is_provider; then
+            if [[ -n "${SMTP_RELAY_USERNAME:-}" && -n "${SMTP_RELAY_PASSWORD:-}" ]]; then
+                success "SMTP relay credentials present; they will be seeded with the rest"
+            else
+                info "SMTP relay credentials not supplied — mail will not send until they are."
+                info "  They are a runtime credential: supply them after the install with"
+                info "  the custodian. 'make check-credentials' lists what is open."
+            fi
+        else
+            info "mail.lastHop direct: relay credentials not used (Postfix delivers directly)"
+        fi
+    fi
+    return "${missing}"
+}
+
 check_prereqs() {
     banner "Pre-flight checks"
 
@@ -2446,7 +2496,8 @@ check_prereqs() {
     fi
 
     # ── Required environment variables ───────────────────────────────────────
-    # A dry run or a validation collects no credentials, and neither does a teardown, so their
+    # A dry run or a validation collects no credentials, and neither does a
+    # teardown or a run whose selected steps read none, so their
     # absence is the expected state rather than a missing prerequisite. Counting
     # it as one aborts over values the run was never going to use — and on a
     # teardown that means refusing to remove a cluster because the operator no
@@ -2454,44 +2505,7 @@ check_prereqs() {
     MAIL_SERVICE_MODE="$(gentian_mail_service_mode)"
     export MAIL_SERVICE_MODE
 
-    if gentian_read_only; then
-        info "Dry run or validation: credential variables not checked (none were collected)."
-    elif [[ "${GENTIAN_DIRECTION:-forward}" == "reverse" ]]; then
-        info "Teardown: credential variables not checked (none were collected)."
-    else
-        if [[ -z "${MASTER_PASSWORD:-}" ]]; then
-            error "MASTER_PASSWORD is not set"
-            missing=$((missing + 1))
-        else
-            success "MASTER_PASSWORD set"
-        fi
-
-        # The relay credential is NOT a prerequisite. credentials.yaml declares
-        # smtp-relay as phase: runtime and optional, which means the credential
-        # manager supplies it once the cluster is up — so requiring it here made
-        # the installer a second, stricter opinion about the same credential, and
-        # the catalog is the one that decides (§4).
-        #
-        # It aborted every install that relays, which is the default. The
-        # values used to arrive from install.secrets.env; nothing has loaded that
-        # file since it was removed, so the check could no longer be satisfied by
-        # the means it was written for.
-        #
-        # A cluster with no relay credential comes up and cannot send mail. That
-        # is a reported gap, not a failed install: `make check-credentials` names
-        # it, and the claim that needs it says so itself.
-        if mail_last_hop_is_provider; then
-            if [[ -n "${SMTP_RELAY_USERNAME:-}" && -n "${SMTP_RELAY_PASSWORD:-}" ]]; then
-                success "SMTP relay credentials present; they will be seeded with the rest"
-            else
-                info "SMTP relay credentials not supplied — mail will not send until they are."
-                info "  They are a runtime credential: supply them after the install with"
-                info "  the custodian. 'make check-credentials' lists what is open."
-            fi
-        else
-            info "mail.lastHop direct: relay credentials not used (Postfix delivers directly)"
-        fi
-    fi
+    check_credential_variables || missing=$((missing + 1))
 
     if ! mail_network_mode_compatible "${MAIL_SERVICE_MODE}" "${NETWORK_MODE:-tunnel}"; then
         error "$(mail_network_mode_incompatibility_message)"

@@ -7,6 +7,8 @@
 #   - a run whose selected steps all say `# credentials: none` asks for none:
 #     --only A-01,B-01, which switches the kernel's NetworkPolicies;
 #   - a run with one step that reads a credential asks, and so does a full run;
+#   - the preflight check does not require the master password on a run
+#     that reads no credential (#1999);
 #   - lint-step-credentials.py refuses `credentials: none` on a step that
 #     reads a credential, in its own body, through a library function or
 #     through a script it runs, and asks for the line on a step that reads none.
@@ -39,6 +41,24 @@ check "--only A-01,B-01 asks for none" '[[ "$(asks GENTIAN_ONLY=A-01,B-01)" == n
 check "--only A-01,B-07 asks: B-07 derives from the master password" '[[ "$(asks GENTIAN_ONLY=A-01,B-07)" == asks ]]'
 check "a full run asks" '[[ "$(asks)" == asks ]]'
 check "--phase control-plane asks: A-06 reads the repositories' tokens" '[[ "$(asks GENTIAN_PHASE=control-plane)" == asks ]]'
+
+# The preflight check (#1999): it reads prepare_run's answer, so a run that
+# collected no credential is not stopped for the master password one step later.
+preflight() { # <env...> : the credential part of check_prereqs, and its exit code
+    env -i HOME="${SANDBOX}" PATH="${PATH}" SCRIPT_DIR="${REPO}" NO_COLOR=1 "$@" bash -c '
+        source scripts/lib/load.sh >/dev/null 2>&1
+        trap - ERR; set +e
+        check_credential_variables; echo "exit=$?"' 2>&1
+}
+out="$(preflight GENTIAN_CREDENTIALS_UNREAD=1)"
+check "preflight: a run that reads no credential passes without the master password" \
+    '[[ "${out}" == *"exit=0"* && "${out}" != *"MASTER_PASSWORD is not set"* ]]' "${out}"
+out="$(preflight)"
+check "preflight: a run that reads credentials still needs the master password" \
+    '[[ "${out}" == *"exit=1"* && "${out}" == *"MASTER_PASSWORD is not set"* ]]' "${out}"
+branch="$(sed -n '/elif ! selected_steps_read_credentials; then/,/else/p' install.sh)"
+check "prepare_run hands its answer to the preflight check" \
+    '[[ "${branch}" == *"GENTIAN_CREDENTIALS_UNREAD=1"* ]]' "${branch}"
 
 lint() { # <dir> : the lint's verdict on the steps in <dir>, without color
     python3 scripts/lint/lint-step-credentials.py --steps "$1" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
