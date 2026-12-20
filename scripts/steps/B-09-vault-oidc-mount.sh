@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: B-09-vault-oidc-mount
 # phase: secrets
+# credentials: none
 # requires: B-08-seed-secrets
 # provides: the oidc auth mount in OpenBao
 # mutates: OpenBao auth mount oidc/

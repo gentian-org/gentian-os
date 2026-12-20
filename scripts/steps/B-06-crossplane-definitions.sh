@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: B-06-crossplane-definitions
 # phase: secrets
+# credentials: none
 # requires: B-05-crossplane-providers
 # provides: the XRDs and Compositions of crossplane/, established, from this checkout, until the gentian-definitions Application delivers them
 # mutates: CompositeResourceDefinitions and Compositions (cluster-scoped)

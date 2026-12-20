@@ -200,6 +200,13 @@ drift from what will actually run.
 A failure names the step and its file. Fix the cause and re-run — completed
 steps are skipped.
 
+A run asks for the bootstrap credentials only when one of the steps it selects
+reads one. A step that reads none says `# credentials: none` in its header, and
+a run of only such steps asks for nothing: `--only A-01,B-01`, which switches
+the kernel's NetworkPolicies on or off, does not ask for the master password.
+`./install.sh --explain` lists the steps; `grep -L '^# credentials: none'
+scripts/steps/*.sh` names the ones that read a credential.
+
 ```bash
 less scripts/steps/C-01-cluster-claim.sh
 ```

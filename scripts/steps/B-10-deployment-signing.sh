@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: B-10-deployment-signing
 # phase: secrets
+# credentials: none
 # requires: B-08-seed-secrets
 # provides: both deployment signing keys in Argo CD's keyring, and the director's private key in the vault
 # mutates: ConfigMap argocd-gpg-keys-cm in the gitops namespace; the vault path gentian-os/kernel/signing/director

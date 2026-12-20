@@ -226,6 +226,23 @@ step_selected() {
     return 0
 }
 
+# selected_steps_read_credentials — whether a step this run selects may read a
+# bootstrap credential: one without `# credentials: none` in its header. Only
+# then does a forward run ask for them, so a run of steps that read none
+# (--only A-01,B-01 to switch the kernel's NetworkPolicies) is not asked for a
+# master password it never uses. scripts/lint/lint-step-credentials.py keeps
+# the header true. A step list that cannot be read answers yes: asking for a
+# credential is the old behavior, running a step without one is not.
+selected_steps_read_credentials() {
+    discover_steps >/dev/null 2>&1 || return 0
+    local i
+    for (( i = 0; i < ${#_STEP_IDS[@]}; i++ )); do
+        step_selected "${_STEP_IDS[$i]}" || continue
+        [[ "$(step_header "${_STEP_FILES[$i]}" credentials)" == "none" ]] || return 0
+    done
+    return 1
+}
+
 # =============================================================================
 # Reporting
 # =============================================================================

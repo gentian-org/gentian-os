@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-03-external-secrets
 # phase: control-plane
+# credentials: none
 # requires: A-01-namespaces
 # provides: External Secrets Operator and its CRDs in the secrets namespace
 # mutates: the secrets namespace, ESO CRDs, cluster-scoped RBAC

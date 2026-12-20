@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: E-01-tenants
 # phase: handover
+# credentials: none
 # requires: D-03-portal-login
 # provides: nothing at install time — tenants are created after installation
 # mutates: Tenant, Component and App CRs, and the finalizer of the RoleBinding gentian-tenant-apps-helm in tenant namespaces, on teardown only

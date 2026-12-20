@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-02-cert-manager
 # phase: control-plane
+# credentials: none
 # requires: A-01-namespaces
 # provides: cert-manager controller and its CRDs in the edge namespace
 # mutates: the edge namespace, cert-manager CRDs, cluster-scoped RBAC

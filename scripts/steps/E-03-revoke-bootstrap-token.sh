@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: E-03-revoke-bootstrap-token
 # phase: handover
+# credentials: none
 # requires: E-02-recovery-kit
 # provides: an installer whose OpenBao token no longer works
 # mutates: revokes BAO_TOKEN; deletes the local openbao-init file

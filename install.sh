@@ -541,7 +541,8 @@ prepare_run() {
     # Driven by credentials.yaml. Validation runs here, before the first
     # apply(), so a bad credential aborts with the cluster untouched.
     #
-    # Only a forward run needs them, and only a forward run is asked.
+    # Only a forward run needs them, and only a forward run is asked -- and
+    # only when one of its selected steps reads one (`# credentials: none`).
     #
     # A dry run applies nothing, and no step's check() reads a credential, so it
     # has everything it needs to print the plan without one. Asking anyway turns
@@ -559,6 +560,8 @@ prepare_run() {
         info "Dry run: skipping credential collection — nothing is applied, so nothing is needed."
     elif [[ "${GENTIAN_DIRECTION}" == "reverse" ]]; then
         info "Teardown: skipping credential collection — destroy() reads none."
+    elif ! selected_steps_read_credentials; then
+        info "No step of this run reads a credential: none is asked for."
     else
         collect_bootstrap_credentials
     fi

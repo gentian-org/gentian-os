@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-10-scratch-storage-class
 # phase: control-plane
+# credentials: none
 # requires:
 # provides: the StorageClass gentian-scratch, the cluster's default StorageClass with reclaimPolicy Delete
 # mutates: the cluster-scoped StorageClass gentian-scratch
