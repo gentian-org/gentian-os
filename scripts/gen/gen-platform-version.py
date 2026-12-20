@@ -25,8 +25,11 @@ the release exists (internal/releaseindex): the version, its line, the day,
 the notes' address, the gentian-ui charts of the release (the bases the
 bootstrap chart names, under the release's tag) and the released catalog. An
 entry that exists is left alone, so the author's edits -- above all
-upgradesFrom -- stand; a patch is in place from its own line by default, an
-X.Y.0 from nothing until the author says so.
+upgradesFrom and manual -- stand; a patch is in place from its own line by
+default, an X.Y.0 from nothing until the author says so. manual, what a
+person does on a cluster that takes the release in place, is written empty
+with the installer-only files changed since the release before listed for
+the author, who fills it in where the notes ask for a person.
 
     charts/gentian-os/Chart.yaml  ->  docs/releases/index.yaml
 
@@ -39,6 +42,7 @@ from __future__ import annotations
 import datetime
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -137,9 +141,41 @@ def write_index_entry(tag: str, line: str, patch: int) -> int:
     for component in UI_COMPONENTS:
         entry.append(f"      {component}: {tag.removeprefix('v')}")
     entry.append(f"    catalogue: {RELEASED_CATALOGUE}")
+    # What a person does on a cluster that takes the release in place. Empty
+    # here; whoever cuts the release fills it in from the notes, and the tag
+    # run refuses an entry that does not state it.
+    entry.append('    manual: ""')
     INDEX.write_text(text + "\n".join(entry) + "\n", encoding="utf-8")
     print(f"release {tag} added to the release index -> {INDEX.relative_to(ROOT)}")
+    report_installer_only_changes(tag)
     return 0
+
+
+# What reaches a cluster through the installer alone: a release that changes
+# one of these may need a person on a cluster that takes it in place.
+INSTALLER_ONLY = ("scripts/steps", "kernel/bootstrap/chart", "versions.yaml")
+
+
+def report_installer_only_changes(tag: str) -> None:
+    """Name the installer-only files changed since the release before, for
+    whoever fills in the entry's manual. Says nothing where git cannot."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout
+
+    try:
+        tags = [t for t in git("tag", "--list", "v*", "--sort=-v:refname").split() if t != tag and "-" not in t]
+        if not tags:
+            return
+        changed = git("diff", "--name-only", f"{tags[0]}..HEAD", "--", *INSTALLER_ONLY).split()
+    except (OSError, subprocess.CalledProcessError):
+        return
+    if not changed:
+        print(f'no installer-only file changed since {tags[0]}: manual: "" stands unless the notes say otherwise')
+        return
+    print(f"{len(changed)} installer-only file(s) changed since {tags[0]}:")
+    for path in changed:
+        print(f"  {path}")
+    print(f"If a cluster that takes {tag} in place needs one of them applied, say so in the entry's manual.")
 
 
 if __name__ == "__main__":

@@ -88,21 +88,48 @@ func (s *Server) releaseView(ctx context.Context) (*releaseView, error) {
 
 // setRelease is POST /v1/clusters/{c}/actions/set-release: {"version":
 // "v0.5.1", "autoUpgrade": "patch"} or {"track": "develop"}. A version
-// without a mode keeps the mode the claim has.
+// without a mode keeps the mode the claim has, and the confirmation the
+// claim records stays: setting a release confirms nothing.
 func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, c call) {
 	var want gitops.ReleaseSpec
-	if err := decode(r, &want); err != nil || !want.Declared() {
-		s.fail(w, r, http.StatusBadRequest, `body must be {"version": "vX.Y.Z", "autoUpgrade": "none|patch|minor"} or {"track": "<branch>"}`)
+	if err := decode(r, &want); err != nil || !want.Declared() || want.Confirmed != "" {
+		s.fail(w, r, http.StatusBadRequest, `body must be {"version": "vX.Y.Z", "autoUpgrade": "none|patch|minor"} or {"track": "<branch>"}; a release's steps are confirmed with actions/confirm-release`)
 		return
 	}
-	if want.Version != "" && want.AutoUpgrade == "" {
+	if want.Version != "" {
 		if current, err := s.cfg.Repo.Release(r.Context()); err == nil && current.Version != "" {
-			want.AutoUpgrade = current.AutoUpgrade
+			if want.AutoUpgrade == "" {
+				want.AutoUpgrade = current.AutoUpgrade
+			}
+			want.Confirmed = current.Confirmed
 		}
 	}
 	res, err := s.cfg.Repo.SetRelease(r.Context(), want, c.meta)
 	if errors.Is(err, gitops.ErrInvalidRelease) {
 		s.fail(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.written(w, r, res, err)
+}
+
+// confirmRelease is POST /v1/clusters/{c}/actions/confirm-release: a person
+// says that the steps by hand of the release the cluster runs are done (the
+// installer run, a restart: what the index entry's manual names). {} confirms
+// the release the claim names; {"version": "v0.5.7"} only if that is it.
+// Until then the mover takes nothing past a release that needs a person.
+func (s *Server) confirmRelease(w http.ResponseWriter, r *http.Request, c call) {
+	var body struct {
+		Version string `json:"version"`
+	}
+	if r.ContentLength != 0 {
+		if err := decode(r, &body); err != nil {
+			s.fail(w, r, http.StatusBadRequest, `body must be {} or {"version": "vX.Y.Z"}`)
+			return
+		}
+	}
+	res, err := s.cfg.Repo.ConfirmRelease(r.Context(), body.Version, c.meta)
+	if errors.Is(err, gitops.ErrNothingToConfirm) || errors.Is(err, gitops.ErrInvalidRelease) {
+		s.fail(w, r, http.StatusConflict, err.Error())
 		return
 	}
 	s.written(w, r, res, err)
@@ -134,6 +161,9 @@ func (s *Server) runReleaseMove(ctx context.Context) bool {
 		log.WarnContext(ctx, "the cluster's side of the release could not be read; nothing is moved", "detail", view.Partial)
 		return false
 	}
+	if unconfirmed, _ := view.Status["unconfirmed"].(string); unconfirmed != "" {
+		s.announceUnconfirmedRelease(ctx, unconfirmed, view.Status)
+	}
 	if pending, _ := view.Status["pending"].(string); pending != "" {
 		s.announcePendingRelease(ctx, view.Spec.Version, pending, view.Status)
 	}
@@ -145,7 +175,7 @@ func (s *Server) runReleaseMove(ctx context.Context) bool {
 		log.InfoContext(ctx, "a release waits for the maintenance window", "available", available, "running", view.Spec.Version)
 		return false
 	}
-	want := gitops.ReleaseSpec{Version: available, AutoUpgrade: view.Spec.AutoUpgrade}
+	want := gitops.ReleaseSpec{Version: available, AutoUpgrade: view.Spec.AutoUpgrade, Confirmed: view.Spec.Confirmed}
 	meta := gitops.Meta{Principal: releaseMoverPrincipal, Decision: "policy autoUpgrade " + view.Spec.AutoUpgrade + " inside the window"}
 	res, err := s.cfg.Repo.SetRelease(ctx, want, meta)
 	if err != nil {
@@ -178,10 +208,35 @@ func (s *Server) announcePendingRelease(ctx context.Context, running, pending st
 	}
 	notes, _ := status["pendingNotes"].(string)
 	text := fmt.Sprintf("Release %s of Gentian OS is out. The cluster %s runs %s, and its autoUpgrade mode does not take %s by itself.\n\nTo move the cluster:\n  kubectl gentian release set %s\nor take it in the administration console, under Release.\n", pending, s.cfg.Cluster, running, pending, pending)
+	if manual, _ := status["pendingManual"].(string); manual != "" {
+		text = fmt.Sprintf("Release %s of Gentian OS is out and needs a person: %s. The cluster %s runs %s and takes no release by itself until %s is set and its steps are confirmed.\n\nTo move the cluster, then confirm once the steps of the release notes are done:\n  kubectl gentian release set %s\n  kubectl gentian release confirm\n", pending, manual, s.cfg.Cluster, running, pending, pending)
+	}
 	if notes != "" {
 		text += "\nRelease notes: " + notes + "\n"
 	}
 	s.notifyAdministrators(ctx, fmt.Sprintf("Gentian OS %s waits for cluster %s", pending, s.cfg.Cluster), text, notes, "warning")
+}
+
+// announceUnconfirmedRelease tells the administrators once that the cluster
+// runs, or has moved past, a release whose steps by hand nobody confirmed,
+// and that its mode takes nothing until somebody does.
+func (s *Server) announceUnconfirmedRelease(ctx context.Context, unconfirmed string, status map[string]any) {
+	s.releaseNotices.Lock()
+	seen := s.releaseNotices.unconfirmed == unconfirmed
+	if !seen {
+		s.releaseNotices.unconfirmed = unconfirmed
+	}
+	s.releaseNotices.Unlock()
+	if seen {
+		return
+	}
+	manual, _ := status["unconfirmedManual"].(string)
+	notes, _ := status["unconfirmedNotes"].(string)
+	text := fmt.Sprintf("Release %s of Gentian OS needs a person: %s. Nobody has confirmed that on the cluster %s, so it takes no release by itself.\n\nOnce the steps of the release notes are done:\n  kubectl gentian release confirm\n", unconfirmed, manual, s.cfg.Cluster)
+	if notes != "" {
+		text += "\nRelease notes: " + notes + "\n"
+	}
+	s.notifyAdministrators(ctx, fmt.Sprintf("Gentian OS %s waits to be confirmed on cluster %s", unconfirmed, s.cfg.Cluster), text, notes, "warning")
 }
 
 // notifyAdministrators publishes a notice in the platform tenant's

@@ -445,3 +445,54 @@ func TestTheNextPageOfAListIsReadOffItsLinkHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestAReleaseThatNeedsAPersonIsReportedWithWhatItNeeds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`releases:
+  - {version: v0.5.1, upgradesFrom: ["0.5"], manual: "installer run", notes: "https://example.org/v0.5.1"}
+  - {version: v0.5.2, upgradesFrom: [], manual: "vault restart", notes: "https://example.org/v0.5.2"}
+  - {version: v0.5.3, upgradesFrom: ["0.5"]}
+`))
+	}))
+	defer srv.Close()
+	// The cluster was set to v0.5.1 by a person; nobody confirmed its steps.
+	c := releaseClient(releaseFixtures(map[string]any{"version": "v0.5.1", "autoUpgrade": "patch"}))
+	r := newReconciler(c, srv.URL, fakeResolver{})
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status := releaseStatus(t, c)
+	if _, ok := status["available"]; ok {
+		t.Fatalf("nothing is taken past a release that needs a person: %v", status)
+	}
+	if status["pending"] != "v0.5.2" || status["pendingManual"] != "vault restart" {
+		t.Fatalf("the barrier and what it needs = %v", status)
+	}
+	if status["unconfirmed"] != "v0.5.1" || status["unconfirmedManual"] != "installer run" || status["unconfirmedNotes"] != "https://example.org/v0.5.1" {
+		t.Fatalf("the release whose steps nobody confirmed = %v", status)
+	}
+
+	// A person sets v0.5.2 and confirms it: v0.5.3 is taken.
+	claim := &unstructured.Unstructured{}
+	claim.SetGroupVersionKind(clusterClaimGVK)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: clusterConfigNamespace, Name: "cluster"}, claim); err != nil {
+		t.Fatal(err)
+	}
+	_ = unstructured.SetNestedField(claim.Object, "v0.5.2", "spec", "release", "version")
+	_ = unstructured.SetNestedField(claim.Object, "v0.5.2", "spec", "release", "confirmed")
+	if err := c.Update(context.Background(), claim); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status = releaseStatus(t, c)
+	if status["available"] != "v0.5.3" {
+		t.Fatalf("confirmed, the next patch is taken: %v", status)
+	}
+	for _, k := range []string{"pending", "pendingManual", "unconfirmed", "unconfirmedManual"} {
+		if _, ok := status[k]; ok {
+			t.Fatalf("%s must be gone: %v", k, status)
+		}
+	}
+}

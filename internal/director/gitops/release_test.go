@@ -111,13 +111,15 @@ func TestCheckReleaseHoldsTheSchemasRules(t *testing.T) {
 		{Track: "main"},
 		{Track: "develop", AutoUpgrade: "patch"},
 		{Version: "v0.5.1", AutoUpgrade: "major"},
+		{Track: "develop", Confirmed: "v0.5.1"},
+		{Version: "v0.5.1", Confirmed: "0.5"},
 	}
 	for _, r := range bad {
 		if err := CheckRelease(r); err == nil {
 			t.Errorf("CheckRelease(%+v) passed", r)
 		}
 	}
-	good := []ReleaseSpec{{Track: "develop"}, {Track: "feat/942-x"}, {Version: "v0.5.1"}, {Version: "v0.6.0-rc.1", AutoUpgrade: "minor"}, {Version: "v0.5.1", AutoUpgrade: "none"}}
+	good := []ReleaseSpec{{Track: "develop"}, {Track: "feat/942-x"}, {Version: "v0.5.1"}, {Version: "v0.6.0-rc.1", AutoUpgrade: "minor"}, {Version: "v0.5.1", AutoUpgrade: "none"}, {Version: "v0.5.8", AutoUpgrade: "patch", Confirmed: "v0.5.7"}}
 	for _, r := range good {
 		if err := CheckRelease(r); err != nil {
 			t.Errorf("CheckRelease(%+v) = %v", r, err)
@@ -125,5 +127,22 @@ func TestCheckReleaseHoldsTheSchemasRules(t *testing.T) {
 	}
 	if CatalogueFor(ReleaseSpec{Version: "v0.5.1"}) != ReleasedCatalogueURL || CatalogueFor(ReleaseSpec{Track: "develop"}) != DevelopmentCatalogueURL {
 		t.Fatal("CatalogueFor")
+	}
+}
+
+func TestAConfirmationIsWrittenWithTheReleaseAndLeavesWithATrack(t *testing.T) {
+	out, changed, err := releaseEdit(releaseClaim, ReleaseSpec{Version: "v0.5.7", AutoUpgrade: "patch", Confirmed: "v0.5.7"})
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if !strings.Contains(out, "    version: v0.5.7\n    autoUpgrade: patch\n    confirmed: v0.5.7\n") {
+		t.Fatalf("the release block:\n%s", out)
+	}
+	if rel, _ := parsedRelease(t, out); rel.Confirmed != "v0.5.7" {
+		t.Fatalf("read back: %+v", rel)
+	}
+	out, _, err = releaseEdit(out, ReleaseSpec{Track: "develop"})
+	if err != nil || strings.Contains(out, "confirmed") {
+		t.Fatalf("a track keeps no confirmation: %v\n%s", err, out)
 	}
 }
