@@ -968,9 +968,9 @@ install_kernel_wildcard() {
     info "Issuance status:  kubectl get certificate wildcard-kernel -n $(gentian_cert_manager_namespace)"
 
     # 4) Propagate wildcard-kernel-tls → wildcard-tls in kernel app namespaces.
-    #    The Tenant operator issues per-tenant wildcard certs (tenant-*-wildcard-tls),
-    #    but the kernel service namespaces are not managed by the operator.
-    #    Wait up to 180 s for the cert to be issued first.
+    #    These are the first copies: the Gateway needs one before the operator
+    #    runs (D-01). From then on the operator keeps every copy equal to the
+    #    certificate, renewals included (KernelWildcardReconciler).
     # Current, not merely present. A Secret from the previous issuer exists
     # throughout a reissue -- after a switch from staging to production it
     # stayed for the eight minutes DNS-01 took -- and waiting only for
