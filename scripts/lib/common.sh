@@ -835,8 +835,11 @@ prompt_app_repos() {
         GENTIAN_DEPLOYMENTS_REPO="${v}"
     fi
 
+    # A repository the installer keeps inside the cluster is new and belongs
+    # to this cluster alone, so its branch has no other answer than the default.
     if [[ -z "${GENTIAN_DEPLOYMENTS_BRANCH:-}" ]]; then
-        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]]; then
+        if [[ "${GENTIAN_NONINTERACTIVE:-0}" == "1" || "${GENTIAN_LITE:-}" == "1" ]] \
+            || deployments_repo_in_cluster; then
             GENTIAN_DEPLOYMENTS_BRANCH="${default_deploy_branch}"
         else
             read -rp "  gentian-deployments branch [${default_deploy_branch}]: " v

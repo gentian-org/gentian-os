@@ -230,6 +230,14 @@ has "unattended and no GENTIAN_DEPLOYMENTS_REPO: the run stops and says what to 
 if [[ ! -e "${SANDBOX}/home/.gentian" ]]; then ok "and nothing was written under ~/.gentian"; else bad "and nothing was written under ~/.gentian"; fi
 out="$(run GENTIAN_NONINTERACTIVE=1 GENTIAN_DEPLOYMENTS_REPO=https://git.example.test/d -- 'prompt_app_repos >/dev/null; echo "${GENTIAN_DEPLOYMENTS_REPO} ${GENTIAN_DEPLOYMENTS_BRANCH}"')"
 is "with it, the run goes on with that address" "${out}" "https://git.example.test/d main"
+# A repository inside the cluster has one branch to answer with. An answer
+# waits on stdin: had the question been asked, it would have been read.
+out="$(run GENTIAN_DEPLOYMENTS_REPO=in-cluster GENTIAN_DEPLOYMENTS_CLUSTER_ID=c GENTIAN_DEPLOYMENTS_STAGE=dev -- 'prompt_app_repos <<<"asked" >/dev/null 2>&1; echo "${GENTIAN_DEPLOYMENTS_BRANCH}"')"
+is "in-cluster: the branch is main and not asked for" "${out}" "main"
+out="$(run GENTIAN_DEPLOYMENTS_REPO=in-cluster GENTIAN_DEPLOYMENTS_BRANCH=cluster-a GENTIAN_DEPLOYMENTS_CLUSTER_ID=c GENTIAN_DEPLOYMENTS_STAGE=dev -- 'prompt_app_repos </dev/null >/dev/null 2>&1; echo "${GENTIAN_DEPLOYMENTS_BRANCH}"')"
+is "in-cluster: a branch that is set still wins" "${out}" "cluster-a"
+out="$(run GENTIAN_DEPLOYMENTS_REPO=https://git.example.test/d GENTIAN_DEPLOYMENTS_CLUSTER_ID=c GENTIAN_DEPLOYMENTS_STAGE=dev -- 'prompt_app_repos <<<"feature" >/dev/null 2>&1; echo "${GENTIAN_DEPLOYMENTS_BRANCH}"')"
+is "a repository elsewhere: the branch is still asked for" "${out}" "feature"
 if ! grep -q 'git\.example\.domain' scripts/lib/common.sh; then ok "the example address is no longer in the installer"; else bad "the example address is no longer in the installer"; fi
 
 # --- the DNS provider's params -----------------------------------------------
