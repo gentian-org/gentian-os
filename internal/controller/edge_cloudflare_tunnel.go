@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -225,15 +226,36 @@ func (c *CloudflareTunnelIngress) ensureTunnelIngress(ctx context.Context, hostn
 		return err
 	}
 	desired := tunnelIngressRuleForService(hostname, service)
-	if idx := ingressRuleIndex(config.Ingress, hostname); idx >= 0 {
-		if tunnelIngressRulesEqual(config.Ingress[idx], desired) {
-			return nil
-		}
-		config.Ingress[idx] = desired
-		return c.putTunnelConfig(ctx, accountID, tunnelID, config)
+	// Written when the order changes too, not only the host's own rule: a
+	// rule left behind a wildcard by an earlier version is moved ahead of it.
+	updated := orderTunnelIngress(upsertTunnelIngress(slices.Clone(config.Ingress), desired))
+	if slices.EqualFunc(config.Ingress, updated, tunnelIngressRulesEqual) {
+		return nil
 	}
-	config.Ingress = upsertTunnelIngress(config.Ingress, desired)
+	config.Ingress = updated
 	return c.putTunnelConfig(ctx, accountID, tunnelID, config)
+}
+
+// orderTunnelIngress puts a tunnel's rules in the order cloudflared needs:
+// rules for one hostname, then wildcard rules, then the catch-all, each group
+// in the order it had. cloudflared applies the first rule whose hostname
+// matches, so a host's own rule behind *.<zone> is never used: its requests
+// share the wildcard's connections, opened with another host's SNI (#1979).
+// Moving such a rule ahead changes nothing else, as no request reached it.
+func orderTunnelIngress(rules []cfTunnelIngressRule) []cfTunnelIngressRule {
+	group := func(r cfTunnelIngressRule) int {
+		switch {
+		case r.Hostname == "":
+			return 2
+		case strings.HasPrefix(r.Hostname, "*"):
+			return 1
+		default:
+			return 0
+		}
+	}
+	out := slices.Clone(rules)
+	slices.SortStableFunc(out, func(a, b cfTunnelIngressRule) int { return group(a) - group(b) })
+	return out
 }
 
 // deleteTunnelIngress removes a hostname from the tunnel ingress configuration.

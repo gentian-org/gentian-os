@@ -71,3 +71,47 @@ func TestParseTunnelID(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A host's own rule must come before a wildcard that matches it, or
+// cloudflared never uses it (#1979).
+func TestAHostRuleIsPlacedAheadOfTheWildcardThatMatchesIt(t *testing.T) {
+	t.Parallel()
+	live := []cfTunnelIngressRule{
+		{Hostname: "other.example.org", Service: "http://web:8080"},
+		tunnelIngressRuleForService("desktop.t.example.com", "https://envoy:443"),
+		tunnelIngressRuleForService("*.t.example.com", "https://envoy:443"),
+		tunnelIngressRuleForService("nextcloud.t.example.com", "https://envoy:443"),
+		{Service: "http_status:404"},
+	}
+
+	got := orderTunnelIngress(upsertTunnelIngress(live, tunnelIngressRuleForService("share.t.example.com", "https://envoy:443")))
+	want := []string{"other.example.org", "desktop.t.example.com", "nextcloud.t.example.com", "share.t.example.com", "*.t.example.com", ""}
+	if len(got) != len(want) {
+		t.Fatalf("rules = %+v, want hostnames %v", got, want)
+	}
+	for i, h := range want {
+		if got[i].Hostname != h {
+			t.Fatalf("rule %d is %q, want %q (all: %+v)", i, got[i].Hostname, h, got)
+		}
+	}
+	if got[len(got)-1].Service != "http_status:404" {
+		t.Fatalf("catch-all moved: %+v", got[len(got)-1])
+	}
+}
+
+func TestOrderingLeavesAWellOrderedTunnelAsItIs(t *testing.T) {
+	t.Parallel()
+	rules := []cfTunnelIngressRule{
+		tunnelIngressRuleForService("b.example.com", "https://envoy:443"),
+		tunnelIngressRuleForService("a.example.com", "https://envoy:443"),
+		tunnelIngressRuleForService("*.x.example.com", "https://envoy:443"),
+		tunnelIngressRuleForService("*.example.com", "https://envoy:443"),
+		{Service: "http_status:404"},
+	}
+	got := orderTunnelIngress(rules)
+	for i := range rules {
+		if !tunnelIngressRulesEqual(got[i], rules[i]) {
+			t.Fatalf("rule %d moved: got %+v, want %+v", i, got[i], rules[i])
+		}
+	}
+}

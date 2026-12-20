@@ -893,7 +893,9 @@ tunnel rule. On a tunnel cluster every host the perimeter publishes therefore
 gets a rule of its own (`ensureKernelGatewayTunnelIngress`): its connections
 are opened for that host and reach the perimeter's listener, instead of
 riding a connection of the tenant's wildcard rule opened for a host behind
-sign-in.
+sign-in. cloudflared applies the first rule that matches, so the operator
+keeps the tunnel's rules in order: rules for one host first, then wildcard
+rules, then the catch-all (`orderTunnelIngress`).
 
 ---
 
