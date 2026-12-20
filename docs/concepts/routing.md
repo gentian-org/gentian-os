@@ -888,6 +888,13 @@ repeats it on a connection of its own, which reaches the perimeter's listener.
 No connection to the perimeter is reused, so a host behind sign-in is never
 asked for on a listener without a session.
 
+cloudflared does not repeat a `421`, and it keeps one connection pool per
+tunnel rule. On a tunnel cluster every host the perimeter publishes therefore
+gets a rule of its own (`ensureKernelGatewayTunnelIngress`): its connections
+are opened for that host and reach the perimeter's listener, instead of
+riding a connection of the tenant's wildcard rule opened for a host behind
+sign-in.
+
 ---
 
 ## 5. Redirects and URL Control
