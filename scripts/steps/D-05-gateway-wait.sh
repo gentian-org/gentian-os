@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: D-05-gateway-wait
 # phase: applications
+# credentials: none
 # requires: D-04-vault-oidc-config
 # provides: kernel Gateway reporting Programmed and agreeing to the hybrid key exchange group, and platform.<kernel> resolving publicly
 # check: none — a pure wait, non-fatal by design; a Gateway that is not yet Programmed does not invalidate the steps that follow

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-07-metrics-server
 # phase: control-plane
+# credentials: none
 # requires: A-01-namespaces
 # provides: metrics-server in kube-system (API aggregation convention), or the platform's own
 # mutates: kube-system, the metrics.k8s.io APIService

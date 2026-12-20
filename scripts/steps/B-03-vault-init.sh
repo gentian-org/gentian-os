@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: B-03-vault-init
 # phase: secrets
+# credentials: none
 # requires: B-02-seal-init
 # provides: initialized, auto-unsealed vault in the secrets namespace; BAO_TOKEN for the rest of the run
 # mutates: vault storage; ~/.gentian/openbao-init.json (the recovery key and root token, until the recovery kit holds them)

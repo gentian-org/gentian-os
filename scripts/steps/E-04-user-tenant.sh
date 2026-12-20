@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: E-04-user-tenant
 # phase: handover
+# credentials: none
 # requires: E-03-revoke-bootstrap-token
 # provides: on a single-tenancy cluster, the user tenant Ready; nothing on a multi-tenancy cluster
 # mutates: an Argo CD sync request for Application tenant-user

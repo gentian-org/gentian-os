@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: D-04-vault-oidc-config
 # phase: applications
+# credentials: none
 # requires: D-03-portal-login
 # provides: OpenBao's oidc mount configured against the kernel realm, so `bao login -method=oidc` works
 # mutates: auth/oidc/config in OpenBao

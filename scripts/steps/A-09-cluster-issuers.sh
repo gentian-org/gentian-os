@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-09-cluster-issuers
 # phase: control-plane
+# credentials: none
 # requires: A-02-cert-manager A-03-external-secrets
 # provides: the cluster's trust anchor as ClusterIssuers, and the internal CA gentian-ca on every cluster
 # mutates: cluster-scoped ClusterIssuer objects; the internal CA's ServiceAccount, and the Role and RoleBinding that let cert-manager request its token, in the cert-manager namespace; where the DNS provider solves through a webhook, that webhook's release in the edge namespace with its APIService and cluster-scoped RBAC

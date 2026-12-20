@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-08-prewarm
 # phase: control-plane
+# credentials: none
 # requires: A-01-namespaces
 # provides: pre-pulled images on every node, and the two cold-start races burned on a throwaway pod
 # check: none — prewarming is a cache optimization with no persistent artifact to test for; it is idempotent and cheap to repeat

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: A-04-crossplane
 # phase: control-plane
+# credentials: none
 # requires: A-01-namespaces
 # provides: Crossplane core and its CRDs in the provisioning namespace, without the default policy that activates every provider resource type
 # mutates: the provisioning namespace, Crossplane CRDs, cluster-scoped RBAC

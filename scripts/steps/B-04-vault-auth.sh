@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: B-04-vault-auth
 # phase: secrets
+# credentials: none
 # requires: B-03-vault-init
 # provides: the vault's KV mount, the crossplane-write policy, the ServiceAccount crossplane-provider-vault in the provisioning namespace, and the vault's Kubernetes auth with the role that account signs in as
 # mutates: vault secrets engines, auth backends, policies and roles; ServiceAccount crossplane-provider-vault in the provisioning namespace

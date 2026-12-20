@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: C-01-cluster-claim
 # phase: platform
+# credentials: none
 # requires: B-06-crossplane-definitions
 # provides: the Cluster claim of clusters/<cluster>/kernel/claims/cluster.yaml applied and its composite structurally Ready — the vault's Kubernetes auth and roles, the ESO ClusterSecretStore, the kernel config; the Keycloak-dependent parts follow Keycloak (C-02); the platform's Service of the submission way in (in-submission) in the mail namespace the claim composes, made where it is missing
 # mutates: the Cluster claim in the provisioning namespace and everything its composition creates; the Service in-submission in the mail namespace where it is missing

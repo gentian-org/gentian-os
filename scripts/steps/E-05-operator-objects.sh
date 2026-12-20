@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: E-05-operator-objects
 # phase: handover
+# credentials: none
 # requires: E-04-user-tenant
 # provides: the catalog and every declared tenant synced by Argo CD -- each of its apps syncing gentianos.io objects Synced -- and each declared tenant a Tenant on the cluster
 # mutates: Argo CD sync requests for those Applications whose last sync failed

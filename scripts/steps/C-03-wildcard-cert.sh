@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # step: C-03-wildcard-cert
 # phase: platform
+# credentials: none
 # requires: C-02-appsets
 # provides: the cluster issuers and the wildcard certificate for *.<kernelDomain>, copied into the namespaces that terminate TLS for a kernel host
 # mutates: ClusterIssuers, the Certificate in cert-manager (a cert.gardener.cloud Certificate where the DNS provider's shoot issues them), and wildcard-tls Secrets in the edge and gitops namespaces and, where the cluster runs its own mail, the mail namespace; on this host, the kept copy of the wildcard under ~/.gentian/certs
