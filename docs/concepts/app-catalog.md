@@ -853,6 +853,15 @@ catalog listing marks the entry not installable with its
 `missingArchitectures`. An entry that states no architectures, or a cluster
 whose nodes cannot be asked, is not held to any.
 
+And it says, in `unserved`, why the build would have nothing to work with in
+the tenant: an agent bridge that opens the person's mailbox
+(`spec.bridge` with `requires.services.mail.imap.tokenSignIn`) where the
+tenant's people have no mailbox on the cluster's own mail server that a token
+of its realm opens, as the operator answers it
+(`GET /v1/tenants/{tenant}/mailboxes`). The install of such a bridge is
+refused for the same reason. An app that declares the same is not held to it,
+and an operator that cannot be asked refuses nothing.
+
 ---
 
 ## 16. Secrets: three kinds

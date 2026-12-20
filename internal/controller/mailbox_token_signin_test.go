@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"maps"
@@ -35,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/applifecycle"
 	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/oidc"
 )
@@ -658,5 +660,30 @@ func TestNothingSwitchesTheIntrospectionAudienceCheckOff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// What the director is answered before it installs an agent bridge that
+// opens mailboxes: a tenant on a cluster that keeps them has some, one on a
+// cluster that keeps none has none, and a tenant the cluster lacks is said.
+func TestTheDirectorIsToldWhetherATenantHasTokenMailboxes(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	_ = gentianov1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	tenant := acmeTenantFixture()
+	ask := func(mailboxes string) applifecycle.TokenMailboxesFunc {
+		c := fake.NewClientBuilder().WithScheme(scheme).
+			WithObjects(tenant, clusterConfig(map[string]string{clusterConfigMailMailboxesKey: mailboxes})).Build()
+		return TenantTokenMailboxes(c, "")
+	}
+	if has, err := ask(mailboxesHosted)(ctx, tenant.Name); err != nil || !has {
+		t.Fatalf("hosted: %v, %v", has, err)
+	}
+	if has, err := ask(mailboxesNone)(ctx, tenant.Name); err != nil || has {
+		t.Fatalf("none: %v, %v", has, err)
+	}
+	if _, err := ask(mailboxesHosted)(ctx, "nobody"); !errors.Is(err, applifecycle.ErrNoSuchTenant) {
+		t.Fatalf("a tenant the cluster lacks: %v", err)
 	}
 }

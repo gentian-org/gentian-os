@@ -1454,6 +1454,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 		if s.refusedByArchitecture(w, r, source.Source, profile, body.Digest, "app "+body.Coordinate) {
 			return
 		}
+		if s.refusedByMailboxes(w, r, tenant, fetched.Definition, "app "+body.Coordinate) {
+			return
+		}
 		if s.refusedAsAddon(w, r, tenant, profile, fetched.Definition) {
 			return
 		}
@@ -1479,6 +1482,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, c call) {
 			return
 		}
 		if s.refusedAsAddon(w, r, tenant, profile, definition) {
+			return
+		}
+		if s.refusedByMailboxes(w, r, tenant, definition, "app "+profile) {
 			return
 		}
 		why, err := s.onClusterTakesReservedAddress(ctx, profile, zone)

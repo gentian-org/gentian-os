@@ -891,6 +891,9 @@ func main() {
 		// The nodes' architectures, for the director to refuse an app with
 		// no build for one of them.
 		lifecycle.Server.Architectures = applifecycle.NodeArchitectures(mgr.GetAPIReader())
+		// Whether a tenant has mailboxes a token of its realm opens, for the
+		// director to refuse an agent bridge that opens mailboxes elsewhere.
+		lifecycle.Server.TokenMailboxes = controller.TenantTokenMailboxes(mgr.GetClient(), kernelRealmOrDefault(os.Getenv("KERNEL_REALM")))
 		// The waiting accounts of sign-up tenants, listed and decided for
 		// the director.
 		if signUpAdmission != nil {

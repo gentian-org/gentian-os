@@ -502,6 +502,10 @@ func (s *Server) catalogueEntryAsks(w http.ResponseWriter, r *http.Request, c ca
 		// Why this build cannot run on the cluster's nodes, if it cannot:
 		// the install would be refused for it (architectures.go).
 		"unbuilt": s.unbuiltFor(ctx, source.Source, profile, digest),
+		// Why it would have nothing to work with in this tenant: an agent
+		// bridge that opens mailboxes where the tenant has none
+		// (mailboxes.go). The install would be refused for it.
+		"unserved": s.unservedFor(ctx, tenant, fetched.Definition),
 	})
 }
 
