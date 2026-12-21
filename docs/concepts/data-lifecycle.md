@@ -203,7 +203,7 @@ uninstalled app left.
 
 While a restore runs, every app it has reached is unreachable: from before
 anything of the app is changed until the restore has ended or is deleted, its
-addresses answer `503` "being restored" with `Retry-After`, and the restore
+addresses answer `503` "being restored or updated" with `Retry-After`, and the restore
 names the app under `heldBack`. Nobody signs in to an app whose data is back
 but whose post-restore commands, rollout or people are not yet
 ([operations.md §9.4](operations.md)).

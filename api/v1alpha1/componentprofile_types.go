@@ -299,6 +299,11 @@ type ComponentProfileSpec struct {
 	// +optional
 	Requires *RequirementSpec `json:"requires,omitempty"`
 
+	// Upgrade is which builds of this profile an install may come to this
+	// one from. Absent means any: every build upgrades from every other.
+	// +optional
+	Upgrade *UpgradeSpec `json:"upgrade,omitempty"`
+
 	// Integrations are opportunistic relationships with peer components. An
 	// absent peer is normal. Each binding is subject to the tenant's grant.
 	// +optional
@@ -710,6 +715,19 @@ type PackageAddon struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	Of string `json:"of"`
+}
+
+// UpgradeSpec is which builds of a profile one build upgrades from.
+type UpgradeSpec struct {
+	// From is the oldest version of this profile an install must have run
+	// before this build may run, as ">=<version>": ">=0.5.17-dev". For an app
+	// that upgrades its data one step at a time, such as one that refuses to
+	// start on data more than one major release behind its own. An install
+	// on an older build is moved through the newest build that it may move
+	// to first, and on from there.
+	// +kubebuilder:validation:Pattern=`^>=[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`
+	// +kubebuilder:validation:MaxLength=64
+	From string `json:"from"`
 }
 
 // RequirementSpec is everything the platform must provide or permit.

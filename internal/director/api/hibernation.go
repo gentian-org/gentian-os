@@ -35,12 +35,17 @@ const maxAwake = 365 * 24 * time.Hour
 
 // hibernateTenant puts a tenant to sleep until somebody wakes it.
 func (s *Server) hibernateTenant(w http.ResponseWriter, r *http.Request, c call) {
-	s.writeHibernation(w, r, c, gitops.Hibernation{Asleep: true})
+	s.writeHibernation(w, r, c, gitops.Hibernation{Asleep: true}, nil)
 }
 
 // wakeTenant wakes a tenant: for good with no body, or with
 // {"for": "5d"} until that long from now, after which it sleeps again
 // without being asked.
+//
+// Before the wake, the apps that have to pass through a build on their way
+// to the newest are moved to it (stepsBeforeWake), so that each is served
+// once it has run that build and not on the one it slept on. The answer
+// lists them under "steps".
 func (s *Server) wakeTenant(w http.ResponseWriter, r *http.Request, c call) {
 	var body struct {
 		For string `json:"for"`
@@ -49,20 +54,21 @@ func (s *Server) wakeTenant(w http.ResponseWriter, r *http.Request, c call) {
 		s.fail(w, r, http.StatusBadRequest, `body must be empty, or {"for": "<duration>"} such as "5d" or "36h"`)
 		return
 	}
-	if strings.TrimSpace(body.For) == "" {
-		s.writeHibernation(w, r, c, gitops.Hibernation{})
-		return
+	want := gitops.Hibernation{}
+	if strings.TrimSpace(body.For) != "" {
+		awake, err := parseAwake(body.For)
+		if err != nil {
+			s.fail(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		until := time.Now().Add(awake)
+		want = gitops.Hibernation{Asleep: true, AwakeUntil: &until}
 	}
-	awake, err := parseAwake(body.For)
-	if err != nil {
-		s.fail(w, r, http.StatusBadRequest, err.Error())
-		return
-	}
-	until := time.Now().Add(awake)
-	s.writeHibernation(w, r, c, gitops.Hibernation{Asleep: true, AwakeUntil: &until})
+	steps := s.stepsBeforeWake(r.Context(), c, r.PathValue("t"))
+	s.writeHibernation(w, r, c, want, steps)
 }
 
-func (s *Server) writeHibernation(w http.ResponseWriter, r *http.Request, c call, want gitops.Hibernation) {
+func (s *Server) writeHibernation(w http.ResponseWriter, r *http.Request, c call, want gitops.Hibernation, steps []map[string]string) {
 	tenant := r.PathValue("t")
 	res, err := s.cfg.Repo.SetTenantHibernation(r.Context(), tenant, want, c.meta)
 	if errors.Is(err, gitops.ErrPlatformTenantSleeps) {
@@ -76,6 +82,9 @@ func (s *Server) writeHibernation(w http.ResponseWriter, r *http.Request, c call
 	answer := map[string]any{"status": res.Status, "tenant": tenant, "asleep": want.Asleep && want.AwakeUntil == nil}
 	if want.AwakeUntil != nil {
 		answer["awakeUntil"] = want.AwakeUntil.UTC().Truncate(time.Second)
+	}
+	if len(steps) > 0 {
+		answer["steps"] = steps
 	}
 	if !res.Changed {
 		s.json(w, http.StatusOK, answer)

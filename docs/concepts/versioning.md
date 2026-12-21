@@ -241,7 +241,7 @@ tenant. A tenant administrator cannot move an app unless its mode says so.
 
 | Mode | Who moves the app | To what |
 |---|---|---|
-| `latest` (**the default**) | the platform | the newest build on the app's catalog that the platform's version line admits, inside the maintenance window |
+| `latest` (**the default**) | the platform | the newest build on the app's catalog that the platform's version line admits, inside the maintenance window, through the builds it cannot skip (§4.4) |
 | `manual` | the cluster administrator | a build they name, for the whole cluster or for one tenant |
 | `tenant` | the tenant administrator | a build the catalog offers |
 
@@ -319,6 +319,33 @@ only for a tag.
 The platform does not read `spec.upstream`; a catalog's own tools do. A
 cluster whose definition does not have the field yet drops it when the profile
 is applied, and installs the profile as before.
+
+### 4.4 Builds an install cannot skip
+
+Some apps upgrade their data one step at a time: Nextcloud refuses to start
+on data more than one major release behind its own. A build of such an app
+states the oldest version of its profile an install must have run before it
+may run, `spec.upgrade.from` (`">=0.5.17-dev"`); a build that states none
+upgrades from every other. The catalog repeats it in its index
+(`upgradeFrom`) and keeps serving the builds an install has to pass through
+as `steps` of the entry ([custom-catalogs.md §2](../guides/custom-catalogs.md)).
+
+The update report compares each install with the build it moves to next:
+the newest build when that upgrades from the version it is pinned to,
+otherwise the newest step that does. Such an entry names the step as
+`newest`, the catalog's newest build as `latest`, and says why under `step`;
+an install no build in between upgrades from is not moved, and `unmet` says
+so. A move to a step is an ordinary move (§5), with its export, its mode and
+the canary rule of §4.1; once it runs the step, the next move takes it on.
+Until it runs the build it is pinned to, nothing moves it further.
+
+A tenant asleep is not moved (§4.2). When it is woken, the director first
+moves its apps in `latest` mode that have to pass through a step to that
+step, outside the window and before the wake is written; every other move
+waits for the window as before. The wake's answer lists them under `steps`.
+The operator holds each such app at the edge from the wake until its move
+has ended, with the restore's answer (`503`, `Retry-After`), so it is not
+served on the build it slept on.
 
 ## 5. A move is one guarded operation
 

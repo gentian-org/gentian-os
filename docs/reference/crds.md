@@ -956,6 +956,8 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
+| `spec.upgrade` | object |  | `Upgrade` is which builds of this profile an install may come to this one from. |
+| `spec.upgrade.from` | string | yes | `From` is the oldest version of this profile an install must have run before this build may run, as ">=\<version>": ">=0.5.17-dev". |
 | `spec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
 | `spec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
 | `spec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |
@@ -1932,6 +1934,8 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
+| `status.profileSpec.upgrade` | object |  | `Upgrade` is which builds of this profile an install may come to this one from. |
+| `status.profileSpec.upgrade.from` | string | yes | `From` is the oldest version of this profile an install must have run before this build may run, as ">=\<version>": ">=0.5.17-dev". |
 | `status.profileSpec.upstream` | []object |  | `Upstream` says where the app comes from upstream: each source the catalog builds or packages it from, where the catalog pins that source's version, and how a… |
 | `status.profileSpec.upstream[].asset` | string |  | `Asset` is the release asset that is fetched, a glob over its file name in which {version} stands for the release's version, such as wordcraft-web-{version}.zip. |
 | `status.profileSpec.upstream[].checksum` | string | yes | `Checksum` is how a new release is verified before it is adopted. |

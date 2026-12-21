@@ -82,7 +82,7 @@ time early.
 
 | | What happens |
 |---|---|
-| **Updates** | No app of the tenant is moved to a newer build, by the mover or by hand; the update report lists it as held because the tenant is asleep. It wakes on the builds it was hibernated with and is moved after that. Kernel updates are not affected: they are the cluster's. |
+| **Updates** | No app of the tenant is moved to a newer build, by the mover or by hand; the update report lists it as held because the tenant is asleep. It wakes on the builds it was hibernated with and is moved after that, except an app in `latest` mode whose build the newest does not upgrade from: it is moved to the build it has to pass through before the wake, and its addresses answer `503` until that move has ended ([versioning.md §4.4](../concepts/versioning.md)). The wake's answer lists such moves under `steps`. Kernel updates are not affected: they are the cluster's. |
 | **Backups** | A backup asked for from the console or `kubectl gentian` is refused (`409`). A `TenantExport` created anyway ends in the phase `Skipped` with the reason `TenantAsleep`, which is not a failure. Wake the tenant to take a backup. |
 | **Restores** | A restore into a hibernated tenant is refused before anything is changed: the `TenantRestore` ends as `Failed` with the reason `TenantAsleep`. A restore starts the apps it restores, and a hibernated tenant admits no pod. Wake the tenant first. A tenant whose visitors are removed every night is not put back to its saved state on a night it is hibernated. |
 | **Retire and purge** | Both work on a hibernated tenant: the operator admits pods again for the Jobs that take its stores away, and starts none of its apps. |

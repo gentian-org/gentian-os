@@ -6074,6 +6074,25 @@ spec:
                     - experimental
                     - workspace-built
                     type: string
+                  upgrade:
+                    description: |-
+                      Upgrade is which builds of this profile an install may come to this
+                      one from. Absent means any: every build upgrades from every other.
+                    properties:
+                      from:
+                        description: |-
+                          From is the oldest version of this profile an install must have run
+                          before this build may run, as ">=<version>": ">=0.5.17-dev". For an app
+                          that upgrades its data one step at a time, such as one that refuses to
+                          start on data more than one major release behind its own. An install
+                          on an older build is moved through the newest build that it may move
+                          to first, and on from there.
+                        maxLength: 64
+                        pattern: ^>=[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$
+                        type: string
+                    required:
+                    - from
+                    type: object
                   upstream:
                     description: |-
                       Upstream says where the app comes from upstream: each source the
