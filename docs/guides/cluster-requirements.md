@@ -146,7 +146,7 @@ Anything else is detected as no platform, and the Service gets no annotations.
 A managed Kubernetes built on one of these clouds is detected as that cloud,
 which is the right answer for its load balancer; name the platform yourself
 only when detection is wrong or when you want a provider's own name on the
-claim (`infomaniak`).
+claim (`infomaniak`, `swisscom`).
 
 | Entry | Load balancer | Needs |
 |---|---|---|
@@ -156,6 +156,7 @@ claim (`infomaniak`).
 | `infomaniak` | as `openstack` | — |
 | `hetzner` | hcloud cloud controller | `platformParams.location` |
 | `kubevirt` | the KubeVirt cloud controller, through the load balancer of the infrastructure cluster | the infrastructure sends only to the nodes that run a proxy, and passes a requested address on where the claim pins one (`nodeIp`) |
+| `swisscom` | as `kubevirt`: Kubermatic KKP with KubeVirt machines, KubeLB as the infrastructure's load balancer | as `kubevirt` |
 | `aws` | NLB through the aws-load-balancer-controller | — |
 | `gcp` | GKE L4 external | — |
 | `azure` | Azure standard load balancer | — |

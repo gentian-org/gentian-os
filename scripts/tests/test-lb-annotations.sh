@@ -90,6 +90,12 @@ got="$(PLATFORM_UNDER_TEST=kubevirt annotations '')"
 check "kubevirt puts no annotation on the edge" '[[ "${got}" == "{}" ]]' "${got}"
 got="$(pinned_address kubevirt)"
 check "kubevirt asks for the claim's address in loadBalancerIP" '[[ "${got}" == 192.0.2.1 ]]' "${got}"
+# Swisscom (#2005): KKP with KubeVirt machines and KubeLB, so the same answers;
+# above all no PROXY protocol, which KubeLB does not send.
+got="$(PLATFORM_UNDER_TEST=swisscom annotations '')"
+check "swisscom puts no annotation on the edge, the PROXY protocol's included" '[[ "${got}" == "{}" ]]' "${got}"
+got="$(pinned_address swisscom)"
+check "swisscom asks for the claim's address in loadBalancerIP" '[[ "${got}" == 192.0.2.1 ]]' "${got}"
 
 eval "$(sed -n '/^_detect_platform() {/,/^}/p' scripts/lib/certs.sh)"
 # shellcheck disable=SC2317,SC2329 # called by the function under test

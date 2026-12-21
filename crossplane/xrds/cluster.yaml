@@ -865,6 +865,7 @@ spec:
                     - infomaniak
                     - hetzner
                     - kubevirt
+                    - swisscom
                     - aws
                     - gcp
                     - azure
