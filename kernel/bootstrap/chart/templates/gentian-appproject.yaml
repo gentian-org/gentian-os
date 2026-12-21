@@ -1,3 +1,4 @@
+{{- $namespaces := .Files.Get "files/namespaces.yaml" | fromYaml }}
 {{- $claim := include "claim" . | fromYaml }}
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -41,11 +42,11 @@ spec:
   # permitted", which reads as an Argo permission problem three layers from
   # the layout that caused it.
   destinations:
-  {{- range .Values.namespaces.kernel }}
+  {{- range $namespaces.kernel }}
   - namespace: {{ .name | quote }}
     server: https://kubernetes.default.svc
   {{- end }}
-  {{- range .Values.namespaces.system }}
+  {{- range $namespaces.system }}
   - namespace: {{ .name | quote }}
     server: https://kubernetes.default.svc
   {{- end }}

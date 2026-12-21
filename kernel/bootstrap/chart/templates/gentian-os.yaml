@@ -1,3 +1,4 @@
+{{- $namespaces := .Files.Get "files/namespaces.yaml" | fromYaml }}
 {{- $claim := include "claim" . | fromYaml }}
 ---
 # The operator, in the control namespace. It takes the namespace layout as
@@ -77,7 +78,7 @@ spec:
         # compiled in, so these are the cluster confirming what it is rather
         # than the only thing standing between it and another layout.
         layout:
-          {{- range .Values.namespaces.kernel }}
+          {{- range $namespaces.kernel }}
           {{ .function }}: {{ .name }}
           {{- end }}
         {{- with include "claim.dns01Issuer" . }}

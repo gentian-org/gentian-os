@@ -17,7 +17,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 source "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${TMP}/ns.yaml"
 EDGE="$(python3 -c "import yaml; print(next(n['name'] for n in yaml.safe_load(open('kernel/namespaces.yaml'))['kernel'] if n['function'] == 'edge'))")"
 
 # The ExternalSecret of the given name from a multi-document render, as
@@ -51,9 +50,8 @@ for provider in $(python3 -c "import yaml; print(' '.join(k for k,v in yaml.safe
         -s templates/dns-credentials-externalsecret.yaml \
         --set-string certManagerNamespace="${EDGE}" --set-string kernelDomain=k.example \
         --set-string dnsProvider="${provider}" "${params[@]+"${params[@]}"}" 2>&1 | pick "${name}")"
-    bo="$(helm template boot kernel/bootstrap/chart -f "${TMP}/ns.yaml" -f kernel/platforms.yaml \
+    bo="$(helm template boot kernel/bootstrap/chart -f kernel/platforms.yaml \
         --set-string spec.certificates.dnsProvider="${provider}" --set-string spec.kernelDomain=k.example --set-string cluster=c \
-        --set-string versions.headlamp.chart=0.0.0 --set-string versions.headlamp.repo=https://example.invalid \
         "${claim_params[@]+"${claim_params[@]}"}" 2>&1 | pick "${name}")"
 
     if [[ -z "${cm}" ]]; then

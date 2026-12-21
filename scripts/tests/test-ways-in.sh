@@ -38,9 +38,9 @@ trap 'rm -rf "${SB}"' EXIT
 # sign-in and the ApplicationSets on.
 bootstrap() {
     helm template b kernel/bootstrap/chart \
-        -f "${SB}/namespaces.yaml" -f "${SB}/versions.yaml" -f kernel/platforms.yaml \
+        -f kernel/platforms.yaml \
         --set-string headlamp.oidc.enabled=true --set-string appsets.enabled=true \
-        --set-string spec.certificates.dnsProvider=none "$@" 2>&1
+        --set-string spec.certificates.dnsProvider=none "$@" 2> >(grep -v 'found symbolic link in path')
 }
 
 # aliases <render> -- one line per component the chart installs: its name and

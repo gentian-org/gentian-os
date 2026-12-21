@@ -90,9 +90,11 @@ gentian_size() {
 }
 
 # gentian_size_row — the row of the cluster's size as a Helm values document:
-# `sizes:` and under it every component with its cpu and memory. What the
-# bootstrap chart is rendered with (step B-01). The component names are read
-# with awk and not yq: the two programs called yq print a map differently.
+# `sizes:` and under it every component with its cpu and memory. The shape
+# the bootstrap chart hands the ApplicationSets' chart, for a test that
+# renders that chart on its own; the bootstrap chart reads the table itself.
+# The component names are read with awk and not yq: the two programs called
+# yq print a map differently.
 gentian_size_row() {
     local size component limit
     size="$(gentian_cluster_size)" || return 1

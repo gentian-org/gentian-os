@@ -1,3 +1,4 @@
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
 ---
 # Reloader restarts workloads when a Secret rotates: part of the secrets path,
 # so it lives with ESO and OpenBao.
@@ -10,9 +11,9 @@ metadata:
 spec:
   project: gentian
   sources:
-  - repoURL: {{ .Values.versions.reloader.repo }}
+  - repoURL: {{ $versions.reloader.repo }}
     chart: reloader
-    targetRevision: {{ .Values.versions.reloader.chart | quote }}
+    targetRevision: {{ $versions.reloader.chart | quote }}
     helm:
       valueFiles:
       - $values/kernel/values/reloader.yaml

@@ -18,26 +18,21 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 source "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
 
 render() {
-    # The layout and the platform table, as B-01 passes them: the chart
-    # names namespaces by function and refuses to render without them.
+    # The platform table, as B-01 passes it.
     helm template boot kernel/bootstrap/chart \
-        -f "${NAMESPACES}" -f kernel/platforms.yaml \
+        -f kernel/platforms.yaml \
         --set-string "appsets.enabled=$1" \
         --set-string "operator.enabled=$2" \
         --set-string "operator.tag=develop-abc1234" \
         --set-string "headlamp.oidc.enabled=$3" \
         --set-string "spec.kernelDomain=k.example" \
-        --set-string "cluster=c" \
-        --set-string "versions.headlamp.chart=0.0.0" \
-        --set-string "versions.headlamp.repo=https://example.invalid" "${@:4}" 2>&1
+        --set-string "cluster=c" "${@:4}" 2> >(grep -v 'found symbolic link in path')
 }
 
 has() { grep -qE "$2" <<<"$1"; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
-NAMESPACES="${TMP}/namespaces.yaml"
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${NAMESPACES}"
 
 check() {
     local what="$1" ok="$2"

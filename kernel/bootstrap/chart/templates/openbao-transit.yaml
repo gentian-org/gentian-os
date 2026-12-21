@@ -1,3 +1,4 @@
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
 {{- $claim := include "claim" . | fromYaml }}
 {{- $storage := toString ((.Values.openbao).transitStorage | default "file") }}
 {{- if not (has $storage (list "raft" "file")) }}
@@ -16,9 +17,9 @@ metadata:
 spec:
   project: gentian
   sources:
-  - repoURL: {{ .Values.versions.openbao.repo }}
+  - repoURL: {{ $versions.openbao.repo }}
     chart: openbao
-    targetRevision: {{ .Values.versions.openbao.chart | quote }}
+    targetRevision: {{ $versions.openbao.chart | quote }}
     helm:
       releaseName: openbao-transit
       valueFiles:

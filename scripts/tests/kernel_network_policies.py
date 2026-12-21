@@ -56,18 +56,11 @@ def kernel_namespaces():
 
 def bootstrap(*extra):
     """The bootstrap chart as B-01 renders it, with every phase switched on."""
-    with tempfile.TemporaryDirectory() as tmp:
-        layout = Path(tmp) / "namespaces.yaml"
-        body = (ROOT / "kernel/namespaces.yaml").read_text()
-        layout.write_text("namespaces:\n" + "".join("  " + line for line in body.splitlines(True)))
-        pins = Path(tmp) / "versions.yaml"
-        body = (ROOT / "versions.yaml").read_text()
-        pins.write_text("versions:\n" + "".join("  " + line for line in body.splitlines(True)))
-        return helm("boot", "kernel/bootstrap/chart", "-f", str(layout), "-f", str(pins), "-f", "kernel/platforms.yaml",
-                    "--set-string", "appsets.enabled=true", "--set-string", "operator.enabled=true",
-                    "--set-string", "operator.tag=develop-abc1234",
-                    "--set-string", "headlamp.oidc.enabled=true", "--set-string", "spec.kernelDomain=k.example",
-                    "--set-string", "cluster=c", "--set-string", "spec.certificates.dnsProvider=cloudflare", *extra)
+    return helm("boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
+                "--set-string", "appsets.enabled=true", "--set-string", "operator.enabled=true",
+                "--set-string", "operator.tag=develop-abc1234",
+                "--set-string", "headlamp.oidc.enabled=true", "--set-string", "spec.kernelDomain=k.example",
+                "--set-string", "cluster=c", "--set-string", "spec.certificates.dnsProvider=cloudflare", *extra)
 
 
 def pod_template(doc):

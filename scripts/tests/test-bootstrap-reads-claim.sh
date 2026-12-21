@@ -28,16 +28,14 @@ echo ""
 
 SB="$(mktemp -d)"
 trap 'rm -rf "${SB}"' EXIT
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${SB}/namespaces.yaml"
-{ echo "versions:"; sed 's/^/  /' versions.yaml; } > "${SB}/versions.yaml"
 
 # render [helm arguments] -- the chart with everything on, and nothing of the
 # claim's named: that is what each call adds.
 render() {
     helm template boot kernel/bootstrap/chart \
-        -f "${SB}/namespaces.yaml" -f "${SB}/versions.yaml" -f kernel/platforms.yaml \
+        -f kernel/platforms.yaml \
         --set-string appsets.enabled=true --set-string operator.enabled=true \
-        --set-string operator.tag=develop-abc1234 --set-string cluster=c "$@" 2>&1
+        --set-string operator.tag=develop-abc1234 --set-string cluster=c "$@" 2> >(grep -v 'found symbolic link in path')
 }
 
 cat > "${SB}/claim.yaml" <<'CLAIM'
@@ -150,5 +148,21 @@ stray="$(grep -n '\.Values\.spec' kernel/bootstrap/chart/templates/*.yaml kernel
 check "no template reads the claim's spec past the helper" '[[ -z "${stray}" ]]' "${stray}"
 check "B-01 passes the claim file to the render" \
     'grep -q "claims/cluster.yaml" scripts/steps/B-01-bootstrap-apps.sh && grep -q "claim_args\[@\]" scripts/steps/B-01-bootstrap-apps.sh'
+
+# The repository's own files are read by the chart, not passed to it: its
+# files/ directory links to them, so the chart at a revision is rendered with
+# the layout, the pins and the size table of that revision.
+linked=""
+for pair in namespaces.yaml:kernel/namespaces.yaml versions.yaml:versions.yaml sizes.yaml:kernel/sizes.yaml; do
+    [[ -L "kernel/bootstrap/chart/files/${pair%%:*}" &&
+       "$(readlink -f "kernel/bootstrap/chart/files/${pair%%:*}")" == "$(readlink -f "${pair#*:}")" ]] || linked+="${pair%%:*} "
+done
+check "files/ of the chart links to the layout, the pins and the size table" '[[ -z "${linked}" ]]' "${linked}"
+stray="$(grep -n '\.Values\.\(namespaces\|versions\|sizes\)' kernel/bootstrap/chart/templates/*.yaml kernel/bootstrap/chart/templates/*.tpl || true)"
+check "no template reads them as values" '[[ -z "${stray}" ]]' "${stray}"
+check "a value of that name changes nothing: the files decide" \
+    '[[ "$(render -f "${SB}/claim.yaml")" == "$(render -f "${SB}/claim.yaml" --set-string versions.openbao.chart=0.0.0 --set-string sizes.openbao.cpu=9 --set-string "namespaces.kernel[0].name=other")" ]]'
+check "B-01 passes none of the three" \
+    '! grep -qE "NAMESPACES_FILE|GENTIAN_VERSIONS_FILE|gentian_size_row" scripts/steps/B-01-bootstrap-apps.sh'
 
 finish
