@@ -987,17 +987,26 @@ func podReferencesAny(pod corev1.Pod, claims map[string]struct{}) bool {
 }
 
 // waitForPVCsGone blocks until the claims disappear, or reports which remain.
+// A claim that is there and not being deleted came back after the purge
+// deleted it -- a rollback while the purge runs puts one back -- and is
+// deleted again: waiting alone would wait the whole timeout for it.
 func (s *Service) waitForPVCsGone(ctx context.Context, ns string, claims []string) error {
 	deadline := time.Now().Add(pvcDeletionTimeout)
 	for {
 		var remaining []string
 		for _, name := range claims {
-			_, err := s.clientset.CoreV1().PersistentVolumeClaims(ns).Get(ctx, name, metav1.GetOptions{})
+			pvc, err := s.clientset.CoreV1().PersistentVolumeClaims(ns).Get(ctx, name, metav1.GetOptions{})
 			if apierrors.IsNotFound(err) {
 				continue
 			}
 			if err != nil {
 				return fmt.Errorf("look for volume claim %s/%s: %w", ns, name, err)
+			}
+			if pvc.DeletionTimestamp == nil {
+				err := s.clientset.CoreV1().PersistentVolumeClaims(ns).Delete(ctx, name, metav1.DeleteOptions{})
+				if err != nil && !apierrors.IsNotFound(err) {
+					return fmt.Errorf("delete volume claim %s/%s: %w", ns, name, err)
+				}
 			}
 			remaining = append(remaining, name)
 		}
