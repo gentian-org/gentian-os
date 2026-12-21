@@ -494,6 +494,28 @@ edge_spread_current() {
         -o jsonpath='{range .spec.provider.kubernetes.envoyDeployment.pod.topologySpreadConstraints[*]}{.whenUnsatisfiable}{">"}{.nodeTaintsPolicy}{" "}{end}' 2>/dev/null)" == "DoNotSchedule>Honor " ]]
 }
 
+# edge_annotations_current — check() half: the edge's EnvoyProxy carries the
+# annotations the chart gives its Service on this cluster, its platform's entry
+# in kernel/platforms.yaml and the claim's lbAnnotations. Asked of the render
+# apply_edge_envoyproxy applies, so a new annotation in an entry re-runs the
+# step on a cluster installed before it. Exactly those: A-05 is the one writer
+# of the EnvoyProxy, so one it no longer renders is one to take away.
+edge_annotations_current() {
+    local rendered want have
+    rendered="$(mktemp)"
+    if ! edge_envoyproxy_manifest >"${rendered}" 2>/dev/null; then
+        rm -f "${rendered}"
+        return 1
+    fi
+    want="$(yq_json "${rendered}" | jq -cS 'select(.kind == "EnvoyProxy" and .metadata.name == "gentian-edge")
+        | .spec.provider.kubernetes.envoyService.annotations // {}')"
+    rm -f "${rendered}"
+    [[ -n "${want}" ]] || return 1
+    have="$(kubectl get envoyproxy gentian-edge -n "$(ns_kernel edge)" -o json 2>/dev/null |
+        jq -cS '.spec.provider.kubernetes.envoyService.annotations // {}')" || return 1
+    [[ -n "${have}" && "${have}" == "${want}" ]]
+}
+
 # apply_edge_envoyproxy — the EnvoyProxy the kernel's GatewayClass points at,
 # and the GatewayClass itself.
 #
@@ -512,26 +534,62 @@ edge_spread_current() {
 # controller the Service sits Pending forever, and a Gateway with no address is
 # never Programmed, so every route it carries stays unserved. ClusterIP is both
 # what the tunnel needs and something every cluster can give.
-apply_edge_envoyproxy() {
-    local ns="${ENVOY_GATEWAY_NAMESPACE}"
-    local gw_name="${KERNEL_PUBLIC_GATEWAY_NAME:-perimeter}"
-    local gw_class="${GENTIAN_GATEWAY_CLASS_NAME:-gentian-envoy}"
-    local svc_type=ClusterIP
-    [[ "${NETWORK_MODE:-tunnel}" == "static-ip" ]] && svc_type=LoadBalancer
-
+# edge_envoyproxy_manifest — the chart rendered for this cluster: the
+# EnvoyProxies of the three fleets, the edge's with the Service this network
+# mode needs and, on a LoadBalancer, its platform's profile and the claim's
+# lbAnnotations. One render for apply_edge_envoyproxy and for the check that
+# asks whether the cluster has it, so the two cannot disagree. Prints only.
+edge_envoyproxy_manifest() {
+    local ns="${ENVOY_GATEWAY_NAMESPACE:-$(ns_kernel edge)}"
     local sizes=() size_arg
     while IFS= read -r size_arg; do sizes+=("${size_arg}"); done < <(gentian_gateway_size_args) || true
     ((${#sizes[@]} == 12)) || { error "Gateway: no requests for the proxies at this cluster's size."; return 1; }
 
-    if [[ "${svc_type}" == "ClusterIP" ]]; then
-        info "Edge data plane: ClusterIP (NETWORK_MODE=${NETWORK_MODE:-tunnel}; the tunnel dials out)."
+    if [[ "${NETWORK_MODE:-tunnel}" != "static-ip" ]]; then
         helm template gentian-edge "${SCRIPT_DIR}/kernel/manifests/gateway/chart" \
             -f "$(gentian_platforms_values)" \
             --set "namespace=${ns}" \
             --set-string "controllerName=${GENTIAN_GATEWAY_CONTROLLER_NAME}" \
             --set-string "envoy.serviceType=ClusterIP" \
-            "${sizes[@]}" \
-            | kubectl apply -f -
+            "${sizes[@]}"
+        return
+    fi
+
+    # The platform as apply_edge_envoyproxy detects it, when the claim does
+    # not say; that function tells the operator which it found.
+    local platform="${PLATFORM-}"
+    [[ -n "${PLATFORM+x}" ]] || platform="$(_detect_platform)"
+
+    local extra=() arg
+    while IFS= read -r arg; do extra+=("${arg}"); done < <(
+        gentian_set_args_from_pairs extraAnnotations "${LB_ANNOTATIONS:-}"
+        gentian_set_args_from_pairs platformParams   "${PLATFORM_PARAMS:-}"
+    )
+
+    helm template gentian-edge "${SCRIPT_DIR}/kernel/manifests/gateway/chart" \
+        -f "$(gentian_platforms_values)" \
+        --set "namespace=${ns}" \
+        --set-string "controllerName=${GENTIAN_GATEWAY_CONTROLLER_NAME}" \
+        --set-string "nodeIp=${NODE_IP:-}" \
+        --set-string "platform=${platform}" \
+        --set-string "dnsProvider=$(gentian_dns_provider)" \
+        --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
+        --set-string "addressRef=${EDGE_ADDRESS_REF:-}" \
+        --set-string "envoy.serviceType=LoadBalancer" \
+        "${sizes[@]}" \
+        "${extra[@]+"${extra[@]}"}"
+}
+
+apply_edge_envoyproxy() {
+    local ns="${ENVOY_GATEWAY_NAMESPACE}"
+    local gw_name="${KERNEL_PUBLIC_GATEWAY_NAME:-perimeter}"
+    local gw_class="${GENTIAN_GATEWAY_CLASS_NAME:-gentian-envoy}"
+    local manifest
+
+    if [[ "${NETWORK_MODE:-tunnel}" != "static-ip" ]]; then
+        info "Edge data plane: ClusterIP (NETWORK_MODE=${NETWORK_MODE:-tunnel}; the tunnel dials out)."
+        manifest="$(edge_envoyproxy_manifest)" || return 1
+        printf '%s\n' "${manifest}" | kubectl apply -f -
         kubectl apply -f "${SCRIPT_DIR}/kernel/manifests/gateway/gatewayclass.yaml"
         kubectl patch gatewayclass "${gw_class}" --type=merge -p \
             "{\"spec\":{\"parametersRef\":{\"group\":\"gateway.envoyproxy.io\",\"kind\":\"EnvoyProxy\",\"name\":\"gentian-edge\",\"namespace\":\"${ns}\"}}}"
@@ -579,25 +637,8 @@ apply_edge_envoyproxy() {
         info "No NODE_IP or addressRef; the platform will allocate an edge address."
     fi
 
-    local extra=()
-    while IFS= read -r arg; do extra+=("${arg}"); done < <(
-        gentian_set_args_from_pairs extraAnnotations "${LB_ANNOTATIONS:-}"
-        gentian_set_args_from_pairs platformParams   "${PLATFORM_PARAMS:-}"
-    )
-
-    helm template gentian-edge "${SCRIPT_DIR}/kernel/manifests/gateway/chart" \
-        -f "$(gentian_platforms_values)" \
-        --set "namespace=${ns}" \
-        --set-string "controllerName=${GENTIAN_GATEWAY_CONTROLLER_NAME}" \
-        --set-string "nodeIp=${NODE_IP:-}" \
-        --set-string "platform=${PLATFORM:-}" \
-        --set-string "dnsProvider=$(gentian_dns_provider)" \
-        --set-string "kernelDomain=${KERNEL_DOMAIN:-}" \
-        --set-string "addressRef=${EDGE_ADDRESS_REF:-}" \
-        --set-string "envoy.serviceType=LoadBalancer" \
-        "${sizes[@]}" \
-        "${extra[@]+"${extra[@]}"}" \
-        | kubectl apply -f -
+    manifest="$(edge_envoyproxy_manifest)" || return 1
+    printf '%s\n' "${manifest}" | kubectl apply -f -
 
     # Create the GatewayClass here rather than waiting for the operator, so the
     # parametersRef is in place before any Gateway exists. ensureGatewayClass

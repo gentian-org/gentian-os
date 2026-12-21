@@ -50,6 +50,9 @@ check() {
         edge_access_log_current &&
         # The edge's two proxies never share a node.
         edge_spread_current &&
+        # The edge's Service carries its platform's annotations and the
+        # claim's, as this release renders them.
+        edge_annotations_current &&
         # The proxies' requests are those of the cluster's size.
         _a05_sizes_current &&
         [[ -n "$(kubectl get gatewayclass "${GENTIAN_GATEWAY_CLASS_NAME:-gentian-envoy}" -o jsonpath='{.spec.parametersRef.name}' 2>/dev/null)" ]]
