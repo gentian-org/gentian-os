@@ -128,6 +128,16 @@ platforms:
     displayName: KubeVirt (KubeVirt cloud controller)
     supportsLoadBalancerIP: true
     lbAnnotations: {}
+  # Swisscom's managed Kubernetes is Kubermatic KKP with KubeVirt machines,
+  # so it behaves as kubevirt above; kept as its own name because that is the
+  # name an operator knows their cluster by. The infrastructure's load
+  # balancer is KubeLB: it gives the edge the address the Service asks for in
+  # loadBalancerIP where it handed that address out before, and it sends no
+  # PROXY header, so none of the PROXY protocol annotations may be set here.
+  swisscom:
+    displayName: Swisscom (Kubermatic KKP, KubeVirt, KubeLB)
+    supportsLoadBalancerIP: true
+    lbAnnotations: {}
 
   # ── AWS ────────────────────────────────────────────────────────────────────
   # An NLB through the AWS Load Balancer Controller.

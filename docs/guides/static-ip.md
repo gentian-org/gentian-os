@@ -148,7 +148,7 @@ Note the address, for example `203.0.113.20`.
 |---|---|
 | `networkMode` | `static-ip` |
 | `NODE_IP` (the edge's public address) | the address KubeLB gave |
-| `platform` | leave it empty: the installer detects `kubevirt` from the cluster's nodes |
+| `platform` | `swisscom` on Swisscom's managed Kubernetes; elsewhere leave it empty, and the installer detects `kubevirt` from the cluster's nodes |
 
 The installer gives the edge's Service that address as `loadBalancerIP`, and
 the DNS records point at the same one
