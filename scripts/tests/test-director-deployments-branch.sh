@@ -18,7 +18,7 @@ python3 -c 'import yaml; print(yaml.safe_dump({"namespaces": yaml.safe_load(open
 bootstrap_branch() {
     helm template x kernel/bootstrap/chart -f kernel/platforms.yaml -f "${T}/ns.yaml" -f versions.yaml \
         --set operator.enabled=true --set-string operator.image=x --set-string operator.tag=develop-abc1234 \
-        --set-string kernelDomain=k.example --set-string cluster=c "$@" \
+        --set-string spec.kernelDomain=k.example --set-string cluster=c "$@" \
         -s templates/gentian-os.yaml | python3 -c '
 import sys, yaml
 app = next(d for d in yaml.safe_load_all(sys.stdin) if d and d.get("kind") == "Application")

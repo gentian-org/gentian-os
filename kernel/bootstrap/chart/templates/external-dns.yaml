@@ -1,3 +1,4 @@
+{{- $claim := include "claim" . | fromYaml }}
 {{- /*
 external-dns — DNS records follow the cluster, rather than being kept by hand.
 
@@ -19,7 +20,15 @@ Everything provider-specific comes from kernel/platforms.yaml — the same entry
 that gives cert-manager its DNS-01 solver, so the two cannot end up pointed at
 different zones or reading different Secrets.
 */ -}}
-{{- $provider := .Values.dnsProvider | default "none" -}}
+{{- $provider := dig "certificates" "dnsProvider" "" $claim | default "none" -}}
+{{- $dnsParams := dig "certificates" "dnsParams" dict $claim | default dict -}}
+{{- /*
+What an entry of kernel/platforms.yaml is evaluated against. The table names
+the cluster's settings by the names every chart that reads it passes them
+under (.Values.dnsParams, .Values.dnsZones, .Values.kernelDomain); here they
+come from the claim.
+*/ -}}
+{{- $providerContext := dict "Template" $.Template "Release" $.Release "Chart" $.Chart "Values" (dict "dnsParams" $dnsParams "dnsZones" (dig "certificates" "dnsZones" list $claim | default list) "kernelDomain" ($claim.kernelDomain | default "")) -}}
 {{- $profile := dict -}}
 {{- if ne $provider "none" -}}
   {{- if not .Values.dnsProviders -}}
@@ -40,14 +49,14 @@ arguments and publish nothing, which reads as a zone that is merely slow.
 */ -}}
 {{- if index $extdns "enabled" | default false -}}
   {{- range $p := (index $profile "requiredParams" | default list) -}}
-    {{- if not (index ($.Values.dnsParams | default dict) $p) -}}
-      {{- fail (printf "dnsProvider %q requires dnsParams.%s (see kernel/platforms.yaml)" $provider $p) -}}
+    {{- if not (index $dnsParams $p) -}}
+      {{- fail (printf "dnsProvider %q requires certificates.dnsParams.%s (see kernel/platforms.yaml)" $provider $p) -}}
     {{- end -}}
   {{- end -}}
   {{- range $p, $re := (index $profile "paramPatterns" | default dict) -}}
-    {{- $v := index ($.Values.dnsParams | default dict) $p | default "" -}}
+    {{- $v := index $dnsParams $p | default "" -}}
     {{- if and $v (not (regexMatch $re (toString $v))) -}}
-      {{- fail (printf "dnsProvider %q: dnsParams.%s is %q, which does not match %s (see kernel/platforms.yaml)" $provider $p (toString $v) $re) -}}
+      {{- fail (printf "dnsProvider %q: certificates.dnsParams.%s is %q, which does not match %s (see kernel/platforms.yaml)" $provider $p (toString $v) $re) -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -57,7 +66,7 @@ webhook provider is told to look at (see both below).
 */ -}}
 {{- $dnsFilters := list -}}
 {{- if index $extdns "enabled" | default false -}}
-  {{- $kd := required "kernelDomain is required for external-dns domainFilters" .Values.kernelDomain -}}
+  {{- $kd := required "kernelDomain is required for external-dns domainFilters" $claim.kernelDomain -}}
   {{- $labels := splitList "." $kd -}}
   {{- range $i, $_ := $labels -}}
     {{- $suffix := join "." (slice $labels $i) -}}
@@ -65,7 +74,7 @@ webhook provider is told to look at (see both below).
       {{- $dnsFilters = append $dnsFilters $suffix -}}
     {{- end -}}
   {{- end -}}
-  {{- range $zone := (.Values.dnsZones | default list) -}}
+  {{- range $zone := (dig "certificates" "dnsZones" list $claim | default list) -}}
     {{- $dnsFilters = append $dnsFilters $zone -}}
   {{- end -}}
 {{- end -}}
@@ -244,7 +253,7 @@ spec:
         # that carries everything — and the one that cannot be starved by a
         # Gateway that will never be Programmed.
         sources:
-        {{- if ne .Values.networkMode "tunnel" }}
+        {{- if ne (toString $claim.networkMode) "tunnel" }}
           - gateway-httproute
         {{- end }}
           - crd
@@ -298,10 +307,10 @@ spec:
           - --annotation-prefix=external-dns.alpha.kubernetes.io/
           {{- /* The provider's own arguments, from its entry in
                kernel/platforms.yaml: where the server is, which zone, which
-               key. Rendered against this chart's values, split at line ends
+               key. Rendered against the claim's settings, split at line ends
                so one entry can yield an argument per zone. */}}
           {{- range $arg := (index $extdns "args" | default list) }}
-          {{- range $line := splitList "\n" (tpl $arg $) }}
+          {{- range $line := splitList "\n" (tpl $arg $providerContext) }}
           {{- if trim $line }}
           - {{ trim $line | quote }}
           {{- end }}
@@ -381,7 +390,7 @@ word, so it stops here instead.
 */ -}}
 {{- $zones := $dnsFilters -}}
 {{- $records := list -}}
-{{- range $record := (.Values.dnsRecords | default list) -}}
+{{- range $record := (dig "certificates" "dnsRecords" list $claim | default list) -}}
   {{- $fields := splitList " " $record -}}
   {{- if ne (len $fields) 3 -}}
     {{- fail (printf "dnsRecords: %q is not \"<name> <type> <target>\"" $record) -}}

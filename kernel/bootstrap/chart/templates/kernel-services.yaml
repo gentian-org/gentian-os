@@ -1,3 +1,4 @@
+{{- $claim := include "claim" . | fromYaml }}
 ---
 # Where the kernel services are, for whoever mounts it (Keycloak reads
 # KERNEL_DOMAIN and KEYCLOAK_INTERNAL_URL from it). Every address here follows
@@ -16,12 +17,12 @@ metadata:
   labels:
     gentianos.io/config-type: kernel-services
 data:
-  KERNEL_DOMAIN: {{ $.Values.kernelDomain | quote }}
-  TENANCY_MODE: {{ $.Values.tenancyMode | default "multi" | quote }}
-  ACME_STAGING: {{ $.Values.acmeStaging | default "true" | quote }}
+  KERNEL_DOMAIN: {{ $claim.kernelDomain | default "" | quote }}
+  TENANCY_MODE: {{ $claim.tenancyMode | default "multi" | quote }}
+  ACME_STAGING: {{ include "claim.acmeStaging" $ | quote }}
   KEYCLOAK_INTERNAL_URL: {{ printf "http://gentian-idp-keycloak-keycloakx-http.%s.svc.cluster.local:8080/auth" $auth | quote }}
   OPENFGA_INTERNAL_URL: {{ printf "http://gentian-openfga.%s.svc.cluster.local:8080" (include "ns" (list $ "authorization")) | quote }}
-  {{- with $.Values.smtpHost }}
+  {{- with dig "mail" "host" "" $claim }}
   SMTP_HOST: {{ . | quote }}
   {{- end }}
 ---

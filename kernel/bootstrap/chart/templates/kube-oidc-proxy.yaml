@@ -1,3 +1,4 @@
+{{- $claim := include "claim" . | fromYaml }}
 ---
 # The cluster view as the person, not as a robot.
 #
@@ -22,7 +23,7 @@
 # which the archived original names as its successor.
 {{- if eq (toString .Values.headlamp.oidc.enabled) "true" }}
 {{- $ns := include "ns" (list . "observability") }}
-{{- $issuer := printf "https://id.%s/auth/realms/%s" .Values.kernelDomain .Values.kernelRealm }}
+{{- $issuer := printf "https://id.%s/auth/realms/%s" $claim.kernelDomain .Values.kernelRealm }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

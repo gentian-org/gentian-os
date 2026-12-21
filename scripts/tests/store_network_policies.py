@@ -452,7 +452,7 @@ def check_off():
             f.write("  " + line + "\n")
         f.flush()
         base = ["boot", "kernel/bootstrap/chart", "-f", f.name, "-f", "kernel/platforms.yaml",
-                "--set-string", "appsets.enabled=true", "--set-string", "kernelDomain=k.example", "--set-string", "cluster=c",
+                "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c",
                 "--set-string", "versions.headlamp.chart=0.0.0", "--set-string", "versions.headlamp.repo=https://example.invalid"]
         for passed, want in ((None, "true"), ("true", "true"), ("false", "false")):
             args = base + (["--set-string", f"storeNetworkPolicies={passed}"] if passed else [])

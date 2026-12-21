@@ -21,7 +21,7 @@ trap 'rm -rf "${TMP}"' EXIT
 if ! helm template boot kernel/bootstrap/chart -f "${TMP}/ns.yaml" -f kernel/platforms.yaml \
     --set-string appsets.enabled=true --set-string operator.enabled=true \
     --set-string operator.tag=develop-abc1234 --set-string headlamp.oidc.enabled=true \
-    --set-string kernelDomain=k.example --set-string cluster=c \
+    --set-string spec.kernelDomain=k.example --set-string cluster=c \
     --set-string versions.headlamp.chart=0.0.0 \
     --set-string versions.headlamp.repo=https://example.invalid > "${TMP}/boot.yaml" 2>&1; then
     bad "the bootstrap chart renders" "$(head -5 "${TMP}/boot.yaml")"; finish

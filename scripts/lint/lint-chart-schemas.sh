@@ -52,7 +52,7 @@ for chart in $(git ls-files '*Chart.yaml' | sed 's|/Chart.yaml$||' | grep -v '.\
     # shellcheck disable=SC2046  # chart_args yields separate words on purpose
     if ! helm template lint "${chart}" \
             -f "${TMP}/namespaces.yaml" -f "${TMP}/versions.yaml" -f kernel/platforms.yaml \
-            --set-string kernelDomain=k.example --set-string cluster=c \
+            --set-string spec.kernelDomain=k.example --set-string cluster=c \
             $(chart_args "${chart}") > "${TMP}/rendered.yaml" 2> "${TMP}/helm.err"; then
         echo "FAIL  ${chart}: does not render"
         sed 's/^/      /' "${TMP}/helm.err"

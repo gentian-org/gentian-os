@@ -157,7 +157,7 @@ operator_value() {
     python3 -c 'import yaml; print(yaml.safe_dump({"namespaces": yaml.safe_load(open("kernel/namespaces.yaml"))}))' > "${t}/ns.yaml"
     helm template x kernel/bootstrap/chart -f kernel/platforms.yaml -f "${t}/ns.yaml" -f versions.yaml \
         --set operator.enabled=true --set-string operator.image=x --set-string operator.tag=develop-abc1234 \
-        --set-string "dnsProvider=$1" --set-string kernelDomain=k.example --set-string cluster=c \
+        --set-string "spec.certificates.dnsProvider=$1" --set-string spec.kernelDomain=k.example --set-string cluster=c \
         -s templates/gentian-os.yaml 2>&1 | sed -n 's/^ *edgeCertificates: //p'
     rm -rf "${t}"
 }
@@ -171,7 +171,7 @@ token_ref() {
     python3 -c 'import yaml; print(yaml.safe_dump({"namespaces": yaml.safe_load(open("kernel/namespaces.yaml"))}))' > "${t}/ns.yaml"
     out="$(helm template x kernel/bootstrap/chart -f kernel/platforms.yaml -f "${t}/ns.yaml" -f versions.yaml \
         --set operator.enabled=true --set-string operator.image=x --set-string operator.tag=develop-abc1234 \
-        --set-string "dnsProvider=$1" --set-string "networkMode=$2" --set-string kernelDomain=k.example --set-string cluster=c \
+        --set-string "spec.certificates.dnsProvider=$1" --set-string "spec.networkMode=$2" --set-string spec.kernelDomain=k.example --set-string cluster=c \
         -s templates/gentian-os.yaml 2>&1)"
     rm -rf "${t}"
     if grep -A2 '^ *apiTokenSecretRef:' <<<"${out}" | grep -q 'name: ""'; then echo cleared; else echo default; fi

@@ -77,7 +77,7 @@ POSTFIX_IMAGE_SMTP_PORT = 25
 # service.port.
 POSTFIX_CHART = ("mail", "5.1.0")
 BOOTSTRAP = ["boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
-             "--set-string", "appsets.enabled=true", "--set-string", "kernelDomain=k.example", "--set-string", "cluster=c",
+             "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c",
              "--set-string", "versions.headlamp.chart=0.0.0", "--set-string", "versions.headlamp.repo=https://example.invalid"]
 
 
