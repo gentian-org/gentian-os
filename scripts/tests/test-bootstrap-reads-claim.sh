@@ -28,16 +28,14 @@ echo ""
 
 SB="$(mktemp -d)"
 trap 'rm -rf "${SB}"' EXIT
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${SB}/namespaces.yaml"
-{ echo "versions:"; sed 's/^/  /' versions.yaml; } > "${SB}/versions.yaml"
 
 # render [helm arguments] -- the chart with everything on, and nothing of the
 # claim's named: that is what each call adds.
 render() {
     helm template boot kernel/bootstrap/chart \
-        -f "${SB}/namespaces.yaml" -f "${SB}/versions.yaml" -f kernel/platforms.yaml \
+        -f kernel/platforms.yaml \
         --set-string appsets.enabled=true --set-string operator.enabled=true \
-        --set-string operator.tag=develop-abc1234 --set-string cluster=c "$@" 2>&1
+        --set-string operator.tag=develop-abc1234 --set-string cluster=c "$@" 2> >(grep -v 'found symbolic link in path')
 }
 
 cat > "${SB}/claim.yaml" <<'CLAIM'
@@ -73,6 +71,14 @@ spec:
     egressHost: out.example.net
     listeners:
       submission: false
+  identity:
+    kernelRealm: people
+  networkPolicies:
+    kernel: false
+    stores: false
+  usageStatistics:
+    enabled: false
+    url: https://reports.example.net/r
 CLAIM
 
 out="$(render -f "${SB}/claim.yaml")"
@@ -99,6 +105,15 @@ check "mail.host and mail.egressHost reach their readers" \
     'has "^  SMTP_HOST: \"smtp.example.net\"$" && has "^        egressHost: \"out.example.net\"$"'
 check "a listener the claim switches off is off, and one it does not name is not stated" \
     'has "^        mailSubmission: \"false\"$" && has "^        mailImaps: \"\"$"'
+check "identity.kernelRealm reaches the ApplicationSets, and the issuer the cluster view signs in at" \
+    'has "^        kernelRealm: \"people\"$" &&
+     render -f "${SB}/claim.yaml" --set-string headlamp.oidc.enabled=true | grep -q "https://id.k.example/auth/realms/people"'
+check "networkPolicies.kernel reaches the operator" 'has "^        kernelNetworkPolicies: \"false\"$"'
+check "networkPolicies.stores reaches the operator, the ApplicationSets and the kernel database" \
+    '[[ "$(grep -c "^        storeNetworkPolicies: \"false\"$" <<<"${out}")" == "2" ]] &&
+     grep -A1 "name: networkPolicy.enabled$" <<<"${out}" | grep -q "value: \"false\"$"'
+check "usageStatistics.enabled and its url reach the operator" \
+    'grep -A2 "^        usageStatistics:$" <<<"${out}" | tr "\n" " " | grep -q "enabled: false  *url: \"https://reports.example.net/r\""'
 
 # A claim that states only what it must.
 printf 'spec:\n  kernelDomain: k.example\n' > "${SB}/bare.yaml"
@@ -120,6 +135,13 @@ check "and certificates.acmeEnv's and dnsProvider's" \
     '[[ "$(default_of certificates.acmeEnv)" == production ]] && has "^  ACME_STAGING: \"false\"$" &&
      has "tenantDNS01ClusterIssuer: \"letsencrypt-dns01-$(default_of certificates.dnsProvider)\""'
 check "and llm.enabled's" 'has "^        llmEnabled: \"$(default_of llm.enabled | tr A-Z a-z)\"$"'
+check "and identity.kernelRealm's" 'has "^        kernelRealm: \"$(default_of identity.kernelRealm)\"$"'
+check "and both of networkPolicies': on" \
+    '[[ "$(default_of networkPolicies.kernel) $(default_of networkPolicies.stores)" == "True True" ]] &&
+     has "^        kernelNetworkPolicies: \"true\"$" && [[ "$(grep -c "^        storeNetworkPolicies: \"true\"$" <<<"${out}")" == "2" ]]'
+check "and usageStatistics.enabled's: on, at the address this release names" \
+    '[[ "$(default_of usageStatistics.enabled)" == "True" ]] &&
+     grep -A2 "^        usageStatistics:$" <<<"${out}" | tr "\n" " " | grep -q "enabled: true  *url: \"https://statistics.aluvian.io/api/v1/usage-statistics\""'
 check "the defaults the chart holds are the XRD's (make gen-cluster-setting-defaults)" \
     'python3 scripts/gen/gen-cluster-setting-defaults.py --check >/dev/null 2>&1'
 
@@ -138,7 +160,11 @@ from_flags="$(render \
     --set-string spec.llm.enabled=true --set-string spec.mail.serviceMode=internal \
     --set-string spec.mail.mailboxes= --set-string spec.mail.host=smtp.example.net \
     --set-string spec.mail.egressHost=out.example.net \
-    --set-string spec.mail.listeners.submission=false --set-string spec.mail.listeners.imaps=)"
+    --set-string spec.mail.listeners.submission=false --set-string spec.mail.listeners.imaps= \
+    --set-string spec.identity.kernelRealm=people \
+    --set-string spec.networkPolicies.kernel=false --set-string spec.networkPolicies.stores=false \
+    --set-string spec.usageStatistics.enabled=false \
+    --set-string spec.usageStatistics.url=https://reports.example.net/r)"
 check "the settings named as strings render what the file renders" \
     '[[ "${from_file}" == "${from_flags}" ]]' "$(diff <(echo "${from_file}") <(echo "${from_flags}") | head -20)"
 check "named beside the file, a setting replaces the file's" \
@@ -150,5 +176,21 @@ stray="$(grep -n '\.Values\.spec' kernel/bootstrap/chart/templates/*.yaml kernel
 check "no template reads the claim's spec past the helper" '[[ -z "${stray}" ]]' "${stray}"
 check "B-01 passes the claim file to the render" \
     'grep -q "claims/cluster.yaml" scripts/steps/B-01-bootstrap-apps.sh && grep -q "claim_args\[@\]" scripts/steps/B-01-bootstrap-apps.sh'
+
+# The repository's own files are read by the chart, not passed to it: its
+# files/ directory links to them, so the chart at a revision is rendered with
+# the layout, the pins and the size table of that revision.
+linked=""
+for pair in namespaces.yaml:kernel/namespaces.yaml versions.yaml:versions.yaml sizes.yaml:kernel/sizes.yaml; do
+    [[ -L "kernel/bootstrap/chart/files/${pair%%:*}" &&
+       "$(readlink -f "kernel/bootstrap/chart/files/${pair%%:*}")" == "$(readlink -f "${pair#*:}")" ]] || linked+="${pair%%:*} "
+done
+check "files/ of the chart links to the layout, the pins and the size table" '[[ -z "${linked}" ]]' "${linked}"
+stray="$(grep -n '\.Values\.\(namespaces\|versions\|sizes\)' kernel/bootstrap/chart/templates/*.yaml kernel/bootstrap/chart/templates/*.tpl || true)"
+check "no template reads them as values" '[[ -z "${stray}" ]]' "${stray}"
+check "a value of that name changes nothing: the files decide" \
+    '[[ "$(render -f "${SB}/claim.yaml")" == "$(render -f "${SB}/claim.yaml" --set-string versions.openbao.chart=0.0.0 --set-string sizes.openbao.cpu=9 --set-string "namespaces.kernel[0].name=other")" ]]'
+check "B-01 passes none of the three" \
+    '! grep -qE "NAMESPACES_FILE|GENTIAN_VERSIONS_FILE|gentian_size_row" scripts/steps/B-01-bootstrap-apps.sh'
 
 finish

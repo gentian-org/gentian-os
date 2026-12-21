@@ -255,8 +255,9 @@ GET /v1/clusters/{cluster}/usage-statistics
 `signing-key-absent`, `signing-key-invalid` or `inventory-unavailable`) or
 `sending`. A cluster that does not report answers `{"enabled": false}`.
 
-**A cluster that does not report** sends nothing, ever, and creates no
-signing key. It has no App Store app. A store
+**A cluster that does not report** (`spec.usageStatistics.enabled: false` on
+the Cluster claim, which the installer's `--no-usage-statistics` writes) sends
+nothing, ever, and creates no signing key. It has no App Store app. A store
 serves a tenant only when the reports it has received list that tenant's
 address ([store-contract.md](store-contract.md) §6.2), so the usher's tiles
 answer (`GET /v1/tenants/{tenant}/tiles`) carries

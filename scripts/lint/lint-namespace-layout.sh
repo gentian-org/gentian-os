@@ -84,10 +84,9 @@ while IFS= read -r fn; do
     || fail "kernel/namespaces.yaml declares system-${fn} under a condition; the composition never composes it"
 done <<< "${conditional}"
 
-# The v5 chart refuses to render without the layout.
-if helm template x "${ROOT}/kernel/bootstrap/chart" >/dev/null 2>&1; then
-  fail "kernel/bootstrap/chart renders without a namespace layout; every destination must come from it"
-fi
+# The v5 chart reads the layout itself: its files/namespaces.yaml is this file.
+[[ "$(readlink -f "${ROOT}/kernel/bootstrap/chart/files/namespaces.yaml")" == "$(readlink -f "${ROOT}/kernel/namespaces.yaml")" ]] \
+  || fail "kernel/bootstrap/chart/files/namespaces.yaml is not a link to kernel/namespaces.yaml; every destination must come from it"
 
 [[ ${status} -eq 0 ]] && echo "OK — the v5 layout addresses namespaces by function only."
 exit ${status}

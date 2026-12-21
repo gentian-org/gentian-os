@@ -1,6 +1,6 @@
 # The bootstrap Applications are parameterized on these values. Namespaces are
 # not among them: every destination is resolved from kernel/namespaces.yaml,
-# which the installer copies in as `namespaces` (see B-01), so an Application
+# which the chart reads itself (files/namespaces.yaml), so an Application
 # cannot name a namespace the layout does not have.
 gentianOsBranch: develop
 # The commit the Applications follow, set by the installer to this checkout's
@@ -37,39 +37,11 @@ cluster: ""
 waysIn:
   edge: ""
   submission: ""
-# Filled by the installer from kernel/namespaces.yaml. Never set by hand.
-namespaces: {}
-
-# What each component requests at the cluster's size: the row of
-# kernel/sizes.yaml the Cluster claim's spec.size names, which B-01 passes in.
-# A component that is not here keeps the requests of its own chart, which are
-# those of size small.
-sizes: {}
-
-# versions.yaml, which B-01 passes in whole. Never set by hand; the empty
-# entries are the components the templates read.
-versions:
-  headlamp:
-    chart: ""
-    repo: ""
-  openbao:
-    chart: ""
-    repo: ""
-  reloader:
-    chart: ""
-    repo: ""
-  cnpg:
-    chart: ""
-    repo: ""
-  kyverno:
-    chart: ""
-    repo: ""
-  external-dns:
-    chart: ""
-    repo: ""
-
-# The realm the kernel signs people in against. Tenants have their own.
-kernelRealm: kernel
+# The namespace layout, the component pins and the size table are no values:
+# the templates read kernel/namespaces.yaml, versions.yaml and
+# kernel/sizes.yaml of this repository, which files/ links to. The row of the
+# size table is the one the claim's size names, with the claim's requests
+# laid over it (the "sizes" helper).
 
 headlamp:
   oidc:
@@ -148,37 +120,13 @@ namespaceTier:
 # The usage statistics report (docs/concepts/operations.md): once a day the operator
 # tells an address what this cluster runs -- its tenants, counts of accounts,
 # and the apps installed through the App Store. No personal data, and nothing
-# on the cluster depends on the answer.
+# on the cluster depends on the answer. Whether it is sent and an address of
+# the cluster's own are the claim's (spec.usageStatistics).
 usageStatistics:
-  # On unless the installer is told otherwise (--no-usage-statistics, or
-  # GENTIAN_NO_USAGE_STATISTICS=1 in install.env). Off, nothing is sent and the
-  # App Store is not offered.
-  enabled: "true"
   # The default report address. This is the one place it is written: the
   # operator and its chart name no address of their own, and a cluster
-  # installed any other way reports nowhere. It can be changed
-  # (GENTIAN_USAGE_STATISTICS_URL in install.env, which arrives as `url` below)
-  # or turned off (above).
+  # installed any other way reports nowhere.
   defaultUrl: https://statistics.aluvian.io/api/v1/usage-statistics
-  # Another address for this cluster, from the installer. Empty is the default.
-  url: ""
-
-# Whether the shared stores of the system tier -- PostgreSQL, MariaDB, the cache,
-# SeaweedFS -- each get the NetworkPolicy that says who may connect to them. On by
-# default. "false" removes all four, and a connection is then checked by its
-# credentials alone. The installer passes STORE_NETWORK_POLICIES.
-# The same switch covers the policies on the kernel's own PostgreSQL
-# (kernel-postgres, whose policy is kept and admits everything when off) and
-# on the mail servers of a cluster that runs its own, and the operator, which
-# writes the egress policy of the model gateway's PostgreSQL by it.
-storeNetworkPolicies: "true"
-
-# Whether the kernel namespaces refuse an ingress their NetworkPolicies do not
-# list (kernel/security/network-policies, applied by the installer's first
-# step). On by default. The installer passes
-# KERNEL_NETWORK_POLICIES; here it only tells the operator, whose two rules
-# that name the Gateway's Envoy pods follow the same switch.
-kernelNetworkPolicies: "true"
 
 # The long key ids Argo CD accepts commits from on the deployments repository
 # (AD-2). Passed by the installer, which reads them out of

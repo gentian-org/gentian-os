@@ -1,3 +1,4 @@
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -8,9 +9,9 @@ metadata:
 spec:
   project: gentian
   source:
-    repoURL: {{ .Values.versions.kyverno.repo }}
+    repoURL: {{ $versions.kyverno.repo }}
     chart: kyverno
-    targetRevision: {{ .Values.versions.kyverno.chart }}
+    targetRevision: {{ $versions.kyverno.chart }}
     helm:
       values: |
         # The kernel is exempt from the baseline policies by its tier label,

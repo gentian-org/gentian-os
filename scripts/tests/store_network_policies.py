@@ -446,22 +446,16 @@ def check_wiring():
 
 def check_off():
     # The bootstrap chart hands the switch to the ApplicationSets...
-    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
-        f.write("namespaces:\n")
-        for line in (ROOT / "kernel/namespaces.yaml").read_text().splitlines():
-            f.write("  " + line + "\n")
-        f.flush()
-        base = ["boot", "kernel/bootstrap/chart", "-f", f.name, "-f", "kernel/platforms.yaml",
-                "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c",
-                "--set-string", "versions.headlamp.chart=0.0.0", "--set-string", "versions.headlamp.repo=https://example.invalid"]
-        for passed, want in ((None, "true"), ("true", "true"), ("false", "false")):
-            args = base + (["--set-string", f"storeNetworkPolicies={passed}"] if passed else [])
-            root = [d for d in helm(*args) if d.get("kind") == "Application" and d["metadata"]["name"] == "gentian-appsets"]
-            if len(root) != 1:
-                raise Failure("the bootstrap chart renders no gentian-appsets Application")
-            got = root[0]["spec"]["source"]["helm"]["valuesObject"].get("storeNetworkPolicies")
-            if got != want:
-                raise Failure(f"STORE_NETWORK_POLICIES={passed}: the ApplicationSets are handed storeNetworkPolicies={got!r}, want {want!r}")
+    base = ["boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
+            "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c"]
+    for passed, want in ((None, "true"), ("true", "true"), ("false", "false")):
+        args = base + (["--set-string", f"spec.networkPolicies.stores={passed}"] if passed else [])
+        root = [d for d in helm(*args) if d.get("kind") == "Application" and d["metadata"]["name"] == "gentian-appsets"]
+        if len(root) != 1:
+            raise Failure("the bootstrap chart renders no gentian-appsets Application")
+        got = root[0]["spec"]["source"]["helm"]["valuesObject"].get("storeNetworkPolicies")
+        if got != want:
+            raise Failure(f"STORE_NETWORK_POLICIES={passed}: the ApplicationSets are handed storeNetworkPolicies={got!r}, want {want!r}")
     # ...which hand it to every engine's chart, as a word or as a boolean...
     for extra in (["--set-string", "storeNetworkPolicies=false"], ["--set", "storeNetworkPolicies=false"]):
         apps = data_plane(*extra)

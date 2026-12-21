@@ -40,29 +40,22 @@ const (
 
 var bootstrapChart = filepath.Join("..", "..", "kernel", "bootstrap", "chart")
 
-// renderTierGuard renders the guard as the installer does: the layout of
-// kernel/namespaces.yaml, and the installer's user name in a values file.
+// renderTierGuard renders the guard as the installer does: the installer's
+// user name in a values file. The chart reads the layout of
+// kernel/namespaces.yaml itself.
 func renderTierGuard(t *testing.T) (*admissionregistrationv1.ValidatingAdmissionPolicy, *admissionregistrationv1.ValidatingAdmissionPolicyBinding) {
 	t.Helper()
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Fatalf("helm is needed to render the bootstrap chart: %v", err)
 	}
-	layout, err := os.ReadFile(filepath.Join("..", "..", "kernel", "namespaces.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	indented := "namespaces:\n  " + strings.ReplaceAll(string(layout), "\n", "\n  ")
-	if err := os.WriteFile(filepath.Join(dir, "namespaces.yaml"), []byte(indented), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	installer := fmt.Sprintf("installer:\n  username: %q\n", tierGuardInstaller)
 	if err := os.WriteFile(filepath.Join(dir, "installer.yaml"), []byte(installer), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
 	cmd := exec.Command("helm", "template", "gentian-bootstrap", bootstrapChart, "-s", tierGuardTemplate,
-		"-f", filepath.Join(dir, "namespaces.yaml"), "-f", filepath.Join(dir, "installer.yaml"),
+		"-f", filepath.Join(dir, "installer.yaml"),
 		// The guard reads none of the claim; without a table of DNS
 		// providers the claim's default provider would stop the render.
 		"--set-string", "spec.certificates.dnsProvider=none")

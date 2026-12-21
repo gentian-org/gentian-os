@@ -1106,7 +1106,8 @@ load_deployments_cluster_settings() {
              LLM_SUPPORT LLM_CONSOLE GPU_ACCELERATION \
              LETSENCRYPT_EMAIL KV_MOUNT OPENBAO_STORAGE ACME_ENV CERT_ISSUER_MODE \
              DNS01_RECURSIVE_NAMESERVERS METRICS_SERVER_KUBELET_INSECURE_TLS \
-             MAIL_EGRESS_HOST MAIL_SUBMISSION MAIL_IMAPS MAIL_IMAP_HOST MAIL_IMAP_PORT; do
+             MAIL_EGRESS_HOST MAIL_SUBMISSION MAIL_IMAPS MAIL_IMAP_HOST MAIL_IMAP_PORT \
+             KERNEL_REALM KERNEL_NETWORK_POLICIES STORE_NETWORK_POLICIES GENTIAN_USAGE_STATISTICS_URL; do
         [[ -n "${!v:-}" ]] || continue
         [[ -r "${INSTALL_CONFIG_FILE:-}" ]] || continue
         grep -qE "^[[:space:]]*(export[[:space:]]+)?${v}=" "${INSTALL_CONFIG_FILE}" || continue
@@ -1116,6 +1117,16 @@ load_deployments_cluster_settings() {
 
     if [[ -r "${claim_file}" ]]; then
         claim_setting TENANCY_MODE      tenancyMode      "${claim_file}"
+        # The kernel realm's name, the two switches for the platform's own
+        # NetworkPolicies (A-01 applies the kernel's, the charts the
+        # stores') and another address for the usage statistics report:
+        # what the bootstrap chart reads from the claim, read here for the
+        # steps that act on the same settings. Whether the report is sent is
+        # gentian_usage_statistics_enabled's, which a flag can answer.
+        claim_setting KERNEL_REALM            identity.kernelRealm   "${claim_file}"
+        claim_setting KERNEL_NETWORK_POLICIES networkPolicies.kernel "${claim_file}"
+        claim_setting STORE_NETWORK_POLICIES  networkPolicies.stores "${claim_file}"
+        claim_setting GENTIAN_USAGE_STATISTICS_URL usageStatistics.url "${claim_file}"
         claim_setting CLUSTER_SIZE      size             "${claim_file}"
         claim_requests_setting CLUSTER_REQUESTS          "${claim_file}"
         claim_setting NETWORK_MODE      networkMode      "${claim_file}"
@@ -2868,10 +2879,13 @@ gentian_mail_service_mode() {
 #
 # --no-usage-statistics (GENTIAN_NO_USAGE_STATISTICS=1) says no and
 # GENTIAN_NO_USAGE_STATISTICS=0 says yes. A run that says neither keeps what the
-# cluster has: the flag is typed once, and a later run of one step without it
-# must not start sending reports from a cluster whose owner turned them off.
-# A cluster that has no operator Application yet has said nothing, and
-# reports.
+# Cluster claim records (spec.usageStatistics.enabled, which step 0 writes
+# from the flag): the flag is typed once, and a later run of one step without
+# it must not start sending reports from a cluster whose owner turned them
+# off. A claim that records nothing is asked of the cluster: what its
+# operator Application says stays, and step 0 writes an "off" found there
+# into the claim. A cluster that has no operator Application yet has said
+# nothing, and reports.
 #
 # The switch was called licenceReport before it had this name. A cluster
 # whose owner turned it off then is still off: a rename must not be what
@@ -2882,7 +2896,12 @@ gentian_usage_statistics_enabled() {
         1) echo false; return 0 ;;
         0) echo true; return 0 ;;
     esac
-    local have before
+    local have before recorded
+    recorded="$(gentian_usage_statistics_recorded)"
+    if [[ -n "${recorded}" ]]; then
+        echo "${recorded}"
+        return 0
+    fi
     have="$(kubectl get application gentian-os -n "$(ns_kernel gitops)" \
         -o jsonpath='{.spec.sources[0].helm.valuesObject.usageStatistics.enabled}' 2>/dev/null || true)"
     before="$(kubectl get application gentian-os -n "$(ns_kernel gitops)" \
@@ -2892,6 +2911,19 @@ gentian_usage_statistics_enabled() {
     else
         echo true
     fi
+}
+
+# gentian_usage_statistics_recorded [claim file] — "true" or "false" where the
+# Cluster claim says whether the cluster reports (spec.usageStatistics.enabled),
+# nothing where it does not say. Without an argument, the claim of the
+# cluster this run is for.
+gentian_usage_statistics_recorded() {
+    local claim="${1:-${GENTIAN_DEPLOYMENTS_PATH:-}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}/kernel/claims/cluster.yaml}" recorded
+    recorded="$(yq_get '.spec.usageStatistics.enabled' "${claim}" 2>/dev/null || true)"
+    case "${recorded}" in
+        true|false) echo "${recorded}" ;;
+    esac
+    return 0
 }
 
 # =============================================================================

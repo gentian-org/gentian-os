@@ -43,14 +43,11 @@ check "a value other than true or false is refused" 'grep -q "mailSubmission mus
 
 # The bootstrap chart hands the claim's value on as the installer passes it,
 # --set-string; empty stays empty.
-NAMESPACES="$(mktemp)"
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${NAMESPACES}"
 boot() {
-    helm template boot kernel/bootstrap/chart -f "${NAMESPACES}" -f kernel/platforms.yaml \
+    helm template boot kernel/bootstrap/chart -f kernel/platforms.yaml \
         --set-string appsets.enabled=true --set-string operator.enabled=false \
         --set-string headlamp.oidc.enabled=false --set-string spec.kernelDomain=k.example \
-        --set-string cluster=c --set-string versions.headlamp.chart=0.0.0 \
-        --set-string versions.headlamp.repo=https://example.invalid "$@" 2>&1
+        --set-string cluster=c "$@" 2> >(grep -v 'found symbolic link in path')
 }
 out="$(boot --set-string spec.mail.listeners.submission=false --set-string spec.mail.listeners.imaps=true)"
 check "the bootstrap chart hands the claim's values to the wrapper" \
@@ -62,7 +59,7 @@ check "the bootstrap chart hands on empty when the installer passes nothing" \
 # A claim the installer writes for a cluster that runs its own mail states
 # both client ports closed; one for a cluster that relays names none.
 SANDBOX="$(mktemp -d)"
-trap 'rm -rf "${NAMESPACES}" "${SANDBOX}"' EXIT
+trap 'rm -rf "${SANDBOX}"' EXIT
 fields() {
     env -i HOME="${SANDBOX}" PATH="${PATH}" SCRIPT_DIR="$(pwd)" "$@" \
         bash -c 'set -u; source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; set +e; _claim_cluster_fields' 2>&1

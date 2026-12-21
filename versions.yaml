@@ -74,9 +74,9 @@ openbao:
   repo: https://openbao.github.io/openbao-helm
 
 # The components below are Applications of the bootstrap chart
-# (kernel/bootstrap/chart). B-01 passes this file to the chart as its
-# `versions` value, so each Application reads its chart and repository from
-# here and the two cannot drift.
+# (kernel/bootstrap/chart). The chart reads this file (its files/versions.yaml
+# links here), so each Application takes its chart and repository from here
+# and the two cannot drift.
 
 # Headlamp: the cluster administrator's view of the cluster, in
 # kernel-observability.

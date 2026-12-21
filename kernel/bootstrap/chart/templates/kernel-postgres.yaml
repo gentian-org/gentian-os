@@ -24,10 +24,10 @@ spec:
       - name: storageClass
         value: {{ $claim.storageClass | default "" | quote }}
       {{- /* The NetworkPolicy on the server's pods: the same switch as the
-           stores' (storeNetworkPolicies), compared as a string the way it is
+           stores' (the claim's networkPolicies.stores), compared as a string the way it is
            for them, and the namespaces of its clients from the layout. */}}
       - name: networkPolicy.enabled
-        value: {{ ternary "false" "true" (eq (toString .Values.storeNetworkPolicies) "false") | quote }}
+        value: {{ ternary "false" "true" (eq (toString $claim.networkPolicies.stores) "false") | quote }}
       - name: networkPolicy.namespaces.authentication
         value: {{ include "ns" (list . "authentication") }}
       - name: networkPolicy.namespaces.authorization

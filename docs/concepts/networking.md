@@ -180,8 +180,8 @@ seal admit their named clients; a tenant's pod reaches the director, the
 usher, the custodian and the registrar and no other port of the control
 namespace. The table is [security/design.md §2.13](../security/design.md).
 
-The rules are on by default: `KERNEL_NETWORK_POLICIES`, read by the installer,
-is true when unset, after a check that the network plugin enforces
+The rules are on by default: the Cluster claim's `spec.networkPolicies.kernel`,
+read by the installer, is true when unset, after a check that the network plugin enforces
 NetworkPolicy. The installer applies them with the namespaces, before a pod
 exists in any of them. The operator is told the same switch, and the two rules
 of its own that rest on the same fact follow it: the tenant baseline's edge

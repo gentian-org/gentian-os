@@ -40,7 +40,6 @@ echo ""
 SB="$(mktemp -d)"
 trap 'rm -rf "${SB}"' EXIT
 mkdir -p "${SB}/home" "${SB}/bin"
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${SB}/ns.yaml"
 
 # --- the charts ---------------------------------------------------------------
 helm template gentian-cert-manager kernel/manifests/cert-manager/chart -f kernel/platforms.yaml \
@@ -52,10 +51,9 @@ check "and the token as that webhook reads it (apiTokenSecretRef)" \
     '[[ "$(jq -r ".config.apiTokenSecretRef | [.name, .key] | join(\" \")" <<<"${solver}")" == "infomaniak-dns-credentials api-token" ]]' "${solver}"
 
 boot() {
-    helm template boot kernel/bootstrap/chart -f "${SB}/ns.yaml" -f kernel/platforms.yaml \
+    helm template boot kernel/bootstrap/chart -f kernel/platforms.yaml \
         --set-string spec.kernelDomain=k.example.org --set-string cluster=c \
-        --set-string versions.headlamp.chart=0.0.0 --set-string versions.headlamp.repo=https://example.invalid \
-        -s templates/external-dns.yaml "$@" 2>&1
+        -s templates/external-dns.yaml "$@" 2> >(grep -v 'found symbolic link in path')
 }
 boot --set-string spec.certificates.dnsProvider=infomaniak --set 'spec.certificates.dnsZones={tenant.example}' > "${SB}/boot.yaml"
 yq_json "${SB}/boot.yaml" | jq -r 'select(.kind == "Application" and .metadata.name == "external-dns") | .spec.sources[] | select(.helm.values != null) | .helm.values' > "${SB}/values.yaml"

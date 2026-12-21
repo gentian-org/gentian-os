@@ -30,7 +30,6 @@
 # =============================================================================
 import re
 import sys
-import tempfile
 
 import yaml
 
@@ -77,24 +76,13 @@ POSTFIX_IMAGE_SMTP_PORT = 25
 # service.port.
 POSTFIX_CHART = ("mail", "5.1.0")
 BOOTSTRAP = ["boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
-             "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c",
-             "--set-string", "versions.headlamp.chart=0.0.0", "--set-string", "versions.headlamp.repo=https://example.invalid"]
-
-
-def layout_values():
-    f = tempfile.NamedTemporaryFile("w", suffix=".yaml")
-    f.write("namespaces:\n")
-    for line in (ROOT / "kernel/namespaces.yaml").read_text().splitlines():
-        f.write("  " + line + "\n")
-    f.flush()
-    return f
+             "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c"]
 
 
 def bootstrap_application(name, *extra):
     """One Application of the bootstrap chart, as B-01 renders it."""
-    with layout_values() as f:
-        found = [d for d in helm(*BOOTSTRAP, "-f", f.name, *extra)
-                 if d.get("kind") == "Application" and d["metadata"]["name"] == name]
+    found = [d for d in helm(*BOOTSTRAP, *extra)
+             if d.get("kind") == "Application" and d["metadata"]["name"] == name]
     if len(found) != 1:
         raise Failure(f"the bootstrap chart renders no {name} Application")
     return found[0]
@@ -829,14 +817,14 @@ def wiring_mail_edge(apps, wanted):
 def check_off():
     # The bootstrap chart hands the switch to the kernel-postgres Application...
     for passed, want in ((None, "true"), ("true", "true"), ("false", "false")):
-        extra = ["--set-string", f"storeNetworkPolicies={passed}"] if passed else []
+        extra = ["--set-string", f"spec.networkPolicies.stores={passed}"] if passed else []
         got = deployed(*extra)["kernel-postgres"]["params"].get("networkPolicy.enabled")
         if got != want:
             raise Failure(f"STORE_NETWORK_POLICIES={passed}: kernel-postgres is handed networkPolicy.enabled={got!r}, want {want!r}")
     # ...whose chart then admits everything. The policy is kept, not dropped:
     # that Application does not prune, so a policy no longer rendered would
     # stay as it was and the switch would do nothing.
-    apps = deployed("--set-string", "storeNetworkPolicies=false")
+    apps = deployed("--set-string", "spec.networkPolicies.stores=false")
     if apps["kernel-postgres"]["prune"] is not False:
         raise Failure("the kernel-postgres Application prunes now; say so in the chart's template, which keeps the policy for that reason")
     spec = the_policy("kernel-postgres", apps)["spec"]

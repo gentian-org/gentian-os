@@ -942,6 +942,55 @@ spec:
                     whatever that entry contributes. A piece without "="
                     continues the value before it, so a value may hold a
                     comma (dns.gardener.cloud/dnsnames=a.example,*.a.example).
+                networkPolicies:
+                  type: object
+                  # The object itself defaults, so the fields' defaults are on
+                  # a cluster whose claim does not mention it.
+                  default: {}
+                  description: >
+                    The NetworkPolicies the platform puts on its own
+                    namespaces. Both are on unless the claim says otherwise.
+                  properties:
+                    kernel:
+                      type: boolean
+                      default: true
+                      description: >
+                        Whether the kernel namespaces refuse an ingress their
+                        NetworkPolicies do not list and reach the internet
+                        only where one is needed
+                        (kernel/security/network-policies). The installer
+                        applies them after a check that the CNI enforces
+                        NetworkPolicy, and the operator compares them with
+                        what its build renders. false removes them.
+                    stores:
+                      type: boolean
+                      default: true
+                      description: >
+                        Whether the shared stores, the kernel's PostgreSQL,
+                        the mail servers and the model gateway carry the
+                        NetworkPolicies that admit their declared clients
+                        only. false leaves each of them reachable from every
+                        pod, behind its credentials alone.
+                usageStatistics:
+                  type: object
+                  default: {}
+                  description: >
+                    The report of what this cluster runs, sent once a day
+                    (docs/concepts/operations.md).
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: true
+                      description: >
+                        Whether the report is sent. false is what
+                        --no-usage-statistics records, so that a later run
+                        without the flag keeps what was said: nothing is
+                        sent, and the store's extra services are not placed.
+                    url:
+                      type: string
+                      description: >
+                        Where the report goes, in place of the address this
+                        release names. https only.
                 storageClass:
                   type: string
                   description: >

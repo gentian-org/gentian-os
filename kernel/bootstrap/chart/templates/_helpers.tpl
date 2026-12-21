@@ -1,15 +1,16 @@
 {{/*
-ns — the kernel namespace with a function, from kernel/namespaces.yaml as the
-installer passed it in: {{ include "ns" (list . "edge") }}. A function the
-layout does not have fails the render, which is the point: nothing here can
-address a namespace by a name of its own.
+ns — the kernel namespace with a function, from kernel/namespaces.yaml (the
+chart's files/namespaces.yaml is that file):
+{{ include "ns" (list . "edge") }}. A function the layout does not have fails
+the render, which is the point: nothing here can address a namespace by a
+name of its own.
 */}}
 {{- define "ns" -}}
 {{- $root := index . 0 -}}
 {{- $fn := index . 1 -}}
 {{- $found := "" -}}
-{{- range $root.Values.namespaces.kernel }}{{ if eq .function $fn }}{{ $found = .name }}{{ end }}{{ end -}}
-{{- if not $found }}{{ fail (printf "kernel/namespaces.yaml has no kernel namespace with function %q (was it passed as .Values.namespaces?)" $fn) }}{{ end -}}
+{{- range ($root.Files.Get "files/namespaces.yaml" | fromYaml).kernel }}{{ if eq .function $fn }}{{ $found = .name }}{{ end }}{{ end -}}
+{{- if not $found }}{{ fail (printf "kernel/namespaces.yaml has no kernel namespace with function %q" $fn) }}{{ end -}}
 {{- $found -}}
 {{- end -}}
 
@@ -23,16 +24,44 @@ address a namespace by a name of its own.
 {{ .Values.gentianOsRevision | default .Values.gentianOsBranch }}
 {{- end -}}
 
+{{- /*
+  sizes -- what each component requests on this cluster, as YAML: the row of
+  kernel/sizes.yaml (the chart's files/sizes.yaml is that file) the claim's
+  size names, and over it what the claim's requests say for a component.
+  Every value is a string. A size the table does not have fails the render,
+  and so does a request for something that is no cpu, memory or memoryLimit
+  of a component in the row: nothing would read it, and the component would
+  keep the request it was meant to lose.
+*/ -}}
+{{- define "sizes" -}}
+{{- $claim := include "claim" . | fromYaml -}}
+{{- $size := toString $claim.size -}}
+{{- $table := (.Files.Get "files/sizes.yaml" | fromYaml).cluster | default dict -}}
+{{- if not (hasKey $table $size) }}{{ fail (printf "size: %q is no size of kernel/sizes.yaml; it is one of: %s" $size (keys $table | sortAlpha | join ", ")) }}{{ end -}}
+{{- $row := dict -}}
+{{- range $component, $request := index $table $size -}}
+{{- $strings := dict -}}
+{{- range $key, $value := $request }}{{ $_ := set $strings $key (toString $value) }}{{ end -}}
+{{- $_ := set $row $component $strings -}}
+{{- end -}}
+{{- range $component, $request := ($claim.requests | default dict) -}}
+{{- range $key, $value := $request -}}
+{{- if not (and (has $key (list "cpu" "memory" "memoryLimit")) (hasKey $row $component) (hasKey (index $row $component) $key)) }}{{ fail (printf "requests: %s.%s is no cpu, memory or memoryLimit of a component in kernel/sizes.yaml at size %s" $component $key $size) }}{{ end -}}
+{{- $_ := set (index $row $component) $key (toString $value) -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $row -}}
+{{- end -}}
+
 {{- /* sizeParameters (list . "<component>" "<values path of its requests>"
      ["<values path of its limits>"]) -- the component's cpu and memory
-     request at the cluster's size, as Helm parameters for the chart that
-     runs it, and its memory limit when the row gives one and the path of
-     the chart's limits is named. Nothing when the row passed
-     in (.Values.sizes) does not name the component: its chart's own requests
-     then apply. */ -}}
+     request on this cluster (the "sizes" helper), as Helm parameters for the
+     chart that runs it, and its memory limit when the row gives one and the
+     path of the chart's limits is named. Nothing for a component the row
+     does not name: its chart's own requests then apply. */ -}}
 {{- define "sizeParameters" -}}
 {{- $root := index . 0 -}}{{- $component := index . 1 -}}{{- $path := index . 2 -}}
-{{- with index ($root.Values.sizes | default dict) $component }}
+{{- with index (include "sizes" $root | fromYaml) $component }}
 - name: {{ $path }}.cpu
   value: {{ .cpu | toString | quote }}
   forceString: true

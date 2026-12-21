@@ -111,8 +111,10 @@ check "B-05: a file without runtime configs passes through unchanged" \
 check "B-05: a word that is no size yields nothing to apply" '! CLUSTER_SIZE=huge _b05_sized "${PROVIDERS}" >/dev/null 2>&1'
 
 # --- charts ------------------------------------------------------------------
-# The row as a values document is what step B-01 renders the bootstrap chart
-# with; the chart hands it to each component's own chart as its requests.
+# The bootstrap chart reads the table itself and picks the row the claim's
+# size names; it hands the row to each component's own chart as its requests.
+# The row as a values document (sizes.sh row) is what the ApplicationSets'
+# chart is rendered with here, the way the bootstrap chart hands it on.
 TMP="$(mktemp -d)"; trap 'rm -rf "${TMP}"' EXIT
 { echo "namespaces:"; sed 's/^/  /' "${REPO}/kernel/namespaces.yaml"; } > "${TMP}/namespaces.yaml"
 { echo "versions:"; sed 's/^/  /' "${REPO}/versions.yaml"; } > "${TMP}/versions.yaml"
@@ -121,14 +123,37 @@ check "row: the size's row as a values document, every component of the table in
     '[[ "$(grep -c "^  [a-z]" "${TMP}/large.yaml")" == "$(python3 -c "import yaml,sys; print(len(yaml.safe_load(open(sys.argv[1]))[\"cluster\"][\"large\"]))" "${TABLE}")" ]] &&
      python3 -c "import yaml,sys; a=yaml.safe_load(open(sys.argv[1]))[\"sizes\"]; b=yaml.safe_load(open(sys.argv[2]))[\"cluster\"][\"large\"]; sys.exit(a!=b)" "${TMP}/large.yaml" "${TABLE}"'
 
-bootstrap() { helm template b "${REPO}/kernel/bootstrap/chart" -f "${TMP}/namespaces.yaml" -f "${TMP}/versions.yaml" -f "${REPO}/kernel/platforms.yaml" --set-string spec.certificates.dnsProvider=none "$@" 2>&1; }
-out="$(bootstrap -f "${TMP}/large.yaml" | grep -A1 'resources.requests' | grep -v '^--' | awk '{print $NF}' | tr '\n' ' ')"
-check "bootstrap chart: kernel-postgres and the vault get the row's requests as parameters" \
+bootstrap() { helm template b "${REPO}/kernel/bootstrap/chart" -f "${REPO}/kernel/platforms.yaml" --set-string spec.certificates.dnsProvider=none "$@" 2> >(grep -v 'found symbolic link in path'); }
+requests() { grep -A1 'resources.requests' | grep -v '^--' | awk '{print $NF}' | tr '\n' ' '; }
+out="$(bootstrap --set-string spec.size=large | requests)"
+check "bootstrap chart: kernel-postgres and the vault get the requests of the row the claim's size names" \
     '[[ "${out}" == "resources.requests.cpu \"500m\" resources.requests.memory \"2Gi\" server.resources.requests.cpu \"500m\" server.resources.requests.memory \"2Gi\" " ]]' "${out}"
-check "bootstrap chart: rendered with no row, it sets no requests: each chart keeps its own" \
-    '[[ "$(bootstrap | grep -c "resources.requests")" == "0" ]]'
-check "bootstrap chart: the row reaches the ApplicationSets' chart" \
-    'bootstrap -f "${TMP}/large.yaml" --set appsets.enabled=true | grep -q "keycloak: {cpu: \"1\", memory: 1536Mi}\|keycloak:$"'
+out="$(bootstrap | requests)"
+check "bootstrap chart: a claim that names no size gets the row of the Cluster XRD's default, small" \
+    '[[ "${out}" == "resources.requests.cpu \"50m\" resources.requests.memory \"320Mi\" server.resources.requests.cpu \"200m\" server.resources.requests.memory \"768Mi\" " ]]' "${out}"
+out="$(bootstrap --set-string spec.size=large --set-string spec.requests.openbao.memory=3Gi | requests)"
+check "bootstrap chart: what the claim's requests say for a component wins over its row, and only for what it names" \
+    '[[ "${out}" == "resources.requests.cpu \"500m\" resources.requests.memory \"2Gi\" server.resources.requests.cpu \"500m\" server.resources.requests.memory \"3Gi\" " ]]' "${out}"
+out="$(bootstrap --set-string spec.requests.keyclok.memory=1Gi)"
+check "bootstrap chart: a request for a component the table does not know fails the render, naming it" \
+    '[[ "${out}" == *"keyclok.memory is no cpu, memory or memoryLimit"* ]]' "${out}"
+check "bootstrap chart: so does a memory limit for a component the table gives none, and anything but cpu, memory or a memory limit" \
+    '[[ "$(bootstrap --set-string spec.requests.openbao.memoryLimit=2Gi)" == *"openbao.memoryLimit is no cpu"* &&
+        "$(bootstrap --set-string spec.requests.keycloak.disk=1Gi)" == *"keycloak.disk is no cpu"* ]]'
+out="$(bootstrap --set-string spec.size=huge)"
+check "bootstrap chart: a word that is no size fails the render" '[[ "${out}" == *"\"huge\" is no size"* ]]' "${out}"
+out="$(bootstrap --set-string spec.size=large --set appsets.enabled=true | python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d.get("metadata", {}).get("name") == "gentian-appsets":
+        for src in d["spec"].get("sources", [d["spec"].get("source")]):
+            sizes = ((src or {}).get("helm") or {}).get("valuesObject", {}).get("sizes")
+            if sizes: print(yaml.safe_dump(sizes, default_flow_style=True, width=100000).strip())' 2>&1)"
+check "bootstrap chart: the whole row reaches the ApplicationSets' chart, every value a string" \
+    'python3 -c "
+import sys, yaml
+got = yaml.safe_load(sys.argv[1]); want = yaml.safe_load(open(sys.argv[2]))[\"cluster\"][\"large\"]
+sys.exit(got != {c: {k: str(v) for k, v in r.items()} for c, r in want.items()})" "${out}" "${TABLE}"' "${out:0:300}"
 
 # A chart rendered with no row has to mean size small, so each chart's own
 # requests are held to the table's small row.

@@ -373,16 +373,10 @@ def check_operator():
     the same value, and the operator's Deployment carries it as
     STORE_NETWORK_POLICIES. The chart renders no policy of that name."""
     with tempfile.TemporaryDirectory() as tmp:
-        ns_values = Path(tmp) / "namespaces.yaml"
-        body = (ROOT / "kernel/namespaces.yaml").read_text()
-        ns_values.write_text("namespaces:\n" + "".join("  " + line for line in body.splitlines(True)))
-        pins = Path(tmp) / "versions.yaml"
-        body = (ROOT / "versions.yaml").read_text()
-        pins.write_text("versions:\n" + "".join("  " + line for line in body.splitlines(True)))
-        for passed, want in ((None, "true"), (("--set-string", "storeNetworkPolicies=false"), "false"),
-                             (("--set", "storeNetworkPolicies=false"), "false"),
-                             (("--set-string", "storeNetworkPolicies=true"), "true")):
-            docs = helm("boot", "kernel/bootstrap/chart", "-f", str(ns_values), "-f", str(pins), "-f", "kernel/platforms.yaml",
+        for passed, want in ((None, "true"), (("--set-string", "spec.networkPolicies.stores=false"), "false"),
+                             (("--set", "spec.networkPolicies.stores=false"), "false"),
+                             (("--set-string", "spec.networkPolicies.stores=true"), "true")):
+            docs = helm("boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
                         "--set-string", "appsets.enabled=true", "--set-string", "operator.enabled=true",
                         "--set-string", "operator.tag=develop-abc1234", "--set-string", "spec.kernelDomain=k.example",
                         "--set-string", "cluster=c", "--set-string", "spec.certificates.dnsProvider=cloudflare", *(passed or ()))

@@ -16,15 +16,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 source "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
-{ echo "namespaces:"; sed 's/^/  /' kernel/namespaces.yaml; } > "${TMP}/ns.yaml"
 
-if ! helm template boot kernel/bootstrap/chart -f "${TMP}/ns.yaml" -f kernel/platforms.yaml \
+if ! helm template boot kernel/bootstrap/chart -f kernel/platforms.yaml \
     --set-string appsets.enabled=true --set-string operator.enabled=true \
     --set-string operator.tag=develop-abc1234 --set-string headlamp.oidc.enabled=true \
-    --set-string spec.kernelDomain=k.example --set-string cluster=c \
-    --set-string versions.headlamp.chart=0.0.0 \
-    --set-string versions.headlamp.repo=https://example.invalid > "${TMP}/boot.yaml" 2>&1; then
-    bad "the bootstrap chart renders" "$(head -5 "${TMP}/boot.yaml")"; finish
+    --set-string spec.kernelDomain=k.example --set-string cluster=c > "${TMP}/boot.yaml" 2> "${TMP}/boot.err"; then
+    bad "the bootstrap chart renders" "$(grep -v 'found symbolic link in path' "${TMP}/boot.err" | head -5)"; finish
 fi
 
 # The operator's chart with the values the bootstrap chart's Application hands

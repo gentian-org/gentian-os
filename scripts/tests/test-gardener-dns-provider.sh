@@ -153,13 +153,10 @@ check "one whose Secret is not written yet is not" '! STUB_CN=k.example STUB_STA
 
 # operator_value <dnsProvider> — edgeCertificates as the bootstrap chart hands it to the operator.
 operator_value() {
-    local t; t="$(mktemp -d)"
-    python3 -c 'import yaml; print(yaml.safe_dump({"namespaces": yaml.safe_load(open("kernel/namespaces.yaml"))}))' > "${t}/ns.yaml"
-    helm template x kernel/bootstrap/chart -f kernel/platforms.yaml -f "${t}/ns.yaml" -f versions.yaml \
+    helm template x kernel/bootstrap/chart -f kernel/platforms.yaml \
         --set operator.enabled=true --set-string operator.image=x --set-string operator.tag=develop-abc1234 \
         --set-string "spec.certificates.dnsProvider=$1" --set-string spec.kernelDomain=k.example --set-string cluster=c \
         -s templates/gentian-os.yaml 2>&1 | sed -n 's/^ *edgeCertificates: //p'
-    rm -rf "${t}"
 }
 check "the operator is told the shoot issues on gardener" '[[ "$(operator_value gardener)" == "\"gardener\"" ]]' "$(operator_value gardener)"
 check "and cert-manager elsewhere" '[[ "$(operator_value cloudflare)" == "\"\"" ]]' "$(operator_value cloudflare)"
@@ -167,13 +164,11 @@ check "and cert-manager elsewhere" '[[ "$(operator_value cloudflare)" == "\"\"" 
 # token_ref <dnsProvider> <networkMode> — the Cloudflare token Secret the bootstrap chart hands the
 # operator: "cleared" when it sets the name empty, "default" when it leaves the chart's own.
 token_ref() {
-    local t out; t="$(mktemp -d)"
-    python3 -c 'import yaml; print(yaml.safe_dump({"namespaces": yaml.safe_load(open("kernel/namespaces.yaml"))}))' > "${t}/ns.yaml"
-    out="$(helm template x kernel/bootstrap/chart -f kernel/platforms.yaml -f "${t}/ns.yaml" -f versions.yaml \
+    local out
+    out="$(helm template x kernel/bootstrap/chart -f kernel/platforms.yaml \
         --set operator.enabled=true --set-string operator.image=x --set-string operator.tag=develop-abc1234 \
         --set-string "spec.certificates.dnsProvider=$1" --set-string "spec.networkMode=$2" --set-string spec.kernelDomain=k.example --set-string cluster=c \
         -s templates/gentian-os.yaml 2>&1)"
-    rm -rf "${t}"
     if grep -A2 '^ *apiTokenSecretRef:' <<<"${out}" | grep -q 'name: ""'; then echo cleared; else echo default; fi
 }
 check "no Cloudflare token on gardener with a fixed IP" '[[ "$(token_ref gardener static-ip)" == cleared ]]' "$(token_ref gardener static-ip)"

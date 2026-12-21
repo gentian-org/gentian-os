@@ -1,3 +1,4 @@
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
 ---
 # Headlamp: the cluster as the administrator sees it, with their own identity.
 # OIDC against the kernel realm once the realm exists (headlamp.oidc.enabled);
@@ -11,9 +12,9 @@ metadata:
 spec:
   project: gentian
   source:
-    repoURL: {{ .Values.versions.headlamp.repo }}
+    repoURL: {{ $versions.headlamp.repo }}
     chart: headlamp
-    targetRevision: {{ .Values.versions.headlamp.chart | quote }}
+    targetRevision: {{ $versions.headlamp.chart | quote }}
     helm:
       valuesObject:
         replicaCount: 1

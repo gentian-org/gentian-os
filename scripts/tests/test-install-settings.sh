@@ -215,6 +215,16 @@ is "and it is left as it was" "$(cat "${MAILCLAIM}")" "${before}"
 out="$(run KERNEL_DOMAIN=k.example NETWORK_MODE=static-ip MAIL_SERVICE_MODE=internal -- "$(at)"'_claim_cluster_fields 2>/dev/null')"
 has "a claim the installer writes for a cluster with its own mail serves 587 and not 993" "${out}" "      submission: true" "      submission: false"
 has "and leaves 993 closed" "${out}" "      imaps: false"
+# What this run's environment says about settings the cluster is rendered
+# from the claim by is written into a new claim.
+has "a new claim states neither network-policy switch where the run names none" "${out}" "  # networkPolicies:" "  networkPolicies:"
+has "nor a kernel realm or a report address" "${out}" "  # backup:" "kernelRealm"
+out="$(run KERNEL_DOMAIN=k.example KERNEL_NETWORK_POLICIES=false KERNEL_REALM=people GENTIAN_USAGE_STATISTICS_URL=https://reports.example/r -- "$(at)"'_claim_cluster_fields 2>/dev/null')"
+has "KERNEL_NETWORK_POLICIES=false is written into a new claim, and the stores' switch is left to its default" "${out}" $'  networkPolicies:\n    kernel: false\n' "stores: false"
+has "and so are another kernel realm" "${out}" $'  identity:\n    kernelRealm: people\n'
+has "and another address for the usage statistics report" "${out}" $'  usageStatistics:\n    url: https://reports.example/r\n'
+out="$(run KERNEL_DOMAIN=k.example STORE_NETWORK_POLICIES=false -- "$(at)"'_claim_cluster_fields 2>/dev/null')"
+has "STORE_NETWORK_POLICIES=false likewise" "${out}" $'  networkPolicies:\n    stores: false\n' "kernel: false"
 rm -rf "${OS}/docs"
 
 is "GENTIAN_UI_BRANCH unset: main" "$(run -- gentian_ui_branch)" "main"

@@ -1,3 +1,4 @@
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
 ---
 # The CloudNativePG operator, in the data namespace beside kernel-postgres.
 apiVersion: argoproj.io/v1alpha1
@@ -9,9 +10,9 @@ metadata:
 spec:
   project: gentian
   sources:
-  - repoURL: {{ .Values.versions.cnpg.repo }}
+  - repoURL: {{ $versions.cnpg.repo }}
     chart: cloudnative-pg
-    targetRevision: {{ .Values.versions.cnpg.chart | quote }}
+    targetRevision: {{ $versions.cnpg.chart | quote }}
     helm:
       valueFiles:
       - $values/kernel/values/cnpg.yaml

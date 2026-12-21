@@ -134,8 +134,13 @@ _v5_tier_guard_ok() {
 }
 
 _v5_render() {
-    # The layout goes in as a values file under its own key; platforms.yaml
-    # already is one (its top-level dnsProviders table is what the chart reads).
+    # The namespace layout, the component pins and the size table are not
+    # passed: the chart reads kernel/namespaces.yaml, versions.yaml and
+    # kernel/sizes.yaml itself (its files/ directory links to them).
+    # platforms.yaml is a values file as it is (its top-level dnsProviders
+    # table is what the chart reads).
+    # Helm says so for each link on every render, which is taken out of
+    # what it writes to stderr below.
 
     # Each instance's backend, read before anything is rendered: a failure to
     # read what the vault's volume holds stops the render, where a command
@@ -146,13 +151,19 @@ _v5_render() {
 
     local tmp
     tmp="$(mktemp -d)"
-    { echo "namespaces:"; sed 's/^/  /' "${NAMESPACES_FILE}"; } > "${tmp}/namespaces.yaml"
-    # The component pins the same way: every Application of the chart that
-    # installs an upstream chart reads its version and repository from here.
-    { echo "versions:"; sed 's/^/  /' "${GENTIAN_VERSIONS_FILE}"; } > "${tmp}/versions.yaml"
-    # And what each component requests at the cluster's size: the row of
-    # kernel/sizes.yaml the claim's spec.size names.
-    gentian_size_row > "${tmp}/sizes.yaml" || { rm -rf "${tmp}"; return 1; }
+
+    # The cluster's size and what the claim asks for single components, as
+    # the claim's fields: the chart picks the row of the table and lays the
+    # requests over it. The size is checked here first, so a word that is
+    # none stops the render with the installer's own message.
+    local size size_args=() _request
+    size="$(gentian_cluster_size)" || { rm -rf "${tmp}"; return 1; }
+    gentian_size_overrides_valid || { rm -rf "${tmp}"; return 1; }
+    size_args=(--set-string "spec.size=${size}")
+    while IFS= read -r _request; do
+        [[ -n "${_request}" ]] || continue
+        size_args+=(--set-string "spec.requests.${_request%%=*}=${_request#*=}")
+    done < <(printf '%s\n' "${CLUSTER_REQUESTS:-}" | tr ',' '\n')
 
     # The keys the AppProject will accept commits from (AD-2), read out of the
     # deployments checkout rather than this host's keyring: the repository is
@@ -229,7 +240,8 @@ _v5_render() {
 
     helm template gentian-bootstrap "${SCRIPT_DIR}/kernel/bootstrap/chart" \
         "${claim_args[@]+"${claim_args[@]}"}" \
-        -f "${tmp}/namespaces.yaml" -f "${tmp}/versions.yaml" -f "${tmp}/sizes.yaml" -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
+        -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
+        "${size_args[@]}" \
         -f "${signing_values}" -f "${installer_values}" -f "${dns_zones_values}" \
         --set-string "spec.certificates.dnsProvider=$(gentian_dns_provider)" \
         --set-string "spec.kernelDomain=${KERNEL_DOMAIN:-}" \
@@ -251,7 +263,7 @@ _v5_render() {
         --set-string "operator.enabled=${V5_OPERATOR:-$(_v5_reached operator)}" \
         --set-string "operator.tag=${GENTIAN_OS_IMAGE_TAG:-}" \
         --set-string "headlamp.oidc.enabled=${V5_HEADLAMP_OIDC:-$(_v5_reached headlamp-oidc)}" \
-        --set-string "kernelRealm=${KERNEL_REALM:-kernel}" \
+        --set-string "spec.identity.kernelRealm=${KERNEL_REALM:-kernel}" \
         --set-string "spec.monitoring.chart.repository=${MONITORING_CHART_REPOSITORY:-}" \
         --set-string "desktop.chartVersion=$(_v5_keep_chart_version desktop "${DESKTOP_CHART_VERSION:-}")" \
         --set-string "adminConsole.chartVersion=$(_v5_keep_chart_version admin-console "${ADMIN_CONSOLE_CHART_VERSION:-}")" \
@@ -268,11 +280,12 @@ _v5_render() {
         --set-string "spec.mail.egressHost=${MAIL_EGRESS_HOST:-}" \
         --set-string "spec.mail.listeners.submission=${MAIL_SUBMISSION:-}" \
         --set-string "spec.mail.listeners.imaps=${MAIL_IMAPS:-}" \
-        --set-string "storeNetworkPolicies=${STORE_NETWORK_POLICIES:-true}" \
-        --set-string "kernelNetworkPolicies=${KERNEL_NETWORK_POLICIES:-true}" \
-        --set-string "usageStatistics.enabled=$(gentian_usage_statistics_enabled)" \
-        --set-string "usageStatistics.url=${GENTIAN_USAGE_STATISTICS_URL:-}" \
-        "${dns_args[@]+"${dns_args[@]}"}"
+        --set-string "spec.networkPolicies.stores=${STORE_NETWORK_POLICIES:-true}" \
+        --set-string "spec.networkPolicies.kernel=${KERNEL_NETWORK_POLICIES:-true}" \
+        --set-string "spec.usageStatistics.enabled=$(gentian_usage_statistics_enabled)" \
+        --set-string "spec.usageStatistics.url=${GENTIAN_USAGE_STATISTICS_URL:-}" \
+        "${dns_args[@]+"${dns_args[@]}"}" \
+        2> >(grep -v 'found symbolic link in path' >&2)
     local rc=$?
     rm -rf "${tmp}"
     return ${rc}

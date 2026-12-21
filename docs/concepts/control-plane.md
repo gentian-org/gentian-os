@@ -1447,7 +1447,7 @@ gives.
 
 6. **The kernel's network rules can be switched off, and restrict incoming
    connections only.** With the rules on, which is the default
-   (`KERNEL_NETWORK_POLICIES` unset or `true`), every kernel namespace
+   (the claim's `spec.networkPolicies.kernel` unset or `true`), every kernel namespace
    refuses a connection that a list of callers does not name: the four
    programs admit tenant namespaces on their own ports, OpenFGA admits the
    programs that ask it, the operator's listener admits the director's and

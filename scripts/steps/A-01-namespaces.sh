@@ -39,7 +39,7 @@ apply() {
         local enforced=0
         ns_cni_enforces_policy || enforced=$?
         if (( enforced == 1 )); then
-            error "this cluster's CNI does not enforce NetworkPolicy: install one that does, or set KERNEL_NETWORK_POLICIES=false"
+            error "this cluster's CNI does not enforce NetworkPolicy: install one that does, or set spec.networkPolicies.kernel: false on the Cluster claim"
             return 1
         elif (( enforced != 0 )); then
             warn "could not test whether this cluster's CNI enforces NetworkPolicy; continuing"
@@ -49,9 +49,9 @@ apply() {
     fi
     ns_kernel_policies_sync || { error "the kernel namespaces' NetworkPolicies could not be applied"; return 1; }
     if ns_kernel_policies_wanted; then
-        success "kernel NetworkPolicies applied (ingress refused unless listed, no internet where none is needed; anything but KERNEL_NETWORK_POLICIES=true removes them)"
+        success "kernel NetworkPolicies applied (ingress refused unless listed, no internet where none is needed; spec.networkPolicies.kernel: false on the Cluster claim removes them)"
     else
-        info "kernel NetworkPolicies are off (KERNEL_NETWORK_POLICIES=false; docs/reference/install.md)"
+        info "kernel NetworkPolicies are off (spec.networkPolicies.kernel on the Cluster claim; docs/reference/install.md)"
     fi
 
     # The address each way in is given at, before anything is installed that
