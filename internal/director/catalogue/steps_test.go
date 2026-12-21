@@ -30,8 +30,8 @@ func stepSource(t *testing.T, current, step string) (*catalogue.Fetcher, catalog
 		"\n    upgradeFrom: \">=1.0.0\"\n    steps:\n      - version: \"1.0.0\"\n        digest: " + strings.ToUpper(stepHex) +
 		"\n        platform: \">=0.5\"\n      - version: \"0.9.0\"\n        digest: not-a-digest\n"
 	files := map[string]string{
-		"/index.yaml":                                       index,
-		"/profiles/nextcloud-base-ce.yaml":                  current,
+		"/index.yaml":                                      index,
+		"/profiles/nextcloud-base-ce.yaml":                 current,
 		"/profiles/nextcloud-base-ce/" + stepHex + ".yaml": step,
 	}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
