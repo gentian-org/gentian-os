@@ -1191,6 +1191,24 @@ func (w *purgeWorld) providerFinishes(t *testing.T) {
 	}
 }
 
+// A claim that comes back after the purge deleted it -- a rollback puts one
+// back while the purge waits -- is deleted again rather than waited for until
+// the wait runs out.
+func TestAVolumeClaimThatComesBackWhileThePurgeWaitsIsDeletedAgain(t *testing.T) {
+	// The world has wiki's claim, not being deleted: there again after a
+	// delete, as far as the wait can tell.
+	w := newPurgeWorld(t, nil, nil)
+	if !w.claimExists(t, "wiki-release-data") {
+		t.Fatal("the world has no claim wiki-release-data to come back")
+	}
+	if err := w.svc.waitForPVCsGone(context.Background(), "tenant-demo", []string{"wiki-release-data"}); err != nil {
+		t.Fatal(err)
+	}
+	if w.claimExists(t, "wiki-release-data") {
+		t.Error("the claim that came back is still there")
+	}
+}
+
 func TestAPurgeRemovesWhatTheAppsCompositeLeftComposed(t *testing.T) {
 	// The order seen on a cluster: the composite is gone, its Release is
 	// still there, deleting, and the Helm release with it.
