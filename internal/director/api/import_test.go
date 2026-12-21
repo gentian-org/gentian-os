@@ -585,13 +585,19 @@ func TestAnImportWhoseRestoreWasStartedIsWatchedAfterARestart(t *testing.T) {
 		t.Fatalf("import = %d %v", code, body)
 	}
 	waitImport(t, h, alice, "imported", "restoring")
-	// The restore goes on for longer than the first director lives.
+	// The restore goes on for longer than the first director lives. The first
+	// one still runs in this process and would finish the import -- and remove
+	// its record -- if the restore ended before the second one read it: the
+	// restore ends only once the second director has resumed.
 	op.mu.Lock()
-	op.restoreAt = time.Now().Add(300 * time.Millisecond)
+	op.restoreAt = time.Now().Add(time.Hour)
 	op.mu.Unlock()
 
 	srv, next := secondDirector(t, h, op)
 	srv.ResumeImports(context.Background())
+	op.mu.Lock()
+	op.restoreAt = time.Now().Add(300 * time.Millisecond)
+	op.mu.Unlock()
 	st := waitImport(t, next, alice, "imported", "ready", "failed", "awaiting-key")
 	if st["phase"] != "ready" {
 		t.Fatalf("after the restart the import ended %v", st)
