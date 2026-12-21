@@ -19,7 +19,8 @@ import (
 
 // The platform's own mover: what "latest" means (docs/concepts/versioning.md
 // §4.1). Inside the cluster's window it moves apps in latest mode, and their
-// pinned add-ons, to the newest build their catalog offers, one tenant
+// pinned add-ons, to the newest build their catalog offers -- or to the step
+// they have to pass through first (upgrade_steps.go) -- one tenant
 // first, the rest once that one's move has ended well. A move that is rolled back or fails holds every
 // other tenant's move to that build: the report says so, and a person
 // decides. Nothing is stored between runs; each run reads the report again,
@@ -94,17 +95,38 @@ func (s *Server) runLatestMoves(ctx context.Context) (moved int) {
 	}
 	targets := map[string]*target{}
 	keys := []string{}
-	for _, e := range report.Entries {
-		if e.Newest == "" || e.Unmet != "" || e.Mode != string(gitops.UpdateLatest) {
-			continue
-		}
-		key := e.Profile + "@" + e.Newest
+	targetOf := func(key, catalogueName string) *target {
 		tg, ok := targets[key]
 		if !ok {
-			tg = &target{catalogue: e.Catalogue}
+			tg = &target{catalogue: catalogueName}
 			targets[key] = tg
 			keys = append(keys, key)
 		}
+		return tg
+	}
+	for _, e := range report.Entries {
+		if e.Mode != string(gitops.UpdateLatest) {
+			continue
+		}
+		// A step: pinned to a build that is no longer the one it would move
+		// to next. Its move to that build still counts for that build, as
+		// every other tenant's does, so a canary is waited for and a
+		// failure holds the rest.
+		if e.Pinned != "" && e.Pinned != e.Newest && e.AddonOf == "" && e.Running != "" && e.Rollout != nil && e.Rollout.Target == e.Pinned {
+			tg := targetOf(e.Profile+"@"+e.Pinned, e.Catalogue)
+			switch {
+			case e.Running == e.Pinned:
+				tg.done++
+			case e.Rollout.Phase == "RolledBack" || e.Rollout.Phase == "Failed":
+				tg.failed++
+			default:
+				tg.underWay++
+			}
+		}
+		if e.Newest == "" || e.Unmet != "" {
+			continue
+		}
+		tg := targetOf(e.Profile+"@"+e.Newest, e.Catalogue)
 		switch {
 		case e.Pinned == e.Newest && (e.Running == e.Newest || e.AddonOf != ""):
 			// An add-on runs inside its app's release: pinned is as far as

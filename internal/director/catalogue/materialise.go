@@ -210,17 +210,26 @@ func (f *Fetcher) Fetch(ctx context.Context, src Source, name, digest string) (*
 		return nil, err
 	}
 	// The layout the conversion tool writes and the store ingests:
-	// profiles/<name>.yaml beside listings/<name>.yaml.
+	// profiles/<name>.yaml beside listings/<name>.yaml, and an earlier build
+	// kept as a step at profiles/<name>/<hex>.yaml (IndexEntry.Steps).
 	body, err := f.read(ctx, src, "profiles/"+name+".yaml", coordinate, maxBundle)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, coordinate)
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	current := err == nil
+	if !current || bundleDigest(body) != want {
+		step, stepErr := f.read(ctx, src, "profiles/"+name+"/"+want+".yaml", coordinate, maxBundle)
+		switch {
+		case stepErr == nil:
+			body = step
+		case !errors.Is(stepErr, fs.ErrNotExist):
+			return nil, stepErr
+		case !current:
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, coordinate)
+		}
+	}
 
-	sum := sha256.Sum256(body)
-	got := hex.EncodeToString(sum[:])
+	got := bundleDigest(body)
 	if got != want {
 		// Deliberately does not say what it got: a mismatch is a security
 		// event, and the number the source chose is not evidence of anything.
@@ -252,6 +261,12 @@ func (f *Fetcher) Fetch(ctx context.Context, src Source, name, digest string) (*
 			coordinate, profilebundle.ErrRefused, err)
 	}
 	return &Profile{Name: bundle.Name, Body: body, Digest: "sha256:" + got, Companions: companions, Definition: definition}, nil
+}
+
+// bundleDigest is the bare hex of a bundle's sha256.
+func bundleDigest(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
 
 // FromStored reads a bundle the cluster already holds, as Fetch reads one a

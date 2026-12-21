@@ -87,6 +87,41 @@ type IndexEntry struct {
 	// the images' manifests. Empty when the publisher does not say, which is
 	// unknown, not none: such an entry is installed anywhere.
 	Architectures []string `json:"architectures,omitempty"`
+	// UpgradeFrom is the build's spec.upgrade.from, repeated here so the
+	// path an install takes to it is known without a fetch: the oldest
+	// version an install must have run before this build may run. Empty: it
+	// upgrades from every build.
+	UpgradeFrom string `json:"upgradeFrom,omitempty"`
+	// Steps are earlier builds of this entry the source still serves, at
+	// profiles/<name>/<hex of the digest>.yaml: those an install on an
+	// older build has to run on its way to this one, because a later build
+	// does not upgrade from what it runs. Each is fetched and checked like
+	// the current build.
+	Steps []IndexStep `json:"steps,omitempty"`
+}
+
+// IndexStep is one earlier build of an entry that its source keeps serving
+// as a step on the way to the current one.
+type IndexStep struct {
+	Version       string   `json:"version"`
+	Digest        string   `json:"digest"`
+	Platform      string   `json:"platform,omitempty"`
+	Architectures []string `json:"architectures,omitempty"`
+	UpgradeFrom   string   `json:"upgradeFrom,omitempty"`
+}
+
+// Builds are the builds of an entry its source serves: the current one
+// first, then its steps, each as an entry of its own without steps.
+func (e IndexEntry) Builds() []IndexEntry {
+	current := e
+	current.Steps = nil
+	out := []IndexEntry{current}
+	for _, s := range e.Steps {
+		b := current
+		b.Version, b.Digest, b.Platform, b.Architectures, b.UpgradeFrom = s.Version, s.Digest, s.Platform, s.Architectures, s.UpgradeFrom
+		out = append(out, b)
+	}
+	return out
 }
 
 // Index is what a source says it holds.
@@ -213,6 +248,16 @@ func (f *Fetcher) fetchIndex(ctx context.Context, src Source) (cachedIndex, erro
 		if _, err := normaliseDigest(e.Digest); err != nil {
 			e.Digest = ""
 		}
+		// A step that does not name its build is no step: nothing could
+		// be fetched by it.
+		steps := e.Steps[:0:0]
+		for _, st := range e.Steps {
+			if d, err := CanonicalDigest(st.Digest); err == nil && strings.TrimSpace(st.Version) != "" {
+				st.Digest = d
+				steps = append(steps, st)
+			}
+		}
+		e.Steps = steps
 		e.PlacedWith = strings.TrimSpace(e.PlacedWith)
 		if !e.Edition.Local() {
 			out.storeOnly = append(out.storeOnly, e)

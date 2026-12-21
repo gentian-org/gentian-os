@@ -24,7 +24,6 @@ import (
 	"github.com/gentian-org/gentian-os/internal/director/catalogue"
 	"github.com/gentian-org/gentian-os/internal/director/gitops"
 	"github.com/gentian-org/gentian-os/internal/director/lifecycle"
-	"github.com/gentian-org/gentian-os/internal/platformversion"
 )
 
 // The report of outdated apps, and the moves it leads to
@@ -61,10 +60,21 @@ type updateEntry struct {
 	Pinned  string `json:"pinned,omitempty"`
 	Running string `json:"running,omitempty"`
 	// Catalogue is the source the newest build is read from, and Newest the
-	// newest build there that this platform admits, with its version.
+	// build a move goes to next, with its version: the newest build there
+	// that this platform admits and that upgrades from the pinned one
+	// (upgrade_steps.go).
 	Catalogue     string `json:"catalogue,omitempty"`
 	Newest        string `json:"newest,omitempty"`
 	NewestVersion string `json:"newestVersion,omitempty"`
+	// Latest is the catalog's newest build when Newest is a step on the way
+	// to it, with its version, and Step says why the app passes through
+	// Newest first. All three are empty when the move goes to the newest
+	// build.
+	Latest        string `json:"latest,omitempty"`
+	LatestVersion string `json:"latestVersion,omitempty"`
+	Step          string `json:"step,omitempty"`
+	// upgradeFrom is the upgrade.from of Newest.
+	upgradeFrom string
 	// Outdated: Newest is known and is not Pinned.
 	Outdated bool `json:"outdated"`
 	// Unmet is why the catalog's newest build cannot be installed here.
@@ -172,11 +182,8 @@ func (s *Server) updateReport(ctx context.Context, tenant string) (*updateReport
 				}
 			}
 			e.Mode, e.ModeFrom = s.effectiveMode(policy, app, holds[app.Profile], t)
-			src, entry, ok := s.newestFor(ctx, sources, app, unread)
-			if ok {
-				e.Catalogue, e.Newest, e.NewestVersion = src.Name, entry.Digest, entry.Version
-				e.Unmet = platformversion.Unmet(entry.Platform)
-				e.Outdated = entry.Digest != "" && entry.Digest != app.Digest && e.Unmet == ""
+			if src, entry, ok := s.newestFor(ctx, sources, app, unread); ok {
+				s.stepFields(ctx, &e, src, entry)
 			}
 			e.Held = heldReasons(e, holds[app.Profile], t)
 			report.Entries = append(report.Entries, e)
@@ -220,11 +227,8 @@ func (s *Server) addonEntry(ctx context.Context, sources []visibleSource, base u
 		Tenant: base.Tenant, Profile: pin.Name, AddonOf: base.Profile, Pinned: pin.Digest,
 		Mode: base.Mode, ModeFrom: base.ModeFrom, Ready: base.Ready,
 	}
-	src, entry, ok := s.newestFor(ctx, sources, gitops.App{Profile: pin.Name, Catalogue: pin.Catalogue}, unread)
-	if ok {
-		e.Catalogue, e.Newest, e.NewestVersion = src.Name, entry.Digest, entry.Version
-		e.Unmet = platformversion.Unmet(entry.Platform)
-		e.Outdated = entry.Digest != "" && entry.Digest != pin.Digest && e.Unmet == ""
+	if src, entry, ok := s.newestFor(ctx, sources, gitops.App{Profile: pin.Name, Catalogue: pin.Catalogue}, unread); ok {
+		s.stepFields(ctx, &e, src, entry)
 	}
 	e.Held = heldReasons(e, holds, base.Tenant)
 	if e.Outdated && base.Rollout != nil && (base.Rollout.Phase == "Exporting" || base.Rollout.Phase == "Rolling") {
@@ -379,6 +383,13 @@ func heldReasons(e updateEntry, holds []customizationHold, tenant string) []stri
 		}
 	case string(gitops.UpdateTenant):
 		out = append(out, "mode tenant: the tenant's administrator moves it")
+	}
+	if e.upgradeFrom != "" && e.Running != "" && e.Running != e.Pinned {
+		// The build it moves to upgrades only from builds it has run, and it
+		// does not run the one it is pinned to yet: a step under way, or one
+		// that ended badly.
+		out = append(out, "it does not run the build it is pinned to yet, and the build it moves to next upgrades only from "+
+			strings.TrimPrefix(e.upgradeFrom, ">=")+" and later")
 	}
 	if e.Rollout != nil && e.Rollout.Target == e.Newest {
 		switch e.Rollout.Phase {

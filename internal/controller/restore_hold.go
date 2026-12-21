@@ -52,6 +52,11 @@ import (
 // Gateway are as they were. The rules the route would have are kept on it
 // (restoreHoldAnnotation), which is what lets the hold be lifted by the first
 // thing a reconcile does, before anything that could stop it.
+//
+// The same hold keeps an app back that was moved to another build while its
+// tenant slept, from the wake until the move has ended (movedInSleep): the
+// app wakes on the build it ran, which a later build may not upgrade from,
+// and is served once it runs the build it is pinned to.
 
 const (
 	// restoreHoldFilterName is the Envoy Gateway HTTPRouteFilter a held
@@ -63,7 +68,13 @@ const (
 	// restoreHoldRetryAfter is what a held route tells a client to wait, in
 	// seconds.
 	restoreHoldRetryAfter = "60"
-	restoreHoldBody       = "This app is being restored and is back when the restore has finished.\n"
+	restoreHoldBody       = "This app is being restored or updated and is back when that has finished.\n"
+
+	// wakeMoveHold is how long after its tenant was woken an app is held
+	// for a move asked while the tenant slept. A move ends by itself, with
+	// its export failing or its build rolled back; this is for one that
+	// does neither.
+	wakeMoveHold = time.Hour
 
 	// hibernationHoldFilterName is the filter the routes of a tenant that
 	// is asleep point at (hibernation.go). The same hold with another
@@ -222,15 +233,50 @@ func restoresHolding(ctx context.Context, c client.Reader, namespace string) (ma
 	return held, nil
 }
 
-// heldForRestore reports whether a restore holds the component's app back.
-// The app is the profile the component installs, which is the name a restore
+// heldForRestore reports whether a restore holds the component's app back,
+// or a move asked while its tenant slept has not ended (movedInSleep). The
+// app is the profile the component installs, which is the name a restore
 // knows it by.
 func heldForRestore(ctx context.Context, c client.Reader, comp *gentianov1alpha1.Component) (bool, error) {
 	held, err := restoresHolding(ctx, c, comp.Namespace)
 	if err != nil {
 		return false, fmt.Errorf("restores holding %s back: %w", comp.Name, err)
 	}
-	return held[comp.Spec.ProfileRef.Name], nil
+	if held[comp.Spec.ProfileRef.Name] {
+		return true, nil
+	}
+	tenant, err := tenantInNamespace(ctx, c, comp.Namespace)
+	if err != nil {
+		return false, err
+	}
+	return movedInSleep(tenant, comp, time.Now()), nil
+}
+
+// movedInSleep reports whether the app was moved to another build while its
+// tenant slept, and the tenant has been woken and the move has not ended. A
+// tenant's apps are moved before it is woken when the build they run is one
+// a later build does not upgrade from (spec.upgrade.from): such an app wakes
+// on the build it ran, and is not served on it until it runs the one it is
+// pinned to. A move that ended badly and was not asked again leaves it
+// served on what it runs, as any app whose move ended so.
+func movedInSleep(tenant *gentianov1alpha1.Tenant, comp *gentianov1alpha1.Component, now time.Time) bool {
+	if tenant == nil || tenant.Status.Hibernation == nil || tenant.Status.Hibernation.Asleep || tenant.Status.Hibernation.Since == nil {
+		return false
+	}
+	woken := tenant.Status.Hibernation.Since.Time
+	if now.Sub(woken) >= wakeMoveHold {
+		return false
+	}
+	requested, ro := comp.Spec.ProfileRef.Digest, comp.Status.Rollout
+	if requested == "" || ro == nil || ro.Digest == "" || ro.Digest == requested {
+		return false
+	}
+	endedBadly := ro.Phase == gentianov1alpha1.RolloutRolledBack || ro.Phase == gentianov1alpha1.RolloutFailed
+	if ro.Target == requested && endedBadly && (comp.Spec.MovedAt == "" || comp.Spec.MovedAt == ro.MovedAt) {
+		return false
+	}
+	asked, err := time.Parse(time.RFC3339, comp.Spec.MovedAt)
+	return err == nil && !asked.After(woken)
 }
 
 // componentRoutes are the routes the component reconciler writes for a

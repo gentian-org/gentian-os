@@ -16,6 +16,8 @@ A catalog is an **https address that serves static files**: an index, and one fi
 https://<host>/<path>/index.yaml              what is in the catalog
 https://<host>/<path>/profiles/<name>.yaml    one app's bundle per file: its ComponentProfile,
                                               and what travels with it
+https://<host>/<path>/profiles/<name>/<hex>.yaml
+                                              an earlier build kept as a step (§2, `steps`)
 ```
 
 A catalog whose profiles must not be public is instead **an OCI artifact** holding the same files,
@@ -194,6 +196,11 @@ entries:
   digest: sha256:75b75bc45c9d3266a4ffd4eb78d286662bd3bfd870d50d9a9636c0f6b09d74be
   trustTier: experimental   # optional; repeats the profile's spec.trustTier
   architectures: [amd64, arm64]  # optional; the CPU architectures every image has a build for
+  upgradeFrom: ">=0.9.0"    # optional; repeats the profile's spec.upgrade.from
+  steps:                    # optional; earlier builds an install has to pass through
+  - version: 0.9.0
+    digest: sha256:9c56bac9819811b9835c69a2d154f3e3677a4f8c46ceb4f2dea4cfb02d4b6c6a
+    upgradeFrom: ""         # optional, as above; platform and architectures as above too
 ```
 
 - **`digest` is the sha256 of the bytes of `profiles/<name>.yaml` exactly as served** — the whole
@@ -208,6 +215,15 @@ entries:
   installable ("has no build for arm64") and refuses to install or update to it; on nodes of
   several architectures an entry needs all of them. An entry without `architectures` is not held to
   any: say it only when you have read it from the images' manifests.
+- **`upgradeFrom`** repeats `spec.upgrade.from` of the build: the oldest version of the profile an
+  install must have run before this build may run, for an app that upgrades its data one step at a
+  time. **`steps`** are the earlier builds such an install has to pass through, each served at
+  `profiles/<name>/<hex>.yaml`, where `<hex>` is its digest without `sha256:`, and fetched and
+  checked like the current build. A cluster moves an install behind `upgradeFrom` to the newest
+  step that upgrades from what it runs, and on from there by the next move
+  ([versioning.md §4.4](../concepts/versioning.md)). Keep a build as a step while an install may
+  still run a version below the `upgradeFrom` of a later one. A step without a valid digest is
+  dropped.
 - The index is at most 1 MiB. The director keeps a fetched index for five minutes
   (`director.catalogueCache` in the chart, a Go duration such as `30s`).
 - A catalog without an `index.yaml` works, but cannot be browsed: an entry is then installed by
@@ -1164,8 +1180,8 @@ What the cluster reads:
 - **The tar holds plain files below plain directories.** Paths are relative and stay inside the
   catalog (`./index.yaml` is `index.yaml`); an absolute path, `..`, a symbolic or hard link, a
   device, or a name written twice refuses the whole artifact. It unpacks to at most 32 MiB, in at
-  most 4096 entries, each file at most 1 MiB. What is not `index.yaml` or `profiles/<name>.yaml` is
-  ignored, as beside an address.
+  most 4096 entries, each file at most 1 MiB. What is not `index.yaml`, `profiles/<name>.yaml` or a
+  step, `profiles/<name>/<hex>.yaml`, is ignored, as beside an address.
 - **The tag is resolved to a digest** each time the artifact is pulled. The manifest is held to the
   digest the reference names (`…@sha256:<digest>`) or the registry states, the layer to the digest
   the manifest names. A pulled artifact is kept for five minutes, like an index.

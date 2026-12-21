@@ -480,6 +480,64 @@ func TestAWokenAppThatDoesNotStartIsServedAfterAWhile(t *testing.T) {
 	w.assertOpen(t, w.entry)
 }
 
+// An app moved to another build while its tenant slept is held from the
+// wake until the move has ended: it wakes on the build it ran, which the build
+// it moves to may be the only one that upgrades from. A move asked after the
+// wake, or one that ended badly, is served as any other.
+func TestAnAppMovedInItsSleepIsServedOnceTheMoveHasEnded(t *testing.T) {
+	w := newHoldWorld(t)
+	ctx := context.Background()
+	woken := metav1.NewTime(time.Now().Add(-2 * time.Minute))
+	tenant := &gentianov1alpha1.Tenant{}
+	if err := w.c.Get(ctx, client.ObjectKeyFromObject(w.tenant), tenant); err != nil {
+		t.Fatal(err)
+	}
+	tenant.Status.Hibernation = &gentianov1alpha1.TenantHibernationStatus{Since: &woken}
+	if err := w.c.Update(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	old, step := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	w.comp.Spec.ProfileRef.Digest = step
+	w.comp.Spec.MovedAt = woken.Add(-time.Minute).UTC().Format(time.RFC3339)
+	w.comp.Status.Rollout = &gentianov1alpha1.RolloutStatus{Digest: old, Target: step, Phase: gentianov1alpha1.RolloutExporting, MovedAt: w.comp.Spec.MovedAt}
+	held := func() bool {
+		t.Helper()
+		held, wait, err := w.r.restoreHold(ctx, w.comp)
+		if err != nil || wait != nil {
+			t.Fatalf("wait = %+v, err = %v", wait, err)
+		}
+		return held
+	}
+
+	if !held() {
+		t.Fatal("an app whose move from its sleep is exporting is served")
+	}
+	w.assertHeld(t, w.entry)
+	w.assertHeld(t, w.surface)
+	w.comp.Status.Rollout.Phase = gentianov1alpha1.RolloutRolling
+	if !held() {
+		t.Fatal("an app whose move from its sleep is rolling is served")
+	}
+
+	w.comp.Status.Rollout = &gentianov1alpha1.RolloutStatus{Digest: step, Previous: old, Target: step, Phase: gentianov1alpha1.RolloutDone, MovedAt: w.comp.Spec.MovedAt}
+	if held() {
+		t.Fatal("an app whose move has ended is held")
+	}
+	w.assertOpen(t, w.entry)
+	w.assertOpen(t, w.surface)
+
+	w.comp.Status.Rollout = &gentianov1alpha1.RolloutStatus{Digest: old, Target: step, Phase: gentianov1alpha1.RolloutRolledBack, MovedAt: w.comp.Spec.MovedAt}
+	if held() {
+		t.Fatal("an app whose move was rolled back is held")
+	}
+
+	w.comp.Spec.MovedAt = woken.Add(time.Minute).UTC().Format(time.RFC3339)
+	w.comp.Status.Rollout = &gentianov1alpha1.RolloutStatus{Digest: old, Target: step, Phase: gentianov1alpha1.RolloutExporting, MovedAt: w.comp.Spec.MovedAt}
+	if held() {
+		t.Fatal("a move asked after the wake holds the app")
+	}
+}
+
 // Components are told when the operator puts their tenant to sleep or wakes
 // it, and by nothing else that changes on a tenant.
 func TestOnlySleepAndWakingTellTheComponents(t *testing.T) {

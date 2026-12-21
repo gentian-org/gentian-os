@@ -89,8 +89,14 @@ func (s *Server) indexEntry(ctx context.Context, source catalogue.Source, name, 
 		return catalogue.IndexEntry{}, false
 	}
 	for _, e := range append(append(append([]catalogue.IndexEntry{}, listing.Entries...), listing.StoreOnly...), listing.Placed...) {
-		if e.Name == name && (digest == "" || e.Digest == digest) {
-			return e, true
+		if e.Name != name {
+			continue
+		}
+		// The current build, or one its source keeps as a step.
+		for _, b := range e.Builds() {
+			if digest == "" || b.Digest == digest {
+				return b, true
+			}
 		}
 	}
 	return catalogue.IndexEntry{}, false

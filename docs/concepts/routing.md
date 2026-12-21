@@ -1435,6 +1435,9 @@ backend; the rules it had are kept on the route
 (`gentianos.io/restore-held-rules`). L1 and L2 still run first. No kernel
 route, no other component's and no other tenant's is touched, and the ACME
 solver's routes are cert-manager's own ([operations.md §9.4](operations.md)).
+The same hold keeps back an app that was moved to another build while its
+tenant slept, from the wake until the move has ended
+([versioning.md §4.4](versioning.md)).
 
 ### 11.2 Worked example: a public website on a tenant's own domain
 

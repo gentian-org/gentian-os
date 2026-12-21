@@ -371,6 +371,7 @@ A catalog's source can be laid out in any way; what it must serve is:
 ```
 index.yaml               what is in the catalog: name, version, edition, digest
 profiles/<name>.yaml     one bundle per app: its ComponentProfile first, then what travels with it
+profiles/<name>/<hex>.yaml  an earlier build kept as a step an install passes through
 ```
 
 How `gentian-apps` produces the default catalog from its `profiles/`
