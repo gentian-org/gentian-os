@@ -125,7 +125,7 @@ What this does not cover:
 
 The clients are written down once, in `scripts/tests/store-clients.yaml`. `make test-store-network-policies` renders each policy and each engine and asserts every client is admitted, every entry it says to refuse is refused, and every port a server's pods declare is listed or recorded as closed; a Go test holds the file to the code that builds each client (`internal/controller/store_clients_test.go`). A new client of a store is added there first.
 
-One switch turns the four off: `storeNetworkPolicies` on the bootstrap chart, which the installer sets from `STORE_NETWORK_POLICIES` (default `true`). Off leaves credentials as the only check on a connection.
+One switch turns the four off: the Cluster claim's `spec.networkPolicies.stores` (default `true`), which the bootstrap chart reads. Off leaves credentials as the only check on a connection.
 
 ### 2.8 Who may reach the kernel's PostgreSQL and the mail servers
 
@@ -535,7 +535,7 @@ What follows from this: OpenFGA is reachable from the programs that ask it and f
 
 **Not covered.** `system-mail` and `system-mail-dmz` are system namespaces and their rules are written with the mail servers (§2.8); nothing here selects a pod of them. `kube-system` and the load balancer's namespace are the cluster's own. The system and shared tiers are as §2.7 to §2.9 leave them.
 
-**The switch.** `KERNEL_NETWORK_POLICIES`, read by the installer and on by default, after a check that the CNI enforces NetworkPolicy. `true` applies the file with the namespaces themselves, in the installer's first step -- before a pod exists in any of them on a fresh cluster, and with nothing else running to deliver it; anything else removes every policy labeled `gentianos.io/kernel-network-policy` and applies none. The operator is told the same switch, and its two rules that rest on the same fact -- the tenant side above, and the publishing proxy's own ingress rule (§2.14) -- follow it. A cluster whose CNI does not enforce NetworkPolicy stops at that check. A caller the inventory lacks shows as a timeout in the middle of an install ([reference/install.md §9](../reference/install.md)).
+**The switch.** The Cluster claim's `spec.networkPolicies.kernel`, read by the installer and on by default, after a check that the CNI enforces NetworkPolicy. `true` applies the file with the namespaces themselves, in the installer's first step -- before a pod exists in any of them on a fresh cluster, and with nothing else running to deliver it; anything else removes every policy labeled `gentianos.io/kernel-network-policy` and applies none. The operator is told the same switch, and its two rules that rest on the same fact -- the tenant side above, and the publishing proxy's own ingress rule (§2.14) -- follow it. A cluster whose CNI does not enforce NetworkPolicy stops at that check. A caller the inventory lacks shows as a timeout in the middle of an install ([reference/install.md §9](../reference/install.md)).
 
 **How it is held.** `go test ./internal/kernel/kernelnet/` reads the generated policies with NetworkPolicy's own semantics and asserts that every caller the inventory names is admitted, that a list of flows a cluster cannot do without is admitted by the pods' real labels, that a `cluster` namespace reaches pods, private ranges, DNS and the API server and no public address, and that a list of flows the rules exist to refuse is refused (a tenant's pod to OpenFGA, the vault, the seal, the bouncer's authorization port, the operator's listener; a publishing proxy to anything in the kernel; cert-manager to the bouncer). It also fails when a Go file or a template of the operator's chart gains an in-cluster address nobody classified. `make test-kernel-network-policies` renders the operator's chart and the bootstrap chart and fails on a port, a Service or a webhook in a kernel namespace that the inventory does not have, and on a pinned chart whose version is not the one the inventory was read at, and checks that the installer writes the API server's endpoints into the egress rules and applies nothing without them. What they prove is that the list and the rules agree, and that the list agrees with what the repository deploys.
 
@@ -637,7 +637,7 @@ cluster, and what reaches an app's pods is what the tenant's network policies al
 
 - the identity provider's namespace — Keycloak, and the realm, client and group Jobs that run
   beside it — on every port, which is the path the notice takes;
-- the edge: the Gateway's Envoy pods, and with `KERNEL_NETWORK_POLICIES` off every pod of the
+- the edge: the Gateway's Envoy pods, and with `spec.networkPolicies.kernel` off every pod of the
   edge namespace;
 - the control namespace: the operator and the programs beside it;
 - pods of the same app; another app of the tenant that holds a granted contract with it; the

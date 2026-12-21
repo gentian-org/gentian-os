@@ -61,13 +61,13 @@ check "D-03 (all \"true\"): Headlamp reads headlamp-oidc"     "$(has "${on}" 'he
 report_on="$(render true true true)"
 check "usage statistics report: on by default, at the default address" \
     "$(grep -A2 '^        usageStatistics:$' <<<"${report_on}" | grep -q '^          enabled: true$' && has "${report_on}" 'url: "https://statistics\.aluvian\.io/api/v1/usage-statistics"$' && echo 1 || echo 0)"
-report_off="$(render true true true --set-string usageStatistics.enabled=false)"
+report_off="$(render true true true --set-string spec.usageStatistics.enabled=false)"
 check "usage statistics report: --no-usage-statistics renders enabled: false" \
     "$(grep -A2 '^        usageStatistics:$' <<<"${report_off}" | grep -q '^          enabled: false$' && echo 1 || echo 0)"
-report_else="$(render true true true --set-string usageStatistics.url=https://reports.example/r)"
+report_else="$(render true true true --set-string spec.usageStatistics.url=https://reports.example/r)"
 check "usage statistics report: another address replaces the default" \
     "$(has "${report_else}" 'url: "https://reports\.example/r"$' && ! has "${report_else}" 'corp\.gentian-os\.org' && echo 1 || echo 0)"
-report_unset="$(render true true true --set-string usageStatistics.url=)"
+report_unset="$(render true true true --set-string spec.usageStatistics.url=)"
 check "usage statistics report: an empty address from the installer is the default" \
     "$(has "${report_unset}" 'url: "https://statistics\.aluvian\.io/api/v1/usage-statistics"$' && echo 1 || echo 0)"
 

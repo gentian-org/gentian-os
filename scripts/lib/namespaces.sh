@@ -161,8 +161,9 @@ ns_declined() {
 # under a running workload on a fresh install and nothing has to be running
 # to deliver it: not Argo CD, not the operator.
 #
-# KERNEL_NETWORK_POLICIES=true applies them, and unset means true. Anything
-# else removes every one of them and applies none.
+# KERNEL_NETWORK_POLICIES, which the installer reads from the Cluster
+# claim's spec.networkPolicies.kernel: true applies them, and unset means
+# true. Anything else removes every one of them and applies none.
 # (docs/reference/install.md), and off again the same way if a component
 # then times out reaching another.
 #

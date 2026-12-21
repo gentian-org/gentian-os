@@ -1866,6 +1866,37 @@ _claim_cluster_fields() {
     _claim_default_line secretMode   "${SECRET_MODE:-}"   derived 'every kernel secret reproducible from the master password; random = independent'
     _claim_default_line storageClass "${STORAGE_CLASS:-}" ''      'empty means the clusters default StorageClass'
 
+    # What this run's environment says about the platform's own
+    # NetworkPolicies, the kernel realm's name and the report's address is
+    # written down: the claim is what the cluster is rendered from.
+    printf '\n'
+    printf '  # The NetworkPolicies on the platform'"'"'s own namespaces. Both on by default:\n'
+    printf '  # kernel = the kernel namespaces refuse an ingress their policies do not list;\n'
+    printf '  # stores = the shared stores, the kernel database, the mail servers and the\n'
+    printf '  # model gateway admit their declared clients only.\n'
+    if [[ "${KERNEL_NETWORK_POLICIES:-true}" != "true" || "${STORE_NETWORK_POLICIES:-true}" == "false" ]]; then
+        printf '  networkPolicies:\n'
+        [[ "${KERNEL_NETWORK_POLICIES:-true}" != "true" ]] && printf '    kernel: false\n'
+        [[ "${STORE_NETWORK_POLICIES:-true}" == "false" ]] && printf '    stores: false\n'
+    else
+        printf '  # networkPolicies:\n'
+        printf '  #   kernel: true\n'
+        printf '  #   stores: true\n'
+    fi
+    if [[ -n "${KERNEL_REALM:-}" && "${KERNEL_REALM}" != "kernel" ]]; then
+        printf '\n'
+        printf '  # The realm the kernel signs people in against.\n'
+        printf '  identity:\n'
+        printf '    kernelRealm: %s\n' "${KERNEL_REALM}"
+    fi
+    if [[ -n "${GENTIAN_USAGE_STATISTICS_URL:-}" ]]; then
+        printf '\n'
+        printf '  # Where the usage statistics report goes, in place of the address the\n'
+        printf '  # release names.\n'
+        printf '  usageStatistics:\n'
+        printf '    url: %s\n' "${GENTIAN_USAGE_STATISTICS_URL}"
+    fi
+
     printf '\n'
     printf '  # Where the backup private key lives. On by default: it goes to OpenBao as\n'
     printf '  # well as the recovery kit, so a platform admin can restore without\n'
@@ -2549,6 +2580,52 @@ _claim_record_extra_services() {
     return 0
 }
 
+# _claim_record_usage_statistics <claim file> -- writes whether the cluster
+# reports what it runs into the claim (spec.usageStatistics.enabled): what
+# the run said (--no-usage-statistics, GENTIAN_NO_USAGE_STATISTICS=0), and
+# for a run that said nothing an "off" the claim does not record yet, which
+# is then the cluster's own (gentian_usage_statistics_enabled). The claim is
+# what the bootstrap chart reads, so an "off" has to stand in it. A claim
+# that records nothing reports.
+_claim_record_usage_statistics() {
+    local claim="$1" tmp want=""
+    [[ -f "${claim}" ]] || return 0
+    case "${GENTIAN_NO_USAGE_STATISTICS:-}" in
+        1) want=false ;;
+        0) want=true ;;
+        *) [[ "$(gentian_usage_statistics_enabled)" == "false" ]] && want=false ;;
+    esac
+    [[ -n "${want}" ]] || return 0
+    [[ "$(gentian_usage_statistics_recorded "${claim}")" == "${want}" ]] && return 0
+    # "on" is the default: it is written only over an "off".
+    [[ "${want}" == "true" && -z "$(gentian_usage_statistics_recorded "${claim}")" ]] && return 0
+    grep -qE '^spec: *$' "${claim}" || return 0
+    tmp="$(mktemp)"
+    CLAIM_WANT="${want}" awk '
+        function record() {
+            if (ENVIRON["CLAIM_WANT"] == "false") {
+                print "    # No usage statistics report from this cluster (--no-usage-statistics),"
+                print "    # and so no App Store. true sends it again."
+            } else {
+                print "    # The usage statistics report: once a day, what this cluster runs."
+            }
+            print "    enabled: " ENVIRON["CLAIM_WANT"]
+        }
+        FNR == NR { if ($0 ~ /^  usageStatistics: *$/) has = 1; next }
+        /^  usageStatistics: *$/ { print; record(); inside = 1; next }
+        inside && /^    # No usage statistics report from this cluster \(--no-usage-statistics\),$/ { next }
+        inside && /^    # and so no App Store\. true sends it again\.$/ { next }
+        inside && /^    # The usage statistics report: once a day, what this cluster runs\.$/ { next }
+        inside && /^    enabled: *(true|false) *(#.*)?$/ { next }
+        inside && !/^    / && !/^ *$/ { inside = 0 }
+        { print }
+        !has && /^spec: *$/ { print "  usageStatistics:"; record() }
+    ' "${claim}" "${claim}" > "${tmp}" && cat "${tmp}" > "${claim}"
+    rm -f "${tmp}"
+    info "claims/cluster.yaml: recorded usageStatistics.enabled: ${want}."
+    return 0
+}
+
 # gentian_monitoring_chart_version <variable> -- into the variable, the
 # version of the store's monitoring chart a claim names: GENTIAN_MONITORING_CHART_VERSION where it is set, and
 # otherwise the current one on the store's released branch, read off the
@@ -2770,6 +2847,8 @@ _claim_record_partners() {
 ensure_claim_catalogue_section() {
     local claim="$1"
     [[ -f "${claim}" ]] || return 0
+    # Whether the cluster reports, first: the section below is written by it.
+    _claim_record_usage_statistics "${claim}"
     if yq_get '.spec.catalogue' "${claim}" >/dev/null 2>&1; then
         _claim_record_extra_services "${claim}"
         _claim_record_enterprise_services "${claim}"

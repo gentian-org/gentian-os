@@ -373,9 +373,9 @@ def check_operator():
     the same value, and the operator's Deployment carries it as
     STORE_NETWORK_POLICIES. The chart renders no policy of that name."""
     with tempfile.TemporaryDirectory() as tmp:
-        for passed, want in ((None, "true"), (("--set-string", "storeNetworkPolicies=false"), "false"),
-                             (("--set", "storeNetworkPolicies=false"), "false"),
-                             (("--set-string", "storeNetworkPolicies=true"), "true")):
+        for passed, want in ((None, "true"), (("--set-string", "spec.networkPolicies.stores=false"), "false"),
+                             (("--set", "spec.networkPolicies.stores=false"), "false"),
+                             (("--set-string", "spec.networkPolicies.stores=true"), "true")):
             docs = helm("boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
                         "--set-string", "appsets.enabled=true", "--set-string", "operator.enabled=true",
                         "--set-string", "operator.tag=develop-abc1234", "--set-string", "spec.kernelDomain=k.example",

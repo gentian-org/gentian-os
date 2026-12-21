@@ -38,7 +38,7 @@ spec:
         # commit: the operator's, which the Keycloak event listener shares.
         imageTag: {{ .Values.operator.tag | default .Values.gentianOsBranch | quote }}
         kernelDomain: {{ $claim.kernelDomain | default "" | quote }}
-        kernelRealm: {{ .Values.kernelRealm | default "kernel" | quote }}
+        kernelRealm: {{ $claim.identity.kernelRealm | quote }}
         {{- /* Where Keycloak's pods are given submission.<kernelDomain>:
              the address of the platform's Service of that way in. */}}
         submissionAddress: {{ dig "submission" "" (.Values.waysIn | default dict) | toString | quote }}
@@ -60,10 +60,10 @@ spec:
         mailSubmission: {{ include "claim.listener" (list . "submission") | quote }}
         mailImaps: {{ include "claim.listener" (list . "imaps") | quote }}
         storageClass: {{ $claim.storageClass | default "" | quote }}
-        {{- /* The stores' NetworkPolicies: on unless the cluster says
-             "false". Compared as a string, the way the phase switches are:
-             the installer passes it with --set-string. */}}
-        storeNetworkPolicies: {{ ternary "false" "true" (eq (toString .Values.storeNetworkPolicies) "false") | quote }}
+        {{- /* The stores' NetworkPolicies (the claim's
+             networkPolicies.stores): on unless the cluster says false.
+             Compared as a string: the installer names it with --set-string. */}}
+        storeNetworkPolicies: {{ ternary "false" "true" (eq (toString $claim.networkPolicies.stores) "false") | quote }}
         {{- /* What each component requests at the cluster's size: the
              wrapper fills size.<component>.<cpu|memory>.placeholder from it. */}}
         sizes:

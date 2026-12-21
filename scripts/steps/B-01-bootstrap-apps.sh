@@ -263,7 +263,7 @@ _v5_render() {
         --set-string "operator.enabled=${V5_OPERATOR:-$(_v5_reached operator)}" \
         --set-string "operator.tag=${GENTIAN_OS_IMAGE_TAG:-}" \
         --set-string "headlamp.oidc.enabled=${V5_HEADLAMP_OIDC:-$(_v5_reached headlamp-oidc)}" \
-        --set-string "kernelRealm=${KERNEL_REALM:-kernel}" \
+        --set-string "spec.identity.kernelRealm=${KERNEL_REALM:-kernel}" \
         --set-string "spec.monitoring.chart.repository=${MONITORING_CHART_REPOSITORY:-}" \
         --set-string "desktop.chartVersion=$(_v5_keep_chart_version desktop "${DESKTOP_CHART_VERSION:-}")" \
         --set-string "adminConsole.chartVersion=$(_v5_keep_chart_version admin-console "${ADMIN_CONSOLE_CHART_VERSION:-}")" \
@@ -280,10 +280,10 @@ _v5_render() {
         --set-string "spec.mail.egressHost=${MAIL_EGRESS_HOST:-}" \
         --set-string "spec.mail.listeners.submission=${MAIL_SUBMISSION:-}" \
         --set-string "spec.mail.listeners.imaps=${MAIL_IMAPS:-}" \
-        --set-string "storeNetworkPolicies=${STORE_NETWORK_POLICIES:-true}" \
-        --set-string "kernelNetworkPolicies=${KERNEL_NETWORK_POLICIES:-true}" \
-        --set-string "usageStatistics.enabled=$(gentian_usage_statistics_enabled)" \
-        --set-string "usageStatistics.url=${GENTIAN_USAGE_STATISTICS_URL:-}" \
+        --set-string "spec.networkPolicies.stores=${STORE_NETWORK_POLICIES:-true}" \
+        --set-string "spec.networkPolicies.kernel=${KERNEL_NETWORK_POLICIES:-true}" \
+        --set-string "spec.usageStatistics.enabled=$(gentian_usage_statistics_enabled)" \
+        --set-string "spec.usageStatistics.url=${GENTIAN_USAGE_STATISTICS_URL:-}" \
         "${dns_args[@]+"${dns_args[@]}"}" \
         2> >(grep -v 'found symbolic link in path' >&2)
     local rc=$?

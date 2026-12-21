@@ -449,7 +449,7 @@ def check_off():
     base = ["boot", "kernel/bootstrap/chart", "-f", "kernel/platforms.yaml",
             "--set-string", "appsets.enabled=true", "--set-string", "spec.kernelDomain=k.example", "--set-string", "cluster=c"]
     for passed, want in ((None, "true"), ("true", "true"), ("false", "false")):
-        args = base + (["--set-string", f"storeNetworkPolicies={passed}"] if passed else [])
+        args = base + (["--set-string", f"spec.networkPolicies.stores={passed}"] if passed else [])
         root = [d for d in helm(*args) if d.get("kind") == "Application" and d["metadata"]["name"] == "gentian-appsets"]
         if len(root) != 1:
             raise Failure("the bootstrap chart renders no gentian-appsets Application")

@@ -817,14 +817,14 @@ def wiring_mail_edge(apps, wanted):
 def check_off():
     # The bootstrap chart hands the switch to the kernel-postgres Application...
     for passed, want in ((None, "true"), ("true", "true"), ("false", "false")):
-        extra = ["--set-string", f"storeNetworkPolicies={passed}"] if passed else []
+        extra = ["--set-string", f"spec.networkPolicies.stores={passed}"] if passed else []
         got = deployed(*extra)["kernel-postgres"]["params"].get("networkPolicy.enabled")
         if got != want:
             raise Failure(f"STORE_NETWORK_POLICIES={passed}: kernel-postgres is handed networkPolicy.enabled={got!r}, want {want!r}")
     # ...whose chart then admits everything. The policy is kept, not dropped:
     # that Application does not prune, so a policy no longer rendered would
     # stay as it was and the switch would do nothing.
-    apps = deployed("--set-string", "storeNetworkPolicies=false")
+    apps = deployed("--set-string", "spec.networkPolicies.stores=false")
     if apps["kernel-postgres"]["prune"] is not False:
         raise Failure("the kernel-postgres Application prunes now; say so in the chart's template, which keeps the policy for that reason")
     spec = the_policy("kernel-postgres", apps)["spec"]

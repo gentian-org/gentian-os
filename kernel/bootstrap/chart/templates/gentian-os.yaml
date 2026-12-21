@@ -117,14 +117,15 @@ spec:
         networkMode: {{ $claim.networkMode | quote }}
         # The Gateway, its routes and its reference grants live at the edge.
         servicesNamespace: {{ include "ns" (list . "edge") }}
-        # The switch for the kernel's network rules, compared as a string
-        # the way it is passed (--set-string): only "true" is on.
-        kernelNetworkPolicies: {{ ternary "true" "false" (eq (toString .Values.kernelNetworkPolicies) "true") | quote }}
+        # The switch for the kernel's network rules (the claim's
+        # networkPolicies.kernel), compared as a string the way the installer
+        # names it (--set-string): only true is on.
+        kernelNetworkPolicies: {{ ternary "true" "false" (eq (toString $claim.networkPolicies.kernel) "true") | quote }}
         # The switch for the policies on the system tier's servers, the value
         # the ApplicationSets hand the model gateway's chart: the operator
         # writes the egress policy of the gateway's PostgreSQL by it. On
         # unless "false", as the charts read it.
-        storeNetworkPolicies: {{ ternary "false" "true" (eq (toString .Values.storeNetworkPolicies) "false") | quote }}
+        storeNetworkPolicies: {{ ternary "false" "true" (eq (toString $claim.networkPolicies.stores) "false") | quote }}
         authzBridge:
           # Where OpenFGA answers, which the operator and the director read.
           openfgaURL: {{ printf "http://gentian-openfga.%s.svc.cluster.local:8080" (include "ns" (list . "authorization")) | quote }}
@@ -217,11 +218,11 @@ spec:
         platformSecurityPolicy:
           create: false
         # The usage statistics report: whether this cluster says what it runs, and
-        # to where. Always stated, both ways, so that the claim of a cluster
-        # that reports nothing is as readable as one that does.
+        # to where (the claim's usageStatistics). Always stated, both ways, so
+        # that a cluster that reports nothing is as readable as one that does.
         usageStatistics:
-          enabled: {{ eq (toString .Values.usageStatistics.enabled) "true" }}
-          url: {{ .Values.usageStatistics.url | default .Values.usageStatistics.defaultUrl | quote }}
+          enabled: {{ eq (toString $claim.usageStatistics.enabled) "true" }}
+          url: {{ $claim.usageStatistics.url | default .Values.usageStatistics.defaultUrl | quote }}
         # The vault's namespace, for the Role that lets the operator exec into
         # its pod during bootstrap.
         openbaoNamespace: {{ include "ns" (list . "secrets") }}

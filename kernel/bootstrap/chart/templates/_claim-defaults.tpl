@@ -49,6 +49,9 @@ mail:
 monitoring:
   enabled: false
 networkMode: tunnel
+networkPolicies:
+  kernel: true
+  stores: true
 oidc:
   additionalAudiences:
   - gentian-director
@@ -77,4 +80,6 @@ tenantDefaults:
 tokenEntries:
   tenantsMayExtendSessions: false
   tenantsMayWaiveApproval: false
+usageStatistics:
+  enabled: true
 {{- end -}}

@@ -718,6 +718,64 @@ else
     bad "--no-usage-statistics is recorded on the claim as no extra services" "$(cat "$(CLAIM_OF)")"
 fi
 
+# Whether the cluster reports is the claim's (spec.usageStatistics.enabled):
+# the flag is written there, and a run without it reads it back.
+new_world
+printf 'spec:\n  kernelDomain: k.example.test\n' > "$(CLAIM_OF)"
+run '_claim_record_usage_statistics "'"$(CLAIM_OF)"'"' GENTIAN_NO_USAGE_STATISTICS= >/dev/null
+if [[ "$(cat "$(CLAIM_OF)")" == $'spec:\n  kernelDomain: k.example.test' && "$(run gentian_usage_statistics_enabled GENTIAN_NO_USAGE_STATISTICS=)" == "true" ]]; then
+    ok "usage statistics: a run that says nothing writes nothing, and a claim that records nothing reports"
+else
+    bad "usage statistics: a run that says nothing writes nothing, and a claim that records nothing reports" "$(cat "$(CLAIM_OF)")"
+fi
+run '_claim_record_usage_statistics "'"$(CLAIM_OF)"'"' GENTIAN_NO_USAGE_STATISTICS=1 >/dev/null
+run '_claim_record_usage_statistics "'"$(CLAIM_OF)"'"' GENTIAN_NO_USAGE_STATISTICS=1 >/dev/null
+if [[ "$(grep -c '^  usageStatistics:$' "$(CLAIM_OF)")" == "1" && "$(grep -c '^    enabled: false$' "$(CLAIM_OF)")" == "1" &&
+      "$(run gentian_usage_statistics_enabled GENTIAN_NO_USAGE_STATISTICS=)" == "false" &&
+      "$(run 'gentian_extra_services_enabled "'"$(CLAIM_OF)"'"' GENTIAN_NO_USAGE_STATISTICS= GENTIAN_NO_EXTRA_SERVICES=)" == "false" ]]; then
+    ok "usage statistics: --no-usage-statistics is recorded on the claim, once, and a later run without the flag keeps it"
+else
+    bad "usage statistics: --no-usage-statistics is recorded on the claim, once, and a later run without the flag keeps it" "$(cat "$(CLAIM_OF)")"
+fi
+run '_claim_record_usage_statistics "'"$(CLAIM_OF)"'"' GENTIAN_NO_USAGE_STATISTICS=0 >/dev/null
+if [[ "$(grep -c '^    enabled: true$' "$(CLAIM_OF)")" == "1" && "$(grep -c 'enabled: false\|no-usage-statistics' "$(CLAIM_OF)")" == "0" &&
+      "$(run gentian_usage_statistics_enabled GENTIAN_NO_USAGE_STATISTICS=)" == "true" ]]; then
+    ok "usage statistics: GENTIAN_NO_USAGE_STATISTICS=0 over a recorded off is recorded as on"
+else
+    bad "usage statistics: GENTIAN_NO_USAGE_STATISTICS=0 over a recorded off is recorded as on" "$(cat "$(CLAIM_OF)")"
+fi
+# A cluster whose operator Application says off, and a claim that does not
+# say: the off is written into the claim, an address of its own stays.
+printf 'spec:\n  kernelDomain: k.example.test\n  usageStatistics:\n    url: https://reports.example.test/r\n  size: small\n' > "$(CLAIM_OF)"
+printf '#!/usr/bin/env bash\ncase "$*" in *usageStatistics.enabled*) printf false ;; esac\n' > "${BIN}/kubectl"; chmod +x "${BIN}/kubectl"
+run '_claim_record_usage_statistics "'"$(CLAIM_OF)"'"' GENTIAN_NO_USAGE_STATISTICS= >/dev/null
+rm -f "${BIN}/kubectl"
+if [[ "$(grep -A4 '^  usageStatistics:$' "$(CLAIM_OF)" | grep -c '^    enabled: false$\|^    url: https://reports.example.test/r$')" == "2" &&
+      "$(tail -1 "$(CLAIM_OF)")" == "  size: small" ]]; then
+    ok "usage statistics: an off the cluster holds and the claim does not is written into the claim, beside what the section says"
+else
+    bad "usage statistics: an off the cluster holds and the claim does not is written into the claim, beside what the section says" "$(cat "$(CLAIM_OF)")"
+fi
+
+# The settings the bootstrap chart reads from the claim reach the steps that
+# act on them: the claim says, this run's environment may say otherwise.
+new_world
+printf 'spec:\n  kernelDomain: k.example.test\n  identity:\n    kernelRealm: people\n  networkPolicies:\n    kernel: false\n  usageStatistics:\n    url: https://reports.example.test/r\n' > "$(CLAIM_OF)"
+# shellcheck disable=SC2016 # for the child shell to expand
+show='load_deployments_cluster_settings >/dev/null 2>&1; echo "${KERNEL_REALM:-} ${KERNEL_NETWORK_POLICIES:-} ${STORE_NETWORK_POLICIES:-} ${GENTIAN_USAGE_STATISTICS_URL:-}"'
+out="$(run "${show}")"
+if [[ "${out}" == "people false true https://reports.example.test/r" ]]; then
+    ok "claim: the kernel realm, the network-policy switches and the report address are read from it, with the XRD's defaults"
+else
+    bad "claim: the kernel realm, the network-policy switches and the report address are read from it, with the XRD's defaults" "${out}"
+fi
+out="$(run "${show}" KERNEL_NETWORK_POLICIES=true KERNEL_REALM=other)"
+if [[ "${out}" == "other true true https://reports.example.test/r" ]]; then
+    ok "claim: what this run's environment says for one of them counts for the run"
+else
+    bad "claim: what this run's environment says for one of them counts for the run" "${out}"
+fi
+
 # The claim's record of the flag.
 new_world
 printf 'spec:\n  catalogue:\n    sources: []\n' > "$(CLAIM_OF)"
