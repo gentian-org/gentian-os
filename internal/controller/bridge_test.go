@@ -377,7 +377,7 @@ func TestABridgesRealmClientComesAndGoesWithItsApproval(t *testing.T) {
 	key := types.NamespacedName{Name: tenant.Name + "-" + comp.Name + "-token-entry-client"}
 	held := func() bool {
 		t.Helper()
-		if _, _, err := r.ensureBridgeClient(ctx, comp, profile, tenant, zone, pullSecrets{}, nil, nil); err != nil {
+		if _, _, err := r.ensureBridgeKept(ctx, comp, profile, tenant, zone, pullSecrets{}, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		return c.Get(ctx, key, client) == nil

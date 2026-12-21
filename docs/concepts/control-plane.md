@@ -1306,6 +1306,15 @@ It keeps a person's sign-ins at services outside the cluster:
   liaison registers as a public client at the service (RFC 7591), runs the
   authorization code flow with PKCE, and keeps what the service hands back
   with the confidant.
+- At a service that registers no clients, people sign in as a client
+  registered there by hand. The bridge's profile asks the tenant's
+  administrator for it and names it at its sign-in
+  (`bridge.ways[].outside.signIn.oauth.client`,
+  [bridges.md](bridges.md)); the operator hands it to the tenant's liaison
+  once that bridge's own requests are answered
+  (`internal/controller/outgoing_sign_in_hosts.go`). The client's secret
+  stays in the liaison's configuration and is not kept with a person's
+  connection.
 - A person manages the same connections in the desktop's account panel,
   under Connections. The desktop's API calls the liaison in-cluster with the
   person's own token, the one the registrar and the usher accept

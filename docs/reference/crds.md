@@ -360,6 +360,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].outside` | object |  | `Outside` describes a tool server outside the platform, for a way from the tenant's agents to the outside in mcp, on a bridge packaged as an api whose baseUrl… |
 | `spec.bridge.ways[].outside.signIn` | object |  | `SignIn` is how a person the calls are made for is known to the server. |
 | `spec.bridge.ways[].outside.signIn.oauth` | object | yes | `OAuth` is a sign-in by OAuth 2.0 authorization code with PKCE: the person is sent to the service, and the component that keeps people's connections is handed a… |
+| `spec.bridge.ways[].outside.signIn.oauth.client` | string |  | `Client` names the client people sign in as at a server that registers none (it publishes no registration_endpoint, RFC 7591): the supplied credential of this… |
 | `spec.bridge.ways[].outside.signIn.oauth.issuer` | string | yes | `Issuer` is the authorization server: its metadata is read at /.well-known/oauth-authorization-server below it (RFC 8414). |
 | `spec.bridge.ways[].outside.signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
 | `spec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
@@ -1335,6 +1336,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].outside` | object |  | `Outside` describes a tool server outside the platform, for a way from the tenant's agents to the outside in mcp, on a bridge packaged as an api whose baseUrl… |
 | `status.profileSpec.bridge.ways[].outside.signIn` | object |  | `SignIn` is how a person the calls are made for is known to the server. |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth` | object | yes | `OAuth` is a sign-in by OAuth 2.0 authorization code with PKCE: the person is sent to the service, and the component that keeps people's connections is handed a… |
+| `status.profileSpec.bridge.ways[].outside.signIn.oauth.client` | string |  | `Client` names the client people sign in as at a server that registers none (it publishes no registration_endpoint, RFC 7591): the supplied credential of this… |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.issuer` | string | yes | `Issuer` is the authorization server: its metadata is read at /.well-known/oauth-authorization-server below it (RFC 8414). |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
 | `status.profileSpec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |

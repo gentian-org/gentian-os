@@ -526,6 +526,21 @@ spec:
                                     person is sent to the service, and the component that keeps people's
                                     connections is handed a credential it presents for them afterwards.
                                   properties:
+                                    client:
+                                      description: |-
+                                        Client names the client people sign in as at a server that registers
+                                        none (it publishes no registration_endpoint, RFC 7591): the supplied
+                                        credential of this profile (spec.secrets.supplied) that holds a client
+                                        registered at the service by hand, which the tenant's administrator
+                                        sets. Of its fields, the one whose valuePath is id is the client's id
+                                        and the one whose valuePath is secret its secret. The component that
+                                        keeps people's connections is handed both once the bridge's own
+                                        requests are answered, and signs people in as that client; until they
+                                        are set nobody signs in there. Absent, the server is asked to
+                                        register a client.
+                                      maxLength: 32
+                                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                                      type: string
                                     issuer:
                                       description: |-
                                         Issuer is the authorization server: its metadata is read at
@@ -5907,7 +5922,9 @@ spec:
                                   ValuePath is the Helm value key that receives the value, as for a
                                   generated secret. For an action, which has no chart, it is the name
                                   the value has in the credential's file, /run/credentials/{name}.env
-                                  in a run's pod: letters, digits and underscores.
+                                  in a run's pod: letters, digits and underscores. For the client a
+                                  bridge's sign-in names (signIn.oauth.client) it is id for the
+                                  client's id and secret for its secret.
                                 minLength: 1
                                 type: string
                             required:

@@ -298,6 +298,41 @@ spec:
   it once the bridge's own requests are answered ([edge.md §3.3](edge.md)). The list
   entry of such a bridge carries the address, the bridge itself as `app`,
   and the whole of `outside`.
+
+  The liaison asks the authorization server to register it as a client
+  (RFC 7591). A server that registers none (its metadata names no
+  `registration_endpoint`) needs a client registered at the service by
+  hand, with `https://liaison.<tenant's domain>/connections/callback` as
+  the address people are sent back to. The profile asks the tenant's
+  administrator for that client as a supplied credential and names it at
+  the sign-in:
+
+  ```yaml
+  secrets:
+    supplied:
+    - name: app
+      displayName: Registered app
+      description: The client registered at the service for this workspace.
+      fields:
+      - {key: client_id, valuePath: id, public: true}
+      - {key: client_secret, valuePath: secret, format: password}
+  bridge:
+    ways:
+    - name: tools
+      outside:
+        signIn:
+          oauth: {issuer: https://tools.example, client: app}
+  ```
+
+  The field whose `valuePath` is `id` is the client's id, the one whose
+  `valuePath` is `secret` its secret. The administrator sets both in the
+  Admin Console under Credentials; the liaison is handed them once the
+  bridge's own requests are answered, and nobody signs in at the service
+  before. A bridge whose sign-in names a credential the profile does not
+  ask for, or one without both fields, is not Ready (`ProfileInvalid`).
+  An authorization server has one client per tenant: where two bridges
+  name one for the same server, the liaison is handed that of the bridge
+  first by name.
 - **Callee `partner`.** The bridge names the partner's realm in
   `requires.services.partners.call`, and its token is exchanged for an
   assertion towards the partner.

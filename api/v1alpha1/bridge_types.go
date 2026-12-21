@@ -369,6 +369,21 @@ type OutsideOAuth struct {
 	// +kubebuilder:validation:items:MaxLength=128
 	// +kubebuilder:validation:items:Pattern=`^[\x21\x23-\x5B\x5D-\x7E]+$`
 	Scopes []string `json:"scopes,omitempty"`
+
+	// Client names the client people sign in as at a server that registers
+	// none (it publishes no registration_endpoint, RFC 7591): the supplied
+	// credential of this profile (spec.secrets.supplied) that holds a client
+	// registered at the service by hand, which the tenant's administrator
+	// sets. Of its fields, the one whose valuePath is id is the client's id
+	// and the one whose valuePath is secret its secret. The component that
+	// keeps people's connections is handed both once the bridge's own
+	// requests are answered, and signs people in as that client; until they
+	// are set nobody signs in there. Absent, the server is asked to
+	// register a client.
+	// +optional
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
+	Client string `json:"client,omitempty"`
 }
 
 // BridgeDiscoveryPath is the discovery address of a protocol at the door

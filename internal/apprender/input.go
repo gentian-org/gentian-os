@@ -112,6 +112,12 @@ type Input struct {
 	// spec.bridge.addonsValuesPath, the IDs of the add-ons selected into the
 	// app it connects; empty when there are none.
 	BridgedAddons []string
+	// SignInClients are, for the component that keeps people's connections,
+	// the clients registered by hand the tenant's bridges name at their
+	// sign-ins (signIn.oauth.client): each is read from where the bridge's
+	// supplied credential is stored and reaches the chart at
+	// clients.<name>, once it is set.
+	SignInClients []SignInClient
 	Replicas      *int64
 	ExtraValues   map[string]interface{}
 	// Size is the tenant's size: which block of the profile's
@@ -134,6 +140,23 @@ type Input struct {
 	// now, by name. A few renders depend on them: an id the realm assigned,
 	// or an object that goes on being rendered once it exists.
 	Observed map[string]*unstructured.Unstructured
+}
+
+// SignInClient is the client people sign in as at one authorization server
+// that registers none, as a bridge of the tenant names it.
+type SignInClient struct {
+	// Name is the client's key in the chart's values: the bridge and its
+	// way.
+	Name string
+	// Issuer is the authorization server the client is registered at.
+	Issuer string
+	// Bridge is the component whose supplied credential holds the client,
+	// Credential that credential's name, and IDKey and SecretKey the keys
+	// of its two fields.
+	Bridge     string
+	Credential string
+	IDKey      string
+	SecretKey  string
 }
 
 // TokenRoles is what an app's sign-in token carries of a person's roles.

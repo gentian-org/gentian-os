@@ -156,6 +156,9 @@ func (r *ComponentReconciler) renderInput(
 	if in.BridgedAddons, err = r.bridgedAddonIDs(ctx, comp, profile); err != nil {
 		return nil, err
 	}
+	if in.SignInClients, err = signInClients(ctx, r.Client, profile, comp, tenant); err != nil {
+		return nil, err
+	}
 	// A placed component's configuration is the platform's: it was never
 	// read from the Component, and is not now.
 	cfg := comp.Spec.Config

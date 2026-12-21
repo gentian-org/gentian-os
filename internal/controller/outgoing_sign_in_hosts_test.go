@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -203,5 +204,130 @@ func TestTheCallerReachesTheHostsOfTheOutsideBridgesItCalls(t *testing.T) {
 	// A bridge that runs its own pods wakes nobody: its calls are its own.
 	if woken := liaisonsWokenBy(context.Background(), c, signInComponent("tenant-acme", "runs-pods", "runs-pods")); len(woken) != 0 {
 		t.Fatalf("a bridge with pods woke %v", woken)
+	}
+}
+
+// clientBridgeProfile is signInBridgeProfile whose sign-in names a client
+// registered by hand, and which asks its tenant's administrator for it.
+func clientBridgeProfile(name, issuer string) *gentianov1alpha1.ComponentProfile {
+	p := signInBridgeProfile(name, issuer)
+	p.Spec.Bridge.Ways[0].Outside.SignIn.OAuth.Client = "app"
+	p.Spec.Secrets = &gentianov1alpha1.ComponentSecrets{Supplied: []gentianov1alpha1.SuppliedSecret{{
+		Name: "app", DisplayName: "Registered app",
+		Fields: []gentianov1alpha1.SuppliedField{
+			{Key: "client_id", ValuePath: "id", Public: true},
+			{Key: "client_secret", ValuePath: "secret"},
+		},
+	}}}
+	return p
+}
+
+// The liaison is handed the client a bridge's administrator set once the
+// bridge's own requests are answered, and no other: not that of a bridge
+// that waits, of another tenant's, or a second one for the same server.
+func TestTheLiaisonIsHandedTheClientsOfItsTenantsGrantedBridges(t *testing.T) {
+	tenant := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}
+	liaison := signInComponent("tenant-acme", "liaison", liaisonProfile)
+	c := signInClient(t,
+		liaisonProfileForTest(),
+		clientBridgeProfile("tracker", "https://auth.tracker.example/login"),
+		clientBridgeProfile("zebra", "https://auth.tracker.example/login/"),
+		clientBridgeProfile("waiting", "https://auth.waiting.example"),
+		clientBridgeProfile("elsewhere", "https://auth.elsewhere.example"),
+		signInBridgeProfile("plaud", "https://mcp.plaud.ai"),
+		liaison,
+		signInComponent("tenant-acme", "zebra", "zebra", "egress/tools"),
+		signInComponent("tenant-acme", "tracker", "tracker", "egress/tools"),
+		signInComponent("tenant-acme", "waiting", "waiting"),
+		signInComponent("tenant-acme", "plaud", "plaud", "egress/tools"),
+		signInComponent("tenant-other", "elsewhere", "elsewhere", "egress/tools"),
+	)
+	got, err := signInClients(context.Background(), c, liaisonProfileForTest(), liaison, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("the liaison is handed %v, want the one client of the granted bridge first by name", got)
+	}
+	want := got[0]
+	if want.Name != "tracker-tools" || want.Bridge != "tracker" || want.Credential != "app" ||
+		want.IDKey != "client_id" || want.SecretKey != "client_secret" || want.Issuer != "https://auth.tracker.example/login" {
+		t.Fatalf("the client handed: %+v", want)
+	}
+
+	// Any other component, and a liaison a catalog brought, are handed none.
+	other := clientBridgeProfile("tracker", "https://auth.tracker.example/login")
+	if got, _ := signInClients(context.Background(), c, other, signInComponent("tenant-acme", "tracker", "tracker"), tenant); got != nil {
+		t.Fatalf("a bridge is handed %v", got)
+	}
+	brought := liaisonProfileForTest()
+	brought.Annotations = map[string]string{profilebundle.OriginAnnotation: "cluster/shared", profilebundle.Annotation: "bundle"}
+	if got, _ := signInClients(context.Background(), c, brought, liaison, tenant); got != nil {
+		t.Fatalf("a liaison a catalog brought is handed %v", got)
+	}
+}
+
+// A sign-in that names a client the profile does not ask for, or one
+// without both fields, is said on the bridge and hands the liaison nothing.
+func TestAClientTheProfileDoesNotAskForIsSaid(t *testing.T) {
+	if problem := signInClientProblem(clientBridgeProfile("tracker", "https://auth.tracker.example")); problem != "" {
+		t.Fatalf("a client the profile asks for: %s", problem)
+	}
+	if problem := signInClientProblem(signInBridgeProfile("plaud", "https://mcp.plaud.ai")); problem != "" {
+		t.Fatalf("a sign-in that names no client: %s", problem)
+	}
+	missing := clientBridgeProfile("tracker", "https://auth.tracker.example")
+	missing.Spec.Secrets = nil
+	halved := clientBridgeProfile("tracker", "https://auth.tracker.example")
+	halved.Spec.Secrets.Supplied[0].Fields = halved.Spec.Secrets.Supplied[0].Fields[:1]
+	for name, p := range map[string]*gentianov1alpha1.ComponentProfile{"not asked for": missing, "without a secret": halved} {
+		if signInClientProblem(p) == "" {
+			t.Errorf("%s: nothing said", name)
+		}
+		tenant := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}
+		liaison := signInComponent("tenant-acme", "liaison", liaisonProfile)
+		c := signInClient(t, liaisonProfileForTest(), p, liaison, signInComponent("tenant-acme", "tracker", "tracker", "egress/tools"))
+		if got, _ := signInClients(context.Background(), c, liaisonProfileForTest(), liaison, tenant); len(got) != 0 {
+			t.Errorf("%s: the liaison is handed %v", name, got)
+		}
+	}
+}
+
+// A bridge to a service outside installs nothing and is still asked for the
+// client its sign-in names: the requirement is kept for it, and goes with
+// what the profile asks.
+func TestABridgeOutsideIsAskedForItsClient(t *testing.T) {
+	ctx := context.Background()
+	scheme := perimeterScheme()
+	profile, tenant := clientBridgeProfile("tracker", "https://auth.tracker.example"), acmeTenantFixture()
+	comp := componentFor(profile.Name, "tenant-"+tenant.Name)
+	comp.UID = "uid-tracker"
+	comp.Spec.ProfileRef.Name = profile.Name
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(profile, comp).Build()
+	r := &ComponentReconciler{Client: c, Scheme: scheme, KernelDomain: "k.example", KernelRealm: "kernel", TenancyMode: "multi", Cluster: "c1"}
+	zone := r.zoneOf(tenant)
+
+	req := &unstructured.Unstructured{}
+	req.SetAPIVersion("gentianos.io/v1alpha1")
+	req.SetKind("CredentialRequirement")
+	key := client.ObjectKey{Name: "app-" + tenant.Name + "-tracker-app"}
+	asked := func() bool {
+		t.Helper()
+		ready, message, err := r.ensureBridgeKept(ctx, comp, profile, tenant, zone, pullSecrets{}, nil, nil)
+		if err != nil || !ready {
+			t.Fatalf("kept: %v %q %v", ready, message, err)
+		}
+		return c.Get(ctx, key, req) == nil
+	}
+	if !asked() {
+		t.Fatal("the bridge's client is not asked for")
+	}
+	path, _, _ := unstructured.NestedString(req.Object, "spec", "vaultPath")
+	if path != "gentian-os/tenants/"+tenant.Name+"/apps/tracker/supplied/app" {
+		t.Fatalf("asked for at %s", path)
+	}
+	profile.Spec.Secrets = nil
+	if asked() {
+		t.Fatal("the requirement outlived what the profile asks")
 	}
 }
