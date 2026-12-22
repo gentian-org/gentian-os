@@ -665,7 +665,10 @@ up to its own sign-in (`spec.tokenEntries.sessionMaxHours` on the Tenant),
 which counts only where the Cluster claim allows tenants the choice
 (`spec.tokenEntries.tenantsMayExtendSessions`, off by default). A program is sent back only to an
 address the entry declares (`clientRedirectURIs`): an exact `https` address,
-or a loopback address for a program on the person's computer. The perimeter
+or a loopback address for a program on the person's computer. A program every
+tenant serves on its own domain is declared with `${TENANT_DOMAIN}` as the
+host or the end of it, which the platform replaces in the client and in what
+the approver is shown. The perimeter
 approver may approve further exact `https` addresses with the entry, for a
 program that runs as a website under an address no profile can know, such as
 one of the tenant's own apps: they are recorded with the approval, the client
