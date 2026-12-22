@@ -2929,6 +2929,11 @@ func (in *ExposureEnablement) DeepCopyInto(out *ExposureEnablement) {
 		*out = new(SignInCookies)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.ClientRedirectURIs != nil {
+		in, out := &in.ClientRedirectURIs, &out.ClientRedirectURIs
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.ExpiresAt != nil {
 		in, out := &in.ExpiresAt, &out.ExpiresAt
 		*out = (*in).DeepCopy()
@@ -6003,6 +6008,11 @@ func (in *TenantExposure) DeepCopyInto(out *TenantExposure) {
 		in, out := &in.SignInCookies, &out.SignInCookies
 		*out = new(SignInCookies)
 		(*in).DeepCopyInto(*out)
+	}
+	if in.ClientRedirectURIs != nil {
+		in, out := &in.ClientRedirectURIs, &out.ClientRedirectURIs
+		*out = make([]string, len(*in))
+		copy(*out, *in)
 	}
 	if in.ExpiresAt != nil {
 		in, out := &in.ExpiresAt, &out.ExpiresAt

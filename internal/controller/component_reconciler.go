@@ -915,7 +915,7 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			tokenEntryApprovalWaived(tenant, clusterAllowsTokenEntryWaiver(ctx, r.Client))) {
 			in.TokenEntry = &apprender.TokenEntry{
 				Host:          exposureHost(zone, comp, e),
-				RedirectURIs:  e.ClientRedirectURIs,
+				RedirectURIs:  tokenEntryRedirectURIs(comp, e, time.Now()),
 				SessionMaxAge: tokenEntrySessionMaxAge(tenant, clusterAllowsTokenEntrySessions(ctx, r.Client)),
 			}
 			for _, p := range e.ExchangedBy {

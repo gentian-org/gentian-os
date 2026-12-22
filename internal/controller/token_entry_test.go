@@ -356,3 +356,50 @@ func TestATenantWaivesTheApprovalOnlyWhereTheClusterAllowsIt(t *testing.T) {
 		t.Fatal("a waived entry is served on a host with a session")
 	}
 }
+
+// The realm client of a token entry takes the profile's redirect addresses
+// and the further ones its approver approved, for as long as that approval is
+// in force and of the entry's kind. Nothing but an exact https address gets
+// in that way, and no address twice.
+func TestATokenEntrysRedirectAddressesAreTheProfilesAndTheApprovedOnes(t *testing.T) {
+	now := time.Now()
+	past := metav1.NewTime(now.Add(-time.Hour))
+	const web = "https://chat.acme.k.example/oauth/clients/mcp:door/callback"
+	with := func(kind gentianov1alpha1.ExposureKind, expires *metav1.Time, uris ...string) gentianov1alpha1.ExposureEnablement {
+		a := tokenApproval(kind, expires)
+		a.ClientRedirectURIs = uris
+		return a
+	}
+	for name, tc := range map[string]struct {
+		approvals []gentianov1alpha1.ExposureEnablement
+		want      []string
+	}{
+		"not approved":         {nil, []string{"http://127.0.0.1/callback"}},
+		"approved, none added": {[]gentianov1alpha1.ExposureEnablement{with(gentianov1alpha1.ExposureKindTokenEntry, nil)}, []string{"http://127.0.0.1/callback"}},
+		"approved with one":    {[]gentianov1alpha1.ExposureEnablement{with(gentianov1alpha1.ExposureKindTokenEntry, nil, web)}, []string{"http://127.0.0.1/callback", web}},
+		"the approval expired": {[]gentianov1alpha1.ExposureEnablement{with(gentianov1alpha1.ExposureKindTokenEntry, &past, web)}, []string{"http://127.0.0.1/callback"}},
+		"approved as another kind": {[]gentianov1alpha1.ExposureEnablement{with(gentianov1alpha1.ExposureKindPublic, nil, web)},
+			[]string{"http://127.0.0.1/callback"}},
+		"the profile's own again": {[]gentianov1alpha1.ExposureEnablement{with(gentianov1alpha1.ExposureKindTokenEntry, nil, "http://127.0.0.1/callback", web, web)},
+			[]string{"http://127.0.0.1/callback", web}},
+		"what the schema would refuse": {[]gentianov1alpha1.ExposureEnablement{with(gentianov1alpha1.ExposureKindTokenEntry, nil,
+			"https://*", "https://chat.acme.k.example/*", "http://chat.acme.k.example/callback", "https://chat.acme.k.example/cb?x=1",
+			"https://chat.acme.k.example", "http://localhost/other", web)},
+			[]string{"http://127.0.0.1/callback", web}},
+	} {
+		comp, profile := tokenEntryComponent(tc.approvals...), tokenEntryProfile()
+		profile.Spec.Expose[1].ClientRedirectURIs = []string{"http://127.0.0.1/callback"}
+		got := tokenEntryRedirectURIs(comp, tokenEntryOf(comp, profile), now)
+		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	// The profile's list is not written to.
+	comp, profile := tokenEntryComponent(with(gentianov1alpha1.ExposureKindTokenEntry, nil, web)), tokenEntryProfile()
+	profile.Spec.Expose[1].ClientRedirectURIs = make([]string, 1, 4)
+	profile.Spec.Expose[1].ClientRedirectURIs[0] = "http://127.0.0.1/callback"
+	tokenEntryRedirectURIs(comp, tokenEntryOf(comp, profile), now)
+	if got := profile.Spec.Expose[1].ClientRedirectURIs[:2]; got[1] != "" {
+		t.Fatalf("the profile's own list was appended to: %v", got)
+	}
+}

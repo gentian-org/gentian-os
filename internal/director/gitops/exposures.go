@@ -77,6 +77,11 @@ type Exposure struct {
 	// app's cookies it names), those cookies and paths as the entry declared
 	// them when the approver said yes.
 	SignInCookies *gentianov1alpha1.SignInCookies `json:"signInCookies,omitempty"`
+	// ClientRedirectURIs are, for "tokenEntry", further addresses a program
+	// may be sent back to after the person signed in, beside the profile's:
+	// the approver's own word, each an exact https address. New terms
+	// replace them like every other term of the entry.
+	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
 	// Owner is the subject that enabled it, from the caller's token.
 	Owner string `json:"owner"`
 	// ExpiresAt is when it stops answering, RFC 3339. Empty for a surface
@@ -251,6 +256,19 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 	if e.SignInCookies != nil && !validSignInCookies(e.SignInCookies) {
 		return Result{}, fmt.Errorf("%w: signInCookies", ErrInvalidName)
 	}
+	if len(e.ClientRedirectURIs) > 0 && e.Kind != KindTokenEntry {
+		return Result{}, fmt.Errorf("further redirect addresses are recorded with an approval of kind %s, and only with one", KindTokenEntry)
+	}
+	if len(e.ClientRedirectURIs) > gentianov1alpha1.MaxApprovedRedirectURIs {
+		return Result{}, fmt.Errorf("%w: an approval carries at most %d further redirect addresses", ErrInvalidName, gentianov1alpha1.MaxApprovedRedirectURIs)
+	}
+	seenRedirect := map[string]bool{}
+	for _, uri := range e.ClientRedirectURIs {
+		if !gentianov1alpha1.ValidApprovedRedirectURI(uri) || seenRedirect[uri] {
+			return Result{}, fmt.Errorf("%w: redirect address %q (an exact https address, each once)", ErrInvalidName, uri)
+		}
+		seenRedirect[uri] = true
+	}
 	if e.Apex && e.Kind != "" && e.Kind != KindPublic {
 		return Result{}, fmt.Errorf("a bare name is for a public address that passes no credential on")
 	}
@@ -358,6 +376,11 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 			verb = "Approve"
 		}
 		what += " (takes a token of the tenant's realm in place of a session; not a public address)"
+		if len(e.ClientRedirectURIs) > 0 {
+			// The one thing here that is the approver's own word and not
+			// the profile's, so the history names it.
+			what += fmt.Sprintf(", with the further redirect addresses %s", strings.Join(e.ClientRedirectURIs, ", "))
+		}
 	}
 	return g.writeTenantFileLocked(ctx, tenant, ExposuresFile, renderExposures(tenant, next), listPatch,
 		fmt.Sprintf("%s %s for tenant %s", verb, what, tenant), meta)
@@ -447,6 +470,15 @@ func renderExposures(tenant string, exposures []Exposure) string {
 			b.WriteString("      signInCookies:\n")
 			b.WriteString("        names: [" + strings.Join(c.Names, ", ") + "]\n")
 			b.WriteString("        paths: [" + strings.Join(c.Paths, ", ") + "]\n")
+		}
+		if len(e.ClientRedirectURIs) > 0 {
+			b.WriteString("      # Further addresses a program may be sent back to after sign-in,\n")
+			b.WriteString("      # beside the profile's: the approver's own word.\n")
+			b.WriteString("      clientRedirectURIs:\n")
+			for _, uri := range e.ClientRedirectURIs {
+				// Quoted: the address holds colons.
+				b.WriteString("        - \"" + uri + "\"\n")
+			}
 		}
 		b.WriteString("      owner: " + e.Owner + "\n")
 		b.WriteString("      reviewAt: " + e.ReviewAt + "\n")

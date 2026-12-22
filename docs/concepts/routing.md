@@ -665,7 +665,11 @@ up to its own sign-in (`spec.tokenEntries.sessionMaxHours` on the Tenant),
 which counts only where the Cluster claim allows tenants the choice
 (`spec.tokenEntries.tenantsMayExtendSessions`, off by default). A program is sent back only to an
 address the entry declares (`clientRedirectURIs`): an exact `https` address,
-or a loopback address for a program on the person's computer. Where to obtain
+or a loopback address for a program on the person's computer. The perimeter
+approver may approve further exact `https` addresses with the entry, for a
+program that runs as a website under an address no profile can know, such as
+one of the tenant's own apps: they are recorded with the approval, the client
+accepts them while it is in force, and a waived approval adds none. Where to obtain
 a token is published on the entry's host at
 `/.well-known/oauth-protected-resource` (RFC 9728), answered by the Gateway
 on a route that has no backend. The component behind the entry passes the

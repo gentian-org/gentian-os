@@ -863,6 +863,19 @@ an approval that asks for the main address for an entry not declared for it,
 or that does not ask for it for one that is; the command sends what the
 entry is, and prints the director's refusal as it came.
 
+**A token entry's redirect addresses.** After sign-in, a program is sent back
+only to an address the entry's profile names. `--redirect <address>`, once
+per address, approves a further one with the entry: an exact `https` address,
+for a program that runs as a website, such as one of the tenant's own apps.
+The command prints the profile's addresses and yours before it asks. Like the
+expiry and the reason, the addresses of a review replace the ones approved
+before: a review without `--redirect` drops them, and the command says which.
+
+```bash
+kubectl gentian exposures approve <app instance> <entry> --tenant demo \
+  --redirect https://chat.demo.example.org/oauth/clients/mcp:tools/callback
+```
+
 An entry for the cluster's main address (`apex: true` in the profile) is
 approved only with `--acknowledge-main-address-rule`. The command first
 prints the director's rule for a website there in full, and the name of

@@ -115,8 +115,10 @@ type exposureEntry struct {
 	Paths     []string `json:"paths,omitempty"`
 	DenyPaths []string `json:"denyPaths,omitempty"`
 	// ClientRedirectURIs are, for a token entry, the addresses a program may
-	// be sent back to after the person signed in: approving the entry
-	// registers them at the tenant's sign-in service.
+	// be sent back to after the person signed in, as the profile declares
+	// them: approving the entry registers them at the tenant's sign-in
+	// service. The further ones an approver added are the approval's own
+	// (Approval.ClientRedirectURIs).
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
 	// SignInCookies are, for publicAppSignIn and publicAppSession, the app's
 	// own cookies and the paths they pass on, as the profile declares them.
@@ -428,6 +430,7 @@ func registryEntry(e gitops.Exposure) gentianov1alpha1.TenantExposure {
 	out := gentianov1alpha1.TenantExposure{
 		Install: e.Install, ExposureName: e.ExposureName, Owner: e.Owner, Reason: e.Reason, Apex: e.Apex,
 		Kind: gentianov1alpha1.ExposureKind(e.Kind), SignInCookies: e.SignInCookies, Alias: e.Alias,
+		ClientRedirectURIs: append([]string(nil), e.ClientRedirectURIs...),
 	}
 	if at, err := time.Parse(time.RFC3339, e.ReviewAt); err == nil {
 		out.ReviewAt = metav1.NewTime(at)

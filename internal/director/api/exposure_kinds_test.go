@@ -583,3 +583,74 @@ func TestAnApprovalOfAGuestSessionRecordsItsCookies(t *testing.T) {
 		t.Fatalf("the registry does not record the cookies:\n%s", file)
 	}
 }
+
+// The approver of a token entry may add redirect addresses of their own:
+// exact https addresses, recorded with the approval, named in the commit and
+// read back with it. Anything else is refused, and so is an address on an
+// entry that is no token entry. An approval sent without them carries none.
+func TestATokenEntrysApproverAddsRedirectAddresses(t *testing.T) {
+	profile := kindsProfile("nextcloud", "app", "") +
+		"    - name: mcp\n      surface: gateway\n      authMode: bearer\n      subDomain: mcp\n" +
+		"      backend:\n        service: nextcloud\n        port: 8765\n" +
+		"      clientRedirectURIs:\n      - http://localhost/callback\n"
+	h := startSeeded(t, nil, func(remote string) {
+		dt.Commit(t, remote, map[string]string{dt.CataloguePath("nextcloud.yaml"): profile})
+	})
+	tom := h.token(t, "tenant-demo", "tom")
+	const put = "/v1/tenants/demo/exposures/nextcloud/mcp"
+	const web = "https://chat.demo.k.example/oauth/clients/mcp:door/callback"
+	for _, refused := range []string{
+		"https://*", "https://chat.demo.k.example/*", "http://chat.demo.k.example/callback",
+		"https://chat.demo.k.example/cb?code=1", "https://chat.demo.k.example/cb#x", "http://localhost/callback", "chat.demo.k.example/cb",
+	} {
+		code, body := h.do(t, "PUT", put, tom, `{"kind":"tokenEntry","clientRedirectURIs":["`+refused+`"]}`)
+		if msg, _ := body["error"].(string); code != http.StatusBadRequest || !strings.Contains(msg, "exact https address") {
+			t.Errorf("%s: %d %v", refused, code, body)
+		}
+	}
+	nine := `"https://a.example/1","https://a.example/2","https://a.example/3","https://a.example/4","https://a.example/5",` +
+		`"https://a.example/6","https://a.example/7","https://a.example/8","https://a.example/9"`
+	if code, body := h.do(t, "PUT", put, tom, `{"kind":"tokenEntry","clientRedirectURIs":[`+nine+`]}`); code != http.StatusBadRequest {
+		t.Errorf("nine addresses: %d %v", code, body)
+	}
+	if _, body := h.do(t, "GET", exposuresPath("demo"), tom, ""); entryOf(t, body, "nextcloud", "mcp")["state"] != "requested" {
+		t.Fatalf("a refused approval was recorded: %v", body)
+	}
+
+	// Sent twice, recorded once.
+	if code, body := h.do(t, "PUT", put, tom, `{"kind":"tokenEntry","clientRedirectURIs":["`+web+`"," `+web+` "]}`); code != http.StatusAccepted {
+		t.Fatalf("approve = %d %v", code, body)
+	}
+	if message := dt.Git(t, "", "--git-dir", h.remote, "log", "-1", "--format=%s", "main"); !strings.Contains(message, "with the further redirect addresses "+web) {
+		t.Errorf("the commit does not name the address: %q", message)
+	}
+	if file := registryOf(t, h, "demo"); !strings.Contains(file, "      clientRedirectURIs:\n        - \""+web+"\"\n      owner: tom") {
+		t.Errorf("the registry lacks the address:\n%s", file)
+	}
+	code, body := h.do(t, "GET", exposuresPath("demo"), tom, "")
+	if code != http.StatusOK {
+		t.Fatalf("GET = %d %v", code, body)
+	}
+	entry := entryOf(t, body, "nextcloud", "mcp")
+	approval, _ := entry["approval"].(map[string]any)
+	if added, _ := approval["clientRedirectURIs"].([]any); entry["state"] != "approved" || len(added) != 1 || added[0] != web {
+		t.Fatalf("the approval is read back without its address: %v", entry)
+	}
+	// The profile's own are still shown as the profile's.
+	if back, _ := entry["clientRedirectURIs"].([]any); len(back) != 1 || back[0] != "http://localhost/callback" {
+		t.Fatalf("the profile's addresses changed: %v", entry["clientRedirectURIs"])
+	}
+
+	// New terms replace the old: an approval without addresses carries none.
+	if code, body := h.do(t, "PUT", put, tom, `{"kind":"tokenEntry"}`); code != http.StatusAccepted {
+		t.Fatalf("review = %d %v", code, body)
+	}
+	if file := registryOf(t, h, "demo"); strings.Contains(file, "clientRedirectURIs") {
+		t.Errorf("the address outlived the approval that dropped it:\n%s", file)
+	}
+
+	// No token entry, no redirect address.
+	if code, body := h.do(t, "PUT", "/v1/tenants/demo/exposures/nextcloud/shares", tom, `{"clientRedirectURIs":["`+web+`"]}`); code == http.StatusAccepted {
+		t.Fatalf("a redirect address was approved on another kind of entry: %v", body)
+	}
+}

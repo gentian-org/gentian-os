@@ -667,6 +667,22 @@ spec:
                         entry approved before the rule was asked carries neither.
                       maxLength: 256
                       type: string
+                    clientRedirectURIs:
+                      description: |-
+                        ClientRedirectURIs are, for an approval of kind tokenEntry, further
+                        addresses a program may be sent back to once the person has signed in,
+                        beside those the profile's entry declares: the approver's own word,
+                        for a program that runs as a website under an address the profile
+                        cannot know, such as one of the tenant's own apps. Each is an exact
+                        https address, with no wildcard. The realm client of the entry accepts
+                        them for as long as the approval is in force.
+                      items:
+                        maxLength: 200
+                        pattern: ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*$
+                        type: string
+                      maxItems: 8
+                      type: array
+                      x-kubernetes-list-type: set
                     expiresAt:
                       description: |-
                         ExpiresAt is when it stops answering, for a surface published for a

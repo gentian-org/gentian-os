@@ -1068,6 +1068,20 @@ type TenantExposure struct {
 	// +optional
 	SignInCookies *SignInCookies `json:"signInCookies,omitempty"`
 
+	// ClientRedirectURIs are, for an approval of kind tokenEntry, further
+	// addresses a program may be sent back to once the person has signed in,
+	// beside those the profile's entry declares: the approver's own word,
+	// for a program that runs as a website under an address the profile
+	// cannot know, such as one of the tenant's own apps. Each is an exact
+	// https address, with no wildcard. The realm client of the entry accepts
+	// them for as long as the approval is in force.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=200
+	// +kubebuilder:validation:items:Pattern=`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*$`
+	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
+
 	// Owner is the subject that published it, set by the director from the
 	// caller's token.
 	// +kubebuilder:validation:MinLength=1
@@ -1154,11 +1168,13 @@ func (e *TenantExposure) Enablement() ExposureEnablement {
 		ExposureName:  e.ExposureName,
 		Kind:          e.Kind,
 		SignInCookies: e.SignInCookies,
-		Owner:         e.Owner,
-		ExpiresAt:     e.ExpiresAt,
-		ReviewAt:      e.ReviewAt,
-		Apex:          e.Apex,
-		Alias:         e.Alias,
+		// A copy: the Component's list is its own.
+		ClientRedirectURIs: append([]string(nil), e.ClientRedirectURIs...),
+		Owner:              e.Owner,
+		ExpiresAt:          e.ExpiresAt,
+		ReviewAt:           e.ReviewAt,
+		Apex:               e.Apex,
+		Alias:              e.Alias,
 	}
 }
 
