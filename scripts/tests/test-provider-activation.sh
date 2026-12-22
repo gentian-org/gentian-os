@@ -76,6 +76,9 @@ case "${verb}" in
                 grep -qxF "${name}" "${STATE}/crds" 2>/dev/null || exit 1
                 [[ "${jsonpath}" == *Established* ]] && printf 'True'
                 exit 0 ;;
+            application)
+                grep -qxF "application/${name}" "${STATE}/objects" 2>/dev/null || exit 1
+                exit 0 ;;
             managedresourceactivationpolicies.apiextensions.crossplane.io)
                 grep -qxF "mrap/${name}" "${STATE}/objects" 2>/dev/null || exit 1
                 [[ "${jsonpath}" == *source-sha* ]] && cat "${STATE}/sha" 2>/dev/null
@@ -345,6 +348,16 @@ if [[ "${out}" == *"rc=1"* ]]; then
 else
     bad "B-05 check: the claim names another size than the providers' requests are of: not satisfied" "${out}"
 fi
+# Once Argo CD renders the requests, from the size table of the release the
+# cluster follows, the step does not hold them to this checkout's.
+echo "application/gentian-providers-dev" >> "${STATE}/objects"
+out="$(run B-05-crossplane-providers 'check; echo "rc=$?"' CLUSTER_SIZE=medium)"
+if [[ "${out}" == *"rc=0"* ]]; then
+    ok "B-05 check: with the gentian-providers Application there, the requests are Argo CD's: satisfied"
+else
+    bad "B-05 check: with the gentian-providers Application there, the requests are Argo CD's: satisfied" "${out}"
+fi
+grep -vxF "application/gentian-providers-dev" "${STATE}/objects" > "${STATE}/objects.kept" && mv "${STATE}/objects.kept" "${STATE}/objects"
 echo "secret/openbao-crossplane-token" >> "${STATE}/objects"
 out="$(run B-05-crossplane-providers 'check; echo "rc=$?"')"
 if [[ "${out}" == *"rc=1"* ]]; then

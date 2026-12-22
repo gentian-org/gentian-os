@@ -1,0 +1,13 @@
+# What the gentian-providers Application syncs of this directory
+# (kernel/appsets/raw/04-providers.yaml): the manifests, and not the list
+# provider-rbac.yaml is generated from or the activation types. A
+# kustomization so that the Application can lay each provider's requests at
+# the cluster's size over the figures providers.yaml carries; nothing else is
+# changed here, and installer step B-05 applies the same four files.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- activation.yaml
+- providers.yaml
+- provider-rbac.yaml
+- provider-configs.yaml

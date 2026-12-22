@@ -197,6 +197,44 @@ for component, r in yaml.safe_load(open(sys.argv[2]))["sizes"].items():
 PY
 )"
 check "appsets chart: the requests it falls back on are the table's small row" '[[ -z "${out}" ]]' "${out}"
+
+# The providers: the gentian-providers Application lays the row over the
+# figures crossplane/providers/providers.yaml carries. Built here as Argo CD
+# builds it: the directory's kustomization, with the patches the Application
+# names at size large.
+out="$(appsets -f "${TMP}/large.yaml" | python3 -c '
+import sys, yaml
+for doc in yaml.safe_load_all(sys.stdin):
+    if doc and doc.get("kind") == "ApplicationSet" and doc["metadata"]["name"] == "gentian-providers":
+        print(yaml.safe_dump({"patches": doc["spec"]["template"]["spec"]["source"]["kustomize"]["patches"]}))' 2>&1)"
+mkdir -p "${TMP}/providers"
+cp "${REPO}"/crossplane/providers/*.yaml "${TMP}/providers/"
+printf '%s\n' "${out}" >> "${TMP}/providers/kustomization.yaml"
+if kubectl kustomize "${TMP}/providers" > "${TMP}/providers.out" 2> "${TMP}/providers.err"; then
+    out="$(python3 - "${TABLE}" "${TMP}/providers.out" "${REPO}/crossplane/providers" <<'PY'
+import sys, yaml
+large = yaml.safe_load(open(sys.argv[1]))["cluster"]["large"]
+built = [d for d in yaml.safe_load_all(open(sys.argv[2])) if d]
+seen = 0
+for d in built:
+    if d["kind"] != "DeploymentRuntimeConfig": continue
+    seen += 1
+    c = d["spec"]["deploymentTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    want = large["provider-" + d["metadata"]["name"].removesuffix("-config")]
+    if c["name"] != "package-runtime" or c["resources"]["requests"] != want:
+        print(f'{d["metadata"]["name"]}: {c["name"]} requests {c["resources"]["requests"]}, the row says {want}')
+if seen != 4: print(f"{seen} runtime configs built, not 4")
+files = sum(len([d for d in yaml.safe_load_all(open(f"{sys.argv[3]}/{n}")) if d])
+            for n in ("activation.yaml", "providers.yaml", "provider-rbac.yaml", "provider-configs.yaml"))
+if len(built) != files: print(f"{len(built)} objects built, the four files hold {files}")
+PY
+)"
+    check "providers: Argo CD builds every object of the four files, each runtime config with the row's requests" '[[ -z "${out}" ]]' "${out}"
+else
+    bad "providers: the directory builds with the Application's patches" "$(cat "${TMP}/providers.err")"
+fi
+out="$(appsets | grep -c 'size\.provider-[a-z]*\.[a-z]*\.placeholder')"
+check "providers: no size placeholder is left where the bootstrap chart passed no row" '[[ "${out}" == 0 ]]' "${out}"
 out="$(appsets -f "${TMP}/large.yaml" | grep -A4 "requests: keycloakx\|requests: openfga" | grep "cpu:\|memory:\|memoryLimit:" | awk '{print $2}' | tr '\n' ' ')"
 check "appsets chart: Keycloak and OpenFGA are rendered with the row's requests and memory limit" \
     "[[ \"\${out}\" == \"'1' '3Gi' '4Gi' '1' '512Mi' '2Gi' \" ]]" "${out}"

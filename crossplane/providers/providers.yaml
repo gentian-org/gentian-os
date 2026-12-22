@@ -102,7 +102,9 @@ spec:
 #
 # The figures in this file are those of size small. The installer applies the
 # file with the row of kernel/sizes.yaml the Cluster claim's size names
-# (step B-05), so a provider is resized there and not here.
+# (step B-05), and the gentian-providers Application lays the same row over
+# it on every sync (kernel/appsets/raw/04-providers.yaml), so a provider is
+# resized there and not here.
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
 metadata:
