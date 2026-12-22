@@ -950,6 +950,34 @@ has "... the limit, in the director's words" "${OUT}" "limit:    Each client add
 has "... and the expiry" "${OUT}" "expires:  2027-03-31T23:59:59Z"
 has "... and names the commit" "${OUT}" "committed (1234abcd)"
 
+# A token entry: where a program is sent back to after sign-in is shown, and
+# --redirect approves further addresses with it, replacing the ones before.
+TOKENS='{"tenant":"acme","live":[],"expired":[],"reviewDue":[],"entries":[
+  {"install":"door","exposureName":"mcp","state":"approved","kind":"tokenEntry","kindLabel":"Takes a token in place of a session","publicAddress":false,"passesCredential":true,"host":"mcp.acme.example","paths":["/mcp"],"clientRedirectURIs":["http://localhost/callback"],"authMode":"bearer","anyoneWithoutSignIn":false,"access":"This is not a public address.","mainAddress":false,
+   "approval":{"install":"door","exposureName":"mcp","kind":"tokenEntry","owner":"u-7","reviewAt":"2027-05-01T00:00:00Z","publishedAt":"2026-05-01T00:00:00Z","clientRedirectURIs":["https://old.acme.example/cb"]}}]}'
+TOKEN_ROUTE="/v1/tenants/acme/exposures/door/mcp"
+
+fresh; reply GET "${READ}" 200 "${TOKENS}"
+reply PUT "${TOKEN_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
+gentian exposures approve door mcp --tenant acme --yes --redirect https://chat.acme.example/oauth/clients/mcp:tools/callback --redirect https://b.acme.example/cb
+is "approving a token entry with redirect addresses succeeds" "${RC}" "0"
+is "... and sends them with the approval, in order" "$(grep '^PUT' "${CALLS}")" "PUT ${TOKEN_ROUTE} {\"kind\":\"tokenEntry\",\"clientRedirectURIs\":[\"https://chat.acme.example/oauth/clients/mcp:tools/callback\",\"https://b.acme.example/cb\"]}"
+has "... after showing the profile's addresses" "${OUT}" "returns:  after sign-in, a program is sent back to http://localhost/callback"
+has "... the ones being approved" "${OUT}" "and to:   https://chat.acme.example/oauth/clients/mcp:tools/callback https://b.acme.example/cb"
+has "... and the ones they replace" "${OUT}" "before:   https://old.acme.example/cb   (replaced by the addresses above)"
+
+fresh; reply GET "${READ}" 200 "${TOKENS}"
+reply PUT "${TOKEN_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
+gentian exposures approve door mcp --tenant acme --yes
+is "a review without --redirect sends none" "$(grep '^PUT' "${CALLS}")" "PUT ${TOKEN_ROUTE} {\"kind\":\"tokenEntry\"}"
+has "... and says which address it drops" "${OUT}" "dropped:  https://old.acme.example/cb"
+
+fresh; reply GET "${READ}" 200 "${REQUESTS}"
+gentian exposures approve cloud shares --tenant acme --yes --redirect https://chat.acme.example/cb
+refused "--redirect on an entry that is no token entry is refused"
+has "... in words" "${OUT}" "--redirect is for a token entry, and cloud/shares is not one. Nothing was sent"
+is "... before anything is sent" "$(grep -c '^PUT' "${CALLS}")" "0"
+
 fresh; reply GET "${READ}" 200 "${REQUESTS}"
 reply PUT "${APPROVE_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
 gentian_typing "cloud/shares" exposures approve cloud shares --tenant acme

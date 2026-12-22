@@ -254,6 +254,7 @@ Component is an installed instance of a ComponentProfile.
 | `spec.exposures` | []object |  | `Exposures` are the entries of the profile a perimeter approver approved: the perimeter entries that are switched on, and the entries behind sign-in whose… |
 | `spec.exposures[].alias` | string |  | `Alias` is the label of a second address for this surface directly under the cluster's own domain, copied from the Tenant's entry. |
 | `spec.exposures[].apex` | boolean |  | `Apex` is the approver saying that this surface is for the tenant's bare name (the cluster's main address, or the tenant's own), copied from the Tenant's entry. |
+| `spec.exposures[].clientRedirectURIs` | []string |  | `ClientRedirectURIs` are the further redirect addresses that were approved with a token entry, copied from the Tenant's entry: exact https addresses the entry's… |
 | `spec.exposures[].expiresAt` | string (date-time) |  | `ExpiresAt` ends the exposure, for one that was published for a while: at expiry the operator treats the enablement as absent, and the entry stays in git as… |
 | `spec.exposures[].exposureName` | string | yes | `ExposureName` names an entry of the profile's expose list that asks for approval. |
 | `spec.exposures[].kind` | string |  | `Kind` is what was approved, copied from the Tenant's entry; empty is a public address. |
@@ -2071,6 +2072,7 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.exposures[].apex` | boolean |  | `Apex` is the approver saying that this surface is for the tenant's bare name: the cluster's main address for the one tenant that may hold it -- the one the… |
 | `spec.exposures[].apexAcknowledgedAt` | string (date-time) |  |  |
 | `spec.exposures[].apexAcknowledgedBy` | string |  | `ApexAcknowledgedBy` is the subject that acknowledged the rule for a website on a bare name, and ApexAcknowledgedAt when: only a site whose scripts the… |
+| `spec.exposures[].clientRedirectURIs` | []string |  | `ClientRedirectURIs` are, for an approval of kind tokenEntry, further addresses a program may be sent back to once the person has signed in, beside those the… |
 | `spec.exposures[].expiresAt` | string (date-time) |  | `ExpiresAt` is when it stops answering, for a surface published for a while. |
 | `spec.exposures[].exposureName` | string | yes | `ExposureName` names an entry of that component's profile that asks for approval: one whose surface is perimeter or inside, or one behind sign-in that declares… |
 | `spec.exposures[].install` | string | yes | `Install` names the Component this publishes from. |

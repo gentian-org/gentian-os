@@ -139,7 +139,7 @@
 #   kubectl gentian exposures requests --tenant <tenant>        what its apps ask to have on the internet, or to keep
 #                                                               of their own Authorization header behind sign-in
 #   kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>]
-#                                     [--acknowledge-main-address-rule] [--yes]
+#                                     [--redirect <https address>]... [--acknowledge-main-address-rule] [--yes]
 #   kubectl gentian exposures list --tenant <tenant>            what the tenant has on the internet
 #   kubectl gentian exposures withdraw <app-instance> <entry> --tenant <tenant>
 #   kubectl gentian trusted-domains list --tenant <tenant>      the domains trusted for this tenant alone
@@ -3063,16 +3063,23 @@ cmd_exposures_requests() {
 # director's rule for a website there is printed in full, and the approval
 # is sent only with --acknowledge-main-address-rule. --yes does not say it.
 #
+# A token entry sends a program back, after sign-in, to the addresses its
+# profile names. --redirect, once per address, approves a further exact https
+# address with it: for a program that runs as a website. Like the expiry and
+# the reason, the addresses given replace the ones approved before.
+#
 # One request (PUT /v1/tenants/<t>/exposures/<app instance>/<entry>); the
 # director decides who may, and its refusals are printed as it worded them.
 cmd_exposures_approve() {
     local inst="" entry="" t="" expires="" reason="" ack="" yes="" typed="" usage_text
-    usage_text="usage: kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>] [--acknowledge-main-address-rule] [--yes]"
+    local -a redirects=()
+    usage_text="usage: kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>] [--redirect <https address>]... [--acknowledge-main-address-rule] [--yes]"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --tenant|-t) t="${2:?}"; shift 2 ;;
             --expires) expires="${2:?}"; shift 2 ;;
             --reason) reason="${2:?}"; shift 2 ;;
+            --redirect) redirects+=("${2:?}"); shift 2 ;;
             --acknowledge-main-address-rule) ack=1; shift ;;
             --yes) yes=1; shift ;;
             -*) die "unknown option $1" ;;
@@ -3167,6 +3174,19 @@ cmd_exposures_approve() {
     fi
     echo "  review:   a year from now at the latest, or at its expiry if that is sooner"
     [[ -z "${reason}" ]] || echo "  reason:   ${reason}"
+    if [[ "${kind}" == "tokenEntry" ]]; then
+        printf '%s' "${asked}" | jq -r '"  returns:  after sign-in, a program is sent back to " + (((.clientRedirectURIs // []) | join("  ")) | if . == "" then "no address of the profile" else . end)'
+        if [[ ${#redirects[@]} -gt 0 ]]; then
+            echo "  and to:   ${redirects[*]}   (approved by you, with this entry)"
+        fi
+        printf '%s' "${asked}" | jq -r --argjson n "${#redirects[@]}" '
+            ((.approval.clientRedirectURIs // []) | join("  ")) as $had
+            | if $had == "" then empty
+              elif $n == 0 then "  dropped:  " + $had + "   (approved before; pass --redirect to keep an address)"
+              else "  before:   " + $had + "   (replaced by the addresses above)" end'
+    elif [[ ${#redirects[@]} -gt 0 ]]; then
+        die "--redirect is for a token entry, and ${inst}/${entry} is not one. Nothing was sent"
+    fi
     if [[ "${state}" != "requested" ]]; then
         printf '%s' "${asked}" | jq -r '
             def day: if (. // "") == "" then "-" else .[0:10] end;
@@ -3201,7 +3221,9 @@ cmd_exposures_approve() {
         (if $r == "" then {} else {reason: $r} end)
         + (if $k == "" then {} else {kind: $k} end)
         + (if $x == "" then {} else {expiresAt: $x} end)
-        + (if $m == "" then {} else {apex: true, acknowledgeMainAddressRule: true} end)')"
+        + (if $m == "" then {} else {apex: true, acknowledgeMainAddressRule: true} end)
+        + (if ($ARGS.positional | length) == 0 then {} else {clientRedirectURIs: $ARGS.positional} end)' \
+        --args ${redirects[@]+"${redirects[@]}"})"
     answer="$(_call PUT "/v1/tenants/${t}/exposures/${inst}/${entry}" "${body}")" || exit 1
     if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "unchanged" ]]; then
         echo "${inst}/${entry} of ${t} is approved on these terms already; nothing was committed."

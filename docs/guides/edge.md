@@ -177,10 +177,12 @@ kubectl gentian exposures withdraw <app> <entry> --tenant <t>
 | --- | --- |
 | `--expires <date>` | the approval ends then; a bare `YYYY-MM-DD` is the end of that day, UTC. Without it the approval stays until withdrawn |
 | `--reason <text>` | an optional comment recorded with the approval |
+| `--redirect <address>` | on a token entry, a further exact `https` address a program is sent back to after sign-in, beside the profile's; once per address |
 | `--yes` | confirm without typing `<app>/<entry>`; needed when standard input is not a terminal |
 | `--acknowledge-main-address-rule` | required for an entry on the cluster's main address |
 
-Approving again is a review and replaces the expiry and the reason. Every
+Approving again is a review and replaces the expiry, the reason and the
+redirect addresses. Every
 approval has a review date a year out at the latest. The approval is
 committed to the tenant's `spec.exposures` in git (`exposures.yaml`) and
 copied to the Component's `spec.exposures`. An alias directly under the

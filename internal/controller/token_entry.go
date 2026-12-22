@@ -168,8 +168,14 @@ func buildTokenEntryMetadataRoute(comp *gentianov1alpha1.Component, tenantName, 
 // tokenEntryApproved says whether the tenant's perimeter approver approved
 // the entry as a token entry, and the approval has not expired.
 func tokenEntryApproved(comp *gentianov1alpha1.Component, e *gentianov1alpha1.ExposureSpec, now time.Time) bool {
+	return tokenEntryApproval(comp, e, now) != nil
+}
+
+// tokenEntryApproval is the approval of the entry as a token entry that is
+// in force, or nil.
+func tokenEntryApproval(comp *gentianov1alpha1.Component, e *gentianov1alpha1.ExposureSpec, now time.Time) *gentianov1alpha1.ExposureEnablement {
 	if e == nil {
-		return false
+		return nil
 	}
 	for i := range comp.Spec.Exposures {
 		on := &comp.Spec.Exposures[i]
@@ -179,9 +185,35 @@ func tokenEntryApproved(comp *gentianov1alpha1.Component, e *gentianov1alpha1.Ex
 		if on.ExpiresAt != nil && !now.Before(on.ExpiresAt.Time) {
 			continue
 		}
-		return true
+		return on
 	}
-	return false
+	return nil
+}
+
+// tokenEntryRedirectURIs are the addresses the entry's realm client sends a
+// program back to: those the profile declares, and the further ones the
+// approver approved with the entry, for as long as that approval is in
+// force. A waived approval adds none: a further address is always an
+// approver's word. Anything the schema would not hold is left out, so an
+// object written past it registers nothing.
+func tokenEntryRedirectURIs(comp *gentianov1alpha1.Component, e *gentianov1alpha1.ExposureSpec, now time.Time) []string {
+	out := append([]string(nil), e.ClientRedirectURIs...)
+	approval := tokenEntryApproval(comp, e, now)
+	if approval == nil {
+		return out
+	}
+	have := map[string]bool{}
+	for _, uri := range out {
+		have[uri] = true
+	}
+	for _, uri := range approval.ClientRedirectURIs {
+		if have[uri] || !gentianov1alpha1.ValidApprovedRedirectURI(uri) {
+			continue
+		}
+		have[uri] = true
+		out = append(out, uri)
+	}
+	return out
 }
 
 // tokenEntryApprovalWaived says whether the entry is served without an

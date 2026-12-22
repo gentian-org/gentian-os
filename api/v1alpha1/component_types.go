@@ -179,6 +179,16 @@ type ExposureEnablement struct {
 	// +optional
 	SignInCookies *SignInCookies `json:"signInCookies,omitempty"`
 
+	// ClientRedirectURIs are the further redirect addresses that were
+	// approved with a token entry, copied from the Tenant's entry: exact
+	// https addresses the entry's realm client accepts beside the profile's.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=200
+	// +kubebuilder:validation:items:Pattern=`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*$`
+	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
+
 	// Owner is the Keycloak subject that enabled the surface, set by the
 	// director from the caller's token.
 	// +kubebuilder:validation:MinLength=1

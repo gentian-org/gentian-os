@@ -227,6 +227,18 @@ spec:
                         bare name (the cluster's main address, or the tenant's own), copied
                         from the Tenant's entry.
                       type: boolean
+                    clientRedirectURIs:
+                      description: |-
+                        ClientRedirectURIs are the further redirect addresses that were
+                        approved with a token entry, copied from the Tenant's entry: exact
+                        https addresses the entry's realm client accepts beside the profile's.
+                      items:
+                        maxLength: 200
+                        pattern: ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*$
+                        type: string
+                      maxItems: 8
+                      type: array
+                      x-kubernetes-list-type: set
                     expiresAt:
                       description: |-
                         ExpiresAt ends the exposure, for one that was published for a while:

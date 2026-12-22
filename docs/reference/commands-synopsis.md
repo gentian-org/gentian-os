@@ -140,7 +140,7 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian exposures requests --tenant <tenant>        what its apps ask to have on the internet, or to keep
                                                               of their own Authorization header behind sign-in
   kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>]
-                                    [--acknowledge-main-address-rule] [--yes]
+                                    [--redirect <https address>]... [--acknowledge-main-address-rule] [--yes]
   kubectl gentian exposures list --tenant <tenant>            what the tenant has on the internet
   kubectl gentian exposures withdraw <app-instance> <entry> --tenant <tenant>
   kubectl gentian trusted-domains list --tenant <tenant>      the domains trusted for this tenant alone

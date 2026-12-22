@@ -77,6 +77,13 @@ type publishExposureRequest struct {
 	// so nobody approves a credential passed on having been shown a plain
 	// public address. What is recorded is always what the entry declares.
 	Kind string `json:"kind,omitempty"`
+	// ClientRedirectURIs are, on a token entry, further addresses a program
+	// may be sent back to after the person signed in, beside those the
+	// profile's entry declares: exact https addresses, for a program that
+	// runs as a website. They replace the ones approved before, like every
+	// term of an approval; none sent approves none. Refused on any other
+	// kind of entry.
+	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
 }
 
 // tenantExposures answers what this tenant publishes and what its apps ask to
@@ -257,6 +264,34 @@ func (s *Server) publishExposure(w http.ResponseWriter, r *http.Request, c call)
 			return
 		}
 		e.SignInCookies = cookies
+	}
+	if len(body.ClientRedirectURIs) > 0 {
+		if kind != kindTokenEntry {
+			s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+				"entry %s of %s is no token entry: redirect addresses are approved with one. Nothing was changed", exposure, install))
+			return
+		}
+		// The approver's own word, and the one thing of an approval that is:
+		// recorded as sent, once each, and held to the schema's shape.
+		seen := map[string]bool{}
+		for _, uri := range body.ClientRedirectURIs {
+			uri = strings.TrimSpace(uri)
+			if !gentianov1alpha1.ValidApprovedRedirectURI(uri) {
+				s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+					"%q is no redirect address an approval can carry: an exact https address with a path, "+
+						"no wildcard, query or fragment. Nothing was changed", uri))
+				return
+			}
+			if !seen[uri] {
+				seen[uri] = true
+				e.ClientRedirectURIs = append(e.ClientRedirectURIs, uri)
+			}
+		}
+		if len(e.ClientRedirectURIs) > gentianov1alpha1.MaxApprovedRedirectURIs {
+			s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+				"an approval carries at most %d further redirect addresses. Nothing was changed", gentianov1alpha1.MaxApprovedRedirectURIs))
+			return
+		}
 	}
 	if body.Apex {
 		// Who acknowledged is the caller, from the token like the owner.
