@@ -3,14 +3,13 @@
 # phase: secrets
 # credentials: none
 # requires: A-06-argocd
-# provides: the gentian AppProject and the kernel Applications of kernel/bootstrap/chart (reloader, cnpg, kyverno, headlamp, node-apparmor Synced and Healthy; openbao and openbao-transit Synced, awaiting their init; kernel-postgres created, awaited by C-02), each in its layout namespace
+# provides: the gentian AppProject and the kernel Applications of kernel/bootstrap/chart (reloader, cnpg, kyverno, headlamp, node-apparmor Synced and Healthy; openbao and openbao-transit Synced, awaiting their init; kernel-postgres created, awaited by C-02), each in its layout namespace; on a cluster whose operator, ApplicationSets and Headlamp sign-in are on, the root Application gentian-bootstrap, which Argo CD renders that chart for, Synced
 # mutates: the ValidatingAdmissionPolicy gentian-namespace-tier and its binding (who may set a namespace's tier, function and mac-waiver labels); a placeholder Secret openbao-transit-unseal in the seal namespace; the vault's TLS in the secrets namespace (a self-signed Issuer, the CA openbao-ca, its Issuer, the serving Certificate openbao-tls); the copy openbao-ca-bundle of that CA's certificate in the cert-manager, control and provisioning namespaces; the vault pods' tls-crt-sha256 annotation, after signaling them to load their certificate; a restart of the custodian when the CA it trusts changed; Application and AppProject objects in the gitops namespace; what they sync lands in the seal, secrets, data, admission, observability and edge namespaces
 # pins: headlamp openbao reloader cnpg kyverno external-dns
 
-# The chart takes the namespace layout as a value and resolves every
-# destination from it; it refuses to render an Application whose function the
-# layout does not have. The installer passes kernel/namespaces.yaml, the same
-# file A-01 created the namespaces from.
+# The chart reads the namespace layout (kernel/namespaces.yaml, the file A-01
+# created the namespaces from) and resolves every destination from it; it
+# refuses to render an Application whose function the layout does not have.
 
 # Synced says git and cluster agree; Healthy says the workload came up. Most
 # Applications here must be both. The vault and its seal cannot be Healthy
@@ -47,6 +46,9 @@ _v5_delivered() {
 # set now defaults to the state already reached, so a re-run never goes back.
 _v5_reached() {
     local gitops; gitops="$(ns_kernel gitops)"
+    # The root Application exists from the moment all three are on, and
+    # renders them on.
+    if _v5_root_exists; then echo true; return 0; fi
     case "$1" in
         appsets)
             kubectl get application gentian-appsets -n "${gitops}" >/dev/null 2>&1 && echo true || echo false ;;
@@ -133,6 +135,10 @@ _v5_tier_guard_ok() {
     [[ "${named}" == "$(_v5_installer_username)" ]]
 }
 
+# _v5_render [helm arguments] -- the bootstrap chart as this run renders it:
+# from this checkout, the claim in the deployments checkout, this run's
+# environment and what it reads from the cluster. More arguments go to helm
+# after the installer's own, so they win.
 _v5_render() {
     # The namespace layout, the component pins and the size table are not
     # passed: the chart reads kernel/namespaces.yaml, versions.yaml and
@@ -285,10 +291,207 @@ _v5_render() {
         --set-string "spec.usageStatistics.enabled=$(gentian_usage_statistics_enabled)" \
         --set-string "spec.usageStatistics.url=${GENTIAN_USAGE_STATISTICS_URL:-}" \
         "${dns_args[@]+"${dns_args[@]}"}" \
+        "$@" \
         2> >(grep -v 'found symbolic link in path' >&2)
     local rc=$?
     rm -rf "${tmp}"
     return ${rc}
+}
+
+# =============================================================================
+# The root Application
+# =============================================================================
+# While a cluster is being installed, the installer applies what the chart
+# renders itself: the operator, the ApplicationSets and Headlamp's OIDC each
+# come on in a later step, once what they need exists. From the moment all
+# three are on, the chart is Argo CD's: the installer applies one Application
+# on the chart (gentian-bootstrap, templates/bootstrap-root.yaml), Argo CD
+# renders the chart from the repository and the Cluster claim, and a release
+# that changes the chart reaches the cluster when the release reconciler
+# moves that Application's revision.
+#
+# Two objects of the chart stay the installer's (installer.applies): the
+# namespace tier guard, which names the installer's own user, and Headlamp's
+# kubeconfig, whose client secret the installer derives.
+
+_V5_ROOT=gentian-bootstrap
+
+_v5_claim_file() {
+    printf '%s' "${GENTIAN_DEPLOYMENTS_PATH:-}/clusters/${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}/kernel/claims/cluster.yaml"
+}
+
+_v5_root_exists() {
+    kubectl get application "${_V5_ROOT}" -n "$(ns_kernel gitops)" >/dev/null 2>&1
+}
+
+# _v5_by_root -- whether this run's render is Argo CD's to apply: the root
+# Application exists, or the operator, the ApplicationSets and Headlamp's
+# OIDC are all on (reached, or turned on by the step that is running). Never
+# without a deployments repository or a claim in it: they are what Argo CD
+# renders from.
+_v5_by_root() {
+    [[ -n "${GENTIAN_DEPLOYMENTS_REPO:-}" && -r "$(_v5_claim_file)" ]] || return 1
+    _v5_root_exists && return 0
+    [[ "${V5_APPSETS:-$(_v5_reached appsets)}" == "true" \
+        && "${V5_OPERATOR:-$(_v5_reached operator)}" == "true" \
+        && "${V5_HEADLAMP_OIDC:-$(_v5_reached headlamp-oidc)}" == "true" ]]
+}
+
+# _v5_render_on [helm arguments] -- _v5_render with the three switches on,
+# as the root Application renders them.
+_v5_render_on() {
+    V5_APPSETS=true V5_OPERATOR=true V5_HEADLAMP_OIDC=true _v5_render "$@"
+}
+
+# _v5_root_manifest -- the root Application, as this run would write it.
+#
+# The claim's storageClass is the one setting the cluster answers where the
+# claim is silent (resolve_storage_class: the cluster's default class). Argo
+# CD cannot ask the cluster, so the answer goes into the Application.
+_v5_root_manifest() {
+    local args=(--set-string root.render=true --show-only templates/bootstrap-root.yaml)
+    if [[ -n "${STORAGE_CLASS:-}" ]] && ! yq_get '.spec.storageClass' "$(_v5_claim_file)" >/dev/null 2>&1; then
+        args+=(--set-string "root.storageClass=${STORAGE_CLASS}")
+    fi
+    _v5_render_on "${args[@]}"
+}
+
+# _v5_render_as_root <root manifest> -- the chart as Argo CD renders it for
+# that root Application: this checkout's chart and table of DNS providers,
+# the claim as a values file, and the Application's own values. Nothing of
+# this run's environment and nothing read from the cluster.
+_v5_render_as_root() {
+    local manifest="${1:?_v5_render_as_root <root manifest>}" values rc
+    values="$(mktemp)"
+    if ! yq_json "${manifest}" | jq -e '.spec.sources[0].helm.valuesObject' > "${values}"; then
+        rm -f "${values}"
+        return 1
+    fi
+    helm template "${_V5_ROOT}" "${SCRIPT_DIR}/kernel/bootstrap/chart" \
+        -f "${SCRIPT_DIR}/kernel/platforms.yaml" \
+        -f "$(_v5_claim_file)" \
+        -f "${values}" \
+        2> >(grep -v 'found symbolic link in path' >&2)
+    rc=$?
+    rm -f "${values}"
+    return ${rc}
+}
+
+# _v5_root_agrees <root manifest> -- whether Argo CD, rendering the chart for
+# that root Application, renders what this run renders.
+#
+# They differ when this run's environment names a setting of the claim's
+# differently from the claim (install.env, or an exported variable). While
+# the installer applied the chart, the environment won for that run. Argo CD
+# renders the claim and nothing else, so such a run would be undone the
+# moment it ended; it is refused, and the lines that differ say which
+# setting. Compared without the two objects the installer applies itself.
+_v5_root_agrees() {
+    local manifest="${1:?_v5_root_agrees <root manifest>}" tmp rc=0
+    tmp="$(mktemp -d)"
+    if ! _v5_render_on --set-string installer.applies=false > "${tmp}/installer.yaml" \
+        || ! _v5_render_as_root "${manifest}" > "${tmp}/root.yaml"; then
+        rm -rf "${tmp}"
+        error "The bootstrap chart could not be rendered, so it is not handed to Argo CD." >&2
+        return 1
+    fi
+    if ! diff "${tmp}/root.yaml" "${tmp}/installer.yaml" > "${tmp}/diff" 2>&1; then
+        rc=1
+        {
+            error "This run renders the kernel Applications differently from what Argo CD renders from the Cluster claim."
+            error "  A setting in this run's environment (install.env, or an exported variable) disagrees with"
+            error "  $(_v5_claim_file)."
+            error "  Argo CD renders the claim, so the claim is where the setting is changed: edit it there,"
+            error "  commit it signed, and take the variable out of the environment."
+            error "  Lines with < are the claim's, lines with > this run's:"
+            grep -E '^[<>]' "${tmp}/diff" | head -n 20 | sed 's/^/    /'
+        } >&2
+    fi
+    rm -rf "${tmp}"
+    return ${rc}
+}
+
+# _v5_root_synced -- Argo CD has compared the root Application since it was
+# last asked to, and what it renders is on the cluster. The refresh
+# annotation is Argo CD's own: it takes it off once it has compared.
+_v5_root_synced() {
+    local ns; ns="$(ns_kernel gitops)"
+    [[ -z "$(kubectl get application "${_V5_ROOT}" -n "${ns}" \
+        -o jsonpath='{.metadata.annotations.argocd\.argoproj\.io/refresh}' 2>/dev/null)" ]] || return 1
+    [[ "$(kubectl get application "${_V5_ROOT}" -n "${ns}" \
+        -o jsonpath='{.status.sync.status}' 2>/dev/null)" == "Synced" ]]
+}
+
+# _v5_root_current -- the root Application is on the cluster as this run
+# would write it, Argo CD renders for it what this run renders, and it is
+# synced. The same subset test as for the Applications themselves
+# (scripts/lib/bootstrap-app-drift.py).
+_v5_root_current() {
+    local ns tmp rc=0
+    ns="$(ns_kernel gitops)"
+    tmp="$(mktemp -d)"
+    if ! _v5_root_manifest > "${tmp}/root.yaml" 2>/dev/null; then rm -rf "${tmp}"; return 1; fi
+    if ! _v5_root_agrees "${tmp}/root.yaml" 2>/dev/null; then rm -rf "${tmp}"; return 1; fi
+    if ! kubectl get application "${_V5_ROOT}" -n "${ns}" -o json > "${tmp}/live.json" 2>/dev/null \
+        || ! yq_json "${tmp}/root.yaml" > "${tmp}/root.jsonl" 2>/dev/null \
+        || ! python3 "${SCRIPT_DIR}/scripts/lib/bootstrap-app-drift.py" "${tmp}/root.jsonl" "${tmp}/live.json" "${_V5_ROOT}" >/dev/null 2>&1; then
+        rc=1
+    fi
+    rm -rf "${tmp}"
+    [[ ${rc} -eq 0 ]] || return 1
+    _v5_root_synced
+}
+
+# _v5_deliver -- put what this run renders on the cluster: applied by the
+# installer while the cluster is being installed, and through the root
+# Application from the moment the operator, the ApplicationSets and
+# Headlamp's OIDC are all on. Every step that renders the chart calls this.
+#
+# Headlamp's kubeconfig is applied only for the step that fills it in
+# (V5_HEADLAMP_OIDC=true, D-03): the object carries a placeholder, and a
+# step that applied it without filling it would sign every administrator out
+# of Headlamp.
+_v5_deliver() {
+    if ! _v5_by_root; then
+        _v5_render | kubectl apply -f -
+        return
+    fi
+    local ns tmp own=(--show-only templates/namespace-tier-guard.yaml) t
+    ns="$(ns_kernel gitops)"
+    tmp="$(mktemp -d)"
+    if ! _v5_root_manifest > "${tmp}/root.yaml" || ! _v5_root_agrees "${tmp}/root.yaml"; then
+        rm -rf "${tmp}"
+        return 1
+    fi
+    [[ "${V5_HEADLAMP_OIDC:-}" != "true" ]] || own+=(--show-only templates/headlamp-kubeconfig.yaml)
+    if ! _v5_render_on "${own[@]}" | kubectl apply -f - \
+        || ! kubectl apply -f "${tmp}/root.yaml"; then
+        rm -rf "${tmp}"
+        return 1
+    fi
+    rm -rf "${tmp}"
+    kubectl annotate application "${_V5_ROOT}" -n "${ns}" argocd.argoproj.io/refresh=normal --overwrite >/dev/null
+    info "waiting for Argo CD to render the bootstrap chart (${_V5_ROOT})" >&2
+    t=$((SECONDS + 300))
+    until _v5_root_synced; do
+        request_argo_sync_if_stalled "${ns}" "${_V5_ROOT}"
+        if (( SECONDS > t )); then
+            {
+                error "${_V5_ROOT} is not Synced after 5m:"
+                kubectl get application "${_V5_ROOT}" -n "${ns}" \
+                    -o jsonpath='{"  sync: "}{.status.sync.status}{"\n"}{range .status.conditions[*]}{"  "}{.type}{": "}{.message}{"\n"}{end}{"  "}{.status.operationState.message}{"\n"}{range .status.resources[?(@.status=="OutOfSync")]}{"  differs: "}{.kind}{" "}{.namespace}{"/"}{.name}{"\n"}{end}' 2>/dev/null
+            } >&2
+            return 1
+        fi
+        sleep 3
+    done
+}
+
+# _v5_root_remove -- take the root Application away, leaving its children:
+# the first thing a step's destroy does before it removes one of them, or
+# Argo CD would put the child back.
+_v5_root_remove() {
+    kubectl delete application "${_V5_ROOT}" -n "$(ns_kernel gitops)" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
 
 # _v5_os_build_pinned — does the gentian-os Application name the build this
@@ -324,6 +527,12 @@ _v5_os_build_pinned() {
 _v5_bootstrap_apps_current() {
     local ns tmp names name live rc drift=0
     ns="$(ns_kernel gitops)"
+    # Argo CD's to keep as rendered once the root Application is there; what
+    # is asked then is whether the root Application itself is current.
+    if _v5_by_root; then
+        _v5_root_current
+        return
+    fi
     command -v python3 >/dev/null 2>&1 || { warn "python3 is not on this host: bootstrap Applications are not compared with their templates."; return 0; }
     tmp="$(mktemp -d)"
     if ! _v5_render > "${tmp}/rendered.yaml" 2>/dev/null; then rm -rf "${tmp}"; return 0; fi
@@ -419,7 +628,7 @@ apply() {
             --from-literal=unseal-key=placeholder >/dev/null
         info "placeholder openbao-transit-unseal created in $(ns_kernel seal); B-02 replaces it."
     fi
-    _v5_render | kubectl apply -f -
+    _v5_deliver || return 1
     local ns app want
     ns="$(ns_kernel gitops)"
     for app in $(_v5_apps_healthy) $(_v5_apps_synced); do
@@ -450,6 +659,7 @@ apply() {
 destroy() {
     local ns app
     ns="$(ns_kernel gitops)"
+    _v5_root_remove
     for app in $(_v5_apps); do
         kubectl delete application "${app}" -n "${ns}" --ignore-not-found --wait=false >/dev/null 2>&1 || true
     done

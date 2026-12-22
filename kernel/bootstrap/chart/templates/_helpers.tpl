@@ -150,3 +150,48 @@ name of its own.
 {{- $value := index $listeners (index . 1) -}}
 {{- if not (kindIs "invalid" $value) -}}{{- toString $value -}}{{- end -}}
 {{- end -}}
+
+{{- /*
+  rootValues -- the values the root Application (templates/bootstrap-root.yaml)
+  hands this chart, as YAML: every value the installer passes that is neither
+  a file of this repository nor a field of the Cluster claim. A chart version
+  nobody named is left out, so that the operator chart works it out.
+
+  The three switches are on by construction: the root Application exists from
+  the moment the operator, the ApplicationSets and Headlamp's OIDC all are.
+  installer.applies is off: the two objects the installer applies itself are
+  not Argo CD's.
+*/ -}}
+{{- define "rootValues" -}}
+{{- $values := dict
+    "cluster" (.Values.cluster | toString)
+    "stage" (.Values.stage | toString)
+    "osRepo" (.Values.osRepo | default "https://github.com/gentian-org/gentian-os")
+    "gentianOsBranch" (.Values.gentianOsBranch | toString)
+    "gentianOsRevision" (.Values.gentianOsRevision | toString)
+    "deployments" (dict
+        "repo" (.Values.deployments.repo | toString)
+        "revision" (.Values.deployments.revision | default "main" | toString)
+        "cluster" (.Values.deployments.cluster | toString))
+    "waysIn" (dict
+        "edge" (dig "edge" "" (.Values.waysIn | default dict) | toString)
+        "submission" (dig "submission" "" (.Values.waysIn | default dict) | toString))
+    "openbao" (dict
+        "storage" (.Values.openbao.storage | toString)
+        "transitStorage" (.Values.openbao.transitStorage | toString))
+    "signing" (dict "keys" (.Values.signing.keys | default list))
+    "appsets" (dict "enabled" true)
+    "operator" (dict "enabled" true "tag" (.Values.operator.tag | toString))
+    "headlamp" (dict "oidc" (dict "enabled" true))
+    "installer" (dict "applies" false)
+-}}
+{{- range $key := list "desktop" "adminConsole" "concierge" "homesync" "porter" "liaison" -}}
+{{- with dig $key "chartVersion" "" $.Values.AsMap -}}
+{{- $_ := set $values $key (dict "chartVersion" (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- with dig "storageClass" "" (.Values.root | default dict) -}}
+{{- $_ := set $values "spec" (dict "storageClass" (toString .)) -}}
+{{- end -}}
+{{- toYaml $values -}}
+{{- end -}}

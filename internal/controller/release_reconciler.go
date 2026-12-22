@@ -13,11 +13,13 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -31,15 +33,24 @@ import (
 // ReleaseReconciler applies the Cluster claim's spec.release: the release a
 // cluster runs, or the branch it follows (docs/concepts/versioning.md §2).
 //
-// The ref a cluster runs used to live in the installer's settings alone,
-// rendered once into the Argo CD Applications of the bootstrap chart
-// (kernel/bootstrap/chart) and never read again. The claim is where the
-// cluster's state is declared, so the ref is declared there, and this is
-// what turns the declaration into the Applications: every Application on
-// the gentian-os repository that the installer applied follows the release's
-// revision, the operator's own image moves to the release's build (Argo CD
-// rolls it; the new build carries on), and the gentian-ui charts move to the
-// ones built for the release. One declaration, one coherent set.
+// The claim is where the cluster's state is declared, so the ref a cluster
+// runs is declared there, and this is what turns the declaration into the
+// Applications. It writes one object: the root Application
+// (gentian-bootstrap), which Argo CD renders the bootstrap chart
+// (kernel/bootstrap/chart) for. The root Application follows the release's
+// revision, and its values name that revision, the release's build of the
+// operator's image and the charts built for the release; the chart, rendered
+// at that revision, hands them to its Applications. So every Application of
+// the chart follows the release's revision, the operator's own image moves
+// to the release's build (Argo CD rolls it; the new build carries on), the
+// component charts move to the ones built for the release, and whatever
+// else the release changed in the chart arrives with them: a new
+// Application, a source the project admits, a value. One declaration, one
+// coherent set.
+//
+// The installer applies the root Application at the end of an install. A
+// cluster that has none is one whose install has not come that far, and the
+// release waits (Pending) until a run of the installer has.
 //
 // A version is a tag the release index lists: the revision is the tag, the
 // image its number, the UI charts the entry's. A track is a branch: the
@@ -62,9 +73,9 @@ import (
 //
 // +kubebuilder:rbac:groups=argoproj.io,resources=applications,verbs=get;list;patch
 type ReleaseReconciler struct {
-	// Reader reads the claims and the Applications, uncached, on a timer.
+	// Reader reads the claims and the root Application, uncached, on a timer.
 	Reader client.Reader
-	// Client patches the Applications and the composite's status.
+	// Client patches the root Application and the composite's status.
 	Client client.Client
 	// Interval is how often the claim is applied; the default is five
 	// minutes. A branch moves at that pace.
@@ -111,14 +122,19 @@ const (
 	// releaseBranch is the branch that holds the releases and nothing else.
 	releaseBranch = "main"
 
-	// The Applications the bootstrap chart renders with values of their
-	// own, beyond a source's targetRevision.
-	appsetsApplication  = "gentian-appsets"
-	operatorApplication = "gentian-os"
+	// rootApplication is the Application on the bootstrap chart, which the
+	// installer applies; bootstrapChartPath is the chart's path in the
+	// gentian-os repository, by which its source is known.
+	rootApplication    = "gentian-bootstrap"
+	bootstrapChartPath = "kernel/bootstrap/chart"
 )
 
-// uiComponents maps the operator chart's UI value keys to the gentian-ui
-// chart each installs. A release's index entry lists their versions.
+// errNoRootApplication says the cluster has no root Application to move.
+var errNoRootApplication = errors.New("the " + rootApplication + " Application is not on this cluster: the installer applies it at the end of an install (./install.sh --only B-01 on a cluster installed before it existed)")
+
+// uiComponents maps the bootstrap chart's value keys (<key>.chartVersion) to
+// the gentian-ui chart each installs. A release's index entry lists their
+// versions.
 var uiComponents = []struct{ key, chart string }{
 	{"desktop", "gentian-portal"},
 	{"adminConsole", "admin-console"},
@@ -128,8 +144,9 @@ var uiComponents = []struct{ key, chart string }{
 // ownComponents are the components published from this repository with the
 // operator's image. The operator chart works their chart version out from
 // image.tag on a release, so a version's plan names none and what an
-// earlier plan wrote is taken out; a track names the build of each, since a
-// branch build's image tag does not say its chart's version.
+// earlier plan wrote is taken out of the root Application; a track names the
+// build of each, since a branch build's image tag does not say its chart's
+// version.
 var ownComponents = []struct{ key, chart string }{
 	{"homesync", "homesync"},
 	{"porter", "porter"},
@@ -175,7 +192,8 @@ type releasePlan struct {
 	// left as they are.
 	UI map[string]string
 	// Own is the chart version per component key of ownComponents; an
-	// absent key is taken out of the Application, for the chart to work out.
+	// absent key is taken out of the root Application, for the operator
+	// chart to work out.
 	Own map[string]string
 }
 
@@ -204,14 +222,18 @@ func (r *ReleaseReconciler) Once(ctx context.Context) error {
 			plan, state, message := r.resolve(ctx, spec, idx, idxErr)
 			if plan != nil {
 				changed, err := r.apply(ctx, plan)
-				if err != nil {
+				switch {
+				case errors.Is(err, errNoRootApplication):
+					state, message = releasePending, err.Error()
+				case err != nil:
 					return err
-				}
-				status["revision"] = plan.Revision
-				status["image"] = plan.Image
-				status["appliedAt"] = now().UTC().Format(time.RFC3339)
-				if changed > 0 {
-					log.FromContext(ctx).Info("the cluster's release was applied", "claim", claim.GetName(), "desired", desired, "revision", plan.Revision, "image", plan.Image, "applications", changed)
+				default:
+					status["revision"] = plan.Revision
+					status["image"] = plan.Image
+					status["appliedAt"] = now().UTC().Format(time.RFC3339)
+					if changed {
+						log.FromContext(ctx).Info("the cluster's release was applied", "claim", claim.GetName(), "desired", desired, "revision", plan.Revision, "image", plan.Image)
+					}
 				}
 			}
 			status["state"] = state
@@ -365,33 +387,52 @@ func branchImageTag(branch, sha string) string {
 	return strings.ReplaceAll(branch, "/", "-") + "-" + short
 }
 
-// currentPins reads the gentian-os Application for the repository it
-// follows and the operator image it runs, so a track resolves against what
-// the cluster was installed with rather than against constants alone.
-func (r *ReleaseReconciler) currentPins(ctx context.Context) (repo, image string, err error) {
-	repo, image = defaultGentianOSRepo, defaultOperatorImage
+// root reads the root Application; errNoRootApplication where there is none.
+func (r *ReleaseReconciler) root(ctx context.Context) (*unstructured.Unstructured, error) {
 	app := &unstructured.Unstructured{}
 	app.SetGroupVersionKind(argoApplicationGVK)
-	if err := r.Reader.Get(ctx, types.NamespacedName{Namespace: argocdNamespace, Name: operatorApplication}, app); err != nil {
-		return "", "", fmt.Errorf("the %s Application could not be read: %w", operatorApplication, err)
+	err := r.Reader.Get(ctx, types.NamespacedName{Namespace: argocdNamespace, Name: rootApplication}, app)
+	if apierrors.IsNotFound(err) {
+		return nil, errNoRootApplication
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the %s Application could not be read: %w", rootApplication, err)
+	}
+	return app, nil
+}
+
+// isBootstrapChart says whether a source of the root Application is the
+// bootstrap chart's, and not the deployments repository it reads the claim
+// from.
+func isBootstrapChart(src map[string]any) bool {
+	path, _, _ := unstructured.NestedString(src, "path")
+	return path == bootstrapChartPath
+}
+
+// currentPins reads the root Application for the repository it follows and
+// the operator image it names, so a track resolves against what the cluster
+// was installed with rather than against constants alone.
+func (r *ReleaseReconciler) currentPins(ctx context.Context) (repo, image string, err error) {
+	repo, image = defaultGentianOSRepo, defaultOperatorImage
+	app, err := r.root(ctx)
+	if err != nil {
+		return "", "", err
 	}
 	for _, src := range applicationSources(app) {
-		if path, _, _ := unstructured.NestedString(src, "path"); path == "charts/gentian-os" {
-			if u, _, _ := unstructured.NestedString(src, "repoURL"); u != "" {
-				repo = u
-			}
-			if v, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "image", "repository"); v != "" {
-				image = v
-			}
+		if !isBootstrapChart(src) {
+			continue
+		}
+		if u, _, _ := unstructured.NestedString(src, "repoURL"); u != "" {
+			repo = u
+		}
+		if v, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "operator", "image"); v != "" {
+			image = v
 		}
 	}
 	return repo, image, nil
 }
 
-var (
-	argoApplicationGVK    = schema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "Application"}
-	argoApplicationSetKnd = "ApplicationSet"
-)
+var argoApplicationGVK = schema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "Application"}
 
 // applicationSources is spec.sources, or spec.source as a list of one.
 func applicationSources(app *unstructured.Unstructured) []map[string]any {
@@ -424,74 +465,46 @@ func setApplicationSources(app *unstructured.Unstructured, sources []map[string]
 	}
 }
 
-func sameRepo(a, b string) bool {
-	norm := func(s string) string {
-		return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(s), "/"), ".git")
+// apply moves the root Application to the plan: the revision Argo CD
+// renders the bootstrap chart at, and the values that name the release to
+// the chart (gentianOsRevision, operator.tag and a chartVersion per
+// component). The chart hands them on to its Applications, so nothing else
+// is written. Says whether anything changed; errNoRootApplication where the
+// cluster has no root Application.
+func (r *ReleaseReconciler) apply(ctx context.Context, plan *releasePlan) (bool, error) {
+	app, err := r.root(ctx)
+	if err != nil {
+		return false, err
 	}
-	return norm(a) == norm(b)
-}
-
-// apply moves every Application the installer applied on the gentian-os
-// repository to the plan: those the bootstrap chart rendered, which is
-// every Application in Argo CD's namespace with a source on that repository
-// that no ApplicationSet owns (an ApplicationSet's children follow their
-// set, which follows gentian-appsets). Returns how many changed.
-func (r *ReleaseReconciler) apply(ctx context.Context, plan *releasePlan) (int, error) {
-	repo := defaultGentianOSRepo
-	if cur, _, err := r.currentPins(ctx); err == nil {
-		repo = cur
-	}
-	list := &unstructured.UnstructuredList{}
-	list.SetGroupVersionKind(argoApplicationGVK.GroupVersion().WithKind("ApplicationList"))
-	if err := r.Reader.List(ctx, list, client.InNamespace(argocdNamespace)); err != nil {
-		return 0, fmt.Errorf("list the Applications in %s: %w", argocdNamespace, err)
-	}
-	changed := 0
-	for i := range list.Items {
-		app := &list.Items[i]
-		if ownedByApplicationSet(app) {
+	before := app.DeepCopy()
+	sources := applicationSources(app)
+	touched := false
+	for _, src := range sources {
+		if !isBootstrapChart(src) {
 			continue
 		}
-		before := app.DeepCopy()
-		sources := applicationSources(app)
-		touched := false
-		for _, src := range sources {
-			u, _, _ := unstructured.NestedString(src, "repoURL")
-			if !sameRepo(u, repo) {
-				continue
-			}
-			if rev, _, _ := unstructured.NestedString(src, "targetRevision"); rev != plan.Revision {
-				_ = unstructured.SetNestedField(src, plan.Revision, "targetRevision")
-				touched = true
-			}
-			switch app.GetName() {
-			case appsetsApplication:
-				touched = setIfDiffers(src, plan.Revision, "helm", "valuesObject", "targetRevision") || touched
-				touched = setIfDiffers(src, plan.Image, "helm", "valuesObject", "imageTag") || touched
-			case operatorApplication:
-				touched = setIfDiffers(src, plan.Image, "helm", "valuesObject", "image", "tag") || touched
-				for key, version := range plan.UI {
-					touched = setIfDiffers(src, version, "helm", "valuesObject", key, "chart", "version") || touched
-				}
-				for _, c := range ownComponents {
-					if version := plan.Own[c.key]; version != "" {
-						touched = setIfDiffers(src, version, "helm", "valuesObject", c.key, "chart", "version") || touched
-					} else {
-						touched = removeIfSet(src, "helm", "valuesObject", c.key, "chart", "version") || touched
-					}
-				}
+		touched = setIfDiffers(src, plan.Revision, "targetRevision") || touched
+		touched = setIfDiffers(src, plan.Revision, "helm", "valuesObject", "gentianOsRevision") || touched
+		touched = setIfDiffers(src, plan.Image, "helm", "valuesObject", "operator", "tag") || touched
+		for key, version := range plan.UI {
+			touched = setIfDiffers(src, version, "helm", "valuesObject", key, "chartVersion") || touched
+		}
+		for _, c := range ownComponents {
+			if version := plan.Own[c.key]; version != "" {
+				touched = setIfDiffers(src, version, "helm", "valuesObject", c.key, "chartVersion") || touched
+			} else {
+				touched = removeIfSet(src, "helm", "valuesObject", c.key, "chartVersion") || touched
 			}
 		}
-		if !touched {
-			continue
-		}
-		setApplicationSources(app, sources)
-		if err := r.Client.Patch(ctx, app, client.MergeFrom(before)); err != nil {
-			return changed, fmt.Errorf("move Application %s to %s: %w", app.GetName(), plan.Revision, err)
-		}
-		changed++
 	}
-	return changed, nil
+	if !touched {
+		return false, nil
+	}
+	setApplicationSources(app, sources)
+	if err := r.Client.Patch(ctx, app, client.MergeFrom(before)); err != nil {
+		return false, fmt.Errorf("move Application %s to %s: %w", rootApplication, plan.Revision, err)
+	}
+	return true, nil
 }
 
 func setIfDiffers(m map[string]any, value string, fields ...string) bool {
@@ -517,15 +530,6 @@ func removeIfSet(m map[string]any, fields ...string) bool {
 		unstructured.RemoveNestedField(m, fields[:n]...)
 	}
 	return true
-}
-
-func ownedByApplicationSet(app *unstructured.Unstructured) bool {
-	for _, ref := range app.GetOwnerReferences() {
-		if ref.Kind == argoApplicationSetKnd {
-			return true
-		}
-	}
-	return false
 }
 
 func (r *ReleaseReconciler) writeStatus(ctx context.Context, xr *unstructured.Unstructured, status map[string]any) error {

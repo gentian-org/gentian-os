@@ -56,7 +56,7 @@ check() {
 
 apply() {
     banner "Operator"
-    V5_APPSETS=true V5_OPERATOR=true _v5_render | kubectl apply -f - >/dev/null
+    V5_APPSETS=true V5_OPERATOR=true _v5_deliver >/dev/null || return 1
     local ns t
     ns="$(ns_kernel gitops)"
     info "waiting for gentian-os to be Synced and the operator and the director ready"
@@ -93,6 +93,7 @@ apply() {
 }
 
 destroy() {
+    _v5_root_remove
     kubectl delete application gentian-os -n "$(ns_kernel gitops)" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 
     # The workload, whether or not the Application still owns it. Deleting the

@@ -109,6 +109,12 @@ installer:
   # The user the installer signs in to the cluster as, which the installer
   # passes in (`kubectl auth whoami`). Empty leaves only system:masters for it.
   username: ""
+  # Whether this render carries the two objects the installer applies itself:
+  # the namespace tier guard, which names the installer's user, and Headlamp's
+  # kubeconfig, whose client secret the installer derives. The root
+  # Application (templates/bootstrap-root.yaml) says false: Argo CD renders
+  # everything else, and would otherwise put back what the installer wrote.
+  applies: true
 namespaceTier:
   # The operator's ServiceAccount in the control namespace: the gentian-os
   # chart's, released under the name gentian-os.
@@ -163,3 +169,16 @@ openbao:
 # fresh cluster rendered the operator, the appsets and Headlamp's OIDC in B-01,
 # phases before any of them could work, and Headlamp waited on a Secret only
 # D-03 writes.
+
+# The root Application: one Application on this chart, which Argo CD renders
+# at the revision the cluster follows, with the Cluster claim from the
+# deployments repository as its values file. The installer renders it alone
+# (root.render, with --show-only) once the operator, the ApplicationSets and
+# Headlamp's OIDC are all on, and applies it; Argo CD never renders it, so
+# what the installer and the release reconciler write on it stays.
+root:
+  render: false
+  # The cluster's default StorageClass, where the claim names none: the one
+  # setting of the claim's that is answered by the cluster. The installer
+  # resolves it, and it goes into the root Application as spec.storageClass.
+  storageClass: ""

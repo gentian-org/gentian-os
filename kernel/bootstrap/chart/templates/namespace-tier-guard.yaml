@@ -43,6 +43,10 @@
 # A request that leaves a label set as it was is not looked at, so re-applying
 # a namespace with the same labels, or changing any other label, passes for
 # everyone. Deleting a namespace is not a CREATE or an UPDATE and passes too.
+{{- /* An object the installer applies itself (installer.applies): it names
+     the installer's own user, which is in no repository, so the root
+     Application renders this chart without it. */}}
+{{- if eq (toString .Values.installer.applies) "true" }}
 {{- $operator := printf "system:serviceaccount:%s:%s" (include "ns" (list . "control")) .Values.namespaceTier.operatorServiceAccount }}
 {{- $providerKubernetes := printf "system:serviceaccount:%s:%s" (include "ns" (list . "provisioning")) .Values.namespaceTier.providerKubernetesServiceAccount }}
 {{- $tierWriters := list $operator $providerKubernetes }}
@@ -140,3 +144,4 @@ metadata:
 spec:
   policyName: gentian-namespace-tier
   validationActions: [Deny]
+{{- end }}
