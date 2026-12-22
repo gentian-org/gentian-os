@@ -1698,6 +1698,7 @@ spec:
     passwordPolicy: length(12) and passwordHistory(5)
     realm: user
     registrationAllowed: false
+    registrationFlow: registration
     resetPasswordAllowed: true
     securityDefenses:
     - headers:
