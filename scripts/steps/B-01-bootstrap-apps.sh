@@ -3,9 +3,9 @@
 # phase: secrets
 # credentials: none
 # requires: A-06-argocd
-# provides: the gentian AppProject and the kernel Applications of kernel/bootstrap/chart (reloader, cnpg, kyverno, headlamp, node-apparmor Synced and Healthy; openbao and openbao-transit Synced, awaiting their init; kernel-postgres created, awaited by C-02), each in its layout namespace; on a cluster whose operator, ApplicationSets and Headlamp sign-in are on, the root Application gentian-bootstrap, which Argo CD renders that chart for, Synced
+# provides: the gentian AppProject and the kernel Applications of kernel/bootstrap/chart (reloader, cnpg, kyverno, headlamp, node-apparmor Synced and Healthy; openbao and openbao-transit Synced, awaiting their init; kernel-postgres created, awaited by C-02; crossplane created, taking over the chart A-04 installed), each in its layout namespace; on a cluster whose operator, ApplicationSets and Headlamp sign-in are on, the root Application gentian-bootstrap, which Argo CD renders that chart for, Synced
 # mutates: the ValidatingAdmissionPolicy gentian-namespace-tier and its binding (who may set a namespace's tier, function and mac-waiver labels); a placeholder Secret openbao-transit-unseal in the seal namespace; the vault's TLS in the secrets namespace (a self-signed Issuer, the CA openbao-ca, its Issuer, the serving Certificate openbao-tls); the copy openbao-ca-bundle of that CA's certificate in the cert-manager, control and provisioning namespaces; the vault pods' tls-crt-sha256 annotation, after signaling them to load their certificate; a restart of the custodian when the CA it trusts changed; Application and AppProject objects in the gitops namespace; what they sync lands in the seal, secrets, data, admission, observability and edge namespaces
-# pins: headlamp openbao reloader cnpg kyverno external-dns
+# pins: headlamp openbao reloader cnpg kyverno external-dns crossplane
 
 # The chart reads the namespace layout (kernel/namespaces.yaml, the file A-01
 # created the namespaces from) and resolves every destination from it; it
@@ -660,7 +660,9 @@ destroy() {
     local ns app
     ns="$(ns_kernel gitops)"
     _v5_root_remove
-    for app in $(_v5_apps); do
+    # crossplane is the Application alone: it has no finalizer, and Crossplane
+    # itself is A-04's to remove.
+    for app in $(_v5_apps) crossplane; do
         kubectl delete application "${app}" -n "${ns}" --ignore-not-found --wait=false >/dev/null 2>&1 || true
     done
     kubectl delete appproject gentian -n "${ns}" --ignore-not-found >/dev/null 2>&1 || true

@@ -210,6 +210,13 @@ Argo CD renders the chart from:
   storage backend each vault's volume holds, the keys commits are accepted
   from, and the cluster's default StorageClass where the claim names none.
 
+Crossplane itself is one of the chart's Applications. Step `A-04` installs it
+first with `helm`, before there is an Argo CD; the `crossplane` Application
+then has the same chart at the version `versions.yaml` pins, with the
+requests of the cluster's size. Where an upgrade leaves Crossplane not
+running, `./install.sh --only A-04` installs the checkout's pin again; set
+the cluster's release back as well, or Argo CD applies the upgrade again.
+
 So a change to the claim that the chart reads reaches the kernel Applications
 when its commit does, and a release that changes the chart reaches the
 cluster when the operator moves the root Application's revision

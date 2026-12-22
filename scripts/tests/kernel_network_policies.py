@@ -200,6 +200,12 @@ NO_PODS = {
     "gentian-os-crds": "CustomResourceDefinition objects only",
 }
 
+# Applications that take over what a step of the installer installed first:
+# the workloads are the same ones, and the inventory names the step.
+TAKES_OVER = {
+    "crossplane": "step:A-04-crossplane",
+}
+
 
 def census():
     inv = inventory()
@@ -227,7 +233,7 @@ def census():
             continue
         source = doc["spec"].get("source") or doc["spec"]["sources"][0]
         version = source.get("targetRevision") if source.get("chart") and name != "headlamp" else None
-        pinned(f"bootstrap-application:{name}", namespace, version, f"Application {name}")
+        pinned(TAKES_OVER.get(name, f"bootstrap-application:{name}"), namespace, version, f"Application {name}")
 
     # What the installer's own steps install with helm or a manifest.
     versions = yaml.safe_load((ROOT / "versions.yaml").read_text())

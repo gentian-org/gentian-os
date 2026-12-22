@@ -1,0 +1,63 @@
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
+---
+# Crossplane itself, in the provisioning namespace.
+#
+# Installer step A-04 installs it first, with helm: Argo CD does not exist
+# yet at that point, and the claims Argo CD syncs need Crossplane's kinds.
+# This Application then takes the same chart over, at the version
+# versions.yaml pins and with the requests of the cluster's size, so a
+# release that moves the pin or the requests reaches a cluster through the
+# root Application and needs no run of the installer.
+#
+# The values are the ones A-04 passes:
+#   provider.defaultActivations: []   no policy that activates every resource
+#       type of every provider; the types that exist are the ones
+#       crossplane/providers/activation.yaml names. A list, which a Helm
+#       parameter cannot say, so it is in valuesObject.
+#   the requests and the memory limit of the cluster's size, for Crossplane
+#       and its RBAC manager.
+#
+# Nothing is pruned, and the Application has no finalizer: removing it leaves
+# Crossplane, and every claim it holds, where it is.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: crossplane
+  namespace: {{ include "ns" (list . "gitops") }}
+  finalizers: []
+spec:
+  project: gentian
+  source:
+    repoURL: {{ $versions.crossplane.repo }}
+    chart: crossplane
+    targetRevision: {{ $versions.crossplane.chart | quote }}
+    helm:
+      releaseName: crossplane
+      valuesObject:
+        provider:
+          defaultActivations: []
+      parameters:
+      {{- include "sizeParameters" (list . "crossplane" "resourcesCrossplane.requests" "resourcesCrossplane.limits") | indent 6 }}
+      {{- include "sizeParameters" (list . "crossplane-rbac-manager" "resourcesRBACManager.requests") | indent 6 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "ns" (list . "provisioning") }}
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    # Apply ignoreDifferences on sync too, not only on comparison.
+    - RespectIgnoreDifferences=true
+  # What the chart declares empty and Crossplane fills in: its init container
+  # writes the certificates into the three Secrets, and the API server
+  # aggregates the rules of the ClusterRoles that carry an aggregationRule.
+  ignoreDifferences:
+  - kind: Secret
+    namespace: {{ include "ns" (list . "provisioning") }}
+    jsonPointers:
+    - /data
+  - group: rbac.authorization.k8s.io
+    kind: ClusterRole
+    jqPathExpressions:
+    - select(.aggregationRule != null) | .rules
