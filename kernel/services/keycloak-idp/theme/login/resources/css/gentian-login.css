@@ -106,7 +106,6 @@ body.gentian-login input[type="url"]:not([class*="gentian-login__"]),
 body.gentian-login select:not([class*="gentian-login__"]),
 body.gentian-login textarea:not([class*="gentian-login__"]),
 body.gentian-login .pf-c-form-control,
-body.gentian-login .pf-v5-c-form-control,
 body.gentian-login .pf-v5-c-form-control > input,
 body.gentian-login .pf-v5-c-form-control > select {
   width: 100%;
@@ -124,11 +123,26 @@ body.gentian-login .pf-v5-c-form-control > select {
   box-shadow: none;
 }
 
+/* PatternFly 5 wraps each field in a span.pf-v5-c-form-control that draws
+ * its own border, background and, in ::before/::after, an underline. The
+ * input inside carries the look above, so the wrapper draws nothing: styling
+ * both drew every field as a box inside a box. */
+body.gentian-login .pf-v5-c-form-control {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body.gentian-login .pf-v5-c-form-control::before,
+body.gentian-login .pf-v5-c-form-control::after {
+  display: none;
+}
+
 body.gentian-login input:not([class*="gentian-login__"]):focus,
 body.gentian-login select:not([class*="gentian-login__"]):focus,
 body.gentian-login textarea:not([class*="gentian-login__"]):focus,
-body.gentian-login .pf-c-form-control:focus,
-body.gentian-login .pf-v5-c-form-control:focus-within {
+body.gentian-login .pf-c-form-control:focus {
   outline: none;
   box-shadow: var(--gtn-focus-ring);
   border-color: var(--gtn-400);
@@ -485,3 +499,58 @@ body.gentian-login .alert-success {
   color: var(--gtn-ink-2);
 }
 .gentian-pow-status--done { color: var(--gtn-ink-1, var(--gtn-ink-2)); }
+
+/* The registration page's form in the login card (register.ftl): the card
+   centres its logo and title, the form's fields read left to right across
+   the card's width. keycloak.v2's form groups bring PatternFly margins and
+   a grid; inside the card they stack with the login form's spacing. */
+.gentian-login__card--form form {
+  width: 100%;
+  margin-top: 20px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gentian-login__card--form .pf-v5-c-form__group,
+.gentian-login__card--form .pf-v5-c-form__group-control,
+.gentian-login__card--form .pf-v5-c-form__group-label {
+  margin: 0;
+  padding: 0;
+}
+.gentian-login__card--form label,
+.gentian-login__card--form .pf-v5-c-form__label-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+.gentian-login__card--form .gentian-consent label {
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.gentian-login__card--form .gentian-consent .pf-v5-c-form__group-control,
+.gentian-login__card--form .gentian-consent > div {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.gentian-login__card--form .gentian-consent input[type="checkbox"] {
+  margin-top: 3px;
+  flex: none;
+}
+.gentian-login__card--form .gentian-pow-status { margin: 0; }
+.gentian-login__card--form #kc-form-buttons input[type="submit"] { width: 100%; }
+.gentian-login__card--form .pf-v5-c-login__main-footer-band {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+}
+/* A field's error under it, in the madder of .gentian-login__error. */
+body.gentian-login .pf-v5-c-helper-text__item.pf-m-error,
+body.gentian-login .pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text {
+  color: var(--gtn-madder);
+  font-size: 13px;
+  line-height: 1.45;
+}

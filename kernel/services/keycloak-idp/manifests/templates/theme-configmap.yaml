@@ -411,6 +411,7 @@ data:
     identity-provider-login-label=Oder anmelden mit
     gentianConsentMissing=Bitte kreuzen Sie dieses Feld an, um sich zu registrieren.
     gentianWaitingTitle=Warten auf Zugang
+    gentianRegisterSubtitle=Konto erstellen
   login__messages__messages_en.properties: |-
     # The platform's own strings on the login pages. Keycloak's are the parent
     # theme's; these are the ones it has no word for.
@@ -420,6 +421,7 @@ data:
     identity-provider-login-label=Or sign in with
     gentianConsentMissing=Please tick this box to register.
     gentianWaitingTitle=Waiting to come in
+    gentianRegisterSubtitle=Create your account
   login__register.ftl: |-
     <#-- The registration page, when a tenant takes sign-ups (spec.signUp.enabled).
 
@@ -427,16 +429,18 @@ data:
          two additions: the tenant's consents (gentian-consents), one checkbox each
          with the tenant's text, escaped; and the platform's proof-of-work check
          (gentian-pow-captcha), which puts its challenge on the page for
-         js/pow-captcha.js to solve before the form can be sent. Nothing else is
-         changed, so that a newer
-         Keycloak's page can be taken over again by taking its file and adding the
-         two blocks. A realm that takes no sign-ups never renders this page. -->
+         js/pow-captcha.js to solve before the form can be sent. The form sits in
+         login.ftl's card, which shows the page's message itself, so Keycloak's
+         own message block and required-fields note are off. Nothing else is
+         changed, so that a newer Keycloak's page can be taken over again by
+         taking its file, adding the two blocks and the card. A realm that takes
+         no sign-ups never renders this page. -->
     <#import "template.ftl" as layout>
     <#import "field.ftl" as field>
     <#import "user-profile-commons.ftl" as userProfileCommons>
     <#import "register-commons.ftl" as registerCommons>
     <#import "password-validation.ftl" as validator>
-    <@layout.registrationLayout displayMessage=messagesPerField.exists('global') displayRequiredFields=true; section>
+    <@layout.registrationLayout displayMessage=false displayRequiredFields=false; section>
     <!-- template: register.ftl -->
 
         <#if section = "header">
@@ -446,6 +450,17 @@ data:
                 ${msg("registerTitle")}
             </#if>
         <#elseif section = "form">
+          <div class="gentian-login__card gentian-login__card--form">
+            <div class="gentian-login__logo" role="img" aria-label="Gentian"></div>
+            <h1 class="gentian-login__title">gentian</h1>
+            <p class="gentian-login__subtitle">${msg("gentianRegisterSubtitle")}</p>
+
+            <#if messagesPerField.exists('global') && message?has_content>
+              <p class="gentian-login__${(message.type = 'error')?then('error','info')}">
+                ${kcSanitize(message.summary)?no_esc}
+              </p>
+            </#if>
+
             <form id="kc-register-form" class="${properties.kcFormClass!}" action="${url.registrationAction}" method="post" novalidate="novalidate">
                 <@userProfileCommons.userProfileFormFields; callback, attribute>
                     <#if callback = "afterField">
@@ -516,6 +531,7 @@ data:
                 </div>
 
             </form>
+          </div>
 
             <@validator.templates/>
             <@validator.script field="password"/>
@@ -630,7 +646,6 @@ data:
     body.gentian-login select:not([class*="gentian-login__"]),
     body.gentian-login textarea:not([class*="gentian-login__"]),
     body.gentian-login .pf-c-form-control,
-    body.gentian-login .pf-v5-c-form-control,
     body.gentian-login .pf-v5-c-form-control > input,
     body.gentian-login .pf-v5-c-form-control > select {
       width: 100%;
@@ -648,11 +663,26 @@ data:
       box-shadow: none;
     }
 
+    /* PatternFly 5 wraps each field in a span.pf-v5-c-form-control that draws
+     * its own border, background and, in ::before/::after, an underline. The
+     * input inside carries the look above, so the wrapper draws nothing: styling
+     * both drew every field as a box inside a box. */
+    body.gentian-login .pf-v5-c-form-control {
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    body.gentian-login .pf-v5-c-form-control::before,
+    body.gentian-login .pf-v5-c-form-control::after {
+      display: none;
+    }
+
     body.gentian-login input:not([class*="gentian-login__"]):focus,
     body.gentian-login select:not([class*="gentian-login__"]):focus,
     body.gentian-login textarea:not([class*="gentian-login__"]):focus,
-    body.gentian-login .pf-c-form-control:focus,
-    body.gentian-login .pf-v5-c-form-control:focus-within {
+    body.gentian-login .pf-c-form-control:focus {
       outline: none;
       box-shadow: var(--gtn-focus-ring);
       border-color: var(--gtn-400);
@@ -1009,6 +1039,61 @@ data:
       color: var(--gtn-ink-2);
     }
     .gentian-pow-status--done { color: var(--gtn-ink-1, var(--gtn-ink-2)); }
+
+    /* The registration page's form in the login card (register.ftl): the card
+       centres its logo and title, the form's fields read left to right across
+       the card's width. keycloak.v2's form groups bring PatternFly margins and
+       a grid; inside the card they stack with the login form's spacing. */
+    .gentian-login__card--form form {
+      width: 100%;
+      margin-top: 20px;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .gentian-login__card--form .pf-v5-c-form__group,
+    .gentian-login__card--form .pf-v5-c-form__group-control,
+    .gentian-login__card--form .pf-v5-c-form__group-label {
+      margin: 0;
+      padding: 0;
+    }
+    .gentian-login__card--form label,
+    .gentian-login__card--form .pf-v5-c-form__label-text {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .gentian-login__card--form .gentian-consent label {
+      font-weight: 400;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .gentian-login__card--form .gentian-consent .pf-v5-c-form__group-control,
+    .gentian-login__card--form .gentian-consent > div {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .gentian-login__card--form .gentian-consent input[type="checkbox"] {
+      margin-top: 3px;
+      flex: none;
+    }
+    .gentian-login__card--form .gentian-pow-status { margin: 0; }
+    .gentian-login__card--form #kc-form-buttons input[type="submit"] { width: 100%; }
+    .gentian-login__card--form .pf-v5-c-login__main-footer-band {
+      border: 0;
+      padding: 0;
+      margin: 0;
+      text-align: center;
+      font-size: 13px;
+    }
+    /* A field's error under it, in the madder of .gentian-login__error. */
+    body.gentian-login .pf-v5-c-helper-text__item.pf-m-error,
+    body.gentian-login .pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text {
+      color: var(--gtn-madder);
+      font-size: 13px;
+      line-height: 1.45;
+    }
   login__resources__js__brand.js: |-
     /* The brand on the sign-in card: its colours, its name and its logo.
      *
@@ -1163,63 +1248,73 @@ data:
     // Nothing is loaded from anywhere and nothing is sent anywhere: the digest is
     // the browser's own crypto.subtle, in a worker so the page stays responsive,
     // on the main thread where there is no worker.
+    //
+    // The theme's scripts load in <head>, before the form exists, so the work
+    // starts once the page is parsed, as login-hint.js and brand.js do.
     (function () {
       "use strict";
-      var box = document.getElementById("gentian-pow");
-      if (!box) { return; }
-      var salt = box.getAttribute("data-salt") || "";
-      var bits = parseInt(box.getAttribute("data-bits") || "0", 10);
-      var answer = document.getElementById("gentian-pow-answer");
-      var status = document.getElementById("gentian-pow-status");
-      var form = document.getElementById("kc-register-form");
-      var submit = form ? form.querySelector("input[type=submit], button[type=submit]") : null;
-      if (submit) { submit.disabled = true; }
+      var start = function () {
+        var box = document.getElementById("gentian-pow");
+        if (!box) { return; }
+        var salt = box.getAttribute("data-salt") || "";
+        var bits = parseInt(box.getAttribute("data-bits") || "0", 10);
+        var answer = document.getElementById("gentian-pow-answer");
+        var status = document.getElementById("gentian-pow-status");
+        var form = document.getElementById("kc-register-form");
+        var submit = form ? form.querySelector("input[type=submit], button[type=submit]") : null;
+        if (submit) { submit.disabled = true; }
 
-      // The same arithmetic as PowChallenge.java, written once here and run in
-      // either place.
-      var work = function (salt, bits, done) {
-        var enc = new TextEncoder();
-        var leading = function (buf) {
-          var bytes = new Uint8Array(buf), n = 0;
-          for (var i = 0; i < bytes.length; i++) {
-            if (bytes[i] === 0) { n += 8; continue; }
-            n += Math.clz32(bytes[i]) - 24;
-            break;
-          }
-          return n;
-        };
-        var nonce = 0;
-        var step = function () {
-          var batch = 256;
-          var next = function () {
-            if (batch-- === 0) { setTimeout(step, 0); return; }
-            crypto.subtle.digest("SHA-256", enc.encode(salt + ":" + nonce)).then(function (d) {
-              if (leading(d) >= bits) { done(String(nonce)); return; }
-              nonce++;
-              next();
-            });
+        // The same arithmetic as PowChallenge.java, written once here and run in
+        // either place.
+        var work = function (salt, bits, done) {
+          var enc = new TextEncoder();
+          var leading = function (buf) {
+            var bytes = new Uint8Array(buf), n = 0;
+            for (var i = 0; i < bytes.length; i++) {
+              if (bytes[i] === 0) { n += 8; continue; }
+              n += Math.clz32(bytes[i]) - 24;
+              break;
+            }
+            return n;
           };
-          next();
+          var nonce = 0;
+          var step = function () {
+            var batch = 256;
+            var next = function () {
+              if (batch-- === 0) { setTimeout(step, 0); return; }
+              crypto.subtle.digest("SHA-256", enc.encode(salt + ":" + nonce)).then(function (d) {
+                if (leading(d) >= bits) { done(String(nonce)); return; }
+                nonce++;
+                next();
+              });
+            };
+            next();
+          };
+          step();
         };
-        step();
-      };
 
-      var solved = function (nonce) {
-        answer.value = nonce;
-        if (status) { status.textContent = status.getAttribute("data-done") || ""; status.classList.add("gentian-pow-status--done"); }
-        if (submit) { submit.disabled = false; }
-      };
+        var solved = function (nonce) {
+          answer.value = nonce;
+          if (status) { status.textContent = status.getAttribute("data-done") || ""; status.classList.add("gentian-pow-status--done"); }
+          if (submit) { submit.disabled = false; }
+        };
 
-      var source = "(" + work.toString() + ")(" + JSON.stringify(salt) + "," + bits + ",function(n){postMessage(n)})";
-      var worker = null;
-      try {
-        if (window.Worker && window.Blob && window.URL) {
-          worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
-          worker.onmessage = function (e) { solved(e.data); worker.terminate(); };
-          worker.onerror = function () { worker.terminate(); work(salt, bits, solved); };
-        }
-      } catch (e) { worker = null; }
-      if (!worker) { work(salt, bits, solved); }
+        var source = "(" + work.toString() + ")(" + JSON.stringify(salt) + "," + bits + ",function(n){postMessage(n)})";
+        var worker = null;
+        try {
+          if (window.Worker && window.Blob && window.URL) {
+            worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+            worker.onmessage = function (e) { solved(e.data); worker.terminate(); };
+            worker.onerror = function () { worker.terminate(); work(salt, bits, solved); };
+          }
+        } catch (e) { worker = null; }
+        if (!worker) { work(salt, bits, solved); }
+      };
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", start);
+      } else {
+        start();
+      }
     })();
   login__theme.properties: |-
     # Gentian login theme.

@@ -4,16 +4,18 @@
      two additions: the tenant's consents (gentian-consents), one checkbox each
      with the tenant's text, escaped; and the platform's proof-of-work check
      (gentian-pow-captcha), which puts its challenge on the page for
-     js/pow-captcha.js to solve before the form can be sent. Nothing else is
-     changed, so that a newer
-     Keycloak's page can be taken over again by taking its file and adding the
-     two blocks. A realm that takes no sign-ups never renders this page. -->
+     js/pow-captcha.js to solve before the form can be sent. The form sits in
+     login.ftl's card, which shows the page's message itself, so Keycloak's
+     own message block and required-fields note are off. Nothing else is
+     changed, so that a newer Keycloak's page can be taken over again by
+     taking its file, adding the two blocks and the card. A realm that takes
+     no sign-ups never renders this page. -->
 <#import "template.ftl" as layout>
 <#import "field.ftl" as field>
 <#import "user-profile-commons.ftl" as userProfileCommons>
 <#import "register-commons.ftl" as registerCommons>
 <#import "password-validation.ftl" as validator>
-<@layout.registrationLayout displayMessage=messagesPerField.exists('global') displayRequiredFields=true; section>
+<@layout.registrationLayout displayMessage=false displayRequiredFields=false; section>
 <!-- template: register.ftl -->
 
     <#if section = "header">
@@ -23,6 +25,17 @@
             ${msg("registerTitle")}
         </#if>
     <#elseif section = "form">
+      <div class="gentian-login__card gentian-login__card--form">
+        <div class="gentian-login__logo" role="img" aria-label="Gentian"></div>
+        <h1 class="gentian-login__title">gentian</h1>
+        <p class="gentian-login__subtitle">${msg("gentianRegisterSubtitle")}</p>
+
+        <#if messagesPerField.exists('global') && message?has_content>
+          <p class="gentian-login__${(message.type = 'error')?then('error','info')}">
+            ${kcSanitize(message.summary)?no_esc}
+          </p>
+        </#if>
+
         <form id="kc-register-form" class="${properties.kcFormClass!}" action="${url.registrationAction}" method="post" novalidate="novalidate">
             <@userProfileCommons.userProfileFormFields; callback, attribute>
                 <#if callback = "afterField">
@@ -93,6 +106,7 @@
             </div>
 
         </form>
+      </div>
 
         <@validator.templates/>
         <@validator.script field="password"/>
