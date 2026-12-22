@@ -78,9 +78,9 @@ covers Argo CD, Crossplane and its providers, the gateways' proxies,
 Keycloak, OpenFGA, the vault, the kernel's PostgreSQL and the stores every
 tenant shares (PostgreSQL, MariaDB, the cache, the object store). The
 installer reads it (steps A-04, A-05, A-06, B-01 and B-05). On an installed
-cluster Argo CD renders the kernel Applications and Crossplane from the claim
-([deployment.md §3](deployment.md)), so those follow the commit that changes
-the size; for the rest run A-05, A-06 and B-05. Each component it resizes
+cluster Argo CD renders the kernel Applications, Crossplane and its providers
+from the claim ([deployment.md §3](deployment.md)), so those follow the
+commit that changes the size; for the rest run A-05 and A-06. Each component it resizes
 restarts once; the vault takes its new requests when its pod is next restarted. `kubectl gentian settings set size=medium` commits the size to the claim and
 names the steps to run.
 

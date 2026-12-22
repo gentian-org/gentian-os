@@ -7,8 +7,8 @@
 # Installer step B-05 applies them once, from the checkout, with the waits a
 # first install needs: a ProviderConfig is an instance of a CRD its provider
 # creates. From then on they arrive here, so a release that changes a
-# package, the activation policy or a provider's rights reaches the cluster
-# with the release and needs no installer run.
+# package, the activation policy, a provider's rights or what a provider
+# requests reaches the cluster with the release and needs no installer run.
 #
 # Wave 4, before the definitions (5): a Composition calls the functions.
 apiVersion: argoproj.io/v1alpha1
@@ -40,22 +40,64 @@ spec:
         repoURL: https://github.com/gentian-org/gentian-os
         targetRevision: develop
         path: crossplane/providers
-        directory:
-          # The manifests only: the directory also holds the list
-          # provider-rbac.yaml is generated from, and the activation types.
-          include: '{activation.yaml,providers.yaml,provider-rbac.yaml,provider-configs.yaml}'
+        # The directory's kustomization names the manifests. Over them, what
+        # each provider requests at the cluster's size: providers.yaml
+        # carries the figures of size small, and each runtime config
+        # <name>-config is given the row of kernel/sizes.yaml the claim's
+        # size names for provider-<name>, with what the claim's requests say
+        # for it. So a claim that changes its size, and a release that
+        # changes a provider's row, reach the providers with no installer
+        # run. The first container of a runtime config is package-runtime
+        # (scripts/tests/test-sizes.sh holds that).
+        kustomize:
+          patches:
+          - target:
+              group: pkg.crossplane.io
+              kind: DeploymentRuntimeConfig
+              name: keycloak-config
+            patch: |-
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/cpu
+                value: size.provider-keycloak.cpu.placeholder
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/memory
+                value: size.provider-keycloak.memory.placeholder
+          - target:
+              group: pkg.crossplane.io
+              kind: DeploymentRuntimeConfig
+              name: kubernetes-config
+            patch: |-
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/cpu
+                value: size.provider-kubernetes.cpu.placeholder
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/memory
+                value: size.provider-kubernetes.memory.placeholder
+          - target:
+              group: pkg.crossplane.io
+              kind: DeploymentRuntimeConfig
+              name: helm-config
+            patch: |-
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/cpu
+                value: size.provider-helm.cpu.placeholder
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/memory
+                value: size.provider-helm.memory.placeholder
+          - target:
+              group: pkg.crossplane.io
+              kind: DeploymentRuntimeConfig
+              name: vault-config
+            patch: |-
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/cpu
+                value: size.provider-vault.cpu.placeholder
+              - op: replace
+                path: /spec/deploymentTemplate/spec/template/spec/containers/0/resources/requests/memory
+                value: size.provider-vault.memory.placeholder
       destination:
         server: https://kubernetes.default.svc
         namespace: ns.provisioning.placeholder
-      # What each provider requests is the cluster's size, which the files do
-      # not know: they carry the figures of size small, and B-05 writes the
-      # row of kernel/sizes.yaml the claim's size names. Left as the cluster
-      # has them, or every sync would make a larger cluster small again.
-      ignoreDifferences:
-      - group: pkg.crossplane.io
-        kind: DeploymentRuntimeConfig
-        jqPathExpressions:
-        - .spec.deploymentTemplate.spec.template.spec.containers[].resources.requests
       syncPolicy:
         automated:
           # No prune: a file removed or a path mistyped would delete a
@@ -74,7 +116,6 @@ spec:
         # from the object whichever of the two applied it last.
         syncOptions:
         - CreateNamespace=false
-        - RespectIgnoreDifferences=true
         # A ProviderConfig's kind exists once its provider has installed its
         # CRDs; until then the sync is retried, not refused before it starts.
         - SkipDryRunOnMissingResource=true
