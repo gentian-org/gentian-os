@@ -298,8 +298,35 @@ type ComponentStatus struct {
 	// +kubebuilder:validation:items:MaxLength=259
 	OutgoingHosts []string `json:"outgoingHosts,omitempty"`
 
+	// Chart is the chart the operator last handed over to be installed, as
+	// it checked its signature: which digest the profile's chart version
+	// resolved to, and who signed that digest. Empty for a chart from a
+	// repository that names no signer; the ChartSigned condition says what
+	// the check found.
+	// +optional
+	Chart *ChartStatus `json:"chart,omitempty"`
+
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// ChartStatus is a chart as its signature check found it.
+type ChartStatus struct {
+	// Reference is the chart as an OCI reference: registry, path and
+	// version.
+	// +kubebuilder:validation:MaxLength=512
+	Reference string `json:"reference"`
+
+	// Digest is the manifest digest the version resolved to.
+	// +optional
+	// +kubebuilder:validation:MaxLength=80
+	Digest string `json:"digest,omitempty"`
+
+	// Signer is the identity whose valid signature the digest carries, the
+	// signing workflow; empty when it carries none.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	Signer string `json:"signer,omitempty"`
 }
 
 // RolloutPhase is where a move stands.

@@ -277,6 +277,10 @@ Component is an installed instance of a ComponentProfile.
 | `spec.profileRef.digest` | string |  | `Digest` pins the profile bundle this instance was installed from. |
 | `spec.profileRef.name` | string | yes |  |
 | `status` | object |  | ComponentStatus is the observed state of a Component. |
+| `status.chart` | object |  | `Chart` is the chart the operator last handed over to be installed, as it checked its signature: which digest the profile's chart version resolved to, and who… |
+| `status.chart.digest` | string |  | `Digest` is the manifest digest the version resolved to. |
+| `status.chart.reference` | string | yes | `Reference` is the chart as an OCI reference: registry, path and version. |
+| `status.chart.signer` | string |  | `Signer` is the identity whose valid signature the digest carries, the signing workflow; empty when it carries none. |
 | `status.conditions` | []object |  |  |
 | `status.conditions[].lastTransitionTime` | string (date-time) | yes | `lastTransitionTime` is the last time the condition transitioned from one status to another. |
 | `status.conditions[].message` | string | yes | `message` is a human readable message indicating details about the transition. |
