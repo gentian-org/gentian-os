@@ -120,6 +120,9 @@ type ComponentReconciler struct {
 	// Discovery tells which resources a group serves, for an API
 	// extension's check that its group is its own.
 	Discovery discovery.DiscoveryInterface
+	// Charts checks the signature on an app's chart before it is handed
+	// over (component_chart_signature.go). Nil checks none.
+	Charts ChartChecker
 }
 
 // The markers are a free-floating block: controller-gen ignores a block that
@@ -897,6 +900,7 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		if err := r.recordHelmRelease(ctx, comp); err != nil {
 			return ctrl.Result{}, fmt.Errorf("helm release: %w", err)
 		}
+		r.checkChartSignature(ctx, comp, profile.Spec.Package.Chart)
 		in, err := r.renderInput(ctx, comp, profile, tenant, zone, pull, r.mailboxTokenSignIn(ctx, tenant, profile), signIn, operatorValues)
 		if err != nil {
 			return ctrl.Result{}, err

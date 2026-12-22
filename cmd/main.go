@@ -45,6 +45,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/arbiter"
 	"github.com/gentian-org/gentian-os/internal/backup"
 	"github.com/gentian-org/gentian-os/internal/bundlestore"
+	"github.com/gentian-org/gentian-os/internal/chartsign"
 	"github.com/gentian-org/gentian-os/internal/controller"
 	"github.com/gentian-org/gentian-os/internal/director/authz"
 	"github.com/gentian-org/gentian-os/internal/director/catalogue"
@@ -472,6 +473,10 @@ func main() {
 		// move, the way the restore does; nil skips the verification.
 		Exec:     appExecer,
 		Recorder: mgr.GetEventRecorderFor("component"), //nolint:staticcheck
+		// The signature on an app's chart, checked against the identity
+		// the platform's charts are signed with; the registry is read as a
+		// catalog is.
+		Charts: chartsign.New(catalogue.NewFetcher(), chartsign.GentianOrg),
 		// What a component that asked where the App Store is gets told.
 		UsageStatisticsEnabled: usagestatistics.SettingsFromEnv().Active(),
 		WatchClusterClaim:      true,

@@ -459,6 +459,34 @@ spec:
           status:
             description: ComponentStatus is the observed state of a Component.
             properties:
+              chart:
+                description: |-
+                  Chart is the chart the operator last handed over to be installed, as
+                  it checked its signature: which digest the profile's chart version
+                  resolved to, and who signed that digest. Empty for a chart from a
+                  repository that names no signer; the ChartSigned condition says what
+                  the check found.
+                properties:
+                  digest:
+                    description: Digest is the manifest digest the version resolved
+                      to.
+                    maxLength: 80
+                    type: string
+                  reference:
+                    description: |-
+                      Reference is the chart as an OCI reference: registry, path and
+                      version.
+                    maxLength: 512
+                    type: string
+                  signer:
+                    description: |-
+                      Signer is the identity whose valid signature the digest carries, the
+                      signing workflow; empty when it carries none.
+                    maxLength: 512
+                    type: string
+                required:
+                - reference
+                type: object
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current

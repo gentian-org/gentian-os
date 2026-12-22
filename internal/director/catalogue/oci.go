@@ -607,7 +607,7 @@ func (s *registrySession) get(ctx context.Context, address, accept string, limit
 	case resp.StatusCode == http.StatusNotFound:
 		// Not fs.ErrNotExist: that is a file the catalog does not have,
 		// and a catalog that is not there is not one without an index.
-		return nil, nil, fmt.Errorf("catalogue: %s has no artifact %s (or does not show it to this credential)", host, s.ref)
+		return nil, nil, noArtifact{fmt.Sprintf("catalogue: %s has no artifact %s (or does not show it to this credential)", host, s.ref)}
 	case isRedirect(resp.StatusCode):
 		return nil, nil, fmt.Errorf("catalogue: %s redirects elsewhere, and a redirect is not followed for a manifest: "+
 			"name the registry that serves the artifact", host)
@@ -626,6 +626,15 @@ func (s *registrySession) get(ctx context.Context, address, accept string, limit
 	}
 	return body, resp.Header, nil
 }
+
+// ErrNoArtifact is a registry that answers it has no such artifact.
+var ErrNoArtifact = errors.New("catalogue: no such artifact")
+
+// noArtifact is ErrNoArtifact in the words of the registry asked.
+type noArtifact struct{ message string }
+
+func (e noArtifact) Error() string        { return e.message }
+func (e noArtifact) Is(target error) bool { return target == ErrNoArtifact }
 
 func isRedirect(code int) bool { return code >= 300 && code < 400 }
 

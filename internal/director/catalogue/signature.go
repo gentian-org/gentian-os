@@ -98,31 +98,13 @@ func (f *Fetcher) VerifyImageSignature(ctx context.Context, reg Registry, image,
 	if err := CheckArtifactInRegistry(ref, reg.Prefix); err != nil {
 		return err
 	}
-	sigRef := ref
-	sigRef.Digest, sigRef.Tag = "", strings.Replace(digest, ":", "-", 1)+".sig"
-	s := &registrySession{client: f.Client, ref: sigRef, reg: reg}
-	if reg.Token != "" {
-		s.authorization = "Bearer " + reg.Token
-	}
-	manifestURL := "https://" + ref.Host + "/v2/" + ref.Path + "/manifests/" + sigRef.Tag
-	raw, _, err := s.get(ctx, manifestURL, ociManifestType+", "+dockerManifestType, maxManifest, false)
+	s := f.signatureSession(ref, reg, digest)
+	layers, err := signatureLayers(ctx, s, ref)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrSignatureRefused, ref, err)
 	}
-	var m struct {
-		Layers []struct {
-			ociDescriptor
-			Annotations map[string]string `json:"annotations"`
-		} `json:"layers"`
-	}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return fmt.Errorf("%w: %s: the signature manifest is not a manifest", ErrSignatureRefused, ref)
-	}
-	if len(m.Layers) > maxSignatureLayers {
-		return fmt.Errorf("%w: %s: the signature manifest has %d layers, more than %d are not read", ErrSignatureRefused, ref, len(m.Layers), maxSignatureLayers)
-	}
 	why := "it has no signature layer"
-	for _, layer := range m.Layers {
+	for _, layer := range layers {
 		if layer.MediaType != signatureLayerType {
 			continue
 		}
@@ -135,14 +117,9 @@ func (f *Fetcher) VerifyImageSignature(ctx context.Context, reg Registry, image,
 			why = "a signature payload is larger than is read"
 			continue
 		}
-		blobURL := "https://" + ref.Host + "/v2/" + ref.Path + "/blobs/" + layer.Digest
-		payload, _, err := s.get(ctx, blobURL, "", maxSignaturePayloadSize, true)
+		payload, err := signaturePayload(ctx, s, ref, layer)
 		if err != nil {
-			return fmt.Errorf("%w: %s: %w", ErrSignatureRefused, ref, err)
-		}
-		sum := sha256.Sum256(payload)
-		if "sha256:"+hex.EncodeToString(sum[:]) != layer.Digest {
-			return fmt.Errorf("%w: %s: a signature payload does not hash to the digest the manifest names", ErrDigestMismatch, ref)
+			return err
 		}
 		if reason := payloadNames(payload, ref, digest); reason != "" {
 			why = reason
@@ -155,6 +132,144 @@ func (f *Fetcher) VerifyImageSignature(ctx context.Context, reg Registry, image,
 		return nil
 	}
 	return fmt.Errorf("%w: %s: %s", ErrSignatureRefused, ref, why)
+}
+
+// signatureLayer is one layer of a signature manifest.
+type signatureLayer struct {
+	ociDescriptor
+	Annotations map[string]string `json:"annotations"`
+}
+
+// signatureSession is a conversation about the signatures of the image at
+// digest, with reg's credential.
+func (f *Fetcher) signatureSession(ref OCIReference, reg Registry, digest string) *registrySession {
+	sigRef := ref
+	sigRef.Digest, sigRef.Tag = "", strings.Replace(digest, ":", "-", 1)+".sig"
+	return f.session(sigRef, reg)
+}
+
+// session is a conversation with the registry ref lies in, with reg's
+// credential.
+func (f *Fetcher) session(ref OCIReference, reg Registry) *registrySession {
+	s := &registrySession{client: f.Client, ref: ref, reg: reg}
+	if reg.Token != "" {
+		s.authorization = "Bearer " + reg.Token
+	}
+	return s
+}
+
+// signatureLayers reads the manifest cosign's legacy form keeps an image's
+// signatures in, the tag sha256-<hex>.sig of the image's own repository
+// that a signatureSession asks for, and answers its layers. ErrNoArtifact when the
+// image has no such manifest.
+func signatureLayers(ctx context.Context, s *registrySession, ref OCIReference) ([]signatureLayer, error) {
+	manifestURL := "https://" + ref.Host + "/v2/" + ref.Path + "/manifests/" + s.ref.Tag
+	raw, _, err := s.get(ctx, manifestURL, ociManifestType+", "+dockerManifestType, maxManifest, false)
+	if err != nil {
+		return nil, err
+	}
+	var m struct {
+		Layers []signatureLayer `json:"layers"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, errors.New("the signature manifest is not a manifest")
+	}
+	if len(m.Layers) > maxSignatureLayers {
+		return nil, fmt.Errorf("the signature manifest has %d layers, more than %d are not read", len(m.Layers), maxSignatureLayers)
+	}
+	return m.Layers, nil
+}
+
+// signaturePayload reads the payload a signature layer signs, held to the
+// digest the manifest names.
+func signaturePayload(ctx context.Context, s *registrySession, ref OCIReference, layer signatureLayer) ([]byte, error) {
+	blobURL := "https://" + ref.Host + "/v2/" + ref.Path + "/blobs/" + layer.Digest
+	payload, _, err := s.get(ctx, blobURL, "", maxSignaturePayloadSize, true)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrSignatureRefused, ref, err)
+	}
+	sum := sha256.Sum256(payload)
+	if "sha256:"+hex.EncodeToString(sum[:]) != layer.Digest {
+		return nil, fmt.Errorf("%w: %s: a signature payload does not hash to the digest the manifest names", ErrDigestMismatch, ref)
+	}
+	return payload, nil
+}
+
+// SignedPayload is one signature as cosign's legacy form keeps it: the
+// payload signed, and the annotations of its layer, which carry the
+// signature and whatever the signer put beside it.
+type SignedPayload struct {
+	Payload     []byte
+	Annotations map[string]string
+}
+
+// ImageSignatures reads every signature cosign's legacy form keeps for the
+// image at digest, inside the repository reg covers, with reg's credential;
+// none when the image has no signature manifest. What they are signatures
+// of, and by whom, is the caller's to check.
+func (f *Fetcher) ImageSignatures(ctx context.Context, reg Registry, image, digest string) ([]SignedPayload, error) {
+	ref, err := ParseOCIReference(image + "@" + digest)
+	if err != nil {
+		return nil, err
+	}
+	if ref.Tag != "" {
+		return nil, fmt.Errorf("%w: %s names a tag; an image is checked by its repository and digest", ErrArtifactRefused, image)
+	}
+	if err := CheckArtifactInRegistry(ref, reg.Prefix); err != nil {
+		return nil, err
+	}
+	s := f.signatureSession(ref, reg, digest)
+	layers, err := signatureLayers(ctx, s, ref)
+	if errors.Is(err, ErrNoArtifact) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ref, err)
+	}
+	var out []SignedPayload
+	for _, layer := range layers {
+		if layer.MediaType != signatureLayerType {
+			continue
+		}
+		if layer.Size <= 0 || layer.Size > maxSignaturePayloadSize {
+			return nil, fmt.Errorf("%w: %s: a signature payload is larger than is read", ErrArtifactRefused, ref)
+		}
+		payload, err := signaturePayload(ctx, s, ref, layer)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, SignedPayload{Payload: payload, Annotations: layer.Annotations})
+	}
+	return out, nil
+}
+
+// ManifestDigest answers the digest of the manifest a reference's tag names
+// now, inside the repository reg covers, with reg's credential: what the
+// registry serves, hashed, and held to the digest the registry states.
+func (f *Fetcher) ManifestDigest(ctx context.Context, reg Registry, reference string) (string, error) {
+	ref, err := ParseOCIReference(reference)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckArtifactInRegistry(ref, reg.Prefix); err != nil {
+		return "", err
+	}
+	manifestURL := "https://" + ref.Host + "/v2/" + ref.Path + "/manifests/" + ref.Reference()
+	raw, header, err := f.session(ref, reg).get(ctx, manifestURL, ociManifestType+", "+dockerManifestType, maxManifest, false)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	digest := "sha256:" + hex.EncodeToString(sum[:])
+	if ref.Digest != "" && digest != ref.Digest {
+		return "", fmt.Errorf("%w: %s: the manifest served does not hash to the digest named", ErrDigestMismatch, ref)
+	}
+	if stated := header.Get("Docker-Content-Digest"); stated != "" {
+		if d, err := CanonicalDigest(stated); err != nil || d != digest {
+			return "", fmt.Errorf("%w: %s: the registry states a digest the manifest does not hash to", ErrDigestMismatch, ref)
+		}
+	}
+	return digest, nil
 }
 
 // payloadNames says why a simple-signing payload is not one for the image at
