@@ -159,6 +159,10 @@ spec:
 No `forwardToken`, `exchangeToken` or `tile`. The token is one of the
 tenant's realm, made out to this host.
 
+A program each tenant serves on its own domain is named with
+`https://<label>.${TENANT_DOMAIN}/<path>`; the approver is shown the tenant's
+real address.
+
 ### 2.6 Approving an entry
 
 Whoever holds `can_expose` on the tenant approves: the tenant's perimeter

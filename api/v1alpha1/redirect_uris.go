@@ -18,7 +18,10 @@ SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // MaxApprovedRedirectURIs is how many further redirect addresses one
 // approval of a token entry may carry.
@@ -33,4 +36,24 @@ var approvedRedirectURI = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5
 // ValidApprovedRedirectURI reports an address an approval may record.
 func ValidApprovedRedirectURI(uri string) bool {
 	return len(uri) <= 200 && approvedRedirectURI.MatchString(uri)
+}
+
+// tenantDomainPlaceholder stands for the tenant's domain in an address a
+// profile declares.
+const tenantDomainPlaceholder = "${TENANT_DOMAIN}"
+
+// RedirectURIsAt are the addresses a token entry's profile declares
+// (ExposureSpec.ClientRedirectURIs) in a tenant of this domain: each with the
+// tenant's domain in place of the placeholder. The operator registers these
+// and the director shows them, so that what is approved is what the realm
+// accepts. An address that needs the domain is left out while there is none.
+func RedirectURIsAt(declared []string, domain string) []string {
+	out := make([]string, 0, len(declared))
+	for _, uri := range declared {
+		if domain == "" && strings.Contains(uri, tenantDomainPlaceholder) {
+			continue
+		}
+		out = append(out, strings.ReplaceAll(uri, tenantDomainPlaceholder, domain))
+	}
+	return out
 }

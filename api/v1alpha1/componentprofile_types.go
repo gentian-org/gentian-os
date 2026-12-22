@@ -1241,8 +1241,11 @@ type ExposureSpec struct {
 	// own computer. A loopback address written without a port admits any
 	// port, which is what a program that listens on a free one needs; its
 	// path is still exact, and 127.0.0.1 does not stand for localhost. The
-	// tenant's perimeter approver approves the entry with them, and a
-	// program sent anywhere else is refused by the realm.
+	// host of an https address may be, or end in, ${TENANT_DOMAIN}, for a
+	// program every tenant serves on its own domain: the platform puts the
+	// tenant's domain there. The tenant's perimeter approver approves the
+	// entry with them, and a program sent anywhere else is refused by the
+	// realm.
 	//
 	// An entry that names none has no client, and nobody can obtain a token
 	// for it.
@@ -1250,7 +1253,7 @@ type ExposureSpec struct {
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=8
 	// +kubebuilder:validation:items:MaxLength=200
-	// +kubebuilder:validation:items:Pattern=`^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*|http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*)$`
+	// +kubebuilder:validation:items:Pattern=`^(https://([A-Za-z0-9.-]+|([A-Za-z0-9-]+\.)*\$\{TENANT_DOMAIN\})(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*|http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*)$`
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
 
 	// ExchangedBy names, on a token entry, the profiles of the components

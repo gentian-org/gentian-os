@@ -389,7 +389,7 @@ func TestATokenEntrysRedirectAddressesAreTheProfilesAndTheApprovedOnes(t *testin
 	} {
 		comp, profile := tokenEntryComponent(tc.approvals...), tokenEntryProfile()
 		profile.Spec.Expose[1].ClientRedirectURIs = []string{"http://127.0.0.1/callback"}
-		got := tokenEntryRedirectURIs(comp, tokenEntryOf(comp, profile), now)
+		got := tokenEntryRedirectURIs(comp, tokenEntryOf(comp, profile), "acme.k.example", now)
 		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
@@ -398,8 +398,31 @@ func TestATokenEntrysRedirectAddressesAreTheProfilesAndTheApprovedOnes(t *testin
 	comp, profile := tokenEntryComponent(with(gentianov1alpha1.ExposureKindTokenEntry, nil, web)), tokenEntryProfile()
 	profile.Spec.Expose[1].ClientRedirectURIs = make([]string, 1, 4)
 	profile.Spec.Expose[1].ClientRedirectURIs[0] = "http://127.0.0.1/callback"
-	tokenEntryRedirectURIs(comp, tokenEntryOf(comp, profile), now)
+	tokenEntryRedirectURIs(comp, tokenEntryOf(comp, profile), "acme.k.example", now)
 	if got := profile.Spec.Expose[1].ClientRedirectURIs[:2]; got[1] != "" {
 		t.Fatalf("the profile's own list was appended to: %v", got)
+	}
+}
+
+// An address the profile puts on the tenant's own domain is registered with
+// that domain, and once where the approver had added the same one by hand.
+func TestATokenEntrysProfileNamesAnAddressOnTheTenantsDomain(t *testing.T) {
+	const web = "https://chat.acme.k.example/oauth/clients/mcp:door/callback"
+	approved := tokenApproval(gentianov1alpha1.ExposureKindTokenEntry, nil)
+	approved.ClientRedirectURIs = []string{web}
+	comp, profile := tokenEntryComponent(approved), tokenEntryProfile()
+	profile.Spec.Expose[1].ClientRedirectURIs = []string{
+		"http://127.0.0.1/callback", "https://chat.${TENANT_DOMAIN}/oauth/clients/mcp:door/callback",
+	}
+	entry := tokenEntryOf(comp, profile)
+	got := tokenEntryRedirectURIs(comp, entry, "acme.k.example", time.Now())
+	if want := []string{"http://127.0.0.1/callback", web}; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("addresses = %v, want %v", got, want)
+	}
+	// With no domain known there is no address to register, and the
+	// placeholder is never sent to the realm.
+	comp.Spec.Exposures = nil
+	if got := tokenEntryRedirectURIs(comp, entry, "", time.Now()); len(got) != 1 || got[0] != "http://127.0.0.1/callback" {
+		t.Fatalf("addresses with no domain = %v", got)
 	}
 }

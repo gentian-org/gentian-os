@@ -517,7 +517,9 @@ func (v *exposureView) describe(out *exposureEntry, entry *gentianov1alpha1.Expo
 		kind == kindSignInAppAuthorization || kind == kindTokenEntry
 	out.AuthMode = string(entry.AuthMode)
 	if kind == kindTokenEntry {
-		out.ClientRedirectURIs = append([]string{}, entry.ClientRedirectURIs...)
+		// With the tenant's domain in place, as the realm client has them.
+		zone := addresses.ZoneOf(v.subject, v.inputs.KernelDomain, v.inputs.TenancyMode, v.inputs.KernelRealm)
+		out.ClientRedirectURIs = gentianov1alpha1.RedirectURIsAt(entry.ClientRedirectURIs, zone.Domain)
 	}
 	out.AnyoneWithoutSignIn = kind == kindPublic
 	out.Access, out.RateLimit = accessOf(kind), rateLimitOf(kind)

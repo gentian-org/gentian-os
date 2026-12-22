@@ -196,8 +196,8 @@ func tokenEntryApproval(comp *gentianov1alpha1.Component, e *gentianov1alpha1.Ex
 // force. A waived approval adds none: a further address is always an
 // approver's word. Anything the schema would not hold is left out, so an
 // object written past it registers nothing.
-func tokenEntryRedirectURIs(comp *gentianov1alpha1.Component, e *gentianov1alpha1.ExposureSpec, now time.Time) []string {
-	out := append([]string(nil), e.ClientRedirectURIs...)
+func tokenEntryRedirectURIs(comp *gentianov1alpha1.Component, e *gentianov1alpha1.ExposureSpec, domain string, now time.Time) []string {
+	out := gentianov1alpha1.RedirectURIsAt(e.ClientRedirectURIs, domain)
 	approval := tokenEntryApproval(comp, e, now)
 	if approval == nil {
 		return out
