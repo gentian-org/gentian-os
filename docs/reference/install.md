@@ -509,7 +509,9 @@ API-server memory, which is what a managed control plane charges for. So the
 installer creates only the ones in use:
 
 - `A-04` installs Crossplane without its default policy that activates every
-  type (`provider.defaultActivations: []`).
+  type (`provider.defaultActivations: []`), and the `crossplane` Application
+  of the bootstrap chart, which takes the chart over from `B-01` on, names the
+  same value.
 - `B-05` applies `crossplane/providers/activation.yaml` — one
   `ManagedResourceActivationPolicy` listing the 25 types — before the
   providers, and waits until each of them is an established CRD.

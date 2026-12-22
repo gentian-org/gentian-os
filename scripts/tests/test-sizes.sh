@@ -216,6 +216,16 @@ source <(sed -n '/^gentian_gateway_size_args()/,/^}/p' "${REPO}/scripts/lib/cert
 out="$(CLUSTER_SIZE=medium _a04_size_args | paste -sd' ' -)"
 check "A-04: Crossplane's requests and memory limit, and its RBAC manager's requests, are the row's" \
     '[[ "${out}" == "--set-string resourcesCrossplane.requests.cpu=250m --set-string resourcesCrossplane.requests.memory=1Gi --set-string resourcesCrossplane.limits.memory=2Gi --set-string resourcesRBACManager.requests.cpu=50m --set-string resourcesRBACManager.requests.memory=96Mi" ]]' "${out}"
+# The crossplane Application takes the chart over from A-04, so it has to be
+# given what A-04 gives it: the same values under the same names.
+a04="$(CLUSTER_SIZE=medium _a04_size_args | grep -v '^--set-string$' | sort | paste -sd' ' -)"
+app="$(bootstrap --set-string spec.size=medium | awk '/^  name: crossplane$/{p=1} p&&/^  destination:/{exit} p')"
+out="$(awk '/- name: /{n=$3} /value: /{gsub(/"/,"",$2); print n "=" $2}' <<<"${app}" | sort | paste -sd' ' -)"
+check "the crossplane Application names the requests A-04 installs Crossplane with" '[[ -n "${out}" && "${out}" == "${a04}" ]]' "${out} / ${a04}"
+check "and no policy that activates every provider resource type, as A-04" \
+    'grep -A1 "^        provider:$" <<<"${app}" | grep -q "^          defaultActivations: \[\]$"' "${app}"
+check "at the version versions.yaml pins, from a repository the project admits" \
+    'grep -q "targetRevision: \"$(bash "${REPO}/scripts/lib/versions.sh" crossplane chart)\"" <<<"${app}" && [[ "$(bootstrap | grep -c "$(bash "${REPO}/scripts/lib/versions.sh" crossplane repo)")" == 2 ]]' "${app}"
 out="$(CLUSTER_SIZE=medium gentian_gateway_size_args | paste -sd' ' - | grep -o 'envoy[^ ]*' | paste -sd' ' -)"
 check "A-05: each fleet of proxies is rendered with the row's requests" \
     '[[ "${out}" == "envoy.resources.edge.requests.cpu=250m envoy.resources.edge.requests.memory=384Mi envoy.resources.inside.requests.cpu=100m envoy.resources.inside.requests.memory=192Mi envoy.resources.outgoing.requests.cpu=100m envoy.resources.outgoing.requests.memory=192Mi" ]]' "${out}"

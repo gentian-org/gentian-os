@@ -1,4 +1,5 @@
 {{- $namespaces := .Files.Get "files/namespaces.yaml" | fromYaml }}
+{{- $versions := .Files.Get "files/versions.yaml" | fromYaml }}
 {{- $claim := include "claim" . | fromYaml }}
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -18,6 +19,8 @@ spec:
   {{- end }}
   - {{ .Values.appsRepo | default "https://github.com/gentian-org/gentian-apps" | quote }}
   - {{ .Values.uiRepo | default "https://github.com/gentian-org/gentian-ui" | quote }}
+  {{- /* Crossplane's chart, for the crossplane Application. */}}
+  - {{ $versions.crossplane.repo | quote }}
   - https://openbao.github.io/openbao-helm
   - ghcr.io/cloudnative-pg/charts
   - ghcr.io/stakater/charts

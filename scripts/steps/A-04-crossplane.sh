@@ -3,7 +3,7 @@
 # phase: control-plane
 # credentials: none
 # requires: A-01-namespaces
-# provides: Crossplane core and its CRDs in the provisioning namespace, without the default policy that activates every provider resource type
+# provides: Crossplane core and its CRDs in the provisioning namespace, without the default policy that activates every provider resource type; once the crossplane Application exists, Crossplane running, at whatever version that Application delivers
 # mutates: the provisioning namespace, Crossplane CRDs, cluster-scoped RBAC
 # pins: crossplane
 
@@ -63,10 +63,30 @@ _a04_sizes_current() {
     [[ "$(kubectl get deployment crossplane-rbac-manager -n "${ns}" -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)" == "${want}" ]]
 }
 
+# _a04_by_argocd -- whether Argo CD delivers Crossplane on this cluster: the
+# crossplane Application of the bootstrap chart exists
+# (kernel/bootstrap/chart/templates/crossplane.yaml).
+#
+# This step installs Crossplane first, with helm, before there is an Argo CD.
+# From B-01 on the Application has the same chart, at the pin and the
+# requests of the release the cluster follows, which need not be this
+# checkout's. So what is asked then is only whether Crossplane runs: a step
+# that compared the pin and the requests with this checkout's would move
+# Crossplane back, and Argo CD forward again.
+#
+# Where an upgrade Argo CD made left Crossplane not running, this step is the
+# way back: apply() installs this checkout's pin with helm. The release that
+# brought the upgrade is set back as well (kubectl gentian release set), or
+# Argo CD applies it again.
+_a04_by_argocd() {
+    kubectl get application crossplane -n "$(ns_kernel gitops)" >/dev/null 2>&1
+}
+
 check() {
-    _a04_sizes_current &&
-    helm_pinned_ok crossplane crossplane provisioning &&
-        kubectl get crd compositeresourcedefinitions.apiextensions.crossplane.io >/dev/null 2>&1 &&
+    if ! _a04_by_argocd; then
+        _a04_sizes_current && helm_pinned_ok crossplane crossplane provisioning || return 1
+    fi
+    kubectl get crd compositeresourcedefinitions.apiextensions.crossplane.io >/dev/null 2>&1 &&
         helm_deployments_available provisioning crossplane crossplane-rbac-manager || return 1
     # The way back has to reach a cluster that was installed without it: the
     # release is at the pinned version either way, so ask for the policy the
