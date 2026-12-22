@@ -357,6 +357,15 @@ func (r *ComponentReconciler) publicNames(
 	if err != nil {
 		return nil, nil, err
 	}
+	if r.KernelDomain != "" && reachesTokenEntries(profile) {
+		hosts, err := tokenEntryHosts(ctx, r.Client, comp)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, host := range hosts {
+			names[host] = wayInEdge
+		}
+	}
 	return publicNameAliases(ctx, r.Client, names)
 }
 

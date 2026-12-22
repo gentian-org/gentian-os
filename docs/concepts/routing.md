@@ -1336,7 +1336,7 @@ dials the public name. Such a pod carries the name in its host table
 
 | Service | Namespace | In front of | Names |
 | --- | --- | --- | --- |
-| `in-edge` | the edge namespace | the edge's Envoy pods | `id.<kernelDomain>`, and a granted host the edge serves |
+| `in-edge` | the edge namespace | the edge's Envoy pods | `id.<kernelDomain>`, the hosts of the tenant's token entries, and a granted host the edge serves |
 | `in-inside` | the edge namespace | the inside Gateway's Envoy pods (class `gentian-envoy-inside`) | a granted host of an inside entry (§7) |
 | `in-submission` | the mail namespace | Postfix | `submission.<kernelDomain>` |
 
@@ -1347,7 +1347,8 @@ selector and ports the same as the Service it stands in front of, which a
 chart or a controller may replace.
 
 A tenant's component gets its entries from its profile: the issuer's name
-where it signs people in itself, the submission name where it declared
+where it signs people in itself, and with it the hosts of the token entries
+served in its tenant (§4.1), so that it can connect to one; the submission name where it declared
 `mail.smtp`, and each granted host the cluster serves itself
 ([edge.md](../guides/edge.md)). While a Service it needs has no address the
 Component waits with `WayInPending`. A kernel component gets them from the

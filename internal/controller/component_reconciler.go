@@ -2424,6 +2424,10 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// outgoing connections (own_served_hosts.go).
 		Watches(&gatewayv1.HTTPRoute{}, componentsAskingForEgressOnServedHosts(mgr.GetClient()),
 			builder.WithPredicates(servedHostsChanged())).
+		// The hosts of the tenant's token entries, which its apps that sign
+		// people in are given inside the cluster (token_entry_hosts.go).
+		Watches(&gatewayv1.HTTPRoute{}, componentsReachingTokenEntries(mgr.GetClient()),
+			builder.WithPredicates(tokenEntryHostsChanged())).
 		// The cluster's DNS, which a perimeter proxy may ask
 		// (ensurePerimeterPolicies).
 		Watches(&corev1.Service{}, componentsWithPerimeter(mgr.GetClient()),
