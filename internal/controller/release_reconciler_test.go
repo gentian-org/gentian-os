@@ -13,6 +13,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -89,25 +90,21 @@ func releaseFixtures(release map[string]any) []client.Object {
 		}}
 		return a
 	}
-	operator := app(operatorApplication, map[string]any{
+	root := app(rootApplication, map[string]any{
 		"sources": []any{
 			map[string]any{
-				"repoURL": "https://github.com/gentian-org/gentian-os", "targetRevision": "0123456789abcdef0123456789abcdef01234567", "path": "charts/gentian-os",
+				"repoURL": "https://github.com/gentian-org/gentian-os", "targetRevision": "0123456789abcdef0123456789abcdef01234567", "path": bootstrapChartPath,
 				"helm": map[string]any{"valuesObject": map[string]any{
-					"image":        map[string]any{"repository": "ghcr.io/gentian-org/gentian-os", "tag": "develop-0123456"},
-					"desktop":      map[string]any{"enabled": true, "chart": map[string]any{"version": "0.1.0-develop.0123456"}},
-					"adminConsole": map[string]any{"enabled": true, "chart": map[string]any{"version": "0.1.1-develop.0123456"}},
-					"concierge":    map[string]any{"enabled": true, "chart": map[string]any{"version": "0.1.0-develop.0123456"}},
-					"homesync":     map[string]any{"enabled": true, "chart": map[string]any{"version": "0.1.0-develop.0123456"}},
+					"gentianOsRevision": "0123456789abcdef0123456789abcdef01234567",
+					"stage":             "dev",
+					"operator":          map[string]any{"enabled": true, "tag": "develop-0123456"},
+					"desktop":           map[string]any{"chartVersion": "0.1.0-develop.0123456"},
+					"adminConsole":      map[string]any{"chartVersion": "0.1.1-develop.0123456"},
+					"concierge":         map[string]any{"chartVersion": "0.1.0-develop.0123456"},
+					"homesync":          map[string]any{"chartVersion": "0.1.0-develop.0123456"},
 				}},
 			},
-			map[string]any{"repoURL": "https://github.com/example/deployments", "targetRevision": "main", "ref": "deploy"},
-		},
-	})
-	appsets := app(appsetsApplication, map[string]any{
-		"source": map[string]any{
-			"repoURL": "https://github.com/gentian-org/gentian-os.git", "targetRevision": "0123456789abcdef0123456789abcdef01234567", "path": "kernel/appsets",
-			"helm": map[string]any{"valuesObject": map[string]any{"targetRevision": "0123456789abcdef0123456789abcdef01234567", "imageTag": "develop-0123456", "stage": "dev"}},
+			map[string]any{"repoURL": "https://github.com/example/deployments", "targetRevision": "main", "ref": "deployments"},
 		},
 	})
 	cnpg := app("cnpg", map[string]any{
@@ -120,7 +117,7 @@ func releaseFixtures(release map[string]any) []client.Object {
 	other := app("deployments-thing", map[string]any{
 		"source": map[string]any{"repoURL": "https://github.com/example/deployments", "targetRevision": "main", "path": "clusters/x"},
 	})
-	return []client.Object{claim, xr, operator, appsets, cnpg, child, other}
+	return []client.Object{claim, xr, root, cnpg, child, other}
 }
 
 // releaseClient is a fake cluster holding the fixtures, the composite with a
@@ -166,55 +163,47 @@ func newReconciler(c client.Client, index string, res ReleaseResolver) *ReleaseR
 	return &ReleaseReconciler{Reader: c, Client: c, IndexURL: index, Resolver: res, Now: func() time.Time { return at }}
 }
 
-func TestAVersionMovesEveryInstallerApplicationToTheRelease(t *testing.T) {
+func TestAVersionMovesTheRootApplicationToTheRelease(t *testing.T) {
 	objs := releaseFixtures(map[string]any{"version": "v0.5.1", "autoUpgrade": "patch"})
 	c := releaseClient(objs)
 	r := newReconciler(c, indexServer(t).URL, fakeResolver{})
 	if err := r.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	op := getApp(t, c, operatorApplication)
-	src := applicationSources(op)
+	src := applicationSources(getApp(t, c, rootApplication))
 	if rev, _, _ := unstructured.NestedString(src[0], "targetRevision"); rev != "v0.5.1" {
-		t.Fatalf("operator source revision = %q", rev)
+		t.Fatalf("the chart's revision = %q", rev)
 	}
-	if tag, _, _ := unstructured.NestedString(src[0], "helm", "valuesObject", "image", "tag"); tag != "0.5.1" {
+	if rev, _, _ := unstructured.NestedString(src[0], "helm", "valuesObject", "gentianOsRevision"); rev != "v0.5.1" {
+		t.Fatalf("the revision the chart hands its Applications = %q", rev)
+	}
+	if tag, _, _ := unstructured.NestedString(src[0], "helm", "valuesObject", "operator", "tag"); tag != "0.5.1" {
 		t.Fatalf("operator image tag = %q", tag)
 	}
-	if v, _, _ := unstructured.NestedString(src[0], "helm", "valuesObject", "adminConsole", "chart", "version"); v != "0.1.1-v0.5.1" {
+	if v, _, _ := unstructured.NestedString(src[0], "helm", "valuesObject", "adminConsole", "chartVersion"); v != "0.1.1-v0.5.1" {
 		t.Fatalf("admin console chart = %q", v)
 	}
-	if enabled, _, _ := unstructured.NestedBool(src[0], "helm", "valuesObject", "desktop", "enabled"); !enabled {
+	if enabled, _, _ := unstructured.NestedBool(src[0], "helm", "valuesObject", "operator", "enabled"); !enabled {
 		t.Fatal("the rest of the values must stay")
 	}
-	// The home sync chart follows image.tag; an earlier install's pin goes.
-	if _, found, _ := unstructured.NestedFieldNoCopy(src[0], "helm", "valuesObject", "homesync", "chart"); found {
+	if v, _, _ := unstructured.NestedString(src[0], "helm", "valuesObject", "stage"); v != "dev" {
+		t.Fatal("the values beyond the release must stay")
+	}
+	// The home sync chart follows the image tag; an earlier plan's pin goes.
+	if _, found, _ := unstructured.NestedFieldNoCopy(src[0], "helm", "valuesObject", "homesync"); found {
 		t.Fatal("the home sync chart pin must be taken out")
 	}
-	if enabled, _, _ := unstructured.NestedBool(src[0], "helm", "valuesObject", "homesync", "enabled"); !enabled {
-		t.Fatal("homesync.enabled must stay")
-	}
-	// The deployments source of the same Application is not the platform's.
+	// The deployments source of the root Application is not the platform's.
 	if rev, _, _ := unstructured.NestedString(src[1], "targetRevision"); rev != "main" {
 		t.Fatalf("deployments source revision = %q", rev)
 	}
-	as := applicationSources(getApp(t, c, appsetsApplication))[0]
-	if rev, _, _ := unstructured.NestedString(as, "targetRevision"); rev != "v0.5.1" {
-		t.Fatalf("appsets revision = %q", rev)
-	}
-	if v, _, _ := unstructured.NestedString(as, "helm", "valuesObject", "imageTag"); v != "0.5.1" {
-		t.Fatalf("appsets imageTag = %q", v)
-	}
-	if v, _, _ := unstructured.NestedString(as, "helm", "valuesObject", "stage"); v != "dev" {
-		t.Fatal("appsets values beyond the pins must stay")
-	}
-	if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, "cnpg"))[0], "targetRevision"); rev != "v0.5.1" {
-		t.Fatalf("cnpg revision = %q", rev)
-	}
-	// An ApplicationSet's child follows its set, and another repository's
-	// Application is not ours.
-	if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, "tenant-x"))[0], "targetRevision"); rev == "v0.5.1" {
-		t.Fatal("an ApplicationSet's child must not be patched")
+	// Nothing but the root Application is written: the chart's own
+	// Applications follow by being rendered, an ApplicationSet's child
+	// follows its set, and another repository's Application is not ours.
+	for _, name := range []string{"cnpg", "tenant-x"} {
+		if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, name))[0], "targetRevision"); rev == "v0.5.1" {
+			t.Fatalf("Application %s must not be patched", name)
+		}
 	}
 	if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, "deployments-thing"))[0], "targetRevision"); rev != "main" {
 		t.Fatal("another repository's Application must not be patched")
@@ -304,7 +293,7 @@ func TestATrackFollowsTheBranchOnceItsBuildIsPublished(t *testing.T) {
 	if status := releaseStatus(t, c); status["state"] != releasePending || status["desired"] != "develop" {
 		t.Fatalf("status.release before the build = %v", status)
 	}
-	if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, "cnpg"))[0], "targetRevision"); rev == head {
+	if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, rootApplication))[0], "targetRevision"); rev == head {
 		t.Fatal("an unpublished build must move nothing")
 	}
 	// Built: everything follows the commit.
@@ -313,20 +302,25 @@ func TestATrackFollowsTheBranchOnceItsBuildIsPublished(t *testing.T) {
 	if err := r.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	src := applicationSources(getApp(t, c, operatorApplication))[0]
+	src := applicationSources(getApp(t, c, rootApplication))[0]
 	if rev, _, _ := unstructured.NestedString(src, "targetRevision"); rev != head {
-		t.Fatalf("operator revision = %q", rev)
+		t.Fatalf("the chart's revision = %q", rev)
 	}
-	if tag, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "image", "tag"); tag != "develop-89abcde" {
+	if rev, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "gentianOsRevision"); rev != head {
+		t.Fatalf("the revision the chart hands its Applications = %q", rev)
+	}
+	if tag, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "operator", "tag"); tag != "develop-89abcde" {
 		t.Fatalf("operator image tag = %q", tag)
 	}
-	if v, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "desktop", "chart", "version"); v != "0.5.3-dev.690.g1111111" {
+	if v, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "desktop", "chartVersion"); v != "0.5.3-dev.690.g1111111" {
 		t.Fatalf("desktop chart = %q", v)
 	}
 	// A branch build's image tag does not say its chart's version, so the
 	// components published with the operator are named too.
-	if v, _, _ := unstructured.NestedString(src, "helm", "valuesObject", "homesync", "chart", "version"); v != "0.5.3-dev.4410.g89abcde" {
-		t.Fatalf("homesync chart = %q", v)
+	for _, key := range []string{"homesync", "porter", "liaison"} {
+		if v, _, _ := unstructured.NestedString(src, "helm", "valuesObject", key, "chartVersion"); v != "0.5.3-dev.4410.g89abcde" {
+			t.Fatalf("%s chart = %q", key, v)
+		}
 	}
 	status := releaseStatus(t, c)
 	if status["state"] != releaseApplied || status["revision"] != head || status["image"] != "develop-89abcde" {
@@ -334,6 +328,32 @@ func TestATrackFollowsTheBranchOnceItsBuildIsPublished(t *testing.T) {
 	}
 	if _, ok := status["pending"]; ok {
 		t.Fatal("a track has no pending release")
+	}
+}
+
+func TestAClusterWithoutTheRootApplicationWaitsForTheInstaller(t *testing.T) {
+	objs := releaseFixtures(map[string]any{"version": "v0.5.1"})
+	var kept []client.Object
+	for _, o := range objs {
+		if o.GetName() != rootApplication {
+			kept = append(kept, o)
+		}
+	}
+	c := releaseClient(kept)
+	r := newReconciler(c, indexServer(t).URL, fakeResolver{})
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status := releaseStatus(t, c)
+	if status["state"] != releasePending || !strings.Contains(fmt.Sprint(status["message"]), rootApplication) {
+		t.Fatalf("status.release = %v", status)
+	}
+	if _, ok := status["revision"]; ok {
+		t.Fatalf("nothing was applied, and the status must not say otherwise: %v", status)
+	}
+	// The Applications the installer applied itself are left as they are.
+	if rev, _, _ := unstructured.NestedString(applicationSources(getApp(t, c, "cnpg"))[0], "targetRevision"); rev == "v0.5.1" {
+		t.Fatal("an Application of the chart must not be patched")
 	}
 }
 

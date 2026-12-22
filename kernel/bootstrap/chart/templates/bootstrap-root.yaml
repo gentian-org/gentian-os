@@ -1,0 +1,76 @@
+{{- /*
+  The root Application: this chart, rendered by Argo CD.
+
+  Everything the chart renders is the root Application's: the kernel
+  Applications and their values, the gentian AppProject, the vault's TLS, the
+  proxy before Headlamp, the gentian-kernel-services ConfigMaps. A release
+  that changes any of it reaches the cluster when the release reconciler moves
+  this Application's revision, with no run of the installer.
+
+  What Argo CD renders the chart from:
+    the repository's own files     the namespace layout, the pins and the
+                                   size table (files/), and the table of DNS
+                                   providers (kernel/platforms.yaml), all at
+                                   the revision this Application follows
+    the Cluster claim              clusters/<cluster>/kernel/claims/
+                                   cluster.yaml of the deployments
+                                   repository, as a values file
+    the values written below       what is in neither: where the two
+                                   repositories are, which release the
+                                   cluster follows (the release reconciler
+                                   moves these), and what the installer read
+                                   from the cluster -- the addresses of the
+                                   ways in, the backend each vault's volume
+                                   holds, the keys commits are accepted from
+
+  Rendered by the installer alone (root.render) and never by Argo CD: an
+  Application that rendered itself would take back what the release
+  reconciler wrote on it. No finalizer, so that removing it leaves its
+  children where they are, and nothing is pruned: an Application that left
+  the chart stays until a person removes it, as it did when the installer
+  applied the chart.
+
+  In the gentian project, which this chart renders too: the project's
+  signature policy on the deployments repository then covers the claim this
+  Application reads.
+*/}}
+{{- if eq (toString (dig "render" false (.Values.root | default dict))) "true" }}
+{{- if not .Values.deployments.repo }}
+{{- fail "the root Application reads the Cluster claim from the deployments repository: deployments.repo is required" }}
+{{- end }}
+{{- $cluster := .Values.deployments.cluster | default .Values.cluster }}
+{{- if not $cluster }}
+{{- fail "the root Application reads clusters/<cluster>/kernel/claims/cluster.yaml: deployments.cluster is required" }}
+{{- end }}
+{{- $osRepo := .Values.osRepo | default "https://github.com/gentian-org/gentian-os" }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gentian-bootstrap
+  namespace: {{ include "ns" (list . "gitops") }}
+  finalizers: []
+spec:
+  project: gentian
+  sources:
+  - repoURL: {{ $osRepo | quote }}
+    targetRevision: {{ include "gentianOsRevision" . | quote }}
+    path: kernel/bootstrap/chart
+    helm:
+      releaseName: gentian-bootstrap
+      valueFiles:
+      - /kernel/platforms.yaml
+      - {{ printf "$deployments/clusters/%s/kernel/claims/cluster.yaml" $cluster | quote }}
+      valuesObject:
+        {{- include "rootValues" . | nindent 8 }}
+  - repoURL: {{ .Values.deployments.repo | quote }}
+    targetRevision: {{ .Values.deployments.revision | default "main" | quote }}
+    ref: deployments
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "ns" (list . "gitops") }}
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+{{- end }}

@@ -33,9 +33,10 @@ requires and provides in a header and implements up to three verbs:
 `check()` is why re-running works: each step asks the *cluster* whether its work
 is present, so there is no state file on your machine to fall out of sync. It
 asks for the version too, where there is one: a pin moved in `versions.yaml`
-or `crossplane/providers/providers.yaml`, or a bootstrap Application's
-template changed, is applied by the next run, which is how a cluster takes a
-newer release ([versioning.md](../concepts/versioning.md)).
+or `crossplane/providers/providers.yaml` is applied by the next run. The
+bootstrap chart is Argo CD's once a cluster is installed
+([deployment.md §3](../guides/deployment.md)): what `B-01` asks then is
+whether the root Application is as this run would write it and synced.
 
 One program therefore covers three directions:
 
@@ -254,6 +255,14 @@ template lists them at its end: `TENANCY_MODE`, `SECRET_MODE`, `NETWORK_MODE`,
 `GPU_ACCELERATION`. An
 unattended first run exports them for that run
 ([GETTING-STARTED.md](../../GETTING-STARTED.md), *Installing unattended*).
+
+That holds for the steps the installer applies itself. The bootstrap chart is
+rendered by Argo CD once a cluster is installed, from the claim and nothing
+of the installer's environment
+([deployment.md §3](../guides/deployment.md)). A run whose environment names
+a setting the chart reads differently from the claim stops at the first step
+that renders the chart (`B-01`, `C-02`, `D-01` or `D-03`), with the lines
+that differ; the setting is changed in the claim.
 
 ### One run, one cluster
 

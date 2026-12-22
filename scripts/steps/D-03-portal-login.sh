@@ -218,7 +218,7 @@ apply() {
         PORTER_CHART_VERSION="${porter_chart}" \
         LIAISON_CHART_VERSION="${liaison_chart}" \
         V5_APPSETS=true V5_OPERATOR=true V5_HEADLAMP_OIDC=true \
-        _v5_render | kubectl apply -f - >/dev/null
+        _v5_deliver >/dev/null || return 1
 
     # Only now: that render carries the chart's placeholder where Headlamp's
     # client secret belongs, so anything written before it is overwritten

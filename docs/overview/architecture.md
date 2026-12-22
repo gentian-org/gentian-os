@@ -609,7 +609,9 @@ The operator and the fifteen programs beside it (director, usher, custodian, con
 registrar, bouncer, arbiter, dispatcher, the run program, vault-migrator, schema-check,
 homesync, porter, liaison, gitserver) are one image. The chart that installs the control
 plane is delivered by the `gentian-os` Argo CD Application
-(`kernel/bootstrap/chart/templates/gentian-os.yaml`). The installer pins the
+(`kernel/bootstrap/chart/templates/gentian-os.yaml`), which Argo CD renders
+with the rest of the bootstrap chart for the root Application
+`gentian-bootstrap` ([deployment.md §3](../guides/deployment.md)). The installer pins the
 image to the build of the commit it is installing from
 (`<branch>-<short-sha>`, or the version for a release tag), so the manifests
 Argo CD syncs and the binary the kubelet pulls come from one commit.

@@ -69,6 +69,12 @@ checked=0
 
 for f in ${files}; do
     self=" $(_self_defined "${f}")"
+    # A step that sources another step for its functions (C-02 and D-01
+    # source B-01) calls what that file defines.
+    while IFS= read -r shared; do
+        [[ -f "${shared}" ]] && self+="$(_self_defined "${shared}")"
+    done < <(grep -oE '^source "\$\{SCRIPT_DIR\}/scripts/steps/[A-Za-z0-9._-]+\.sh"' "${f}" |
+             sed -E 's|^source "\$\{SCRIPT_DIR\}/||; s|"$||')
     while IFS= read -r fn; do
         [[ -n "${fn}" ]] || continue
         case "${fn}" in

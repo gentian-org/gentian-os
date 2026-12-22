@@ -78,11 +78,19 @@ fresh lists none), and `manual`, what a person does on a cluster that takes
 it in place: an installer run, a restart. `manual` is empty for a release
 that needs nothing by hand.
 
-The operator applies the claim. For a version, every Application the
-installer applied on the gentian-os repository follows the tag, the
-operator's own image becomes the release's (Argo CD rolls it; the new build
-carries on), the gentian-ui charts become the ones the index names for the
-release, and a version the index does not list is refused. For a track, the
+The operator applies the claim, and writes one object to do it: the root
+Application `gentian-bootstrap`, which Argo CD renders the bootstrap chart
+(`kernel/bootstrap/chart`) for
+([deployment.md §3](../guides/deployment.md)). For a version, the root
+Application follows the tag and its values name the tag, the release's build
+of the operator's image and the gentian-ui charts the index names for the
+release. The chart, rendered at the tag, hands them to its Applications: each
+follows the tag, the operator's own image becomes the release's (Argo CD
+rolls it; the new build carries on), and whatever else the release changed in
+the chart arrives with them: a new Application, a source the `gentian`
+project admits, a value. A version the index does not list is refused, and a
+cluster that has no root Application yet waits (`Pending`) for the installer
+run that applies it. For a track, the
 revision is the branch's head and the image the build CI published for that
 commit; the cluster waits (`Pending`) while the build is not published yet,
 so a branch tip never puts a cluster onto an image that does not exist. The

@@ -188,11 +188,44 @@ ApplicationSets in `kernel/appsets/`, among them `gentian-claims`,
 `gentian-catalogue` and `gentian-tenants`, which read the three directories
 of §1.
 
-They are rendered by `helm template` with the cluster, stage, repositories,
-refs and image tag as values, and neither the rendered output nor a
-per-cluster variant is committed anywhere. Helm, rather than `envsubst`,
-because these manifests carry Argo CD's multi-source `$values` references,
-which Helm passes through untouched.
+While a cluster is being installed, the installer renders the chart with
+`helm template` and applies the result: the operator, the ApplicationSets and
+Headlamp's sign-in each come on in a later step, once what they need exists.
+Neither the rendered output nor a per-cluster variant is committed anywhere.
+
+From the moment all three are on, the chart is Argo CD's. The installer
+applies one Application on it, the root Application `gentian-bootstrap`, and
+Argo CD renders the chart from:
+
+- **the gentian-os repository** at the revision the cluster follows: the
+  chart, the namespace layout, the component pins, the size table and the
+  table of DNS providers;
+- **the Cluster claim**, `clusters/<cluster>/kernel/claims/cluster.yaml` of
+  the deployments repository, as a values file. The root Application is in
+  the `gentian` project, so the project's signature policy covers the claim
+  it reads;
+- **the root Application's own values**, for what is in neither: where the
+  two repositories are, the stage, the release the cluster follows, and what
+  the installer read from the cluster: the addresses of the ways in, the
+  storage backend each vault's volume holds, the keys commits are accepted
+  from, and the cluster's default StorageClass where the claim names none.
+
+So a change to the claim that the chart reads reaches the kernel Applications
+when its commit does, and a release that changes the chart reaches the
+cluster when the operator moves the root Application's revision
+([versioning.md §2](../concepts/versioning.md)); neither needs a run of the
+installer. The root Application prunes nothing: an Application that left the
+chart stays until a person removes it.
+
+Two objects of the chart stay the installer's and are never rendered by Argo
+CD: the namespace tier guard, which names the user the installer signs in as,
+and Headlamp's kubeconfig, whose client secret the installer derives.
+
+A run of the installer on such a cluster applies the root Application and
+those two objects. It first compares what it would render with what Argo CD
+renders from the claim, and stops where they differ: a setting of the claim's
+named differently in `install.env` or the environment is changed in the
+claim.
 
 Installing Crossplane and Argo CD and applying the first Applications is the
 one imperative step every GitOps system has: something has to install the
@@ -205,7 +238,7 @@ edited claim), to take a newer build (§4), or to repair.
 | Kind | Example | Where it goes | Scaffolded? |
 | --- | --- | --- | --- |
 | **Cluster data** — unique per cluster | the claims, the `values.yaml` overlay, the signing keys' public halves | `clusters/<cluster>/kernel/` | Yes, by step 0 |
-| **Bootstrap Applications** — the same on every cluster | the `gentian-os` Application, the ApplicationSets | Nowhere in the deployments repository: templates in `gentian-os`, rendered and applied by `install.sh` | No |
+| **Bootstrap Applications** — the same on every cluster | the `gentian-os` Application, the ApplicationSets | Nowhere in the deployments repository: templates in `gentian-os`, rendered by Argo CD for the root Application (by `install.sh` while the cluster is being installed) | No |
 | **Tenants and their apps** | a tenant's manifest; Nextcloud for it | `clusters/<cluster>/tenants/<tenant>/` and `clusters/<cluster>/catalogue/`, written by the director | No — created through the director |
 | **Add-ons** — something a deployer runs beside the platform | an organization's own service | Not in the platform's tree at all (below) | No |
 

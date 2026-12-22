@@ -132,7 +132,7 @@ apply() {
         success "${app} delivered"
     done
 
-    V5_APPSETS=true _v5_render | kubectl apply -f - >/dev/null
+    V5_APPSETS=true _v5_deliver >/dev/null || return 1
     for app in gentian-appsets $(_v5_appsets_children); do
         info "waiting for ${app} to be Synced and Healthy"
         t=$((SECONDS + 900))
@@ -175,5 +175,6 @@ apply() {
 }
 
 destroy() {
+    _v5_root_remove
     kubectl delete application gentian-appsets -n "$(ns_kernel gitops)" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
