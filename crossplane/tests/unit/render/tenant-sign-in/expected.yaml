@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-broker-to-customers-client,
-      and 74 more'
+      and 91 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -2091,6 +2091,7 @@ spec:
     registrationAllowed: false
     registrationFlow: registration
     rememberMe: true
+    resetCredentialsFlow: reset credentials
     resetPasswordAllowed: true
     securityDefenses:
     - bruteForceDetection:
@@ -2265,6 +2266,463 @@ spec:
     enabled: false
     name: Verify Profile
     priority: 90
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-config-admin-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-config-admin-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-admin-is
+    config:
+      attribute_expected_value: "true"
+      attribute_name: gentianRequiresMFA
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: render-fixture-reset-exec-admin-is
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-config-other-is-not
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-config-other-is-not
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-other-is-not
+    config:
+      attribute_expected_value: "true"
+      attribute_name: gentianRequiresMFA
+      include_group_attributes: "false"
+      not: "true"
+    executionIdRef:
+      name: render-fixture-reset-exec-other-is-not
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: ExecutionConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-config-service-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-config-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-service-is
+    config:
+      attribute_expected_value: service
+      attribute_name: gentianAccount
+      include_group_attributes: "false"
+      not: "false"
+    executionIdRef:
+      name: render-fixture-reset-exec-service-is
+    realmId: render-fixture
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-admin
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-admin
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-admin
+    parentFlowAlias: gentian-reset-credentials
+    priority: 30
+    providerId: basic-flow
+    realmId: render-fixture
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-admin-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-admin-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-reset-admin
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-admin-otp
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-admin-otp
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: auth-otp-form
+    parentFlowAlias: gentian-reset-admin
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-choose-user
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-choose-user
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: reset-credentials-choose-user
+    parentFlowAlias: gentian-reset-credentials
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-email
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-email
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: reset-credential-email
+    parentFlowAlias: gentian-reset-credentials
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-other
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-other
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-other
+    parentFlowAlias: gentian-reset-credentials
+    priority: 35
+    providerId: basic-flow
+    realmId: render-fixture
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-other-configured
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-other-configured
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-configured
+    parentFlowAlias: gentian-reset-other
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-other-is-not
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-other-is-not
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-reset-other
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-other-otp
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-other-otp
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: auth-otp-form
+    parentFlowAlias: gentian-reset-other
+    priority: 30
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-password
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-password
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: reset-password
+    parentFlowAlias: gentian-reset-credentials
+    priority: 40
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Subflow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-service
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-service
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-service
+    parentFlowAlias: gentian-reset-credentials
+    priority: 25
+    providerId: basic-flow
+    realmId: render-fixture
+    requirement: CONDITIONAL
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-service-deny
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-service-deny
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: deny-access-authenticator
+    parentFlowAlias: gentian-reset-service
+    priority: 20
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-service-is
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-exec-service-is
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    authenticator: conditional-user-attribute
+    parentFlowAlias: gentian-reset-service
+    priority: 10
+    realmId: render-fixture
+    requirement: REQUIRED
+  providerConfigRef:
+    name: keycloak
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Flow
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-flow
+  labels:
+    crossplane.io/composite: render-fixture
+  name: render-fixture-reset-flow
+  ownerReferences:
+  - apiVersion: gentianos.io/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: XTenant
+    name: render-fixture
+    uid: ""
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    alias: gentian-reset-credentials
+    description: The stock reset flow, with the sign-in flow's second factor and no
+      reset for a service identity
+    providerId: basic-flow
     realmId: render-fixture
   providerConfigRef:
     name: keycloak

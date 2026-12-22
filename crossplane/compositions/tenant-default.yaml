@@ -2981,6 +2981,108 @@ spec:
             {{- end }}
             {{- end }}
 
+            {{- /* ── the password reset ────────────────────────────────────────
+                 Keycloak's stock steps choose the account, mail it a link and
+                 let the link set a password. Before the password is set, the
+                 sign-in flow's rules apply: a service identity is refused; an
+                 account marked gentianRequiresMFA gives its second factor, or
+                 enrolls one if it has none; any other account that set one up
+                 gives it. A reset changes the password and nothing else: no
+                 step removes a credential. */}}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Flow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-reset-flow
+              name: {{ $tenant }}-reset-flow
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                alias: gentian-reset-credentials
+                description: The stock reset flow, with the sign-in flow's second factor and no reset for a service identity
+                providerId: basic-flow
+              providerConfigRef:
+                name: keycloak
+            {{- range $e := (list
+                  (dict "id" "service" "alias" "gentian-reset-service" "priority" 25)
+                  (dict "id" "admin" "alias" "gentian-reset-admin" "priority" 30)
+                  (dict "id" "other" "alias" "gentian-reset-other" "priority" 35)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Subflow
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-reset-exec-{{ $e.id }}
+              name: {{ $tenant }}-reset-exec-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: gentian-reset-credentials
+                alias: {{ $e.alias }}
+                providerId: basic-flow
+                requirement: CONDITIONAL
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- range $e := (list
+                  (dict "id" "choose-user" "parent" "gentian-reset-credentials" "authenticator" "reset-credentials-choose-user" "priority" 10)
+                  (dict "id" "email" "parent" "gentian-reset-credentials" "authenticator" "reset-credential-email" "priority" 20)
+                  (dict "id" "service-is" "parent" "gentian-reset-service" "authenticator" "conditional-user-attribute" "priority" 10 "not" "false" "attribute" "gentianAccount" "value" "service")
+                  (dict "id" "service-deny" "parent" "gentian-reset-service" "authenticator" "deny-access-authenticator" "priority" 20)
+                  (dict "id" "admin-is" "parent" "gentian-reset-admin" "authenticator" "conditional-user-attribute" "priority" 10 "not" "false")
+                  (dict "id" "admin-otp" "parent" "gentian-reset-admin" "authenticator" "auth-otp-form" "priority" 20)
+                  (dict "id" "other-configured" "parent" "gentian-reset-other" "authenticator" "conditional-user-configured" "priority" 10)
+                  (dict "id" "other-is-not" "parent" "gentian-reset-other" "authenticator" "conditional-user-attribute" "priority" 20 "not" "true")
+                  (dict "id" "other-otp" "parent" "gentian-reset-other" "authenticator" "auth-otp-form" "priority" 30)
+                  (dict "id" "password" "parent" "gentian-reset-credentials" "authenticator" "reset-password" "priority" 40)
+               ) }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: Execution
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-reset-exec-{{ $e.id }}
+              name: {{ $tenant }}-reset-exec-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                parentFlowAlias: {{ $e.parent }}
+                authenticator: {{ $e.authenticator }}
+                requirement: REQUIRED
+                priority: {{ $e.priority }}
+              providerConfigRef:
+                name: keycloak
+            {{- if hasKey $e "not" }}
+            ---
+            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+            kind: ExecutionConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-reset-config-{{ $e.id }}
+              name: {{ $tenant }}-reset-config-{{ $e.id }}
+            spec:
+              deletionPolicy: Orphan
+              forProvider:
+                realmId: {{ $realm }}
+                executionIdRef:
+                  name: {{ $tenant }}-reset-exec-{{ $e.id }}
+                alias: gentian-reset-{{ $e.id }}
+                config:
+                  attribute_name: {{ $e.attribute | default "gentianRequiresMFA" }}
+                  attribute_expected_value: {{ $e.value | default "true" | quote }}
+                  include_group_attributes: "false"
+                  not: {{ $e.not | quote }}
+              providerConfigRef:
+                name: keycloak
+            {{- end }}
+            {{- end }}
+
             {{- /* ── the profile prompts a tenant user must not meet ───────────
                  A tenant user arrives through the kernel IdP with their profile
                  already filled in. Left enabled, these two stop them on a form
@@ -4367,6 +4469,9 @@ spec:
                      The realm is the only resource that binds flows: a second
                      one writing the bindings sets the ones it does not name
                      back to Keycloak's, and the two undo each other. */}}
+                {{- /* The same for the password reset, once its last step is
+                     observed. */}}
+                resetCredentialsFlow: {{ ternary "gentian-reset-credentials" "reset credentials" (not (empty (dig "keycloak-reset-exec-password" "resource" "status" "atProvider" "id" "" $obsRes))) | quote }}
                 registrationFlow: {{ ternary "gentian-registration" "registration" (and $signUp (not (empty (dig "keycloak-registration-exec-gentian-pow-captcha" "resource" "status" "atProvider" "id" "" $obsRes)))) }}
                 {{- /* The provider does not observe these: status.atProvider reports
                      securityDefenses as null while the realm plainly carries the
