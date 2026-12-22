@@ -7,7 +7,7 @@ status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
     message: 'Unready resources: edge-devices-password, eso-secret-store, keycloak-browser-config-admin-is,
-      and 74 more'
+      and 73 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -2045,6 +2045,7 @@ spec:
     realm: render-fixture
     registrationAllowed: true
     registrationEmailAsUsername: true
+    registrationFlow: gentian-registration
     rememberMe: true
     resetPasswordAllowed: true
     securityDefenses:
@@ -2108,29 +2109,6 @@ spec:
     - gentian-device-passwords
     - gentian-home-links
     realmId: render-fixture
-  providerConfigRef:
-    name: keycloak
----
-apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-kind: Bindings
-metadata:
-  annotations:
-    crossplane.io/composition-resource-name: keycloak-registration-bindings
-  labels:
-    crossplane.io/composite: render-fixture
-  name: render-fixture-registration-bindings
-  ownerReferences:
-  - apiVersion: gentianos.io/v1alpha1
-    blockOwnerDeletion: true
-    controller: true
-    kind: XTenant
-    name: render-fixture
-    uid: ""
-spec:
-  deletionPolicy: Orphan
-  forProvider:
-    realmId: render-fixture
-    registrationFlow: gentian-registration
   providerConfigRef:
     name: keycloak
 ---

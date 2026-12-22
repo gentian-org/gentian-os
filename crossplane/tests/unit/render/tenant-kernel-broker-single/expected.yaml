@@ -2138,6 +2138,7 @@ spec:
       specialChars(1) and passwordHistory(3) and forceExpiredPasswordChange(90)
     realm: render-fixture
     registrationAllowed: false
+    registrationFlow: registration
     rememberMe: true
     resetPasswordAllowed: true
     securityDefenses:

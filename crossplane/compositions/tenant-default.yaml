@@ -3989,9 +3989,9 @@ spec:
                  to add an execution to: the built-in form (the profile's
                  fields, the password) with the platform's proof-of-work check
                  after them, so a scripted sign-up costs its author more than
-                 it costs the realm. Bound to the realm by Bindings rather
-                 than on the Realm: the realm has to exist before a flow in
-                 it does, so the Realm cannot name the flow at creation. */}}
+                 it costs the realm. The Realm names it once its last
+                 execution is observed: the realm has to exist before a flow
+                 in it does, so it cannot name the flow at creation. */}}
             {{- if $signUp }}
             ---
             apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
@@ -4076,20 +4076,6 @@ spec:
               providerConfigRef:
                 name: keycloak
             {{- end }}
-            ---
-            apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
-            kind: Bindings
-            metadata:
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: keycloak-registration-bindings
-              name: {{ $tenant }}-registration-bindings
-            spec:
-              deletionPolicy: Orphan
-              forProvider:
-                realmId: {{ $realm }}
-                registrationFlow: gentian-registration
-              providerConfigRef:
-                name: keycloak
             {{- if $signInAfterLink }}
             {{- /* The last of the link's steps: the flow ends signed in, not
                  on Keycloak's "account updated" page. Given only to accounts
@@ -4312,7 +4298,7 @@ spec:
                      address confirmed by a message to it before the account
                      is usable, on a flow of the tenant's own with the
                      platform's proof-of-work check (gentian-registration,
-                     bound by Bindings once its executions exist). */}}
+                     bound below once its executions exist). */}}
                 registrationEmailAsUsername: true
                 verifyEmail: true
                 {{- end }}
@@ -4376,6 +4362,12 @@ spec:
                 {{- /* The same for the password grant, once its last step is
                      observed. */}}
                 directGrantFlow: {{ ternary "gentian-direct-grant" "direct grant" (not (empty (dig "keycloak-direct-grant-exec-otp-validate" "resource" "status" "atProvider" "id" "" $obsRes))) | quote }}
+                {{- /* The same for sign-up, once the registration form's last
+                     step is observed; without sign-up, Keycloak's own flow.
+                     The realm is the only resource that binds flows: a second
+                     one writing the bindings sets the ones it does not name
+                     back to Keycloak's, and the two undo each other. */}}
+                registrationFlow: {{ ternary "gentian-registration" "registration" (and $signUp (not (empty (dig "keycloak-registration-exec-gentian-pow-captcha" "resource" "status" "atProvider" "id" "" $obsRes)))) }}
                 {{- /* The provider does not observe these: status.atProvider reports
                      securityDefenses as null while the realm plainly carries the
                      headers. So they cannot be confirmed by reading the resource
@@ -4865,15 +4857,14 @@ spec:
             - vouching-password-.*
             - vouching-secret-.*
             - keycloak-vouching-client-.*
-          # The registration flow before the form in it, the form before its
-          # executions, and all of them before the realm is bound to the
-          # flow. Patterns, so a tenant without sign-up, which renders none
-          # of them, is not held back by their absence.
+          # The registration flow before the form in it, and the form before
+          # its executions. The realm moves onto the flow once the last of
+          # them is observed. Patterns, so a tenant without sign-up, which
+          # renders none of them, is not held back by their absence.
           - sequence:
             - keycloak-registration-flow.*
             - keycloak-registration-form.*
             - keycloak-registration-exec-.*
-            - keycloak-registration-bindings.*
           # The platform's administrators entering a tenant: the provider's
           # Secret before the provider.
           - sequence:

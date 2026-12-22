@@ -1,6 +1,6 @@
 # The registration flow's resources, marked Ready so function-sequencer emits
 # the ones ordered after them: the form after the flow, the executions after
-# the form, the binding of the realm after the executions. Without this the
+# the form, the realm onto the flow once the check's execution has an id. Without this the
 # render shows the flow alone, held back is not rendered, and nothing could
 # assert what the sign-up composes.
 ---
@@ -63,6 +63,8 @@ metadata:
   annotations:
     crossplane.io/composition-resource-name: keycloak-registration-exec-gentian-pow-captcha
 status:
+  atProvider:
+    id: 00000000-0000-0000-0000-000000000040
   conditions:
   - type: Ready
     status: "True"
