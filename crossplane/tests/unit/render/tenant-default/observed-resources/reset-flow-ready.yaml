@@ -1,0 +1,18 @@
+# The password reset flow's last step, observed with an id, so the realm
+# renders bound to gentian-reset-credentials rather than Keycloak's stock
+# reset flow.
+---
+apiVersion: authenticationflow.keycloak.crossplane.io/v1alpha1
+kind: Execution
+metadata:
+  name: render-fixture-reset-exec-password
+  annotations:
+    crossplane.io/composition-resource-name: keycloak-reset-exec-password
+status:
+  atProvider:
+    id: 00000000-0000-0000-0000-000000000040
+  conditions:
+  - type: Ready
+    status: "True"
+  - type: Synced
+    status: "True"
