@@ -39,6 +39,8 @@ type fakeKeycloak struct {
 	status map[string]int
 	// message is what a path overridden by status says went wrong.
 	message map[string]string
+	// linkError, when set, is the extension's 400 answer to a link request.
+	linkError string
 	// clients per realm, for the zone-landing read.
 	clients map[string][]clientRep
 	// mints counts token requests per realm, for the cache test.
@@ -125,8 +127,14 @@ func (f *fakeKeycloak) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/realms/") && strings.Contains(r.URL.Path, "/gentian-activation/") {
 		f.mu.Lock()
 		f.calls = append(f.calls, recorded{method: r.Method, path: r.URL.Path, body: string(body)})
+		linkError := f.linkError
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		if linkError != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": linkError})
+			return
+		}
 		_, _ = w.Write([]byte(`{"link":"https://id.example/auth/realms/demo/login-actions/action-token?key=abc","expiresAt":1700000000}`))
 		return
 	}
@@ -823,6 +831,31 @@ func TestAnActivationForAClientTheRealmLacksIsNotAMailFailure(t *testing.T) {
 	a, err := c.ActivateAccount(WithMailOnly(context.Background()), r, "abc123", "owner@example.org", true, "gentian-edge-demo", "")
 	if err != nil || a.MailError == "" {
 		t.Fatalf("another refusal: %+v, %v", a, err)
+	}
+}
+
+// The link that is shown comes from the platform's extension, which says a
+// client is missing in its own words. It is the same "not yet" as on the
+// mail path, so whoever asked waits for the client instead of failing.
+func TestAShownLinkForAClientTheRealmLacksIsNotYet(t *testing.T) {
+	f, srv := newFake(t)
+	f.users["demo"] = []userRep{{ID: "abc123", Username: "admin@demo.k.example", Enabled: true}}
+	f.linkError = "no such client: gentian-edge-demo"
+	c := clientFor(t, srv, StaticSource{"demo": {Realm: "demo", ClientID: "a", ClientSecret: "s"}})
+	r, _ := c.Realm("demo")
+
+	_, err := c.ActivateAccount(context.Background(), r, "abc123", "", true, "gentian-edge-demo", "")
+	if !errors.Is(err, ErrNoSuchClient) {
+		t.Fatalf("got %v; want ErrNoSuchClient", err)
+	}
+	if !strings.Contains(err.Error(), "no such client: gentian-edge-demo") {
+		t.Fatalf("the error should carry the realm's answer: %v", err)
+	}
+
+	// Any other refusal of the link is still a failure.
+	f.linkError = "redirect_uri is not one the client accepts"
+	if _, err := c.ActivateAccount(context.Background(), r, "abc123", "", true, "gentian-edge-demo", ""); err == nil || errors.Is(err, ErrNoSuchClient) {
+		t.Fatalf("another refusal: %v", err)
 	}
 }
 
