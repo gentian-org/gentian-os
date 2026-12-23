@@ -399,7 +399,7 @@ func statusError(status int, method, path string, body []byte) error {
 		detail = strings.TrimSpace(string(body))
 	}
 	err := fmt.Errorf("keycloak %s %s: HTTP %d: %s", method, path, status, detail)
-	if status == http.StatusBadRequest && detail == noSuchClientMessage {
+	if status == http.StatusBadRequest && (detail == noSuchClientMessage || strings.HasPrefix(detail, linkNoSuchClientPrefix)) {
 		return &realmError{err: err, is: ErrNoSuchClient}
 	}
 	return err
@@ -414,6 +414,11 @@ var ErrNoSuchClient = errors.New("the realm does not have this client")
 // asked for a client it does not know. The registrar holds no right to list a
 // realm's clients, so the answer is how it learns that one is missing.
 const noSuchClientMessage = "Client doesn't exist"
+
+// linkNoSuchClientPrefix begins the same answer from the platform's own
+// Keycloak extension, which makes the link that is shown rather than mailed
+// (ActivationLinkResource): "no such client: <client id>".
+const linkNoSuchClientPrefix = "no such client: "
 
 // realmError is Keycloak's answer in its own words, and what it means.
 type realmError struct {
