@@ -1246,8 +1246,12 @@ Lost access, an expired link, or a link nobody received, for a tenant's
 administrator:
 
 ```bash
-kubectl gentian tenants activate-admin acme         # a tenant administrator
+kubectl gentian tenants activate-admin acme         # a tenant administrator: prints the link
 ```
+
+Without `--recovery-email` the link is printed, not mailed, even when the
+account already has an address — the way to hand it over by another channel
+when a mailed one did not arrive.
 
 or **Tenants → Activate administrator** in the console. Each call issues a new
 link; earlier ones still expire on their own.

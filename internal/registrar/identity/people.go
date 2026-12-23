@@ -628,10 +628,11 @@ func IsShownOnly(ctx context.Context) bool { return shownOnly(ctx) }
 // required and not yet enrolled.
 //
 // The platform's practice for every person it invites, now for administrators
-// too. Mailed when there is an address to mail -- the one given now, which
-// becomes the account's recovery address, or the one it already has -- and
-// otherwise returned, for whoever asked to show once. Either way nobody but
-// the holder ever knows the password. Issuing it again is how an
+// too. Mailed when an address is given now, which becomes the account's
+// recovery address; with none given, returned for whoever asked to show
+// once, and nothing is mailed -- not to the address the account already has
+// either, which may be the one that never received the last link. Either way
+// nobody but the holder ever knows the password. Issuing it again is how an
 // administrator who lost access gets it back: a new link, not a lookup.
 func (c *Client) ActivateAccount(ctx context.Context, r Realm, id, email string, requireMFA bool, clientID, redirectURI string) (Activation, error) {
 	if !plainID(id) {
@@ -698,10 +699,9 @@ func (c *Client) ActivateAccount(ctx context.Context, r Realm, id, email string,
 		return Activation{}, err
 	}
 
-	mailTo, _ := cur["email"].(string)
-	if shownOnly(ctx) {
-		mailTo = ""
-	}
+	// Only an address given now is mailed to. The account's own address is
+	// left as it is.
+	mailTo := email
 	q := url.Values{}
 	if clientID != "" {
 		q.Set("client_id", clientID)
@@ -745,7 +745,7 @@ func (c *Client) ActivateAccount(ctx context.Context, r Realm, id, email string,
 	// the account, as above.
 	if mailOnly(ctx) {
 		if mailError == "" {
-			mailError = "the account has no address to mail"
+			mailError = "no address was given to mail"
 		}
 		return Activation{Email: mailTo, Actions: actions, MailError: mailError}, nil
 	}

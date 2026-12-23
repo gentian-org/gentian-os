@@ -207,7 +207,8 @@ A tenant's administrator — the **tenant admin**, `admin@<tenant domain>` — h
 administrator account of its own: the platform admin enters it, and
 `activate-admin` is refused for it.) Hand the
 account over with a single-use, expiring activation link — mailed to a recovery
-address, or printed once without one:
+address, or printed once without one. Without one nothing is mailed, not even
+to the address the account already has:
 
 ```bash
 kubectl gentian tenants activate-admin demo --recovery-email owner@demo.example
@@ -1100,8 +1101,9 @@ No administrator is given a password. The **platform admin**
 (`admin@<kernel-domain>`, who signs in at `https://platform.<kernel-domain>/`)
 and every **tenant admin** are created without
 one and handed over through a single-use, expiring link that sets it — and
-enrols a second factor unless that was switched off — mailed to a recovery
-address or shown once to whoever issued it. There is nothing to retrieve.
+enrols a second factor unless that was switched off — mailed to the recovery
+address given with the request, or, with none given, shown once to whoever
+issued it. There is nothing to retrieve.
 
 A new link, for a lost password or a link that expired:
 

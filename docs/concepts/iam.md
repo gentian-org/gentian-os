@@ -643,7 +643,7 @@ People are invited and given positions in the [administration console](admin-con
 | Platform admin | `admin@<KERNEL_DOMAIN>`, in the kernel realm | Set by its holder through a single-use activation link, which the installer issues (`./install.sh --activate-admin` for a new one). Never stored or printed |
 | Tenant admin | The address on the tenant's `status.adminEmail`: `admin@<tenant-domain>`, both the username and the address. The user tenant of a single-tenancy cluster has none (`spec.admin.account: false`): the platform admin enters it (§1.1c), and `activate-admin` is refused for it | The same, issued by the registrar: `kubectl gentian tenants activate-admin <tenant>` |
 
-The link is mailed to a recovery address or shown once (see [commands.md](../reference/commands.md)).
+The link is mailed to the recovery address given with the request, or, with none given, shown once (see [commands.md](../reference/commands.md)).
 
 **No administrator's password follows the cluster's `secretMode`.** It is
 neither derived from the master password nor drawn at random: the account is

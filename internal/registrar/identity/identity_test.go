@@ -601,6 +601,32 @@ func TestActivationWithoutAnAddressReturnsTheLink(t *testing.T) {
 	}
 }
 
+// An account that already has an address, activated without one, gets the
+// link shown: that address may be the one the last link never reached. It
+// is neither mailed to nor changed.
+func TestActivationWithoutAnAddressDoesNotMailTheAccountsOwn(t *testing.T) {
+	f, srv := newFake(t)
+	f.users["demo"] = []userRep{{ID: "abc123", Username: "admin@demo.k.example", Email: "owner@example.org", Enabled: true}}
+	c := clientFor(t, srv, StaticSource{"demo": {Realm: "demo", ClientID: "a", ClientSecret: "s"}})
+	r, _ := c.Realm("demo")
+
+	a, err := c.ActivateAccount(context.Background(), r, "abc123", "", true, "gentian-edge-demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Mailed || a.Link == "" || a.Email != "" {
+		t.Fatalf("activation: %+v", a)
+	}
+	if len(f.callsTo(http.MethodPut, "/execute-actions-email")) != 0 {
+		t.Fatal("the link was mailed to the account's own address")
+	}
+	for _, put := range f.callsTo(http.MethodPut, "/users/abc123") {
+		if !strings.Contains(put.body, "owner@example.org") {
+			t.Fatalf("the account's address was changed: %+v", put)
+		}
+	}
+}
+
 // An account whose address is its login, in a realm that delivers nothing
 // there, is handed over by a link that is shown: mailed, it would reach
 // nobody. The address it has is not the one mailed to, and no other is given
