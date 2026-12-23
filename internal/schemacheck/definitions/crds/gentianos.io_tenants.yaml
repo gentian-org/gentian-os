@@ -724,6 +724,7 @@ spec:
                       - insideAppCredential
                       - signInAppAuthorization
                       - tokenEntry
+                      - bridgeWay
                       type: string
                     lastReviewedAt:
                       format: date-time

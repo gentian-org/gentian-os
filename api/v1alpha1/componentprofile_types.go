@@ -236,7 +236,7 @@ type ComponentPlacement struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.classes) || !('bridge' in self.classes) || self.classes.size() == 1",message="bridge is exclusive: a bridge is a component of its own, never also the app it connects"
 // +kubebuilder:validation:XValidation:rule="(has(self.classes) && 'bridge' in self.classes) == has(self.bridge)",message="spec.bridge is for class bridge, and class bridge needs it"
 // +kubebuilder:validation:XValidation:rule="!has(self.bridge) || self.launch == 'none'",message="a bridge has launch none: nobody opens it"
-// +kubebuilder:validation:XValidation:rule="!has(self.bridge) || ((!has(self.expose) || self.expose.size() == 0) && (!has(self.provides) || self.provides.size() == 0) && (!has(self.integrations) || self.integrations.size() == 0))",message="a bridge exposes, provides and integrates nothing: its callers reach it only as its ways say, through the platform's door or from the component that checks every call for a person"
+// +kubebuilder:validation:XValidation:rule="!has(self.bridge) || ((!has(self.expose) || self.expose.size() == 0) && (has(self.provides) ? self.provides.size() : 0) == self.bridge.ways.filter(w, has(w.contract)).size() && (!has(self.integrations) || self.integrations.size() == 0))",message="a bridge exposes and integrates nothing, and provides only the contract of each way from the tenant's apps: its callers reach it only as its ways say, through the platform's door, from the component that checks every call for a person, or by the grant of such a contract"
 // +kubebuilder:validation:XValidation:rule="!has(self.bridge) || !has(self.requires) || !has(self.requires.services) || !has(self.requires.services.vouching)",message="a bridge does not vouch for people: the door hands it the person's own credential for the app"
 // +kubebuilder:validation:XValidation:rule="!has(self.bridge) || !has(self.__package__.addon)",message="a bridge is deployed or routed to: a chart, a composition, or an api -- not an addon inside another component"
 // +kubebuilder:validation:XValidation:rule="!has(self.bridge) || !has(self.__package__.api) || ((has(self.__package__.api.backend) || self.bridge.ways.all(w, w.caller == 'agents' && w.callee == 'outside')) && !has(self.__package__.api.tile))",message="a bridge packaged as an api names the Service of the app it connects (package.api.backend), or, for an agent bridge to an outside service, that service's baseUrl; it carries no tile"
@@ -974,6 +974,12 @@ const (
 	// cluster's own DNS answers. A caller is a pod of this cluster that was
 	// granted the host as egress. Only authMode app.
 	SurfaceInside SurfaceKind = "inside"
+	// SurfaceBridgeWay is no surface a profile declares, and the schema
+	// holds none of the name: it marks the platform's reading of a bridge's
+	// way to the outside as an entry an approver decides on
+	// (ComponentProfile.BridgeOutsideWayEntries). Nothing is published for
+	// it anywhere.
+	SurfaceBridgeWay SurfaceKind = "bridgeWay"
 )
 
 // AuthMode is how a caller of an exposure entry is authenticated.
@@ -1033,7 +1039,7 @@ const (
 // ExposureKind is what approving one entry of a profile allows. The registry
 // records it with the approval, and an approval is in force only for an entry
 // that still declares the kind it was approved as.
-// +kubebuilder:validation:Enum=public;publicAppCredential;publicAppSignIn;publicAppSession;insideAppCredential;signInAppAuthorization;tokenEntry
+// +kubebuilder:validation:Enum=public;publicAppCredential;publicAppSignIn;publicAppSession;insideAppCredential;signInAppAuthorization;tokenEntry;bridgeWay
 type ExposureKind string
 
 const (
@@ -1068,6 +1074,12 @@ const (
 	// component as a person of the tenant, with a token the tenant's realm
 	// made out to that entry.
 	ExposureKindTokenEntry ExposureKind = "tokenEntry"
+	// ExposureKindBridgeWay is no address at all. It is a way of a bridge on
+	// which the bridge's own pods carry the tenant's calls to the outside
+	// (BridgeWay.OutsideWay): from the tenant's apps that are granted the
+	// way's contract, or from the tenant's agents. ExposureName is the
+	// way's name.
+	ExposureKindBridgeWay ExposureKind = "bridgeWay"
 )
 
 // PassesAppCookies reports a kind whose approval carries the app's own
@@ -1094,6 +1106,8 @@ func (e *ExposureSpec) RequestKind() ExposureKind {
 		return ""
 	}
 	switch e.Surface {
+	case SurfaceBridgeWay:
+		return ExposureKindBridgeWay
 	case SurfacePerimeter:
 		switch e.AuthMode {
 		case AuthModeNone:

@@ -1158,7 +1158,7 @@ main-address setting that is not the entry's, is refused (`422`) and nothing
 is committed (§5). The read is from git: it says where an entry will answer,
 not whether it answers yet.
 
-**Seven kinds of entry take an approval**, and the registry records which
+**Eight kinds of entry take an approval**, and the registry records which
 one was approved (`kind`):
 
 | Kind | Declared as | Once approved |
@@ -1170,6 +1170,7 @@ one was approved (`kind`):
 | `insideAppCredential` | `surface: inside`, `authMode: app` | Nothing is published on the internet. The declared paths answer pods of this cluster alone, as on `publicAppCredential` otherwise (below) |
 | `signInAppAuthorization` | `surface: gateway`, `authMode: oidc`, `clientAuthorization: app` | Nothing is published. Behind sign-in, the `Authorization` header is left as the app's own page sent it (§4.1) |
 | `tokenEntry` | `surface: gateway`, `authMode: bearer` | Nothing is published. On a host of its own, a program reaches the component as a person, with a token of the tenant's realm made out to that host (§4.1). The approval covers the addresses a program may be sent back to after sign-in |
+| `bridgeWay` | a bridge's way to `outside` that its own pods serve: from `apps`, or from `agents` with an `endpoint` | Nothing is published and the way has no address. The apps granted the way's contract, or the tenant's agents, may call the bridge, which asks the outside for them ([bridges.md §4.5](bridges.md#45-ways-to-the-outside-through-the-bridges-own-pods)) |
 
 An approval holds for the kind it was given for. If the app's catalog
 entry later declares another kind, the platform does nothing for the entry

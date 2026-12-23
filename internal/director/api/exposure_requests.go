@@ -154,6 +154,7 @@ const (
 	kindInsideAppCredential    = gitops.KindInsideAppCredential
 	kindSignInAppAuthorization = gitops.KindSignInAppAuthorization
 	kindTokenEntry             = gitops.KindTokenEntry
+	kindBridgeWay              = gitops.KindBridgeWay
 )
 
 // kindLabels are the kinds in a few words, for a list.
@@ -165,6 +166,7 @@ var kindLabels = map[string]string{
 	kindInsideAppCredential:    "Inside the cluster only: passes the caller's credential to the app",
 	kindSignInAppAuthorization: "Behind sign-in: keeps the app's own Authorization header",
 	kindTokenEntry:             "Token entry: programs reach it as a person, with a token of the tenant's realm",
+	kindBridgeWay:              "Bridge to the outside: no address of its own, the bridge asks the outside for its callers",
 }
 
 // normalKind reads a registry entry that names no kind as what every entry
@@ -292,6 +294,30 @@ func bridgeAccessOf(app string, protocol gentianov1alpha1.BridgeProtocolName) st
 		"A token for this address is refused everywhere else on the platform, and a browser's session is refused here. " +
 		fmt.Sprintf("%s never receives the token the program presented: the platform exchanges it for one made out to %s alone, and %s acts with the person's own rights in it. ", app, app, app) +
 		"Until approved, these paths answer nobody."
+}
+
+// bridgeWayAccessOf says what approving a way of a bridge to the outside
+// allows (api/v1alpha1, BridgeWay.OutsideWay): who may call the bridge, and
+// that the bridge's way out is its own request, decided where the tenant's
+// outbound access is. The callers are the operator's to hold to this: the
+// agents' callers are told of the bridge (internal/controller,
+// agent_bridge_list.go), and an app is bound to the way's contract
+// (tenant_data_plane_manifests.go), only while the way is approved.
+func bridgeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
+	s := "This is not a public address: nothing is published, and nothing outside the tenant can call the bridge. "
+	switch way.Caller {
+	case gentianov1alpha1.BridgeCallerApps:
+		s += fmt.Sprintf("Once approved, an app of the tenant that asks for the contract %s and is granted it by the tenant's administrator "+
+			"may call %s inside the tenant, and %s asks the outside for it. ", way.Contract, install, install) +
+			"Each app is granted on its own, under Integrations; without that grant an app is told nothing of the bridge and cannot reach it. "
+	case gentianov1alpha1.BridgeCallerAgents:
+		s += fmt.Sprintf("Once approved, the tenant's agents and AI assistants may call the tools of %s for a person, and %s asks the outside for them. ", install, install) +
+			"Every call goes through the component that checks tool calls for a person; nothing else reaches the bridge. "
+	}
+	s += "What is sent out is what the callers ask for, such as the words of a search, on behalf of the tenant as a whole: the outside is not told which person asked. " +
+		fmt.Sprintf("Where %s may go is its own request for outbound access, which names the hosts and is decided separately. ", install) +
+		"Until approved, nobody is told of this way and nothing is bound to it."
+	return s
 }
 
 // rateLimitOf says the limit one client address is held to on a public
@@ -448,7 +474,8 @@ func registryEntry(e gitops.Exposure) gentianov1alpha1.TenantExposure {
 }
 
 // entriesOf are the entries of a profile an approver may be asked about: the
-// ones it declares, and, for a bridge, one per way the tenant's door serves.
+// ones it declares, and, for a bridge, one per way the tenant's door serves
+// and one per way on which its own pods carry calls to the outside.
 // A bridge declares no exposure; what is approved of each way is that
 // programs reach the app it connects, under the way's paths, with a token of
 // the tenant's realm.
@@ -461,6 +488,7 @@ func entriesOf(profile *gentianov1alpha1.ComponentProfile) []*gentianov1alpha1.E
 		out = append(out, &profile.Spec.Expose[i])
 	}
 	out = append(out, profile.BridgeWayEntries()...)
+	out = append(out, profile.BridgeOutsideWayEntries()...)
 	return out
 }
 
@@ -516,6 +544,11 @@ func (v *exposureView) describe(out *exposureEntry, entry *gentianov1alpha1.Expo
 	out.PassesCredential = kind == kindPublicAppCredential || kind == kindPublicAppSignIn || kind == kindInsideAppCredential ||
 		kind == kindSignInAppAuthorization || kind == kindTokenEntry
 	out.AuthMode = string(entry.AuthMode)
+	if kind == kindBridgeWay {
+		// No address and no paths: what is approved is who may call the
+		// bridge, said by the caller of describe, which knows the way.
+		return
+	}
 	if kind == kindTokenEntry {
 		// With the tenant's domain in place, as the realm client has them.
 		zone := addresses.ZoneOf(v.subject, v.inputs.KernelDomain, v.inputs.TenancyMode, v.inputs.KernelRealm)
@@ -642,6 +675,10 @@ func (v *exposureView) entries() []exposureEntry {
 					"A way of a bridge to %s, in %s: programs on a person's own devices reach these paths of %s as that person, who is asked the right to use %s as at its own address. Each way of the bridge is approved on its own. %s",
 					app, way.Protocol, app, app, e.Note))
 			}
+			if way := profile.BridgeWay(entry.Name); way != nil && e.Kind == kindBridgeWay {
+				e.Access = bridgeWayAccessOf(install, way)
+				e.Note = "A way of a bridge to the outside. Each way of the bridge is approved on its own."
+			}
 			if changed != "" {
 				e.Note = strings.TrimSpace(changed + ". " + e.Note)
 				e.Note = strings.TrimSuffix(e.Note, ". ")
@@ -659,7 +696,7 @@ func (v *exposureView) entries() []exposureEntry {
 		// not known here.
 		e.Kind = normalKind(p.Kind)
 		e.KindLabel = kindLabels[e.Kind]
-		e.PublicAddress = e.Kind != kindSignInAppAuthorization && e.Kind != kindTokenEntry && e.Kind != kindInsideAppCredential
+		e.PublicAddress = e.Kind != kindSignInAppAuthorization && e.Kind != kindTokenEntry && e.Kind != kindInsideAppCredential && e.Kind != kindBridgeWay
 		e.InsideOnly = e.Kind == kindInsideAppCredential
 		if why := v.unknownToTheRepository(p.Install); why != "" {
 			// Not shown as matching nothing: what it matches is not the

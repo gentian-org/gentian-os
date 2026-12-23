@@ -844,14 +844,17 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, fmt.Errorf("image pins: %w", err)
 	}
 	// A bridge is served by routing its door ways to the Service of the app
-	// it connects, or, for an agent bridge, by the tenant's network rules and
-	// the list its callers are told (agent_bridge_list.go). One with neither
-	// has nothing here that serves it: held, and said so, rather than
-	// deployed where no caller can reach it.
-	if isBridge(profile) && bridgeEntryOf(profile) == nil && profile.AgentWay() == nil {
+	// it connects, for an agent bridge by the tenant's network rules and
+	// the list its callers are told (agent_bridge_list.go), or, for a way
+	// from the tenant's apps, by the binding of the contract it serves
+	// (bridge_outside_ways.go). One with none of these has nothing here
+	// that serves it: held, and said so, rather than deployed where no
+	// caller can reach it.
+	if isBridge(profile) && bridgeEntryOf(profile) == nil && profile.AgentWay() == nil && !servesApps(profile) {
 		return r.status(ctx, comp, metav1.ConditionFalse, "WayUnsupported",
 			"no way of this bridge is served yet: the platform serves a way from a program on a person's device to the app the bridge connects, in webdav, caldav or carddav, "+
-				"for a bridge packaged as an api that names the Service of that app (package.api.backend), and a way from the tenant's agents", 0)
+				"for a bridge packaged as an api that names the Service of that app (package.api.backend), a way from the tenant's agents, "+
+				"and a way from the tenant's apps to the outside for a bridge that provides the way's contract with an endpoint", 0)
 	}
 	switch {
 	case profile.Spec.Package.Chart != nil && appComposition(comp, profile) != "":

@@ -530,6 +530,10 @@ spec:
 	ways := func(w string) string {
 		return "  bridge:\n    app: {profile: nextcloud-base-ce}\n    ways:\n" + w
 	}
+	search := "  bridge:\n    ways:\n" +
+		"    - {name: apps, caller: apps, callee: outside, protocol: http, speaksAs: tenant, contract: web-search}\n" +
+		"    - {name: agents, caller: agents, callee: outside, protocol: mcp, speaksAs: tenant, endpoint: {service: search, port: 8765, path: /mcp}, tools: [{name: search-web, version: 1, class: read}]}\n"
+	searchProvides := "  provides:\n  - {name: web-search, protocol: http-json, endpoint: {service: search, port: 8080, path: /search}}\n"
 	// way is a way from a device to the app in webdav, with these fields
 	// put in place of the ones it has.
 	way := func(fields string) string {
@@ -555,10 +559,10 @@ spec:
 		{"a bridge without its block", class + api, "spec.bridge is for class bridge"},
 		{"an app with a bridge block", "  classes: [app]\n  launch: none\n" + bridge + chart, "spec.bridge is for class bridge"},
 		{"a bridge someone opens", "  classes: [bridge]\n  launch: from\n" + bridge + api, "a bridge has launch none"},
-		{"a bridge on the gateway", class + bridge + api + "  expose:\n  - {name: web, surface: gateway, authMode: oidc, backend: {service: x, port: 80}}\n", "a bridge exposes, provides and integrates nothing"},
-		{"a bridge on the perimeter", class + bridge + api + "  expose:\n  - {name: dav, surface: perimeter, authMode: app, paths: [/dav/], backend: {service: x, port: 80}}\n", "a bridge exposes, provides and integrates nothing"},
-		{"a bridge that provides a contract", class + bridge + api + "  provides:\n  - {name: files}\n", "a bridge exposes, provides and integrates nothing"},
-		{"a bridge that integrates", class + bridge + api + "  integrations:\n  - {contract: webdav, capabilities: [webdav:read]}\n", "a bridge exposes, provides and integrates nothing"},
+		{"a bridge on the gateway", class + bridge + api + "  expose:\n  - {name: web, surface: gateway, authMode: oidc, backend: {service: x, port: 80}}\n", "a bridge exposes and integrates nothing"},
+		{"a bridge on the perimeter", class + bridge + api + "  expose:\n  - {name: dav, surface: perimeter, authMode: app, paths: [/dav/], backend: {service: x, port: 80}}\n", "a bridge exposes and integrates nothing"},
+		{"a bridge that provides a contract", class + bridge + api + "  provides:\n  - {name: files}\n", "a bridge exposes and integrates nothing"},
+		{"a bridge that integrates", class + bridge + api + "  integrations:\n  - {contract: webdav, capabilities: [webdav:read]}\n", "a bridge exposes and integrates nothing"},
 		{"a bridge that vouches", "  classes: [bridge]\n  launch: none\n" + bridge + api + "  requires:\n    services:\n      vouching: {}\n", "a bridge does not vouch for people"},
 		{"a bridge placed on every tenant", class + bridge + api + "  defaultForTenants: true\n", "never placed by default"},
 		{"a bridge that is an addon", class + bridge + "  package: {addon: {id: dav, of: nextcloud-base-ce}}\n", "a bridge is deployed or routed to"},
@@ -572,6 +576,20 @@ spec:
 		{"a bridge in both directions", class + ways(way("")+way("name=tools;caller=agents;callee=app;protocol=mcp;paths=-")) + api, ""},
 		{"a service bridge, which connects no app", class + "  bridge:\n    ways:\n" + way("caller=agents;callee=outside;protocol=mcp;paths=-") + api, ""},
 		{"a way for the tenant", class + ways(way("name=tools;caller=agents;callee=app;protocol=mcp;speaksAs=tenant;paths=-")) + api, ""},
+
+		// A bridge to the outside for the tenant's apps and agents: it
+		// provides the contract of its way from the apps, and nothing else.
+		{"a search bridge, for apps and agents", class + search + searchProvides + chart, ""},
+		{"a way from the apps without its contract provided", class + search + chart, "provides only the contract of each way from the tenant's apps"},
+		{"a way from the apps that names no contract", class + "  bridge:\n    ways:\n    - {name: apps, caller: apps, callee: outside, protocol: http, speaksAs: tenant}\n" + chart, "contract is what a way from the tenant's apps serves"},
+		{"a contract on a way from the agents", class + "  bridge:\n    ways:\n    - {name: tools, caller: agents, callee: outside, protocol: mcp, speaksAs: person, contract: web-search}\n" + chart, "contract is what a way from the tenant's apps serves"},
+		{"a way from the apps to an app", class + ways("    - {name: apps, caller: apps, callee: app, protocol: http, speaksAs: tenant, contract: web-search}\n") + searchProvides + chart, "a way from the tenant's apps is served to the outside"},
+		{"a way from the apps as the person", class + "  bridge:\n    ways:\n    - {name: apps, caller: apps, callee: outside, protocol: http, speaksAs: person, contract: web-search}\n" + searchProvides + chart, "a way from the tenant's apps is served to the outside"},
+		{"http from the agents", class + "  bridge:\n    ways:\n    - {name: tools, caller: agents, callee: outside, protocol: http, speaksAs: person}\n" + chart, "http is the protocol of a way from the tenant's apps"},
+		{"one contract on two ways", class + "  bridge:\n    ways:\n" +
+			"    - {name: apps, caller: apps, callee: outside, protocol: http, speaksAs: tenant, contract: web-search}\n" +
+			"    - {name: more, caller: apps, callee: outside, protocol: http, speaksAs: tenant, contract: web-search}\n" +
+			"  provides:\n  - {name: web-search, endpoint: {service: search, port: 8080, path: /search}}\n  - {name: other}\n" + chart, "a contract is served by one way of the bridge"},
 
 		{"a bridge with no way", class + ways("") + api, "ways"},
 		{"a way to the app that names none", class + "  bridge:\n    ways:\n" + way("") + api, "spec.bridge.app names the app"},

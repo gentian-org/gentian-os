@@ -475,8 +475,9 @@ a service outside it.
 | `shared-app` | the people of several tenants, from one backend | platform administrator, via the director | `shared-<app>` | one |
 
 `service`, `action` and `bridge` are each exclusive: a profile that
-lists one lists nothing else. A bridge has `launch: none`, exposes, provides and
-integrates nothing of its own, is never placed, and carries `spec.bridge`: the
+lists one lists nothing else. A bridge has `launch: none`, exposes and
+integrates nothing of its own, provides only the contract of a way from the
+tenant's apps, is never placed, and carries `spec.bridge`: the
 app it connects and its ways, each with a caller, a callee, a protocol and whom
 it speaks as ([bridges.md](bridges.md)). A bridge whose way comes from the
 tenant's agents turns an app's abilities into tools for a program acting for a
