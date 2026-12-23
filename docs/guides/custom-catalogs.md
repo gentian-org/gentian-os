@@ -462,7 +462,8 @@ receives it. The platform asks for it rather than makes it: once the app is inst
 tenant's Admin Console lists it under Credentials, grouped under the app, and the app waits until
 it is set there. A credential the app can go without says `optional: true`: the app is installed
 without it, its fields reach the chart as values it may go without, and the release takes them
-on its next reconcile once a person sets them. An action's credentials are never optional. A field that is not secret (`public: true`, a publishable key) is shown as typed;
+on its next reconcile once a person sets them. An action's credentials are never optional. A field that is not secret (`public: true`, a publishable key) is shown as typed, and for an action
+the components that start its runs are told its value, to offer it as a default;
 every other is never shown again. The value is purged with the app and is not in a tenant's
 bundle: a restore asks for it again, as it does for every credential a person typed in. An app
 that waits for one names it in its state (`awaitingCredentials`), and so does an import that waits

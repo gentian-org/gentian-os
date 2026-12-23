@@ -319,6 +319,9 @@ func (s *Server) actions(w http.ResponseWriter, _ *http.Request, c *call) {
 		Command []string `json:"command,omitempty"`
 		CPU     string   `json:"cpu,omitempty"`
 		Memory  string   `json:"memory,omitempty"`
+		// CredentialValues are the values set for the fields of its
+		// credentials that are not secret.
+		CredentialValues map[string]map[string]string `json:"credentialValues,omitempty"`
 		About
 	}
 	out := []entry{}
@@ -332,7 +335,8 @@ func (s *Server) actions(w http.ResponseWriter, _ *http.Request, c *call) {
 			Inputs: schemas.Inputs, Outputs: schemas.Outputs,
 			Image: action.Image, Digest: action.Digest, Command: action.Command,
 			CPU: action.CPU, Memory: action.Memory,
-			About: c.table.Abouts[action.About],
+			CredentialValues: action.CredentialValues,
+			About:            c.table.Abouts[action.About],
 		})
 	}
 	s.answer(w, http.StatusOK, map[string]any{"actions": out})

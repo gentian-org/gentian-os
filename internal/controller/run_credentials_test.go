@@ -131,6 +131,37 @@ func TestAnActionsCredentialsReachItsRunsAsFiles(t *testing.T) {
 	if files["cloud.env"] != want {
 		t.Fatalf("cloud.env =\n%s\nwant\n%s", files["cloud.env"], want)
 	}
+	// The one field that is not secret is read on its own, and its value is
+	// in the table once the store has written it. The token is in neither.
+	if action.CredentialValues != nil {
+		t.Fatalf("values before there are any: %v", action.CredentialValues)
+	}
+	public := externalSecret(t, r, "tenant-acme-runs", "run-public-cloud")
+	if public == nil {
+		t.Fatal("no ExternalSecret for the public field")
+	}
+	asked, _, _ := unstructured.NestedSlice(public.Object, "spec", "data")
+	only, _ := asked[0].(map[string]any)
+	from, _ := only["remoteRef"].(map[string]any)
+	if len(asked) != 1 || only["secretKey"] != "cloud.account" || from["property"] != "account" {
+		t.Fatalf("the public fields' data = %v", asked)
+	}
+	if externalSecret(t, r, "tenant-acme-runs", "run-public-ocr") != nil {
+		t.Fatal("an action without a public field has a Secret for them")
+	}
+	// Whatever else stands in that Secret is not passed on.
+	if err := c.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "run-public-cloud", Namespace: "tenant-acme-runs"},
+		Data:       map[string][]byte{"cloud.account": []byte("4711"), "cloud.token": []byte("s3cret")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reconcile()
+	table = runsTable(t, c)
+	action, _, _ = table.Runnable(&table.Callers[0], "cloud")
+	if len(action.CredentialValues) != 1 || len(action.CredentialValues["cloud"]) != 1 || action.CredentialValues["cloud"]["account"] != "4711" {
+		t.Fatalf("the public values = %v", action.CredentialValues)
+	}
 	data, _, _ := unstructured.NestedSlice(es.Object, "spec", "data")
 	first, _ := data[0].(map[string]any)
 	ref, _ := first["remoteRef"].(map[string]any)

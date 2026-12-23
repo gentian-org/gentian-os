@@ -90,6 +90,13 @@ type Runnable struct {
 	// CredentialsPath. Empty for an action that asks for none; a caller's
 	// own run never has one.
 	Credentials string `json:"credentials,omitempty"`
+	// CredentialValues are the values a person set for those fields of an
+	// installed action's credentials that its profile marks public, by the
+	// credential's name and the field's key: an account's id, never a
+	// secret. They are the tenant's own, so they stand here and not in the
+	// action's About. The dispatcher passes them on to a caller that asks
+	// what it may run.
+	CredentialValues map[string]map[string]string `json:"credentialValues,omitempty"`
 	// Schemas names the entry of the table's Schemas that says what a run of
 	// an installed action takes and returns. Empty for an action that
 	// states neither; a caller's own run has none.
@@ -167,7 +174,7 @@ type Table struct {
 // About is what an installed action is beyond what runs it: where its
 // build's source is, the credentials it is given and the network it may
 // reach, as its profile states them. Never a credential's value or where a
-// value is kept. The dispatcher passes it on and acts on none of it.
+// value is kept (Runnable.CredentialValues has those that are not secret). The dispatcher passes it on and acts on none of it.
 type About struct {
 	// Source is where the build's source is, a repository at a commit, from
 	// the profile's annotation AnnotationSource. Empty where it says none.
@@ -338,6 +345,9 @@ func ParseTable(raw []byte) (*Table, error) {
 		for _, own := range c.Own {
 			if own.Credentials != "" {
 				return nil, fmt.Errorf("the dispatcher's table gives %s's own run %s credentials: only an installed action has them", who, own.Name)
+			}
+			if len(own.CredentialValues) > 0 {
+				return nil, fmt.Errorf("the dispatcher's table gives %s's own run %s a credential's values: only an installed action has them", who, own.Name)
 			}
 		}
 	}
