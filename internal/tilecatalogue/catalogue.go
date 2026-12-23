@@ -91,6 +91,11 @@ type Tile struct {
 	// profile asks for it (gentianos.io/portal-preopen); the portal reads
 	// nothing else about the app to decide.
 	Preopen bool `json:"preopen,omitempty"`
+
+	// Companion is whether the portal draws the app as one small floating
+	// figure on the desktop instead of in a window. A platform profile asks
+	// for it (gentianos.io/portal-companion); on any other it is never set.
+	Companion bool `json:"companion,omitempty"`
 }
 
 // Catalogue is the file's whole content.

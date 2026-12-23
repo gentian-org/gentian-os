@@ -398,9 +398,10 @@ func (r *TileProjectionReconciler) componentTiles(ctx context.Context) ([]tileca
 				// app:<tenant>/<profile>, where an installed app's own
 				// permissions hang off (authorization.md §4), or the
 				// tenant itself, where administering it is decided.
-				Object:  tileObject(e.Tile, tenant, comp.Spec.ProfileRef.Name, r.Cluster),
-				AnyOf:   []string{e.Tile.Relation},
-				Preopen: e.Name == primaryExposureName && profile.Annotations[portalPreopenAnnotation] == "true",
+				Object:    tileObject(e.Tile, tenant, comp.Spec.ProfileRef.Name, r.Cluster),
+				AnyOf:     []string{e.Tile.Relation},
+				Preopen:   e.Name == primaryExposureName && profile.Annotations[portalPreopenAnnotation] == "true",
+				Companion: e.Name == primaryExposureName && isCompanion(profile),
 			})
 		}
 	}
@@ -498,6 +499,20 @@ func (r *TileProjectionReconciler) doors(ctx context.Context) ([]tilecatalogue.D
 // ours to warm there; another tile of the same app, such as its settings,
 // is an ordinary tile.
 const portalPreopenAnnotation = "gentianos.io/portal-preopen"
+
+// portalCompanionAnnotation is a profile asking the portal to draw its app as
+// a companion: one small floating figure on the desktop, not a window. Only
+// the routed tile of the primary exposure carries it, as for preopen.
+const portalCompanionAnnotation = "gentianos.io/portal-companion"
+
+// isCompanion reports whether the profile's app is a companion. Honored only
+// at trustTier platform: a companion is drawn above every other window, and on
+// any other profile the annotation would be a catalog taking that place by
+// asking.
+func isCompanion(profile *gentianov1alpha1.ComponentProfile) bool {
+	return profile.Spec.TrustTier == gentianov1alpha1.TrustTierPlatform &&
+		profile.Annotations[portalCompanionAnnotation] == "true"
+}
 
 // linkTile is the tile of an entry that runs nothing, or nil.
 //

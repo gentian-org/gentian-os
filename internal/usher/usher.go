@@ -236,6 +236,7 @@ type tileOut struct {
 	URL          string            `json:"url"`
 	Icon         string            `json:"icon"`
 	Preopen      bool              `json:"preopen,omitempty"`
+	Companion    bool              `json:"companion,omitempty"`
 }
 
 // catalogue is what the operator projected.
@@ -320,7 +321,7 @@ func (s *Server) tenantTiles(w http.ResponseWriter, r *http.Request, c call) {
 		t := catalogue.Tiles[sp.tile]
 		out = append(out, tileOut{
 			Name: t.Name, DisplayName: t.DisplayName, DisplayNames: t.DisplayNames,
-			Description: t.Description, URL: t.URL, Icon: t.Icon, Preopen: t.Preopen,
+			Description: t.Description, URL: t.URL, Icon: t.Icon, Preopen: t.Preopen, Companion: t.Companion,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tenant": c.tenant, "tiles": out, "appStore": s.appStore(catalogue.AppStore)})

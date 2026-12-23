@@ -524,6 +524,10 @@ A profile annotated `gentianos.io/portal-preopen: "true"` has its primary tile (
 the desktop opens the app hidden at mount, keeps its window alive, and draws the assistant widget
 in its place. The desktop knows the app by this mark only, never by its name.
 
+A profile annotated `gentianos.io/portal-companion: "true"` has its primary tile marked `companion`: the desktop draws
+the app as one small floating figure above the windows, which the person can hide. The annotation is honored only at
+`trustTier: platform`; on any other profile it does nothing.
+
 ### 2.2 L1 — Drop-in
 
 Add a **file** into a directory the app already treats as an extension point: a theme, a policy
