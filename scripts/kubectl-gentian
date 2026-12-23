@@ -3120,7 +3120,17 @@ cmd_exposures_approve() {
     inside="$(printf '%s' "${asked}" | jq -r 'if .insideOnly then "yes" else "" end')"
     kind="$(printf '%s' "${asked}" | jq -r '.kind // ""')"
 
-    if [[ "$(printf '%s' "${asked}" | jq -r '.authMode // ""')" == "" ]]; then
+    if [[ "${kind}" == "bridgeWay" ]]; then
+        # A way of a bridge to the outside: no address, no paths.
+        if [[ "${state}" == "requested" ]]; then
+            echo "Approving ${inst}/${entry} for tenant ${t} puts NOTHING on the internet. It lets the bridge be called:"
+        else
+            echo "${inst}/${entry} of tenant ${t} is approved already; approving it again is a review. Nothing of it is on the internet:"
+        fi
+        printf '%s' "${asked}" | jq -r '
+            "  kind:     " + (.kindLabel // .kind),
+            "  what:     " + .access'
+    elif [[ "$(printf '%s' "${asked}" | jq -r '.authMode // ""')" == "" ]]; then
         # An entry the director can name and not describe: the platform's own
         # page, which the installer published. Only its review is asked.
         echo "Reviewing ${inst}/${entry} of tenant ${t}. The director cannot show what it publishes:"

@@ -18,11 +18,12 @@ holds the session a person has in the browser, and each needs a way to an app
 of the tenant, or out of it, that the platform checks.
 
 A bridge is a component of class `bridge`. It is a class of its own: nobody
-opens it, it exposes, provides and integrates nothing of its own, it never
-vouches for people, and it is never placed. A tenant's administrator installs
-it beside the app it connects. What the platform opens for it is read from its
-**ways**, and nothing else is opened for it. It needs that app: once the app is
-uninstalled, the bridge is uninstalled too ([app-catalog.md §14.4](app-catalog.md#144-needs-what-a-component-is-kept-for)).
+opens it, it exposes and integrates nothing of its own, it provides only the
+contract of a way from the tenant's apps (§4.5), it never vouches for people,
+and it is never placed. A tenant's administrator installs it, beside the app
+it connects where it connects one. What the platform opens for it is read from
+its **ways**, and nothing else is opened for it. A bridge that connects an app
+needs that app: once the app is uninstalled, the bridge is uninstalled too ([app-catalog.md §14.4](app-catalog.md#144-needs-what-a-component-is-kept-for)).
 
 ## 2. Ways
 
@@ -30,12 +31,13 @@ A bridge declares one or more ways. A way is one direction of calls:
 
 | Field | Values | Says |
 |---|---|---|
-| `caller` | `device`, `outside`, `agents`, `app` | who opens the calls: a program on a person's device, a service outside the platform, the tenant's agents, the app the bridge connects |
+| `caller` | `device`, `outside`, `agents`, `app`, `apps` | who opens the calls: a program on a person's device, a service outside the platform, the tenant's agents, the app the bridge connects, the tenant's other apps that are granted the way's contract |
 | `callee` | `app`, `agents`, `outside`, `partner`, `platform` | who answers them: the app the bridge connects, the tenant's agents (started by the call), a service outside the platform, a partner's service, a service the platform runs for the tenant's people |
-| `protocol` | `mcp`, `webdav`, `caldav`, `carddav` | what the calls are made in; one protocol per way |
+| `protocol` | `mcp`, `webdav`, `caldav`, `carddav`, `http` | what the calls are made in; one protocol per way; `http` only for a way from `apps` |
 | `speaksAs` | `person`, `tenant` | whom the calls are made for; `tenant` only for what every member of the tenant may see |
 | `paths` | path prefixes | where a caller from outside the platform reaches the app; present exactly for a way from `device` or `outside` to `app` |
 | `root` | a path under `paths` | where a calendar or contact program is sent from the discovery address; only for a way in `caldav` or `carddav`, one per protocol in a bridge |
+| `contract` | a contract's name | what a way from `apps` serves; present exactly for such a way, and listed under `spec.provides` with its endpoint |
 
 A bridge in both directions declares two ways. Each way is approved on its own.
 
@@ -56,19 +58,22 @@ ways of a bridge share it. A bridge that needs both is two profiles.
 | Service Bridge | `agents` | `outside` |
 | Partner Bridge | `agents` | `partner` |
 | Event Bridge | `outside` | `agents` |
+| Search Bridge | `apps`, `agents` | `outside` |
 
 The names are for prose and the user interface; the schema has the ways.
 
 ## 4. What the platform serves
 
-Two kinds of way are served:
+Three kinds of way are served:
 
 - a way from `device` to `app` in `webdav`, `caldav` or `carddav`, of a bridge
   packaged as `api` with a `backend`, at the tenant's **door** (§4.1);
 - a way from `agents` in `mcp`, to the tenant's components that call tools for
-  a person (§4.4).
+  a person (§4.4);
+- a way from `apps` to `outside` in `http`, to the apps of the tenant that are
+  granted the contract the way serves (§4.5).
 
-A bridge with neither is held with the reason `WayUnsupported`.
+A bridge with none of them is held with the reason `WayUnsupported`.
 
 ```yaml
 spec:
@@ -350,3 +355,64 @@ spec:
   again when they change.
 - **Actions.** An action names the bridges whose tools the calling component
   may call on a run's behalf in `spec.action.agentBridges`.
+
+### 4.5 Ways to the outside through the bridge's own pods
+
+A bridge may carry the tenant's calls to the outside itself: a search bridge
+runs a metasearch engine in the tenant, and its callers ask it instead of
+reaching any search engine themselves. Two ways do this, and a bridge may
+declare both:
+
+- from `apps` to `outside` in `http`, speaking as the tenant. The way names a
+  `contract`, and the bridge lists that contract under `spec.provides` with the
+  endpoint its pods answer at. An app that asks for the contract
+  (`spec.integrations`) is bound to the bridge, granted by the tenant's
+  administrator, told the address and given the network rule to it, as with
+  any provider ([app-catalog.md](app-catalog.md)). A bridge provides no other
+  contract.
+- from `agents` to `outside` in `mcp`, with an `endpoint` inside the tenant: a
+  tool server as in §4.4.
+
+```yaml
+spec:
+  classes: [bridge]
+  launch: none
+  package: {chart: {repository: oci://example/charts, name: search, version: "1.0.0"}}
+  requires:
+    privileges:
+      egress:
+      - {name: search-engines, hosts: [search.example], reason: "Asks the search engine for results."}
+  provides:
+  - {name: web-search, protocol: http-json, endpoint: {service: search, port: 8080, path: /search}}
+  bridge:
+    ways:
+    - {name: apps, caller: apps, callee: outside, protocol: http, speaksAs: tenant, contract: web-search}
+    - name: agents
+      caller: agents
+      callee: outside
+      protocol: mcp
+      speaksAs: tenant
+      endpoint: {service: search, port: 8765, path: /mcp}
+      tools:
+      - {name: search-web, version: 1, class: read}
+```
+
+- **Each way is approved on its own.** Such a bridge is the tenant's way out
+  for whoever may call it, so the tenant's perimeter approver approves each of
+  these ways, in the registry of the tenant's other approvals, as kind
+  `bridgeWay`. The approval is never waived.
+- **Until a way is approved** the platform does nothing for it. A way from
+  the agents is not on its callers' list. A way from the apps binds no app:
+  none is told the bridge's address and no network rule leads to it.
+- **The grant stays.** An approved way from the apps opens it to no app by
+  itself. Each app is granted the contract on its own.
+- **Where the bridge may go** is its own request for outbound access
+  (`requires.privileges.egress`), answered by the same approver
+  ([edge.md](edge.md)).
+- **No app is connected.** The bridge names no `spec.bridge.app`, and stays
+  until the administrator uninstalls it. A person's right to call its tools
+  is asked on the bridge itself.
+
+A way to a tool server outside the platform (`outside` on the way, §4.4) is
+not approved this way: nothing runs for it in the tenant, and what is decided
+there is its callers' way out.

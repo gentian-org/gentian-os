@@ -461,6 +461,18 @@ spec:
                           - outside
                           - agents
                           - app
+                          - apps
+                          type: string
+                        contract:
+                          description: |-
+                            Contract is the contract a way from the tenant's apps serves: the
+                            bridge lists it under spec.provides with the endpoint its pods answer
+                            at, and an app of the tenant that asks for it (spec.integrations) is
+                            bound to the bridge, granted and told the address as with any
+                            provider, once the way is approved.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9-]+$
                           type: string
                         endpoint:
                           description: |-
@@ -648,6 +660,7 @@ spec:
                           - webdav
                           - caldav
                           - carddav
+                          - http
                           type: string
                         root:
                           description: |-
@@ -755,6 +768,15 @@ spec:
                           inside the tenant: only for a way with an endpoint; a tool
                           server outside the platform lists its tools under outside'
                         rule: '!has(self.tools) || has(self.endpoint)'
+                      - message: 'contract is what a way from the tenant''s apps serves:
+                          present exactly for a way whose caller is apps'
+                        rule: has(self.contract) == (self.caller == 'apps')
+                      - message: a way from the tenant's apps is served to the outside,
+                          in http, for the tenant as a whole
+                        rule: self.caller != 'apps' || (self.callee == 'outside' &&
+                          self.protocol == 'http' && self.speaksAs == 'tenant')
+                      - message: http is the protocol of a way from the tenant's apps
+                        rule: self.protocol != 'http' || self.caller == 'apps'
                     maxItems: 16
                     minItems: 1
                     type: array
@@ -782,6 +804,9 @@ spec:
                 - message: 'an agent bridge has one way from the tenant''s agents:
                     the tool server its callers are told of'
                   rule: self.ways.filter(w, w.caller == 'agents').size() <= 1
+                - message: a contract is served by one way of the bridge
+                  rule: self.ways.all(w, !has(w.contract) || self.ways.filter(x, has(x.contract)
+                    && x.contract == w.contract).size() == 1)
                 - message: 'addonsValuesPath tells the bridge the add-ons of the app
                     it connects: it needs spec.bridge.app'
                   rule: '!has(self.addonsValuesPath) || has(self.app)'
@@ -6356,12 +6381,14 @@ spec:
               rule: (has(self.classes) && 'bridge' in self.classes) == has(self.bridge)
             - message: 'a bridge has launch none: nobody opens it'
               rule: '!has(self.bridge) || self.launch == ''none'''
-            - message: 'a bridge exposes, provides and integrates nothing: its callers
-                reach it only as its ways say, through the platform''s door or from
-                the component that checks every call for a person'
+            - message: 'a bridge exposes and integrates nothing, and provides only
+                the contract of each way from the tenant''s apps: its callers reach
+                it only as its ways say, through the platform''s door, from the component
+                that checks every call for a person, or by the grant of such a contract'
               rule: '!has(self.bridge) || ((!has(self.expose) || self.expose.size()
-                == 0) && (!has(self.provides) || self.provides.size() == 0) && (!has(self.integrations)
-                || self.integrations.size() == 0))'
+                == 0) && (has(self.provides) ? self.provides.size() : 0) == self.bridge.ways.filter(w,
+                has(w.contract)).size() && (!has(self.integrations) || self.integrations.size()
+                == 0))'
             - message: 'a bridge does not vouch for people: the door hands it the
                 person''s own credential for the app'
               rule: '!has(self.bridge) || !has(self.requires) || !has(self.requires.services)

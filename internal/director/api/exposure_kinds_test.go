@@ -437,6 +437,76 @@ func TestEachWayOfABridgeIsListedAndApprovedOnItsOwn(t *testing.T) {
 	}
 }
 
+// A bridge whose own pods carry the tenant's calls to the outside has each
+// such way listed as an entry of its own kind, with no address and no paths,
+// and with what approving it lets whom do: an app by the grant of the
+// contract, the agents through the component that checks their calls. Each
+// is approved on its own, by the perimeter approver, and as nothing else.
+func TestABridgesWaysToTheOutsideAreListedAndApprovedOnTheirOwn(t *testing.T) {
+	bridge := "apiVersion: gentianos.io/v1alpha1\nkind: ComponentProfile\nmetadata:\n  name: search\n" +
+		"  labels:\n    gentianos.io/profile-name: search\nspec:\n  classes: [bridge]\n  launch: none\n" +
+		"  trustTier: certified\n  version: \"1.0.0\"\n" +
+		"  provides:\n  - {name: web-search, protocol: http-json, endpoint: {service: search, port: 8080, path: /search}}\n" +
+		"  bridge:\n    ways:\n" +
+		"    - {name: apps, caller: apps, callee: outside, protocol: http, speaksAs: tenant, contract: web-search}\n" +
+		"    - {name: agents, caller: agents, callee: outside, protocol: mcp, speaksAs: tenant, endpoint: {service: search, port: 8765, path: /mcp}}\n" +
+		"  package:\n    chart: {repository: \"oci://charts.example\", name: search, version: \"1.0.0\"}\n"
+	tenant := dt.TenantYAML("demo") + "  - profile: search\n"
+	h := startSeeded(t, nil, func(remote string) {
+		dt.Commit(t, remote, map[string]string{dt.CataloguePath("search.yaml"): bridge, dt.TenantPath("demo"): tenant})
+	})
+	tom := h.token(t, "tenant-demo", "tom")
+	code, body := h.do(t, "GET", exposuresPath("demo"), tom, "")
+	if code != http.StatusOK {
+		t.Fatalf("GET = %d %v", code, body)
+	}
+	apps, agents := entryOf(t, body, "search", "apps"), entryOf(t, body, "search", "agents")
+	for name, entry := range map[string]map[string]any{"apps": apps, "agents": agents} {
+		if entry["kind"] != "bridgeWay" || entry["publicAddress"] != false || entry["insideOnly"] != false ||
+			entry["passesCredential"] == true || entry["anyoneWithoutSignIn"] == true || entry["state"] != "requested" {
+			t.Fatalf("%s = %v", name, entry)
+		}
+		if host, _ := entry["host"].(string); host != "" {
+			t.Fatalf("%s is shown an address, %q", name, host)
+		}
+		if note, _ := entry["note"].(string); !strings.Contains(note, "approved on its own") {
+			t.Errorf("%s: the approver is not told the ways are approved one by one: %v", name, note)
+		}
+	}
+	access, _ := apps["access"].(string)
+	for _, says := range []string{"not a public address", "asks for the contract web-search and is granted it", "Each app is granted on its own", "request for outbound access"} {
+		if !strings.Contains(access, says) {
+			t.Errorf("apps: the approver is not told %q: %v", says, access)
+		}
+	}
+	access, _ = agents["access"].(string)
+	for _, says := range []string{"not a public address", "agents and AI assistants may call the tools of search", "checks tool calls for a person"} {
+		if !strings.Contains(access, says) {
+			t.Errorf("agents: the approver is not told %q: %v", says, access)
+		}
+	}
+
+	if code, body := h.do(t, "PUT", "/v1/tenants/demo/exposures/search/agents", tom, `{"reason":"search","kind":"tokenEntry"}`); code == http.StatusAccepted {
+		t.Fatalf("approved as a token entry: %v", body)
+	}
+	if code, body := h.do(t, "PUT", "/v1/tenants/demo/exposures/search/agents", tom, `{"reason":"search","kind":"bridgeWay"}`); code != http.StatusAccepted {
+		t.Fatalf("approve = %d %v", code, body)
+	}
+	if file := registryOf(t, h, "demo"); !strings.Contains(file, "exposureName: agents\n      kind: bridgeWay\n      owner: tom") {
+		t.Errorf("the registry lacks the way:\n%s", file)
+	}
+	_, body = h.do(t, "GET", exposuresPath("demo"), tom, "")
+	if got := entryOf(t, body, "search", "agents"); got["state"] != "approved" {
+		t.Fatalf("after the approval = %v", got)
+	}
+	if got := entryOf(t, body, "search", "apps"); got["state"] != "requested" {
+		t.Fatalf("the other way was approved with it: %v", got)
+	}
+	if code, body := h.do(t, "DELETE", "/v1/tenants/demo/exposures/search/agents", tom, ""); code != http.StatusAccepted {
+		t.Fatalf("withdraw = %d %v", code, body)
+	}
+}
+
 // An inside entry is approved by the same approver through the same request,
 // and is no public address: the read says it answers inside the cluster
 // only, the approval records its kind, and it takes no bare name.

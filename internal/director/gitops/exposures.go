@@ -130,12 +130,13 @@ const (
 	KindInsideAppCredential    = "insideAppCredential"
 	KindSignInAppAuthorization = "signInAppAuthorization"
 	KindTokenEntry             = "tokenEntry"
+	KindBridgeWay              = "bridgeWay"
 )
 
 // validKind reports a kind the registry records; empty is a public address.
 func validKind(k string) bool {
 	switch k {
-	case "", KindPublic, KindPublicAppCredential, KindPublicAppSignIn, KindPublicAppSession, KindInsideAppCredential, KindSignInAppAuthorization, KindTokenEntry:
+	case "", KindPublic, KindPublicAppCredential, KindPublicAppSignIn, KindPublicAppSession, KindInsideAppCredential, KindSignInAppAuthorization, KindTokenEntry, KindBridgeWay:
 		return true
 	}
 	return false
@@ -332,7 +333,7 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 			// what takes it away. Only a surface that stays a public address
 			// off a bare name keeps one.
 			e.Owner, e.PublishedAt = h.Owner, h.PublishedAt
-			if e.Kind != KindSignInAppAuthorization && e.Kind != KindTokenEntry && e.Kind != KindInsideAppCredential && !e.Apex {
+			if e.Kind != KindSignInAppAuthorization && e.Kind != KindTokenEntry && e.Kind != KindInsideAppCredential && e.Kind != KindBridgeWay && !e.Apex {
 				e.Alias, e.AliasSetBy, e.AliasSetAt = h.Alias, h.AliasSetBy, h.AliasSetAt
 			}
 			next = append(next, e)
@@ -381,6 +382,11 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 			// the profile's, so the history names it.
 			what += fmt.Sprintf(", with the further redirect addresses %s", strings.Join(e.ClientRedirectURIs, ", "))
 		}
+	case KindBridgeWay:
+		if verb == "Publish" {
+			verb = "Approve"
+		}
+		what += " (a way of a bridge to the outside; not a public address)"
 	}
 	return g.writeTenantFileLocked(ctx, tenant, ExposuresFile, renderExposures(tenant, next), listPatch,
 		fmt.Sprintf("%s %s for tenant %s", verb, what, tenant), meta)

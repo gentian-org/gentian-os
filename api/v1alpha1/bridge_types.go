@@ -29,12 +29,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
 // BridgeCaller is who opens the calls of a way.
-// +kubebuilder:validation:Enum=device;outside;agents;app
+// +kubebuilder:validation:Enum=device;outside;agents;app;apps
 type BridgeCaller string
 
 const (
@@ -47,6 +48,9 @@ const (
 	BridgeCallerAgents BridgeCaller = "agents"
 	// BridgeCallerApp is the app of the tenant the bridge connects (spec.bridge.app).
 	BridgeCallerApp BridgeCaller = "app"
+	// BridgeCallerApps are the tenant's other apps: each one that asks for
+	// the contract the way serves (spec.integrations) and is granted it.
+	BridgeCallerApps BridgeCaller = "apps"
 )
 
 // BridgeCallee is who answers the calls of a way.
@@ -69,7 +73,7 @@ const (
 )
 
 // BridgeProtocolName is the protocol the calls of a way are made in.
-// +kubebuilder:validation:Enum=mcp;webdav;caldav;carddav
+// +kubebuilder:validation:Enum=mcp;webdav;caldav;carddav;http
 type BridgeProtocolName string
 
 const (
@@ -77,6 +81,9 @@ const (
 	BridgeProtocolWebDAV  BridgeProtocolName = "webdav"
 	BridgeProtocolCalDAV  BridgeProtocolName = "caldav"
 	BridgeProtocolCardDAV BridgeProtocolName = "carddav"
+	// BridgeProtocolHTTP is a plain HTTP API, as the contract a way from the
+	// tenant's apps serves describes it.
+	BridgeProtocolHTTP BridgeProtocolName = "http"
 )
 
 // BridgeSpeaker is whom the calls of a way are made for.
@@ -97,6 +104,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="has(self.app) == self.ways.exists(w, w.caller == 'app' || w.callee == 'app')",message="spec.bridge.app names the app of the tenant a way calls or is called by: present exactly when a way's caller or callee is app"
 // +kubebuilder:validation:XValidation:rule="self.ways.filter(w, has(w.root) && w.protocol == 'caldav').size() <= 1 && self.ways.filter(w, has(w.root) && w.protocol == 'carddav').size() <= 1",message="a protocol has one discovery address: at most one way per protocol names a root"
 // +kubebuilder:validation:XValidation:rule="self.ways.filter(w, w.caller == 'agents').size() <= 1",message="an agent bridge has one way from the tenant's agents: the tool server its callers are told of"
+// +kubebuilder:validation:XValidation:rule="self.ways.all(w, !has(w.contract) || self.ways.filter(x, has(x.contract) && x.contract == w.contract).size() == 1)",message="a contract is served by one way of the bridge"
 // +kubebuilder:validation:XValidation:rule="!has(self.addonsValuesPath) || has(self.app)",message="addonsValuesPath tells the bridge the add-ons of the app it connects: it needs spec.bridge.app"
 // +kubebuilder:validation:XValidation:rule="!has(self.homes) || self.ways.exists(w, w.caller == 'agents' && w.callee == 'app')",message="homes are worked in by the grant of the app an agent bridge connects: they need a way from agents to app"
 type BridgeSpec struct {
@@ -184,6 +192,9 @@ type BridgedApp struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.outside) || !has(self.endpoint)",message="a way names where its tool server answers once: endpoint inside the tenant, or outside with the entry's baseUrl"
 // +kubebuilder:validation:XValidation:rule="!has(self.endpoint) || self.caller == 'agents'",message="endpoint is where the tenant's agents reach the bridge's tool server: only for a way whose caller is agents"
 // +kubebuilder:validation:XValidation:rule="!has(self.tools) || has(self.endpoint)",message="tools are the tools of the bridge's tool server inside the tenant: only for a way with an endpoint; a tool server outside the platform lists its tools under outside"
+// +kubebuilder:validation:XValidation:rule="has(self.contract) == (self.caller == 'apps')",message="contract is what a way from the tenant's apps serves: present exactly for a way whose caller is apps"
+// +kubebuilder:validation:XValidation:rule="self.caller != 'apps' || (self.callee == 'outside' && self.protocol == 'http' && self.speaksAs == 'tenant')",message="a way from the tenant's apps is served to the outside, in http, for the tenant as a whole"
+// +kubebuilder:validation:XValidation:rule="self.protocol != 'http' || self.caller == 'apps'",message="http is the protocol of a way from the tenant's apps"
 type BridgeWay struct {
 	// Name names the way within the bridge, and in the tenant's approvals.
 	// +kubebuilder:validation:MinLength=1
@@ -253,6 +264,17 @@ type BridgeWay struct {
 	// +listMapKey=version
 	// +kubebuilder:validation:MaxItems=256
 	Tools []BridgeTool `json:"tools,omitempty"`
+
+	// Contract is the contract a way from the tenant's apps serves: the
+	// bridge lists it under spec.provides with the endpoint its pods answer
+	// at, and an app of the tenant that asks for it (spec.integrations) is
+	// bound to the bridge, granted and told the address as with any
+	// provider, once the way is approved.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9-]+$`
+	Contract string `json:"contract,omitempty"`
 
 	// Outside describes a tool server outside the platform, for a way from
 	// the tenant's agents to the outside in mcp, on a bridge packaged as an
@@ -610,6 +632,88 @@ func (p *ComponentProfile) AgentWay() *BridgeWay {
 	for i := range p.Spec.Bridge.Ways {
 		if p.Spec.Bridge.Ways[i].Caller == BridgeCallerAgents {
 			return &p.Spec.Bridge.Ways[i]
+		}
+	}
+	return nil
+}
+
+// OutsideWay reports a way on which the bridge's own pods carry the
+// tenant's calls to the outside: from the tenant's apps, or from its agents
+// to a tool server the bridge runs inside the tenant. The tenant's perimeter
+// approver approves each such way on its own (ExposureKindBridgeWay); until
+// then nobody is told of it and nothing is bound to it. A way to a tool
+// server outside the platform (Outside) is not one: nothing runs for it, and
+// what is decided there is its callers' way out.
+func (w BridgeWay) OutsideWay() bool {
+	if w.Callee != BridgeCalleeOutside || w.Outside != nil {
+		return false
+	}
+	return w.Caller == BridgeCallerApps || (w.Caller == BridgeCallerAgents && w.Endpoint != nil)
+}
+
+// BridgeOutsideWays are the ways of a bridge its perimeter approver approves
+// one by one because its own pods carry calls to the outside (OutsideWay),
+// in the profile's order. Nil for a profile that is no bridge.
+func (p *ComponentProfile) BridgeOutsideWays() []BridgeWay {
+	if p == nil || p.Spec.Bridge == nil {
+		return nil
+	}
+	var out []BridgeWay
+	for _, w := range p.Spec.Bridge.Ways {
+		if w.OutsideWay() {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// BridgeOutsideWayEntries are those ways as the entries a perimeter approver
+// approves, one per way and named by it: each asks the approval of kind
+// ExposureKindBridgeWay. They have no address and no paths; the profile
+// declares no such exposure, and the entries are the platform's reading of
+// spec.bridge, as BridgeWayEntries are for the door.
+func (p *ComponentProfile) BridgeOutsideWayEntries() []*ExposureSpec {
+	var out []*ExposureSpec
+	for _, w := range p.BridgeOutsideWays() {
+		out = append(out, &ExposureSpec{Name: w.Name, Surface: SurfaceBridgeWay})
+	}
+	return out
+}
+
+// BridgeWayApproved reports whether the named way of a bridge may be acted
+// on: a way that is no OutsideWay asks for nothing here and is; an
+// OutsideWay is once the tenant approved it as one, and until that approval
+// expires.
+func (p *ComponentProfile) BridgeWayApproved(install, way string, approvals []TenantExposure, now time.Time) bool {
+	w := p.BridgeWay(way)
+	if w == nil {
+		return false
+	}
+	if !w.OutsideWay() {
+		return true
+	}
+	for i := range approvals {
+		on := &approvals[i]
+		if on.Install != install || on.ExposureName != way || on.Kind != ExposureKindBridgeWay {
+			continue
+		}
+		if on.ExpiresAt != nil && !now.Before(on.ExpiresAt.Time) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// AppsWay is the way of a bridge from the tenant's apps that serves the
+// contract, or nil.
+func (p *ComponentProfile) AppsWay(contract string) *BridgeWay {
+	if p == nil || p.Spec.Bridge == nil {
+		return nil
+	}
+	for i := range p.Spec.Bridge.Ways {
+		if w := &p.Spec.Bridge.Ways[i]; w.Caller == BridgeCallerApps && w.Contract == contract {
+			return w
 		}
 	}
 	return nil
