@@ -134,7 +134,8 @@ func agentBridgeList(
 	return string(raw), err
 }
 
-// answeredBridges are bridges without the outside tool servers that still
+// answeredBridges are bridges without those whose way from the agents waits
+// for the perimeter approver, and without the outside tool servers that still
 // wait for an answer to something they ask for. A bridge inside the tenant
 // is held by its own install and answers nobody until it runs. A bridge to
 // an outside server runs nothing of its own: being on the list is what makes
@@ -148,6 +149,11 @@ func answeredBridges(
 	out := make([]string, 0, len(bridges))
 	for _, name := range bridges {
 		profile := profiles[name]
+		if profile != nil && !agentWayApproved(tenant, name, profile, time.Now()) {
+			// A way to the outside through the bridge's own pods, not
+			// approved: nobody is told of it (bridge_outside_ways.go).
+			continue
+		}
 		if profile == nil || outsideToolServer(profile) == nil {
 			out = append(out, name)
 			continue

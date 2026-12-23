@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -345,9 +346,15 @@ func (r *TenantReconciler) collectDesiredIntegrationBindings(ctx context.Context
 					providerApp = home
 				}
 			default:
-				providerApp = r.findProviderInTenant(ctx, integration.Contract, presentApps, app.Profile)
+				providerApp = r.findProviderInTenant(ctx, tenant, integration.Contract, presentApps, app.Profile)
 			}
 			if providerApp == "" {
+				continue
+			}
+			// A bridge named as the provider binds nobody until the way
+			// that serves the contract is approved (bridge_outside_ways.go).
+			if p := (&gentianov1alpha1.ComponentProfile{}); r.Get(ctx, types.NamespacedName{Name: providerApp}, p) == nil &&
+				p.Spec.Bridge != nil && !providesTo(tenant, providerApp, p, integration.Contract, time.Now()) {
 				continue
 			}
 			endpoint, err := r.providedEndpoint(ctx, providerApp, integration.Contract)

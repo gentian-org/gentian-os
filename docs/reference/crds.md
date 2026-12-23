@@ -357,6 +357,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `spec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `spec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
+| `spec.bridge.ways[].contract` | string |  | `Contract` is the contract a way from the tenant's apps serves: the bridge lists it under spec.provides with the endpoint its pods answer at, and an app of the… |
 | `spec.bridge.ways[].endpoint` | object |  | `Endpoint` is where the bridge's tool server answers inside the tenant, for a way whose caller is the tenant's agents: its Service, the port and the path. |
 | `spec.bridge.ways[].endpoint.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `spec.bridge.ways[].endpoint.port` | integer (int32) | yes | `Port` is the Service's port, and must be the port the provider's pods listen on: a network policy matches the port a pod listens on, and the way it opens is to… |
@@ -1335,6 +1336,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `status.profileSpec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `status.profileSpec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
+| `status.profileSpec.bridge.ways[].contract` | string |  | `Contract` is the contract a way from the tenant's apps serves: the bridge lists it under spec.provides with the endpoint its pods answer at, and an app of the… |
 | `status.profileSpec.bridge.ways[].endpoint` | object |  | `Endpoint` is where the bridge's tool server answers inside the tenant, for a way whose caller is the tenant's agents: its Service, the port and the path. |
 | `status.profileSpec.bridge.ways[].endpoint.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `status.profileSpec.bridge.ways[].endpoint.port` | integer (int32) | yes | `Port` is the Service's port, and must be the port the provider's pods listen on: a network policy matches the port a pod listens on, and the way it opens is to… |

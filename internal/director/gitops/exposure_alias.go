@@ -189,6 +189,8 @@ func (g *GitOps) SetExposureAlias(ctx context.Context, tenant, install, exposure
 		return Result{}, fmt.Errorf("%w: %s of tenant %s answers inside the cluster only and has no public address", ErrNotPublished, what, tenant)
 	case have[at].Kind == KindTokenEntry:
 		return Result{}, fmt.Errorf("%w: %s of tenant %s takes a token on a host of its own and has no public address", ErrNotPublished, what, tenant)
+	case have[at].Kind == KindBridgeWay:
+		return Result{}, fmt.Errorf("%w: %s of tenant %s is a way of a bridge to the outside and has no public address", ErrNotPublished, what, tenant)
 	case have[at].Apex:
 		return Result{}, fmt.Errorf("%w: %s of tenant %s is on the cluster's main address", ErrAliasInvalid, what, tenant)
 	}

@@ -128,13 +128,15 @@ func (r *TenantReconciler) deleteIntegrationBindings(ctx context.Context, tenant
 }
 
 // findProviderInTenant scans the tenant's app list for an app whose ComponentProfile
-// declares the given contract in its Provides list. Returns the provider app name
+// declares the given contract in its Provides list and provides it now
+// (providesTo: a bridge only through an approved way). Returns the provider app name
 // or an empty string if none is found. The consumer app is excluded from the search.
 // The apps are asked in the order of their names, so that two providers of one
 // contract give the same answer on every pass; the tenant names the one it means
 // in spec.homes.
 func (r *TenantReconciler) findProviderInTenant(
 	ctx context.Context,
+	tenant *gentianov1alpha1.Tenant,
 	contract string,
 	presentApps map[string]struct{},
 	consumerApp string,
@@ -148,17 +150,21 @@ func (r *TenantReconciler) findProviderInTenant(
 		if appName == consumerApp {
 			continue
 		}
-		providerProfile := &gentianov1alpha1.ComponentProfile{}
-		if err := r.Get(ctx, types.NamespacedName{Name: appName}, providerProfile); err != nil {
-			continue
-		}
-		for _, c := range providerProfile.Spec.Provides {
-			if c.Name == contract {
-				return appName
-			}
+		if r.providesNow(ctx, tenant, appName, contract) {
+			return appName
 		}
 	}
 	return ""
+}
+
+// providesNow is providesTo for an installed app by name. An app whose
+// profile cannot be read provides nothing.
+func (r *TenantReconciler) providesNow(ctx context.Context, tenant *gentianov1alpha1.Tenant, app, contract string) bool {
+	profile := &gentianov1alpha1.ComponentProfile{}
+	if err := r.Get(ctx, types.NamespacedName{Name: app}, profile); err != nil {
+		return false
+	}
+	return providesTo(tenant, app, profile, contract, time.Now())
 }
 
 // providedEndpoint is where a provider says it answers a contract: the
