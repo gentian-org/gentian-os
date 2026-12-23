@@ -67,7 +67,7 @@ func catalogueFile(t *testing.T) string {
 		{Name: "acme/admin-console/web", DisplayName: "Administration", URL: "https://admin.acme.k.example/", Icon: "data:x",
 			Object: "tenant:acme", AnyOf: []string{"can_administer"}},
 		{Name: "acme/notes/web", DisplayName: "Notes", DisplayNames: map[string]string{"de_DE": "Notizen"},
-			URL: "https://notes.acme.k.example/", Icon: "data:x", Preopen: true,
+			URL: "https://notes.acme.k.example/", Icon: "data:x", Preopen: true, Companion: true,
 			Object: "app:acme/notes", AnyOf: []string{"can_launch"}},
 		{Name: "other/admin-console/web", DisplayName: "Administration", URL: "https://admin.other.k.example/", Icon: "data:x",
 			Object: "tenant:other", AnyOf: []string{"can_administer"}},
@@ -169,6 +169,7 @@ func TestATileCarriesItsTranslations(t *testing.T) {
 
 // A tile the profile asks to be opened at mount says so to the portal, which
 // knows nothing else about the app to decide it by.
+// So does one the profile asks to be drawn as a companion.
 func TestATileCarriesItsPreopen(t *testing.T) {
 	store := &fakeStore{held: map[string]bool{
 		"user:ada can_enter tenant:acme": true, "user:ada can_administer tenant:acme": true,
@@ -181,6 +182,9 @@ func TestATileCarriesItsPreopen(t *testing.T) {
 		want := tile["name"] == "acme/notes/web"
 		if got, _ := tile["preopen"].(bool); got != want {
 			t.Errorf("%v: preopen %v, want %v", tile["name"], got, want)
+		}
+		if got, _ := tile["companion"].(bool); got != want {
+			t.Errorf("%v: companion %v, want %v", tile["name"], got, want)
 		}
 	}
 }

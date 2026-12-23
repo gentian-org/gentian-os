@@ -318,6 +318,48 @@ func TestAProfileAsksForPreopenOnItsTile(t *testing.T) {
 	}
 }
 
+// A platform profile that asks to be a companion has that on its primary tile.
+// At every other trust tier the annotation does nothing: a companion is drawn
+// above the other windows, and that place is not taken by asking.
+func TestOnlyAPlatformProfileIsACompanion(t *testing.T) {
+	tile := &gentianov1alpha1.ExposureTile{DisplayName: "Notes", Logo: testTileLogo, Relation: "can_launch"}
+	tenant := tileFixtureTenant("demo")
+	comp := tileFixtureComponent("notes", "tenant-demo", "notes")
+	for _, c := range []struct {
+		tier  gentianov1alpha1.TrustTier
+		value string
+		want  bool
+	}{
+		{gentianov1alpha1.TrustTierPlatform, "true", true},
+		{gentianov1alpha1.TrustTierPlatform, "false", false},
+		{gentianov1alpha1.TrustTierPlatform, "", false},
+		{gentianov1alpha1.TrustTierCertified, "true", false},
+		{gentianov1alpha1.TrustTierExperimental, "true", false},
+		{gentianov1alpha1.TrustTierWorkspaceBuilt, "true", false},
+		{"", "true", false},
+	} {
+		profile := tileFixtureProfile("notes", tile)
+		profile.Spec.TrustTier = c.tier
+		profile.Annotations = map[string]string{portalCompanionAnnotation: c.value}
+		profile.Spec.Expose = append(profile.Spec.Expose, gentianov1alpha1.ExposureSpec{
+			Name:     "admin",
+			Surface:  gentianov1alpha1.SurfaceGateway,
+			AuthMode: gentianov1alpha1.AuthModeOIDC,
+			Backend:  gentianov1alpha1.BackendRef{Service: "notes", Port: 8080},
+			Tile:     &gentianov1alpha1.ExposureTile{DisplayName: "Notes settings", Logo: testTileLogo, Relation: "can_launch"},
+		})
+		got := project(t, tenant, comp, profile, tileFixtureRoute("notes-web", "tenant-demo", "notes.demo.k.example"),
+			tileFixtureRoute("notes-admin", "tenant-demo", "notes.demo.k.example"))
+		companion := map[string]bool{}
+		for _, tl := range got {
+			companion[tl.Name] = tl.Companion
+		}
+		if want := map[string]bool{"demo/notes/web": c.want, "demo/notes/admin": false}; fmt.Sprint(companion) != fmt.Sprint(want) {
+			t.Errorf("tier %q, annotation %q: companion per tile = %v, want %v", c.tier, c.value, companion, want)
+		}
+	}
+}
+
 // Rebuilding a catalog that has not changed must not rewrite the ConfigMap:
 // everything mounting it is woken by a write, and a projection that churns on
 // its requeue floor would wake them every ten minutes for nothing.
