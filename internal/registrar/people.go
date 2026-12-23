@@ -668,9 +668,10 @@ func (s *Server) removeTOTP(w http.ResponseWriter, r *http.Request, c call) {
 // The account has no password (the operator creates it without one). This
 // issues the single-use, expiring link that sets one -- and enrols a second
 // factor unless the tenant opts out -- mailed to the recovery address when
-// one is given now or the account already has one, and otherwise returned
-// for the caller to show once. Called again, it is how an administrator who
-// lost access is let back in: a new link, never a password anybody else saw.
+// one is given now, and otherwise returned for the caller to show once,
+// whatever address the account already has. Called again, it is how an
+// administrator who lost access is let back in: a new link, never a password
+// anybody else saw.
 func (s *Server) activateAdmin(w http.ResponseWriter, r *http.Request, c call) {
 	var body struct {
 		RecoveryEmail string `json:"recoveryEmail"`
