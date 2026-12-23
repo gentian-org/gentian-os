@@ -13,9 +13,11 @@ package dispatcher
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -104,13 +106,52 @@ func (c ClusterPods) Delete(ctx context.Context, namespace, name string) error {
 	return c.Client.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 }
 
-// Logs is the end of a container's log, at most limit bytes of it.
+// logLines is how many lines of a log are asked of the API server: more than
+// a limit's worth of ordinary lines, and few enough that a long log is not
+// read whole each time somebody looks.
+const logLines int64 = 4000
+
+// Logs is the end of a container's log, at most limit bytes of it. The API
+// server's own byte limit cuts a log at its end, so the cut is made here.
 func (c ClusterPods) Logs(ctx context.Context, namespace, name, container string, limit int64) (string, error) {
-	stream, err := c.Client.CoreV1().Pods(namespace).GetLogs(name, &corev1.PodLogOptions{Container: container, LimitBytes: &limit}).Stream(ctx)
+	lines := logLines
+	stream, err := c.Client.CoreV1().Pods(namespace).GetLogs(name, &corev1.PodLogOptions{Container: container, TailLines: &lines}).Stream(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = stream.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(stream, limit))
-	return string(raw), err
+	return lastOf(stream, limit)
+}
+
+// lastOf reads all of r and returns its last limit bytes, from the beginning
+// of a line where there is one. It holds no more than twice the limit.
+func lastOf(r io.Reader, limit int64) (string, error) {
+	keep, cut := int(limit), false
+	var held []byte
+	chunk := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(chunk)
+		held = append(held, chunk[:n]...)
+		if len(held) > 2*keep {
+			// One byte more than is kept says whether the cut is at a line.
+			held, cut = append([]byte(nil), held[len(held)-keep-1:]...), true
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	if len(held) > keep {
+		held, cut = held[len(held)-keep-1:], true
+	}
+	if cut {
+		if at := bytes.IndexByte(held, '\n'); at >= 0 && at < len(held)-1 {
+			held = held[at+1:]
+		} else {
+			held = held[len(held)-keep:]
+		}
+	}
+	return strings.ToValidUTF8(string(held), ""), nil
 }
