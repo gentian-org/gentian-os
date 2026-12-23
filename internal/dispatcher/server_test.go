@@ -378,6 +378,7 @@ func TestTheActionListCarriesAnActionsSchemas(t *testing.T) {
 		t.Fatalf("held twice: %q, %d entries", again, len(table.Schemas))
 	}
 	table.Callers[0].Own[0].Schemas = table.Tenants[0].Actions[0].Schemas
+	table.Tenants[0].Actions[0].CredentialValues = map[string]map[string]string{"vendor": {"account": "4711"}}
 	table.Tenants[0].Actions[0].About = table.Keep(About{
 		Source:      "https://example.org/steps/ocr/tree/abc123",
 		Credentials: []Credential{{Name: "vendor", DisplayName: "Vendor", Fields: []string{"token"}}},
@@ -417,6 +418,7 @@ func TestTheActionListCarriesAnActionsSchemas(t *testing.T) {
 	ocr := byName[`"ocr"`]
 	if string(ocr["source"]) != `"https://example.org/steps/ocr/tree/abc123"` ||
 		!strings.Contains(string(ocr["credentials"]), `"fields":["token"]`) ||
+		string(ocr["credentialValues"]) != `{"vendor":{"account":"4711"}}` ||
 		!strings.Contains(string(ocr["network"]), `"hosts":["api.vendor.example"]`) ||
 		len(ocr["image"]) == 0 || len(ocr["digest"]) == 0 || len(ocr["command"]) == 0 {
 		t.Fatalf("ocr = %s", body)

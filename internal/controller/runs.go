@@ -520,6 +520,10 @@ func (r *RunsReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Re
 			}
 			runnable.Schemas = table.Hold(inputs, outputs)
 			runnable.About = table.Keep(aboutOf(action.profile))
+			var err error
+			if runnable.CredentialValues, err = r.publicCredentialValues(ctx, namespace, action.comp.Name, actionCredentials(action.profile)); err != nil {
+				return ctrl.Result{}, fmt.Errorf("the public credential values of %s of %s: %w", action.comp.Name, tenant.Name, err)
+			}
 			entry.Actions = append(entry.Actions, runnable)
 		}
 		table.Tenants = append(table.Tenants, entry)

@@ -2501,8 +2501,10 @@ type SuppliedField struct {
 	Format string `json:"format,omitempty"`
 
 	// Public marks a value that is not secret -- a publishable key, an
-	// account id -- which the form then shows as typed. Every other field
-	// is secret: never displayed or logged once set.
+	// account id -- which the form then shows as typed. For an action, the
+	// components that start its runs are told the value as well, to offer it
+	// to a person who may use the action. Every other field is secret: never
+	// displayed or logged once set.
 	// +optional
 	Public bool `json:"public,omitempty"`
 

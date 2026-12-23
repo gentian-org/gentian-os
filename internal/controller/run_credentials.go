@@ -15,8 +15,10 @@ import (
 	"regexp"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
@@ -34,6 +36,8 @@ import (
 // per installed action in the tenant's namespace for runs, read through the
 // tenant's own store, which the dispatcher's table names and a run's pod of
 // that action mounts. The dispatcher reads no Secret, and neither does a pod.
+// The values of the fields marked public are also in the table, for a caller
+// that offers them as a default to the person who fills in a run's inputs.
 //
 // For an action a field's valuePath is the name its value has in the file:
 // the file of a credential is <name>.env, a line NAME='value' per field,
@@ -47,6 +51,12 @@ const runCredentialsLabel = "gentianos.io/run-credentials"
 // runCredentialsName is the Secret, in a tenant's namespace for runs, that
 // holds the credentials of one installed action.
 func runCredentialsName(action string) string { return "run-credentials-" + action }
+
+// publicCredentialsName is the Secret, in the same namespace, that holds the
+// values of those fields that are not secret (public: true), for the
+// operator to put in the dispatcher's table. It is a Secret of its own so
+// that nothing secret is read on the way there.
+func publicCredentialsName(action string) string { return "run-public-" + action }
 
 var credentialVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -129,6 +139,64 @@ func runCredentialsSecret(tenant, namespace, action string, supplied []gentianov
 	return es
 }
 
+// publicCredentialsSecret is the ExternalSecret that writes the values of the
+// fields marked public, each under <credential>.<field>: nil for an action
+// that marks none. It asks the vault for those fields and no other.
+func publicCredentialsSecret(tenant, namespace, action string, supplied []gentianov1alpha1.SuppliedSecret) *unstructured.Unstructured {
+	var data []any
+	for _, sc := range supplied {
+		path := secrets.CategoryPath(tenant, action, "supplied/"+sc.Name)
+		for _, f := range sc.Fields {
+			if f.Public {
+				data = append(data, secrets.RemoteRef(sc.Name+"."+f.Key, path, f.Key))
+			}
+		}
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	name := publicCredentialsName(action)
+	es := secrets.ExternalSecret(name, namespace, secrets.TenantStore(tenant), map[string]any{
+		"name":           name,
+		"creationPolicy": "Owner",
+	}, data)
+	es.SetLabels(map[string]string{
+		managedByLabel: managedByValue, tenantLabel: tenant, runCredentialsLabel: action,
+	})
+	return es
+}
+
+// publicCredentialValues are the values of the fields an action's profile
+// marks public, by credential and field. What the profile does not mark now
+// is left out, whatever the Secret still holds. Nil while there is none: the
+// action runs without them, and the next pass finds them.
+func (r *RunsReconciler) publicCredentialValues(ctx context.Context, namespace, action string, supplied []gentianov1alpha1.SuppliedSecret) (map[string]map[string]string, error) {
+	if publicCredentialsSecret("", namespace, action, supplied) == nil {
+		return nil, nil
+	}
+	held := &corev1.Secret{}
+	if err := r.Get(ctx, types.NamespacedName{Name: publicCredentialsName(action), Namespace: namespace}, held); err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	var out map[string]map[string]string
+	for _, sc := range supplied {
+		for _, f := range sc.Fields {
+			value := string(held.Data[sc.Name+"."+f.Key])
+			if !f.Public || value == "" {
+				continue
+			}
+			if out == nil {
+				out = map[string]map[string]string{}
+			}
+			if out[sc.Name] == nil {
+				out[sc.Name] = map[string]string{}
+			}
+			out[sc.Name][f.Key] = value
+		}
+	}
+	return out, nil
+}
+
 // ensureUnstructured creates desired or brings what is there to its spec and
 // labels, on a real difference only.
 func ensureUnstructured(ctx context.Context, c client.Client, desired *unstructured.Unstructured) error {
@@ -201,17 +269,26 @@ func (r *RunsReconciler) ensureActionRequirements(ctx context.Context, gathered 
 }
 
 // ensureRunCredentials keeps, in a tenant's namespace for runs, the Secret
-// of each Ready action that asks for credentials, and no other.
+// of each Ready action that asks for credentials, the one of their public
+// fields where it marks any, and no other.
 func (r *RunsReconciler) ensureRunCredentials(ctx context.Context, runs *tenantRuns, namespace string) error {
 	keep := map[string]bool{}
 	for _, action := range runs.actions {
 		if action.runnable.Credentials == "" {
 			continue
 		}
-		keep[action.runnable.Credentials] = true
-		desired := runCredentialsSecret(runs.tenant.Name, namespace, action.comp.Name, actionCredentials(action.profile))
-		if err := ensureUnstructured(ctx, r.Client, desired); err != nil {
-			return fmt.Errorf("ensure ExternalSecret %s: %w", desired.GetName(), err)
+		supplied := actionCredentials(action.profile)
+		for _, desired := range []*unstructured.Unstructured{
+			runCredentialsSecret(runs.tenant.Name, namespace, action.comp.Name, supplied),
+			publicCredentialsSecret(runs.tenant.Name, namespace, action.comp.Name, supplied),
+		} {
+			if desired == nil {
+				continue
+			}
+			keep[desired.GetName()] = true
+			if err := ensureUnstructured(ctx, r.Client, desired); err != nil {
+				return fmt.Errorf("ensure ExternalSecret %s: %w", desired.GetName(), err)
+			}
 		}
 	}
 	return pruneUnstructured(ctx, r.Client, externalSecretList(), keep, client.InNamespace(namespace))
