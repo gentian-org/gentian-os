@@ -14,6 +14,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -59,13 +61,24 @@ var valuesPodLabelKinds = []struct{ group, kind string }{
 // the address of each host's Service on the gateway for outgoing
 // connections. A component connects to a granted host as it always does and
 // arrives at the gateway; it is given no proxy address. The entries are
-// merged by address into what a chart writes itself.
+// merged by address into what a chart writes itself, and into one another: an
+// address is written once, with all its names, or only its last would be left.
 func valuesPodLabelsPatch(app, tenant string, aliases []HostAlias) string {
 	var hosts strings.Builder
 	if len(aliases) > 0 {
 		hosts.WriteString("          spec:\n            hostAliases:\n")
+		var ips []string
+		names := map[string][]string{}
 		for _, a := range aliases {
-			fmt.Fprintf(&hosts, "              - ip: %q\n                hostnames: [%q]\n", a.IP, a.Hostname)
+			if names[a.IP] == nil {
+				ips = append(ips, a.IP)
+			}
+			if name := strconv.Quote(a.Hostname); !slices.Contains(names[a.IP], name) {
+				names[a.IP] = append(names[a.IP], name)
+			}
+		}
+		for _, ip := range ips {
+			fmt.Fprintf(&hosts, "              - ip: %q\n                hostnames: [%s]\n", ip, strings.Join(names[ip], ", "))
 		}
 	}
 	var b strings.Builder
