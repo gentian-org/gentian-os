@@ -13,9 +13,12 @@ package apprender
 import (
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
 )
@@ -100,6 +103,39 @@ func TestTheHostRuleNamesEveryGrantedHostOnEveryPodTemplate(t *testing.T) {
 		}
 		if obj.Spec.Template.Metadata.Labels["gentianos.io/app"] != "wiki" {
 			t.Errorf("patch for %s lost the label rule", valuesPodLabelKinds[i].kind)
+		}
+	}
+}
+
+// Hosts at one address share its entry. Kustomize merges the patch into the
+// pod template by address, and of several entries with one address it keeps
+// the last alone.
+func TestTheHostRuleWritesEachAddressOnceWithAllItsHosts(t *testing.T) {
+	const edge, mail = "10.152.183.118", "10.152.183.123"
+	patch := valuesPodLabelsPatch("wiki", "acme", []HostAlias{
+		{IP: edge, Hostname: "id.example.org"},
+		{IP: mail, Hostname: "submission.example.org"},
+		{IP: edge, Hostname: "mcp.acme.example.org"},
+		{IP: edge, Hostname: "sync.acme.example.org"},
+		{IP: edge, Hostname: "id.example.org"},
+	})
+	var doc struct {
+		Patches []struct{ Patch string }
+	}
+	if err := yaml.Unmarshal([]byte("patches:\n"+patch), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := []corev1.HostAlias{
+		{IP: edge, Hostnames: []string{"id.example.org", "mcp.acme.example.org", "sync.acme.example.org"}},
+		{IP: mail, Hostnames: []string{"submission.example.org"}},
+	}
+	for i, p := range doc.Patches {
+		var d appsv1.Deployment
+		if err := yaml.Unmarshal([]byte(p.Patch), &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.Spec.Template.Spec.HostAliases; !reflect.DeepEqual(got, want) {
+			t.Errorf("patch for %s: host table %v, want %v", valuesPodLabelKinds[i].kind, got, want)
 		}
 	}
 }
