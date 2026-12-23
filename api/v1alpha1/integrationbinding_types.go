@@ -53,6 +53,14 @@ type IntegrationBindingSpec struct {
 	// to its port only.
 	// +optional
 	Endpoint *ContractEndpoint `json:"endpoint,omitempty"`
+
+	// Entry is the provider's token entry the contract is answered at,
+	// copied from its profile's spec.provides entry. While the entry is
+	// served the consumer is told its public address and the realm client
+	// programs sign people in through; a grant opens no way between the two
+	// components' pods.
+	// +optional
+	Entry *ContractEntry `json:"entry,omitempty"`
 }
 
 // AppEndpoint references an app instance within a namespace.

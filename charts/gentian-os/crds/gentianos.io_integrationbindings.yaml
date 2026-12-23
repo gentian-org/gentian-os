@@ -139,6 +139,31 @@ spec:
                 - port
                 - service
                 type: object
+              entry:
+                description: |-
+                  Entry is the provider's token entry the contract is answered at,
+                  copied from its profile's spec.provides entry. While the entry is
+                  served the consumer is told its public address and the realm client
+                  programs sign people in through; a grant opens no way between the two
+                  components' pods.
+                properties:
+                  name:
+                    description: |-
+                      Name is the name of the provider's gateway entry (expose[].name) that
+                      takes a token in place of a session.
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                  path:
+                    description: |-
+                      Path is appended to the address the consumer is told, for an API
+                      served below the root.
+                    maxLength: 253
+                    pattern: ^/[A-Za-z0-9._~/-]*$
+                    type: string
+                required:
+                - name
+                type: object
               provider:
                 description: Provider identifies the app that fulfils the contract.
                 properties:

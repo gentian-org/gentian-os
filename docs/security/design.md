@@ -1049,7 +1049,7 @@ Field reference and deployment flow: [app-catalog.md](../concepts/app-catalog.md
 
 | Concept | `ComponentProfile` field | Type |
 |---|---|---|
-| Contracts the app **provides** to other apps | `spec.provides[]` | `{ name, protocol?, endpoint? }` |
+| Contracts the app **provides** to other apps | `spec.provides[]` | `{ name, protocol?, endpoint? \| entry? }` |
 | Contracts the app **may consume** from other apps | `spec.integrations[]` | `{ contract, provider?, capabilities? }` |
 | Platform services (identity, database, object storage, cache, mail, model gateway, …) | `spec.requires.services` | Separate from contracts |
 | What goes beyond the default posture (pod-security waiver, egress, cluster roles, API extensions) | `spec.requires.privileges` | Requests, answered per install (§3.0) |
@@ -1162,7 +1162,7 @@ spec:
     vaultPath: gentian-os/tenants/demo/contracts/file-store
 ```
 
-The operator writes a generated password to `vaultPath`, once per tenant and contract, for every contract an installed app maps under `package.valueMapping.integrations`, and an empty endpoint and user beside it. A component that maps the contract gets them as chart values: the consumer the password and the endpoint, the provider the same password to check its callers' with. The endpoint is filled in from the binding: the address of the provider's `endpoint` (`http://<service>.<namespace>.svc.cluster.local:<port><path>`), or for `calendar` and `contacts` the provider's DAV address. This delivery does not wait for a grant, and every consumer of one contract in a tenant holds the same password. The binding is topology and secret wiring, not a per-person permission.
+The operator writes a generated password to `vaultPath`, once per tenant and contract, for every contract an installed app maps under `package.valueMapping.integrations`, and an empty endpoint and user beside it. A component that maps the contract gets them as chart values: the consumer the password and the endpoint, the provider the same password to check its callers' with. The endpoint is filled in from the binding: the address of the provider's `endpoint` (`http://<service>.<namespace>.svc.cluster.local:<port><path>`), or for `calendar` and `contacts` the provider's DAV address. A provider that answers the contract at its own token entry (`entry`) has the entry's public address filled in instead, and beside it the id of the realm client programs sign people in through for that entry, for as long as the entry is served; such a binding gets no network policy, and the entry still takes nothing but a token the realm made out to it for a person who may use the component. This delivery does not wait for a grant, and every consumer of one contract in a tenant holds the same password. The binding is topology and secret wiring, not a per-person permission.
 
 #### 3. Grant — `AppGrant` (tenant-authored, per install)
 

@@ -186,6 +186,37 @@ func (r *TenantReconciler) providedEndpoint(ctx context.Context, providerApp, co
 	return nil, nil
 }
 
+// providedEntry is the provider's token entry a contract is answered at:
+// the entry of its profile's spec.provides item for it, or nil where it
+// names none, does not list the contract, or the name is not one of its
+// gateway entries that takes a token.
+func (r *TenantReconciler) providedEntry(ctx context.Context, providerApp, contract string) (*gentianov1alpha1.ContractEntry, error) {
+	profile := &gentianov1alpha1.ComponentProfile{}
+	if err := r.Get(ctx, types.NamespacedName{Name: providerApp}, profile); err != nil {
+		if errors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get ComponentProfile %s: %w", providerApp, err)
+	}
+	return contractEntryOf(profile, contract), nil
+}
+
+// contractEntryOf is providedEntry for a profile already read.
+func contractEntryOf(profile *gentianov1alpha1.ComponentProfile, contract string) *gentianov1alpha1.ContractEntry {
+	for _, c := range profile.Spec.Provides {
+		if c.Name != contract || c.Entry == nil {
+			continue
+		}
+		for i := range profile.Spec.Expose {
+			e := &profile.Spec.Expose[i]
+			if e.Name == c.Entry.Name && e.Surface == gentianov1alpha1.SurfaceGateway && e.AuthMode == gentianov1alpha1.AuthModeBearer {
+				return c.Entry.DeepCopy()
+			}
+		}
+	}
+	return nil
+}
+
 // contractURL is the address a consumer in the same namespace calls the
 // provider's endpoint at. In-cluster rather than through the gateway: the
 // endpoint is for a machine, and a round trip out to the edge and back would

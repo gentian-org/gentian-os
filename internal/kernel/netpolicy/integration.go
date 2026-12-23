@@ -71,6 +71,12 @@ func ContractNetworkPolicies(
 	if consumer == "" || provider == "" || consumer == provider {
 		return nil
 	}
+	// A contract answered at the provider's token entry opens nothing
+	// between the two either: the consumer goes through the edge, like any
+	// other program that brings a person's token.
+	if binding.Spec.Entry != nil {
+		return nil
+	}
 	// The file dialog's capabilities open nothing between the two: the
 	// porter, not the consumer, reaches the home.
 	effective := ReachCapabilities(binding, grant)

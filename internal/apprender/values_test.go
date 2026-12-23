@@ -179,7 +179,7 @@ func TestValuesDatabaseReadKeysAndIntegrations(t *testing.T) {
 			ValueMapping: &gentianov1alpha1.ValueMapping{
 				Database: &gentianov1alpha1.DatabaseValueMapping{NameKey: "db.name", ReadNameKey: "db.readName"},
 				Integrations: map[string]gentianov1alpha1.IntegrationValueMapping{
-					"zeta":  {EndpointKey: "zeta.url"},
+					"zeta":  {EndpointKey: "zeta.url", ClientKey: "zeta.client"},
 					"alpha": {UserKey: "alpha.user"},
 				},
 			},
@@ -211,7 +211,7 @@ func TestValuesDatabaseReadKeysAndIntegrations(t *testing.T) {
 			optional = append(optional, key)
 		}
 	}
-	if diff := cmp.Diff([]string{"values-integration-zeta-endpoint"}, optional); diff != "" {
+	if diff := cmp.Diff([]string{"values-integration-zeta-endpoint", "values-integration-zeta-client"}, optional); diff != "" {
 		t.Errorf("optional reads (-want +got):\n%s", diff)
 	}
 	data, _, _ := unstructured.NestedSlice(es.Object, "spec", "data")
@@ -223,6 +223,8 @@ func TestValuesDatabaseReadKeysAndIntegrations(t *testing.T) {
 	want := []string{
 		"gentian-os/tenants/demo/apps/demo-app/database",
 		"gentian-os/tenants/demo/contracts/alpha",
+		"gentian-os/tenants/demo/contracts/zeta",
+		// Once more: the client the contract's entry is signed in through.
 		"gentian-os/tenants/demo/contracts/zeta",
 	}
 	if diff := cmp.Diff(want, paths); diff != "" {

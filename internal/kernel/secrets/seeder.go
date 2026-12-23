@@ -918,7 +918,8 @@ func ContractUser(contract string) string {
 // SeedContract writes a unique password into OpenBao for an integration
 // contract, and the contract's user with it.
 //
-// The endpoint is written empty, and is the binding's to fill
+// The endpoint is written empty, and the client a program signs people in
+// through with it, and both are the binding's to fill
 // (IntegrationBindingReconciler): a component that maps it is installed
 // whether or not the other side of the contract is, and the ExternalSecret
 // that reads it fails on a property the path does not hold.
@@ -937,17 +938,23 @@ func (s *Seeder) SeedContract(ctx context.Context, tenant, contract string) (Con
 	got, err := s.seedAndRead(ctx, salt, map[string]string{
 		"password": g.value,
 		"endpoint": "",
+		"client":   "",
 		"user":     user,
 	}, g.reproducible)
 	if err != nil {
 		return ContractCreds{}, fmt.Errorf("seed contract(%s/%s): %w", tenant, contract, err)
 	}
-	if got["user"] != user {
+	// The client is the binding's to fill, like the endpoint, and a path
+	// seeded before there was one is given it empty for the same reason.
+	if _, hasClient := got["client"]; got["user"] != user || !hasClient {
 		with := maps.Clone(got)
 		if with == nil {
 			with = map[string]string{}
 		}
 		with["user"] = user
+		if !hasClient {
+			with["client"] = ""
+		}
 		if err := s.w.Put(ctx, salt, with); err != nil {
 			return ContractCreds{}, fmt.Errorf("seed contract(%s/%s): write the user: %w", tenant, contract, err)
 		}
@@ -968,7 +975,7 @@ func (s *Seeder) ClearContractEndpoint(ctx context.Context, tenant, contract str
 		}
 		return fmt.Errorf("read contract(%s/%s): %w", tenant, contract, err)
 	}
-	if data["endpoint"] == "" {
+	if data["endpoint"] == "" && data["client"] == "" {
 		return nil
 	}
 	cleared := make(map[string]string, len(data))
@@ -976,6 +983,9 @@ func (s *Seeder) ClearContractEndpoint(ctx context.Context, tenant, contract str
 		cleared[k] = v
 	}
 	cleared["endpoint"] = ""
+	if _, ok := data["client"]; ok {
+		cleared["client"] = ""
+	}
 	if err := s.w.Put(ctx, path, cleared); err != nil {
 		return fmt.Errorf("clear contract endpoint(%s/%s): %w", tenant, contract, err)
 	}

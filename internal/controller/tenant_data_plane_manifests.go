@@ -363,6 +363,9 @@ func (r *TenantReconciler) collectDesiredIntegrationBindings(ctx context.Context
 			}
 			name := integrationBindingName(tenant.Name, app.Profile, integration.Contract)
 			ib := buildIntegrationBinding(name, nsName, tenant.Name, app.Profile, providerApp, integration, endpoint)
+			if ib.Spec.Entry, err = r.providedEntry(ctx, providerApp, integration.Contract); err != nil {
+				return nil, err
+			}
 			ib.SetGroupVersionKind(gentianov1alpha1.GroupVersion.WithKind("IntegrationBinding"))
 			out = append(out, ib)
 		}

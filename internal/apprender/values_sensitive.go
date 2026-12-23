@@ -154,6 +154,7 @@ func (r *valuesRender) sensitiveValues() *valuesSensitive {
 		m := vm.Integrations[contract]
 		path := secrets.ContractPath(r.tenant, contract)
 		read(m.EndpointKey, "integration-"+contract+"-endpoint", path, "endpoint")
+		read(m.ClientKey, "integration-"+contract+"-client", path, "client")
 		read(m.UserKey, "integration-"+contract+"-user", path, "user")
 		read(m.PasswordKey, "integration-"+contract+"-password", path, "password")
 	}
@@ -235,6 +236,9 @@ func (r *valuesRender) sensitiveValues() *valuesSensitive {
 		// the contract, and a release does not take an empty value it was
 		// told to set: the chart goes without it until then.
 		v.optional(secret, ns, m.EndpointKey, "integration-"+contract+"-endpoint", false)
+		// Empty likewise, and for good where the provider answers the
+		// contract inside the namespace.
+		v.optional(secret, ns, m.ClientKey, "integration-"+contract+"-client", false)
 		set(m.UserKey, "integration-"+contract+"-user")
 		set(m.PasswordKey, "integration-"+contract+"-password")
 	}

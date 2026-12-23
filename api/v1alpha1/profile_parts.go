@@ -1855,6 +1855,11 @@ type IntegrationValueMapping struct {
 	// PasswordKey is the Helm value key for the integration password.
 	// +optional
 	PasswordKey string `json:"passwordKey,omitempty"`
+	// ClientKey is the Helm value key for the id of the realm client a
+	// program signs people in through, for a contract its provider answers
+	// at a token entry (spec.provides[].entry). A name, not a credential.
+	// +optional
+	ClientKey string `json:"clientKey,omitempty"`
 	// HomeScopeKey is the Helm value key for the scope the component asks
 	// the tenant's realm a person's token for the home with, for a contract
 	// it calls as the person (spec.integrations[].asPerson). The operator
@@ -2568,6 +2573,7 @@ type ComponentNeed struct {
 
 // ContractRef identifies an integration contract this app provides.
 // +kubebuilder:validation:XValidation:rule="!has(self.files) || self.name == 'file-store'",message="files is for the contract file-store"
+// +kubebuilder:validation:XValidation:rule="!(has(self.endpoint) && has(self.entry))",message="a contract is answered at an endpoint in the namespace or at the component's token entry, not both"
 type ContractRef struct {
 	// Name is the contract name (e.g., "file-store", "project-management").
 	// +kubebuilder:validation:Required
@@ -2586,6 +2592,16 @@ type ContractRef struct {
 	// to the provider's pods as a whole.
 	// +optional
 	Endpoint *ContractEndpoint `json:"endpoint,omitempty"`
+
+	// Entry says the contract is answered at the component's own token
+	// entry, for a consumer whose program calls it as the person signed in
+	// there. A granted consumer is told the entry's public address and the
+	// realm client programs sign people in through for it, while the entry
+	// is served. Nothing is opened between the two components' pods: the
+	// consumer goes through the edge like any other program, and the entry
+	// takes nothing but a token the realm made out to it for a person.
+	// +optional
+	Entry *ContractEntry `json:"entry,omitempty"`
 
 	// Files is what a provider of file-store says about itself beyond
 	// WebDAV, so that the platform's file dialog (the porter) can show a
@@ -2665,6 +2681,22 @@ type ContractEndpoint struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535
 	Port int32 `json:"port"`
+
+	// Path is appended to the address the consumer is told, for an API
+	// served below the root.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^/[A-Za-z0-9._~/-]*$`
+	Path string `json:"path,omitempty"`
+}
+
+// ContractEntry is the token entry a provider answers a contract at.
+type ContractEntry struct {
+	// Name is the name of the provider's gateway entry (expose[].name) that
+	// takes a token in place of a session.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
 
 	// Path is appended to the address the consumer is told, for an API
 	// served below the root.

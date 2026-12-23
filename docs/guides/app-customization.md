@@ -634,6 +634,35 @@ whole. Once no granted target answers the contract (the target removed, the gran
 address is emptied again and the password kept. The granted capabilities are recorded and not
 enforced, and the target is not told which app is calling. What a consumer may do there is the target's to check.
 
+**A contract answered at a token entry.** A target whose contract is for a program that calls it
+as the person signed in there names its own token entry in place of an endpoint
+(`spec.provides[].entry`: the entry's name under `expose`, and a path). While the entry is served,
+a granted consumer is told the entry's public address (`https://<host><path>`) under `endpointKey`
+and the realm client programs sign people in through for it (`token-entry-<target>`) under
+`clientKey`; once the entry's approval is withdrawn or expires, both are emptied. No network policy
+is written for such a contract: the consumer goes through the edge, and the entry takes nothing
+but a token the realm made out to it for a person. The consumer needs the entry's host in its
+pods, which a component that signs people in itself has
+([routing.md](../concepts/routing.md) §10), and one of the addresses the target's profile lets a
+program be sent back to has to be the consumer's.
+
+```yaml
+# the target
+spec:
+  provides:
+    - name: agent-tools
+      protocol: mcp
+      entry: {name: mcp, path: /mcp}
+# the consumer
+spec:
+  integrations:
+    - contract: agent-tools
+  package:
+    valueMapping:
+      integrations:
+        agent-tools: {endpointKey: tools.url, clientKey: tools.clientId}
+```
+
 **A home, called as the person.** For files, calendars and contacts a tenant has one home each:
 the provider of `file-store` (WebDAV), `calendar-store` (CalDAV) or `contacts-store` (CardDAV)
 that every consumer of the contract is bound to. Where several installed apps provide one, the

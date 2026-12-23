@@ -709,6 +709,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.package.valueMapping.imap.hostKey` | string |  | `HostKey` is the Helm value key for the IMAP host. |
 | `spec.package.valueMapping.imap.portKey` | string |  | `PortKey` is the Helm value key for the IMAP port. |
 | `spec.package.valueMapping.integrations` | map[string]object |  | `Integrations` maps optional integration credentials to Helm keys, keyed by the contract name. |
+| `spec.package.valueMapping.integrations{}.clientKey` | string |  | `ClientKey` is the Helm value key for the id of the realm client a program signs people in through, for a contract its provider answers at a token entry… |
 | `spec.package.valueMapping.integrations{}.endpointKey` | string |  | `EndpointKey` is the Helm value key for the integration's service endpoint URL. |
 | `spec.package.valueMapping.integrations{}.homeScopeKey` | string |  | `HomeScopeKey` is the Helm value key for the scope the component asks the tenant's realm a person's token for the home with, for a contract it calls as the… |
 | `spec.package.valueMapping.integrations{}.passwordKey` | string |  | `PasswordKey` is the Helm value key for the integration password. |
@@ -769,6 +770,9 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.provides[].endpoint.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `spec.provides[].endpoint.port` | integer (int32) | yes | `Port` is the Service's port, and must be the port the provider's pods listen on: a network policy matches the port a pod listens on, and the way it opens is to… |
 | `spec.provides[].endpoint.service` | string | yes | `Service` is the provider's Service, in the namespace it is installed in. |
+| `spec.provides[].entry` | object |  | `Entry` says the contract is answered at the component's own token entry, for a consumer whose program calls it as the person signed in there. |
+| `spec.provides[].entry.name` | string | yes | `Name` is the name of the provider's gateway entry (expose[].name) that takes a token in place of a session. |
+| `spec.provides[].entry.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `spec.provides[].files` | object |  | `Files` is what a provider of file-store says about itself beyond WebDAV, so that the platform's file dialog (the porter) can show a person their files and name… |
 | `spec.provides[].files.idProperty` | string | yes | `IDProperty` is the WebDAV property that holds a file's id: one that stays the same when the file is moved or renamed, and is the same for everybody who may see… |
 | `spec.provides[].files.open` | object | yes | `Open` is the address that opens a file by its id in a browser. |
@@ -1124,6 +1128,9 @@ IntegrationBinding is the Schema for the integrationbindings API. IntegrationBin
 | `spec.endpoint.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `spec.endpoint.port` | integer (int32) | yes | `Port` is the Service's port, and must be the port the provider's pods listen on: a network policy matches the port a pod listens on, and the way it opens is to… |
 | `spec.endpoint.service` | string | yes | `Service` is the provider's Service, in the namespace it is installed in. |
+| `spec.entry` | object |  | `Entry` is the provider's token entry the contract is answered at, copied from its profile's spec.provides entry. |
+| `spec.entry.name` | string | yes | `Name` is the name of the provider's gateway entry (expose[].name) that takes a token in place of a session. |
+| `spec.entry.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `spec.provider` | object | yes | `Provider` identifies the app that fulfils the contract. |
 | `spec.provider.app` | string | yes | `App` is the name of the app (corresponds to the ComponentProfile name). |
 | `spec.provider.namespace` | string | yes | `Namespace` is the Kubernetes namespace where the app is running. |
@@ -1688,6 +1695,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.package.valueMapping.imap.hostKey` | string |  | `HostKey` is the Helm value key for the IMAP host. |
 | `status.profileSpec.package.valueMapping.imap.portKey` | string |  | `PortKey` is the Helm value key for the IMAP port. |
 | `status.profileSpec.package.valueMapping.integrations` | map[string]object |  | `Integrations` maps optional integration credentials to Helm keys, keyed by the contract name. |
+| `status.profileSpec.package.valueMapping.integrations{}.clientKey` | string |  | `ClientKey` is the Helm value key for the id of the realm client a program signs people in through, for a contract its provider answers at a token entry… |
 | `status.profileSpec.package.valueMapping.integrations{}.endpointKey` | string |  | `EndpointKey` is the Helm value key for the integration's service endpoint URL. |
 | `status.profileSpec.package.valueMapping.integrations{}.homeScopeKey` | string |  | `HomeScopeKey` is the Helm value key for the scope the component asks the tenant's realm a person's token for the home with, for a contract it calls as the… |
 | `status.profileSpec.package.valueMapping.integrations{}.passwordKey` | string |  | `PasswordKey` is the Helm value key for the integration password. |
@@ -1748,6 +1756,9 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.provides[].endpoint.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `status.profileSpec.provides[].endpoint.port` | integer (int32) | yes | `Port` is the Service's port, and must be the port the provider's pods listen on: a network policy matches the port a pod listens on, and the way it opens is to… |
 | `status.profileSpec.provides[].endpoint.service` | string | yes | `Service` is the provider's Service, in the namespace it is installed in. |
+| `status.profileSpec.provides[].entry` | object |  | `Entry` says the contract is answered at the component's own token entry, for a consumer whose program calls it as the person signed in there. |
+| `status.profileSpec.provides[].entry.name` | string | yes | `Name` is the name of the provider's gateway entry (expose[].name) that takes a token in place of a session. |
+| `status.profileSpec.provides[].entry.path` | string |  | `Path` is appended to the address the consumer is told, for an API served below the root. |
 | `status.profileSpec.provides[].files` | object |  | `Files` is what a provider of file-store says about itself beyond WebDAV, so that the platform's file dialog (the porter) can show a person their files and name… |
 | `status.profileSpec.provides[].files.idProperty` | string | yes | `IDProperty` is the WebDAV property that holds a file's id: one that stays the same when the file is moved or renamed, and is the same for everybody who may see… |
 | `status.profileSpec.provides[].files.open` | object | yes | `Open` is the address that opens a file by its id in a browser. |
