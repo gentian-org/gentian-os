@@ -3767,6 +3767,12 @@ spec:
                           description: IntegrationValueMapping maps integration credentials
                             to Helm chart keys.
                           properties:
+                            clientKey:
+                              description: |-
+                                ClientKey is the Helm value key for the id of the realm client a
+                                program signs people in through, for a contract its provider answers
+                                at a token entry (spec.provides[].entry). A name, not a credential.
+                              type: string
                             endpointKey:
                               description: EndpointKey is the Helm value key for the
                                 integration's service endpoint URL.
@@ -4196,6 +4202,33 @@ spec:
                       - port
                       - service
                       type: object
+                    entry:
+                      description: |-
+                        Entry says the contract is answered at the component's own token
+                        entry, for a consumer whose program calls it as the person signed in
+                        there. A granted consumer is told the entry's public address and the
+                        realm client programs sign people in through for it, while the entry
+                        is served. Nothing is opened between the two components' pods: the
+                        consumer goes through the edge like any other program, and the entry
+                        takes nothing but a token the realm made out to it for a person.
+                      properties:
+                        name:
+                          description: |-
+                            Name is the name of the provider's gateway entry (expose[].name) that
+                            takes a token in place of a session.
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                        path:
+                          description: |-
+                            Path is appended to the address the consumer is told, for an API
+                            served below the root.
+                          maxLength: 253
+                          pattern: ^/[A-Za-z0-9._~/-]*$
+                          type: string
+                      required:
+                      - name
+                      type: object
                     files:
                       description: |-
                         Files is what a provider of file-store says about itself beyond
@@ -4263,6 +4296,9 @@ spec:
                   x-kubernetes-validations:
                   - message: files is for the contract file-store
                     rule: '!has(self.files) || self.name == ''file-store'''
+                  - message: a contract is answered at an endpoint in the namespace
+                      or at the component's token entry, not both
+                    rule: '!(has(self.endpoint) && has(self.entry))'
                 type: array
               requires:
                 description: |-

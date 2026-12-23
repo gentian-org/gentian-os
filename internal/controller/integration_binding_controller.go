@@ -26,11 +26,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/apprender"
 	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/kernel/secrets"
 	"github.com/gentian-org/gentian-os/internal/schemacheck/crdcheck"
@@ -89,7 +92,9 @@ func (r *IntegrationBindingReconciler) Reconcile(ctx context.Context, req ctrl.R
 	if len(netpolicy.ReachCapabilities(&ib, grant)) > 0 {
 		var endpoint string
 		endpoint, seedErr = r.seedContract(ctx, &ib)
-		if seedErr == nil && endpoint != "" {
+		// An entry that is not served takes its address back from the
+		// consumer, where an endpoint in the namespace has none to take.
+		if seedErr == nil && (endpoint != "" || ib.Spec.Entry != nil) {
 			again, seedErr = r.deliverAddress(ctx, &ib, endpoint)
 		}
 	}
@@ -286,8 +291,23 @@ func (r *IntegrationBindingReconciler) seedContract(ctx context.Context, ib *gen
 		return "", nil
 	}
 	endpoint := ""
+	// client is the realm client a program signs people in through, which
+	// only a contract answered at a token entry has.
+	signInClient := ""
 	user := secrets.ContractUser(ib.Spec.Contract)
 	switch {
+	case ib.Spec.Entry != nil:
+		// The provider's token entry, for as long as it is served: its
+		// public address, which is what its tokens are made out to, and the
+		// client the realm holds for it.
+		host, err := r.servedEntryHost(ctx, ib)
+		if err != nil {
+			return "", err
+		}
+		if host != "" {
+			endpoint = "https://" + host + ib.Spec.Entry.Path
+			signInClient = apprender.TokenEntryClientID(ib.Spec.Provider.App)
+		}
 	case ib.Spec.Endpoint != nil:
 		// Where the provider's profile says it answers the contract. What
 		// is asked there is the two apps' business.
@@ -318,7 +338,7 @@ func (r *IntegrationBindingReconciler) seedContract(ctx context.Context, ib *gen
 		}
 	}
 
-	if endpoint != "" {
+	if endpoint != "" || ib.Spec.Entry != nil {
 		// The path the binding names, which is the one the tenant's
 		// reconciler seeded the password at and the app's release reads:
 		// it is the tenant's, not the namespace's, and the two names differ.
@@ -351,6 +371,10 @@ func (r *IntegrationBindingReconciler) seedContract(ctx context.Context, ib *gen
 			data["user"] = user
 			needsUpdate = true
 		}
+		if have, ok := data["client"]; (ok || signInClient != "") && have != signInClient {
+			data["client"] = signInClient
+			needsUpdate = true
+		}
 		if needsUpdate {
 			if err := r.Seeder.Write(ctx, path, data); err != nil {
 				return "", fmt.Errorf("failed to write contract data to Vault: %w", err)
@@ -358,6 +382,33 @@ func (r *IntegrationBindingReconciler) seedContract(ctx context.Context, ib *gen
 		}
 	}
 	return endpoint, nil
+}
+
+// servedEntryHost is the host the provider's token entry answers on, or
+// empty while it is not served: its route is there for exactly as long as
+// the entry is approved (ensureTokenEntry).
+func (r *IntegrationBindingReconciler) servedEntryHost(ctx context.Context, ib *gentianov1alpha1.IntegrationBinding) (string, error) {
+	ns := ib.Spec.Provider.Namespace
+	if ns == "" {
+		ns = ib.Namespace
+	}
+	route := &gatewayv1.HTTPRoute{}
+	name := tokenEntryRouteName(ib.Spec.Provider.App, ib.Spec.Entry.Name)
+	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: ns}, route); err != nil {
+		if apierrors.IsNotFound(err) || apimeta.IsNoMatchError(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("get the route of token entry %s/%s: %w", ns, name, err)
+	}
+	if route.DeletionTimestamp != nil || route.Labels[tokenEntryRouteLabel] != "true" || !routeOnEdge(route) {
+		return "", nil
+	}
+	for _, h := range route.Spec.Hostnames {
+		if h != "" {
+			return string(h), nil
+		}
+	}
+	return "", nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -378,5 +429,8 @@ func (r *IntegrationBindingReconciler) SetupWithManager(mgr ctrl.Manager) error 
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gentianov1alpha1.IntegrationBinding{}).
 		Watches(&gentianov1alpha1.AppGrant{}, handler.EnqueueRequestsFromMapFunc(bindingsOfGrant)).
+		// A token entry that is served, or no longer: the bindings answered
+		// at it tell their consumers so.
+		Watches(&gatewayv1.HTTPRoute{}, handler.EnqueueRequestsFromMapFunc(bindingsOfGrant), builder.WithPredicates(tokenEntryHostsChanged())).
 		Complete(r.Definitions.Guard(r.Client, &gentianov1alpha1.IntegrationBinding{}, r))
 }

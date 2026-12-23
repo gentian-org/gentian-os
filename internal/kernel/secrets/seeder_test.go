@@ -455,6 +455,11 @@ func TestSeedContractGivesTheContractItsUser(t *testing.T) {
 	if got["user"] != "gentian-contract-process-engine" || got["endpoint"] != "" || got["password"] != first.Password {
 		t.Fatalf("a new path holds user %q, endpoint %q", got["user"], got["endpoint"])
 	}
+	// The client a program signs people in through is the binding's to fill,
+	// like the endpoint: there, and empty.
+	if client, ok := got["client"]; !ok || client != "" {
+		t.Fatalf("a new path holds client %q (there: %v)", client, ok)
+	}
 
 	// As a cluster seeded it before, with an endpoint a binding wrote since.
 	old := secrets.ContractPath("acme", "files")
@@ -471,6 +476,27 @@ func TestSeedContractGivesTheContractItsUser(t *testing.T) {
 	}
 	if got["user"] != "gentian-contract-files" || got["password"] != "kept" || again.Password != "kept" || got["endpoint"] != "http://files:8080/dav" {
 		t.Fatalf("an older path holds user %q, endpoint %q, and its password is kept: %v", got["user"], got["endpoint"], got["password"] == "kept")
+	}
+	if client, ok := got["client"]; !ok || client != "" {
+		t.Fatalf("an older path holds client %q (there: %v)", client, ok)
+	}
+
+	// What a binding wrote is the binding's: seeding again changes neither.
+	if err := c.Put(ctx, old, map[string]string{"password": "kept", "endpoint": "https://tools.example.org/mcp", "client": "token-entry-tools", "user": "gentian-contract-files"}); err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	if _, err := s.SeedContract(ctx, "acme", "files"); err != nil {
+		t.Fatalf("seed over a filled path: %v", err)
+	}
+	if got, _ = c.Get(ctx, old); got["client"] != "token-entry-tools" || got["endpoint"] != "https://tools.example.org/mcp" {
+		t.Fatalf("seeding again left client %q, endpoint %q", got["client"], got["endpoint"])
+	}
+	// And both are taken back together when nothing granted answers.
+	if err := s.ClearContractEndpoint(ctx, "acme", "files"); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if got, _ = c.Get(ctx, old); got["client"] != "" || got["endpoint"] != "" || got["password"] != "kept" {
+		t.Fatalf("cleared path holds client %q, endpoint %q", got["client"], got["endpoint"])
 	}
 }
 
