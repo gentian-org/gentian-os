@@ -325,7 +325,13 @@ func cacheContainer(name, username, keyPrefix, script string) corev1.Container {
 // @write and @read and reach every tenant, so @dangerous comes off, with the two
 // that list or sample other tenants' key names outside it. An app's scripts run
 // under these same rules.
-const cacheUserCommands = `+@read +@write +@connection +eval +evalsha +@pubsub +@transaction -@dangerous +info -randomkey -scan`
+//
+// Of SCRIPT an app has LOAD only: a client library that runs a script by its
+// hash stores it with that when the server does not know it, which is how the
+// usual lock is released. It stores and runs nothing. Function libraries are
+// one set for the whole server and @write holds the commands that store and
+// remove them, so FUNCTION comes off: no app can call a function.
+const cacheUserCommands = `+@read +@write +@connection +eval +evalsha +script|load +@pubsub +@transaction -@dangerous -function +info -randomkey -scan`
 
 // cacheSetUserScript returns an idempotent ACL SETUSER script.
 // reset takes the user back to nothing first, so what a Job leaves is these
