@@ -92,8 +92,9 @@ func TestProvisioningJobsAreWhatTheyWere(t *testing.T) {
 		"bucket, no key": {makeS3BucketJob(tenant, "wiki", false, backup.ObjectStorageOptions{}), "56ebf6847888baa1559a5429f977c4c1bb81c6fbd8267282480dcd42419cda2a"},
 		// Moved deliberately when the user was held to its prefix and saved,
 		// and again when the Job came to address the cache by engine-neutral
-		// names (cache-admin, CACHE_*, redis-cli).
-		"cache user": {makeCacheACLJob(tenant, "wiki", true), "d8410ab24642a4c8e693efea228e36aa906bfb75ecc3c1ca9c39ff63632e309f"},
+		// names (cache-admin, CACHE_*, redis-cli), and again when the user
+		// came to store the script it runs (SCRIPT LOAD) and lost FUNCTION.
+		"cache user": {makeCacheACLJob(tenant, "wiki", true), "62d776a6c6338a6975da5bf419c41656519d14267731772070a2aaa970137fa1"},
 	} {
 		if got := jobDigest(t, c.job); got != c.want {
 			t.Errorf("%s: the Job provisioning creates has changed (digest %s, pinned %s)", name, got, c.want)
