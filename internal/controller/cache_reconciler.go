@@ -333,6 +333,15 @@ func cacheContainer(name, username, keyPrefix, script string) corev1.Container {
 // remove them, so FUNCTION comes off: no app can call a function.
 const cacheUserCommands = `+@read +@write +@connection +eval +evalsha +script|load +@pubsub +@transaction -@dangerous -function +info -randomkey -scan`
 
+// quotedCacheUserCommands is cacheUserCommands as words of a shell command.
+func quotedCacheUserCommands() string {
+	rules := strings.Fields(cacheUserCommands)
+	for i, rule := range rules {
+		rules[i] = "'" + rule + "'"
+	}
+	return strings.Join(rules, " ")
+}
+
 // cacheSetUserScript returns an idempotent ACL SETUSER script.
 // reset takes the user back to nothing first, so what a Job leaves is these
 // rules and no earlier ones. The server answers an error with exit code 0, so
@@ -341,6 +350,9 @@ const cacheUserCommands = `+@read +@write +@connection +eval +evalsha +script|lo
 // ACL SAVE comes first as well as last: a server that has no file to save to
 // loses its users on a restart, and this Job fails there without changing
 // anything, and is run again until the server that keeps them is up.
+//
+// Each command rule is quoted: one of them holds a |, which the shell would
+// take for a pipe and cut the rule short there.
 func cacheSetUserScript(username, keyPrefix string) string {
 	return fmt.Sprintf(
 		`set -eu
@@ -354,7 +366,7 @@ expect_ok ACL SAVE
 expect_ok ACL SETUSER %[1]s reset on ">$USER_PW" "~%[2]s*" "&%[2]s*" "&%[3]s" %[4]s
 expect_ok ACL SAVE
 echo "ACL user %[1]s provisioned"`,
-		username, keyPrefix, strings.TrimSuffix(keyPrefix, ":"), cacheUserCommands,
+		username, keyPrefix, strings.TrimSuffix(keyPrefix, ":"), quotedCacheUserCommands(),
 	)
 }
 

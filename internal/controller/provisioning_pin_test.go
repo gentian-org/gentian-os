@@ -94,7 +94,7 @@ func TestProvisioningJobsAreWhatTheyWere(t *testing.T) {
 		// and again when the Job came to address the cache by engine-neutral
 		// names (cache-admin, CACHE_*, redis-cli), and again when the user
 		// came to store the script it runs (SCRIPT LOAD) and lost FUNCTION.
-		"cache user": {makeCacheACLJob(tenant, "wiki", true), "62d776a6c6338a6975da5bf419c41656519d14267731772070a2aaa970137fa1"},
+		"cache user": {makeCacheACLJob(tenant, "wiki", true), "fa58ef045fc2ff9376273ceb235e21cc050195aa893b1cfdd8a7851d50181807"},
 	} {
 		if got := jobDigest(t, c.job); got != c.want {
 			t.Errorf("%s: the Job provisioning creates has changed (digest %s, pinned %s)", name, got, c.want)
