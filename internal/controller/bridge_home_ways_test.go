@@ -22,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
 	"github.com/gentian-org/gentian-os/internal/componentkeys"
@@ -267,5 +268,121 @@ func TestTheLiaisonIsToldTheBridgesToTheHome(t *testing.T) {
 	other := &gentianov1alpha1.ComponentProfile{ObjectMeta: metav1.ObjectMeta{Name: "other"}}
 	if out, err := liaisonConsumers(context.Background(), c, other, liaisonComp, tenant); err != nil || out != nil {
 		t.Fatalf("another component is told %v, %v", out, err)
+	}
+}
+
+// A way approved to go both ways is asked for with the scopes the profile
+// names for that, in place of its own, and the liaison is told which ways
+// go both ways. A way approved one way, or with no direction, keeps its own
+// scopes. An approval both ways of a way whose profile names no scopes to
+// write with stands as an approval of the way one way: the way stays
+// approved, and nothing is asked for or told beyond that.
+func TestTheLiaisonIsToldWhichWaysGoBothWays(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = gentianov1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	tenant := acmeTenantFixture()
+	ns := tenant.NamespaceName()
+	liaison := &gentianov1alpha1.ComponentProfile{ObjectMeta: metav1.ObjectMeta{Name: liaisonProfile}}
+	liaisonComp := installOf(ns, liaisonProfile, gentianov1alpha1.ComponentClassApp)
+	// The files can go both ways; the calendars cannot.
+	bridge := driveBridge("drive")
+	bridge.Spec.Bridge.Ways[0].SignIn.OAuth.ScopesBothWays = []string{"offline", "files.write"}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		liaison, liaisonComp, bridge, installOf(ns, "drive", gentianov1alpha1.ComponentClassBridge),
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: rightsCheckSecretName("drive"), Namespace: ns},
+			Data:       map[string][]byte{rightsCheckKeyKey: []byte("the-bridge's-key")},
+		},
+	).Build()
+	approved := func(way string, direction gentianov1alpha1.ExposureDirection) gentianov1alpha1.TenantExposure {
+		on := wayApproval("drive", way)
+		on.Direction = direction
+		return on
+	}
+	consumer := func(approvals ...gentianov1alpha1.TenantExposure) map[string]interface{} {
+		t.Helper()
+		tenant.Spec.Exposures = approvals
+		out, err := liaisonConsumers(context.Background(), c, liaison, liaisonComp, tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drive, _ := out[liaisonConsumersKey].(map[string]interface{})["drive"].(map[string]interface{})
+		if drive == nil {
+			t.Fatalf("the liaison is not told the bridge: %v", out)
+		}
+		return drive
+	}
+	list := func(v ...string) []interface{} {
+		out := make([]interface{}, 0, len(v))
+		for _, s := range v {
+			out = append(out, s)
+		}
+		return out
+	}
+	both := gentianov1alpha1.ExposureDirectionTwoWay
+	one := gentianov1alpha1.ExposureDirectionOneWay
+	for _, tc := range []struct {
+		name      string
+		approvals []gentianov1alpha1.TenantExposure
+		scopes    []interface{}
+		ways      []interface{}
+		both      interface{}
+	}{
+		{"no direction named", []gentianov1alpha1.TenantExposure{approved("files", "")}, list("files.read", "offline"), list("files"), nil},
+		{"one way", []gentianov1alpha1.TenantExposure{approved("files", one)}, list("files.read", "offline"), list("files"), nil},
+		{"both ways", []gentianov1alpha1.TenantExposure{approved("files", both)}, list("files.write", "offline"), list("files"), list("files")},
+		{"one of two ways both ways", []gentianov1alpha1.TenantExposure{approved("files", both), approved("calendars", "")},
+			list("calendars.read", "files.write", "offline"), list("files", "calendars"), list("files")},
+		{"both ways of a way that cannot", []gentianov1alpha1.TenantExposure{approved("calendars", both)},
+			list("calendars.read", "offline"), list("calendars"), nil},
+	} {
+		got := consumer(tc.approvals...)
+		if !reflect.DeepEqual(got["scopes"], tc.scopes) || !reflect.DeepEqual(got["ways"], tc.ways) || !reflect.DeepEqual(got["both"], tc.both) {
+			t.Errorf("%s: scopes %v, ways %v, both %v", tc.name, got["scopes"], got["ways"], got["both"])
+		}
+	}
+
+	// An approval both ways that has run out is no approval at all.
+	gone := approved("files", both)
+	past := metav1.NewTime(time.Now().Add(-time.Hour))
+	gone.ExpiresAt = &past
+	if got := consumer(gone, approved("calendars", "")); !reflect.DeepEqual(got["ways"], list("calendars")) || got["both"] != nil {
+		t.Errorf("after the approval ran out: %v", got)
+	}
+
+	// The homes a bridge is given do not turn on the direction: the way
+	// that cannot go both ways is as approved as it was.
+	tenant.Spec.Exposures = []gentianov1alpha1.TenantExposure{approved("calendars", both)}
+	if ways := approvedHomeWays(tenant, "drive", bridge, time.Now()); len(ways) != 1 || ways[0].Name != "calendars" {
+		t.Errorf("approved ways = %v", ways)
+	}
+	if bridge.BridgeWayBothWays("drive", "calendars", tenant.Spec.Exposures, time.Now()) {
+		t.Error("a way whose profile names no scopes to write with goes both ways")
+	}
+}
+
+// A change of direction alone is a change to what a tenant's bridges to the
+// home are given: the liaison is rendered again for it. No direction and
+// one way are the same.
+func TestAChangeOfDirectionRendersTheLiaisonAgain(t *testing.T) {
+	with := func(direction gentianov1alpha1.ExposureDirection) *gentianov1alpha1.Tenant {
+		tenant := acmeTenantFixture()
+		on := wayApproval("drive", "files")
+		on.Direction = direction
+		tenant.Spec.Exposures = []gentianov1alpha1.TenantExposure{on}
+		return tenant
+	}
+	changed := func(before, after gentianov1alpha1.ExposureDirection) bool {
+		return homeWaysChanged().Update(event.UpdateEvent{ObjectOld: with(before), ObjectNew: with(after)})
+	}
+	if !changed("", gentianov1alpha1.ExposureDirectionTwoWay) || !changed(gentianov1alpha1.ExposureDirectionTwoWay, gentianov1alpha1.ExposureDirectionOneWay) {
+		t.Error("a change of direction is not taken as a change")
+	}
+	if changed("", gentianov1alpha1.ExposureDirectionOneWay) || changed(gentianov1alpha1.ExposureDirectionTwoWay, gentianov1alpha1.ExposureDirectionTwoWay) {
+		t.Error("the same direction is taken as a change")
+	}
+	if got := bridgeWayApprovals(with(gentianov1alpha1.ExposureDirectionTwoWay)); !reflect.DeepEqual(got, []string{"drive/files@@twoWay"}) {
+		t.Errorf("the approvals = %v", got)
 	}
 }

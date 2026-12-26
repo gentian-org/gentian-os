@@ -139,9 +139,47 @@ type exposureEntry struct {
 	// Note is why the entry is published nowhere, or why it matches
 	// nothing.
 	Note string `json:"note,omitempty"`
+	// Direction is, for an approved way of a bridge to the home, which way
+	// a person's data goes now: oneWay from the service outside into the
+	// home, or twoWay, also back to the service. Absent for a request and
+	// for every other entry.
+	Direction string `json:"direction,omitempty"`
+	// Directions are, for a way of a bridge to the home, the directions an
+	// approver may choose between, oneWay first: twoWay is among them only
+	// where the profile's way names the rights to write with. Absent for
+	// every other entry.
+	Directions []exposureDirection `json:"directions,omitempty"`
 	// Approval is the registry's entry: by whom, when, until when, why.
 	// Absent for a request.
 	Approval *gitops.Exposure `json:"approval,omitempty"`
+}
+
+// exposureDirection is one direction a way of a bridge to the home can be
+// approved to go.
+type exposureDirection struct {
+	// Name is oneWay or twoWay: what an approval sends as its direction.
+	Name string `json:"name"`
+	// Scopes are the rights each person is asked for at the service outside
+	// while the way goes this direction.
+	Scopes []string `json:"scopes"`
+	// Access is what approving the way in this direction allows, in
+	// sentences, for a person.
+	Access string `json:"access"`
+}
+
+// directionsOf are the directions a way of a bridge to the home can be
+// approved to go, oneWay first.
+func directionsOf(install string, way *gentianov1alpha1.BridgeWay) []exposureDirection {
+	scopes := func(bothWays bool) []string { return append([]string{}, way.ScopesFor(bothWays)...) }
+	out := []exposureDirection{{
+		Name: gitops.DirectionOneWay, Scopes: scopes(false), Access: bridgeHomeWayAccessOf(install, way, false),
+	}}
+	if way.BothWays() {
+		out = append(out, exposureDirection{
+			Name: gitops.DirectionTwoWay, Scopes: scopes(true), Access: bridgeHomeWayAccessOf(install, way, true),
+		})
+	}
+	return out
 }
 
 // The kinds, by the names the registry records (gitops, and the Tenant's
@@ -305,7 +343,7 @@ func bridgeAccessOf(app string, protocol gentianov1alpha1.BridgeProtocolName) st
 // (tenant_data_plane_manifests.go), only while the way is approved.
 func bridgeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
 	if way.HomeWay() {
-		return bridgeHomeWayAccessOf(install, way)
+		return bridgeHomeWayAccessOf(install, way, false)
 	}
 	s := "This is not a public address: nothing is published, and nothing outside the tenant can call the bridge. "
 	switch way.Caller {
@@ -330,25 +368,39 @@ func bridgeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
 // bridge: the operator admits the bridge's key for the home's scope, and
 // tells the bridge of the home, only while the way is approved
 // (internal/controller, bridge_home_ways.go).
-func bridgeHomeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
+//
+// bothWays says it of the way approved to go both ways: the bridge also
+// writes back at the service what the person changes in the home, with the
+// rights the profile's way names for that (scopesBothWays), which each
+// person is asked for anew.
+func bridgeHomeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay, bothWays bool) string {
 	what := map[string]string{
 		"file-store":     "files",
 		"calendar-store": "calendars",
 		"contacts-store": "contacts",
 	}[way.HomeContract()]
 	service := "the service outside"
-	scopes := ""
 	if o := way.OAuth(); o != nil {
 		service = o.Issuer
-		if len(o.Scopes) > 0 {
-			scopes = fmt.Sprintf(" The rights it asks of each person there are: %s.", strings.Join(o.Scopes, ", "))
-		}
+	}
+	scopes := ""
+	if asked := way.ScopesFor(bothWays); len(asked) > 0 {
+		scopes = fmt.Sprintf("The rights it asks of each person at the service are: %s. ", strings.Join(asked, ", "))
+	}
+	back := fmt.Sprintf("It reads at %s and writes nothing back: what a person changes in the home stays in the home. ", service)
+	if bothWays {
+		back = fmt.Sprintf("Going both ways, %s also writes back to the person's account at %s what the person creates, changes or deletes in the home. ", install, service) +
+			"What is deleted in the home is moved to the trash there and is not deleted for good. " +
+			"Events that have attendees, and documents the service converts on the way, are not written back. "
+		scopes += "Every person who has connected must connect again before anything is written back. "
 	}
 	return "This is not a public address: nothing is published, and nothing outside the tenant can call the bridge. " +
 		fmt.Sprintf("Once approved, each person of the tenant may connect their own account at %s under Connections, and %s then copies that person's %s from there into the tenant's home for %s, acting there as that person. ",
 			service, install, what, what) +
+		back +
 		"Nobody is connected by the approval itself: each person signs in at the service and agrees there, and may disconnect at any time. " +
-		fmt.Sprintf("The approval also grants %s the home: it may write there as each connected person, and as nobody else.%s ", install, scopes) +
+		fmt.Sprintf("The approval also grants %s the home: it may write there as each connected person, and as nobody else. ", install) +
+		scopes +
 		fmt.Sprintf("Where %s may go is its own request for outbound access, which names the hosts and is decided separately. ", install) +
 		"Until approved, no person is offered this connection and the bridge is told nothing of the home."
 }
@@ -490,6 +542,7 @@ func registryEntry(e gitops.Exposure) gentianov1alpha1.TenantExposure {
 		Install: e.Install, ExposureName: e.ExposureName, Owner: e.Owner, Reason: e.Reason, Apex: e.Apex,
 		Kind: gentianov1alpha1.ExposureKind(e.Kind), SignInCookies: e.SignInCookies, Alias: e.Alias,
 		ClientRedirectURIs: append([]string(nil), e.ClientRedirectURIs...),
+		Direction:          gentianov1alpha1.ExposureDirection(e.Direction),
 	}
 	if at, err := time.Parse(time.RFC3339, e.ReviewAt); err == nil {
 		out.ReviewAt = metav1.NewTime(at)
@@ -713,6 +766,20 @@ func (v *exposureView) entries() []exposureEntry {
 				e.Note = "A way of a bridge to the outside. Each way of the bridge is approved on its own."
 				if way.HomeWay() {
 					e.Note = "A way of a bridge from a service outside to the tenant's home. Each way of the bridge is approved on its own."
+					e.Directions = directionsOf(install, way)
+					if e.Approval != nil && changed == "" {
+						// What the operator acts on: both ways only while
+						// the profile's way names the rights to write with.
+						e.Direction = gitops.DirectionOneWay
+						if e.Approval.Direction == gitops.DirectionTwoWay {
+							if way.BothWays() {
+								e.Direction = gitops.DirectionTwoWay
+								e.Access = bridgeHomeWayAccessOf(install, way, true)
+							} else {
+								e.Note += " It was approved to go both ways, and the app's catalog entry names no rights to write at the service outside with: it goes one way."
+							}
+						}
+					}
 				}
 			}
 			if changed != "" {

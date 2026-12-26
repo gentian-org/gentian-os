@@ -427,7 +427,10 @@ there is its callers' way out.
 A bridge may keep a person's data at a service outside the platform in step
 with the tenant's home: the files of a drive, the calendars and the contacts
 of an account there. Its own pods read at the service and write to the home,
-as the person, while the person is away. One way is one kind of data:
+as the person, while the person is away. A way goes one way, from the
+service into the home, or both ways, where the bridge also writes back to
+the service what the person changes in the home; which, is the approver's
+choice for each way. One way is one kind of data:
 
 | Protocol | Home | Contract |
 |---|---|---|
@@ -468,6 +471,7 @@ spec:
         oauth:
           issuer: https://accounts.drive.example
           scopes: [files.read]
+          scopesBothWays: [files.readwrite]
           client: drive
           parameters:
           - {name: access_type, value: offline}
@@ -493,6 +497,35 @@ spec:
     that way's scopes.
   A way that is not approved has none of them, and the bridge reads its empty
   values as a kind that is switched off.
+- **One way or both ways.** The profile names the scopes the person is asked
+  for at the service. `scopes` are those of the way going one way: a bridge
+  that asks for scopes to read there cannot change anything at the service,
+  and copies into the home. `scopesBothWays` are asked for in place of
+  `scopes` when the way goes both ways; a way that names none can only go
+  one way. The approver chooses with the approval (`direction`: `oneWay` or
+  `twoWay`), per way, and is shown both sets of scopes and what each
+  direction allows. An approval that names no direction is `oneWay`, and
+  like every term of an approval the direction is replaced by the next
+  approval of the way. `twoWay` is refused for a way that names no
+  `scopesBothWays`, and an approval recorded as `twoWay` counts as `oneWay`
+  while the profile's way names none.
+- **What goes both ways.** For a way approved `twoWay` the bridge writes
+  back to the person's account at the service what the person creates,
+  changes or deletes in the home. What is deleted in the home is moved to
+  the trash or recycle bin at the service and is never deleted for good
+  there. Two things stay one way: an event that has attendees, because
+  writing it back could send updates to them, and a document the service
+  converts on the way into the home. The liaison tells the bridge with every
+  credential which of its ways go both ways now (`both`), from the approvals
+  and not from what the credential allows: a way that goes one way again is
+  written back for no longer from the bridge's next round.
+- **A change of direction asks people to connect again.** A person who
+  connected while the way went one way gave the scopes to read. After the
+  approver has the way go both ways, the connection's row under Connections
+  asks the person to connect again, and nothing of theirs is written back
+  until they have: the bridge is handed the scopes each person gave beside
+  the credential. Going back to one way asks the same, so that the person
+  gives the service the lesser scopes again.
 - **A person connects their own account.** The connection is listed in the
   desktop under Connections, named as the bridge. The person signs in at the
   service and agrees there; the liaison runs the authorization code flow
@@ -522,13 +555,12 @@ spec:
   bridge the credentials of its own connection and of no other, and the
   lasting credential never leaves the liaison. For the home the bridge
   obtains a token of the person from the realm, with the home's scope.
-- **Reading only.** The profile names the scopes the person is asked at the
-  service. A bridge that asks for scopes to read there cannot change
-  anything at the service: it copies into the home.
 - **What a person sees.** The bridge reports each round to the liaison, per
   kind: when, whether it went through, how many items. The connection's row
-  under Connections shows it, and says when the person has to connect again
-  because a way was approved after they did.
+  under Connections shows it, which of its kinds go both ways, and when the
+  person has to connect again because the scopes asked for are no longer
+  the ones they gave: a way was approved, or its direction changed, after
+  they connected.
 - **Disconnecting.** A person ends the connection under Connections: the
   liaison forgets the credential, and the bridge is told nothing more for
   them. The administrator uninstalls the bridge as any other; what was

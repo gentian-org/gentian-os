@@ -41,8 +41,10 @@ import (
 //   - the hash of the bridge's own key (rights-check-<bridge>), which is
 //     what the bridge asks with;
 //   - its one connection: the authorization server its ways name, the
-//     scopes of the ways approved now, and the parameters the sign-in is
-//     sent with;
+//     scopes of the ways approved now, each in the direction it is approved
+//     to go, and the parameters the sign-in is sent with;
+//   - those of its approved ways that go both ways, which the liaison tells
+//     the bridge with every credential;
 //   - the profile it runs, which is what a person is linked to at the
 //     realm when they connect.
 //
@@ -113,12 +115,17 @@ func liaisonConsumers(
 		}
 		scopes := map[string]bool{}
 		names := make([]interface{}, 0, len(ways))
+		var both []interface{}
 		for _, w := range ways {
 			names = append(names, w.Name)
-			if o := w.OAuth(); o != nil {
-				for _, s := range o.Scopes {
-					scopes[s] = true
-				}
+			// The scopes of the direction the way is approved to go: those
+			// to write with are asked of nobody while it goes one way.
+			bothWays := bp.BridgeWayBothWays(bridge.Name, w.Name, tenant.Spec.Exposures, now)
+			if bothWays {
+				both = append(both, w.Name)
+			}
+			for _, s := range w.ScopesFor(bothWays) {
+				scopes[s] = true
 			}
 		}
 		parameters := map[string]interface{}{}
@@ -129,7 +136,7 @@ func liaisonConsumers(
 		for _, s := range sortedKeys(scopes) {
 			asked = append(asked, s)
 		}
-		consumers[bridge.Name] = map[string]interface{}{
+		consumer := map[string]interface{}{
 			"profile":    bp.Name,
 			"keyHash":    componentkeys.Hash(string(key)),
 			"issuer":     oauth.Issuer,
@@ -137,13 +144,17 @@ func liaisonConsumers(
 			"parameters": parameters,
 			"ways":       names,
 		}
+		if len(both) > 0 {
+			consumer["both"] = both
+		}
+		consumers[bridge.Name] = consumer
 	}
 	return map[string]interface{}{liaisonConsumersKey: consumers}, nil
 }
 
 // bridgeWayApprovals are a tenant's approvals of bridges' ways, as far as
 // what a bridge to the home is given turns on them: which way of which
-// install, and until when.
+// install, until when, and in which direction.
 func bridgeWayApprovals(tenant *gentianov1alpha1.Tenant) []string {
 	var out []string
 	for i := range tenant.Spec.Exposures {
@@ -155,15 +166,19 @@ func bridgeWayApprovals(tenant *gentianov1alpha1.Tenant) []string {
 		if on.ExpiresAt != nil {
 			until = on.ExpiresAt.UTC().Format(time.RFC3339)
 		}
-		out = append(out, on.Install+"/"+on.ExposureName+"@"+until)
+		direction := on.Direction
+		if direction == "" {
+			direction = gentianov1alpha1.ExposureDirectionOneWay
+		}
+		out = append(out, on.Install+"/"+on.ExposureName+"@"+until+"@"+string(direction))
 	}
 	sort.Strings(out)
 	return out
 }
 
 // homeWaysChanged admits a change to what a tenant's bridges to the home are
-// given: an approval of a way made, withdrawn or given another end, and
-// another home named.
+// given: an approval of a way made, withdrawn, given another end or another
+// direction, and another home named.
 func homeWaysChanged() predicate.Predicate {
 	return predicate.Funcs{
 		CreateFunc:  func(event.CreateEvent) bool { return false },

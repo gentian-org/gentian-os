@@ -239,6 +239,15 @@ spec:
                       maxItems: 8
                       type: array
                       x-kubernetes-list-type: set
+                    direction:
+                      description: |-
+                        Direction is which way an approved way to the home carries a person's
+                        data, copied from the Tenant's entry: oneWay into the home, or twoWay,
+                        also back to the outside service. Empty is oneWay.
+                      enum:
+                      - oneWay
+                      - twoWay
+                      type: string
                     expiresAt:
                       description: |-
                         ExpiresAt ends the exposure, for one that was published for a while:
@@ -333,6 +342,10 @@ spec:
                     rule: self.owner == oldSelf.owner
                   - message: reviewAt must not be later than expiresAt
                     rule: '!has(self.expiresAt) || self.reviewAt <= self.expiresAt'
+                  - message: 'direction is for an approval of kind bridgeWay: no other
+                      approval has a direction'
+                    rule: '!has(self.direction) || (has(self.kind) && self.kind ==
+                      ''bridgeWay'')'
                 maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:

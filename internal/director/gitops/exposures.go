@@ -82,6 +82,13 @@ type Exposure struct {
 	// the approver's own word, each an exact https address. New terms
 	// replace them like every other term of the entry.
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
+	// Direction is, for "bridgeWay" on a way of a bridge to the home, which
+	// way the approver has a person's data go: "oneWay" from the service
+	// outside into the home, or "twoWay", where the bridge also writes back
+	// to the service what the person changes in the home. The approver's own
+	// word. Empty is "oneWay". New terms replace it like every other term of
+	// the entry.
+	Direction string `json:"direction,omitempty"`
 	// Owner is the subject that enabled it, from the caller's token.
 	Owner string `json:"owner"`
 	// ExpiresAt is when it stops answering, RFC 3339. Empty for a surface
@@ -132,6 +139,18 @@ const (
 	KindTokenEntry             = "tokenEntry"
 	KindBridgeWay              = "bridgeWay"
 )
+
+// The directions of an approved way to the home, by the names the Tenant's
+// schema has for them (api/v1alpha1, ExposureDirection).
+const (
+	DirectionOneWay = string(gentianov1alpha1.ExposureDirectionOneWay)
+	DirectionTwoWay = string(gentianov1alpha1.ExposureDirectionTwoWay)
+)
+
+// validDirection reports a direction the registry records; empty is one way.
+func validDirection(d string) bool {
+	return d == "" || d == DirectionOneWay || d == DirectionTwoWay
+}
 
 // validKind reports a kind the registry records; empty is a public address.
 func validKind(k string) bool {
@@ -270,6 +289,12 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 		}
 		seenRedirect[uri] = true
 	}
+	if !validDirection(e.Direction) {
+		return Result{}, fmt.Errorf("%w: direction %q (%s or %s)", ErrInvalidName, e.Direction, DirectionOneWay, DirectionTwoWay)
+	}
+	if e.Direction != "" && e.Kind != KindBridgeWay {
+		return Result{}, fmt.Errorf("a direction is recorded with an approval of kind %s, and only with one", KindBridgeWay)
+	}
 	if e.Apex && e.Kind != "" && e.Kind != KindPublic {
 		return Result{}, fmt.Errorf("a bare name is for a public address that passes no credential on")
 	}
@@ -387,6 +412,11 @@ func (g *GitOps) PublishExposure(ctx context.Context, tenant string, e Exposure,
 			verb = "Approve"
 		}
 		what += " (a way of a bridge to the outside; not a public address)"
+		if e.Direction == DirectionTwoWay {
+			// The approver's own word, and the one that lets the bridge
+			// write at the service outside, so the history names it.
+			what += ", going both ways: the bridge also writes back to the service outside"
+		}
 	}
 	return g.writeTenantFileLocked(ctx, tenant, ExposuresFile, renderExposures(tenant, next), listPatch,
 		fmt.Sprintf("%s %s for tenant %s", verb, what, tenant), meta)
@@ -485,6 +515,12 @@ func renderExposures(tenant string, exposures []Exposure) string {
 				// Quoted: the address holds colons.
 				b.WriteString("        - \"" + uri + "\"\n")
 			}
+		}
+		if e.Direction != "" {
+			b.WriteString("      # Which way a person's data goes on a way to the home: oneWay into\n")
+			b.WriteString("      # the home, twoWay also back to the service outside. The approver's\n")
+			b.WriteString("      # own word.\n")
+			b.WriteString("      direction: " + e.Direction + "\n")
 		}
 		b.WriteString("      owner: " + e.Owner + "\n")
 		b.WriteString("      reviewAt: " + e.ReviewAt + "\n")

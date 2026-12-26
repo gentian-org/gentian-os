@@ -1038,7 +1038,7 @@ registry.
 # Component.spec
 exposures:
   - exposureName: public-share       # names an entry of the profile
-    kind: public                     # public | publicAppCredential | publicAppSignIn | publicAppSession | insideAppCredential | signInAppAuthorization | tokenEntry
+    kind: public                     # public | publicAppCredential | publicAppSignIn | publicAppSession | insideAppCredential | signInAppAuthorization | tokenEntry | bridgeWay
     owner: <keycloak subject>        # immutable: a renewal by someone else is a new enablement
     reviewAt: 2026-11-24T00:00:00Z   # always set
     expiresAt: 2026-12-24T00:00:00Z  # optional
@@ -1062,6 +1062,15 @@ entry stays in git as history; a surface meant to stay, a tenant's website,
 has none, because an expiry nobody renewed takes a production site off the
 internet with no decision behind it. `apex` and `alias` are copied from the
 tenant's registry entry; what each admits is [routing.md §5 and §7](routing.md).
+
+Two terms are the approver's own word and belong to one kind each. A
+`tokenEntry` may carry `clientRedirectURIs`, further addresses a program is
+sent back to after sign-in ([routing.md §4.1](routing.md)). A `bridgeWay` of a
+way from a service outside to the tenant's home may carry `direction`:
+`oneWay`, which is also what none means, or `twoWay`, where the bridge also
+writes back to the service what a person changes in the home
+([bridges.md §4.6](bridges.md)). Either is refused on any other kind, and
+each is replaced by the next approval of the entry.
 
 A host in the tenant's own zone needs no certificate work: the zone's
 wildcard covers it. A vanity host is admitted only if the tenant's approved

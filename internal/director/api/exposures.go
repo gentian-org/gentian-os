@@ -84,6 +84,14 @@ type publishExposureRequest struct {
 	// term of an approval; none sent approves none. Refused on any other
 	// kind of entry.
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
+	// Direction is, on a way of a bridge to the home, which way the approver
+	// has a person's data go: oneWay from the service outside into the home,
+	// or twoWay, where the bridge also writes back to the service what the
+	// person changes in the home. It replaces the one approved before, like
+	// every term of an approval; none sent approves oneWay. twoWay is refused
+	// on a way whose profile names no rights to write with
+	// (scopesBothWays), and any direction on another kind of entry.
+	Direction string `json:"direction,omitempty"`
 }
 
 // tenantExposures answers what this tenant publishes and what its apps ask to
@@ -150,7 +158,7 @@ func (s *Server) publishExposure(w http.ResponseWriter, r *http.Request, c call)
 	var body publishExposureRequest
 	if err := decode(r, &body); err != nil {
 		s.fail(w, r, http.StatusBadRequest,
-			`body must be {"reviewAt": "<RFC 3339>", "expiresAt": "<RFC 3339>", "reason": "..."}; all optional`)
+			`body must be {"reviewAt": "<RFC 3339>", "expiresAt": "<RFC 3339>", "reason": "...", "direction": "oneWay|twoWay"}; all optional`)
 		return
 	}
 
@@ -293,6 +301,38 @@ func (s *Server) publishExposure(w http.ResponseWriter, r *http.Request, c call)
 			return
 		}
 	}
+	if direction := strings.TrimSpace(body.Direction); direction != "" {
+		if direction != gitops.DirectionOneWay && direction != gitops.DirectionTwoWay {
+			s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+				"%q is no direction: a way to the home goes %s or %s. Nothing was changed", direction, gitops.DirectionOneWay, gitops.DirectionTwoWay))
+			return
+		}
+		if kind != kindBridgeWay {
+			s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+				"entry %s of %s is no way of a bridge: a direction is approved with a way to the home. Nothing was changed", exposure, install))
+			return
+		}
+		way, err := s.bridgeWayOf(r.Context(), r.PathValue("t"), install, exposure)
+		if err != nil {
+			s.repoError(w, r, err)
+			return
+		}
+		home := way != nil && way.HomeWay()
+		if direction == gitops.DirectionTwoWay && !home {
+			s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+				"way %s of %s is no way to the home: only a way that copies a person's data into the home can also write it back. Nothing was changed", exposure, install))
+			return
+		}
+		if direction == gitops.DirectionTwoWay && !way.BothWays() {
+			s.fail(w, r, http.StatusBadRequest, fmt.Sprintf(
+				"way %s of %s can only go one way: its catalog entry names no rights to write at the service outside with (scopesBothWays). Nothing was changed", exposure, install))
+			return
+		}
+		// The approver's own word, recorded for a way that has a direction.
+		if home {
+			e.Direction = direction
+		}
+	}
 	if body.Apex {
 		// Who acknowledged is the caller, from the token like the owner.
 		e.ApexAcknowledgedBy = c.meta.Subject
@@ -430,6 +470,17 @@ func (s *Server) declaredSignInCookies(ctx context.Context, tenant, install, exp
 		}
 	}
 	return nil, nil
+}
+
+// bridgeWayOf is the way of a bridge an entry of an install names, as the
+// profile in the repository declares it, or nil: for an entry that is no
+// way, and for a component whose profile the repository does not hold.
+func (s *Server) bridgeWayOf(ctx context.Context, tenant, install, exposure string) (*gentianov1alpha1.BridgeWay, error) {
+	view, err := s.readExposureView(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	return view.profiles[install].BridgeWay(exposure), nil
 }
 
 // withdrawExposure takes one down.

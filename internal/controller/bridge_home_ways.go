@@ -43,6 +43,13 @@ import (
 //     way's scopes, and hands its credentials to this bridge alone
 //     (liaison_consumers.go).
 //
+// A way goes one way, from the service into the home, unless its approver
+// has it go both ways (TenantExposure.Direction) and the profile's way names
+// the scopes to write at the service with (scopesBothWays). Then the liaison
+// asks for those scopes in place of the way's own, and tells the bridge with
+// every credential that the way goes both ways. An approval both ways of a
+// way whose profile names no such scopes is an approval of the way one way.
+//
 // The approval withdrawn, the bridge uninstalled or the home gone, all four
 // end. A way that is not approved has none of them.
 

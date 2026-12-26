@@ -214,8 +214,11 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, c caller) {
 		// Keeps are the kinds of data a bridge to the home keeps in step
 		// through this connection; absent for a tool server's.
 		Keeps []string `json:"keeps,omitempty"`
-		// Reconnect: the person signs in again for what the connection
-		// keeps in step since they connected.
+		// Both are those of Keeps that go both ways: what the person
+		// changes in the home is written back at the service.
+		Both []string `json:"both,omitempty"`
+		// Reconnect: the person signs in again, because the connection asks
+		// for other rights at the service than it did when they connected.
 		Reconnect bool `json:"reconnect,omitempty"`
 		// Rounds are how the last round went, per kind.
 		Rounds []KindReport `json:"rounds,omitempty"`
@@ -239,7 +242,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, c caller) {
 			host = u.Host
 		}
 		rows = append(rows, row{Name: connection.Name, Service: host, Connected: status.Connected,
-			Keeps: connection.Ways, Reconnect: status.Reconnect, Rounds: status.Rounds})
+			Keeps: connection.Ways, Both: connection.Both, Reconnect: status.Reconnect, Rounds: status.Rounds})
 	}
 	write(w, http.StatusOK, map[string]any{"connections": rows})
 }
@@ -354,7 +357,14 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, consumer str
 	if scopes == nil {
 		scopes = []string{}
 	}
-	write(w, http.StatusOK, map[string]any{"credential": credential, "expires_at": expires, "scopes": scopes})
+	answer := map[string]any{"credential": credential, "expires_at": expires, "scopes": scopes}
+	// Which of the bridge's ways go both ways now, from what the platform
+	// wrote down and never from what the credential allows: a way that is
+	// not named here is not written back for.
+	if both := s.Service.BothOf(consumer); len(both) > 0 {
+		answer["both"] = both
+	}
+	write(w, http.StatusOK, answer)
 }
 
 // report takes what a bridge to the home says of its last round for a

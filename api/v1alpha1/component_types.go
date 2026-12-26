@@ -161,6 +161,7 @@ type ProfileRef struct {
 //
 // +kubebuilder:validation:XValidation:rule="self.owner == oldSelf.owner",message="owner is immutable: a renewal by someone else is a new enablement"
 // +kubebuilder:validation:XValidation:rule="!has(self.expiresAt) || self.reviewAt <= self.expiresAt",message="reviewAt must not be later than expiresAt"
+// +kubebuilder:validation:XValidation:rule="!has(self.direction) || (has(self.kind) && self.kind == 'bridgeWay')",message="direction is for an approval of kind bridgeWay: no other approval has a direction"
 type ExposureEnablement struct {
 	// ExposureName names an entry of the profile's expose list that asks for
 	// approval.
@@ -188,6 +189,12 @@ type ExposureEnablement struct {
 	// +kubebuilder:validation:items:MaxLength=200
 	// +kubebuilder:validation:items:Pattern=`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*$`
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
+
+	// Direction is which way an approved way to the home carries a person's
+	// data, copied from the Tenant's entry: oneWay into the home, or twoWay,
+	// also back to the outside service. Empty is oneWay.
+	// +optional
+	Direction ExposureDirection `json:"direction,omitempty"`
 
 	// Owner is the Keycloak subject that enabled the surface, set by the
 	// director from the caller's token.
