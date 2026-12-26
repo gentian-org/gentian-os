@@ -1049,6 +1049,19 @@ type TenantSpec struct {
 	Exposures []TenantExposure `json:"exposures,omitempty"`
 }
 
+// ExposureDirection is which way an approved way to the home carries a
+// person's data.
+// +kubebuilder:validation:Enum=oneWay;twoWay
+type ExposureDirection string
+
+const (
+	// ExposureDirectionOneWay: from the outside service into the home.
+	ExposureDirectionOneWay ExposureDirection = "oneWay"
+	// ExposureDirectionTwoWay: into the home, and back to the outside
+	// service what the person changes in the home.
+	ExposureDirectionTwoWay ExposureDirection = "twoWay"
+)
+
 // TenantExposure is one published surface, against one of the tenant's
 // components.
 //
@@ -1056,6 +1069,7 @@ type TenantSpec struct {
 // be the component and the entry: together they are what makes a published
 // surface unique, and letting the API server enforce that is better than a
 // controller finding two answers to how long something is on the internet.
+// +kubebuilder:validation:XValidation:rule="!has(self.direction) || (has(self.kind) && self.kind == 'bridgeWay')",message="direction is for an approval of kind bridgeWay: no other approval has a direction"
 type TenantExposure struct {
 	// Install names the Component this publishes from.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
@@ -1105,6 +1119,18 @@ type TenantExposure struct {
 	// +kubebuilder:validation:items:MaxLength=200
 	// +kubebuilder:validation:items:Pattern=`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~:/-]*$`
 	ClientRedirectURIs []string `json:"clientRedirectURIs,omitempty"`
+
+	// Direction is, for an approval of kind bridgeWay of a way to the home,
+	// which way the approver has the person's data go: oneWay from the
+	// outside service into the home, or twoWay, where the bridge also writes
+	// back to the service what the person changes in the home, with the
+	// scopes the profile's way names for that (scopesBothWays). The
+	// approver's own word, set by the director for a way that declares those
+	// scopes. Empty is oneWay. The operator acts on twoWay only while the
+	// profile's way still declares those scopes; otherwise the approval
+	// stands as oneWay.
+	// +optional
+	Direction ExposureDirection `json:"direction,omitempty"`
 
 	// Owner is the subject that published it, set by the director from the
 	// caller's token.
@@ -1194,6 +1220,7 @@ func (e *TenantExposure) Enablement() ExposureEnablement {
 		SignInCookies: e.SignInCookies,
 		// A copy: the Component's list is its own.
 		ClientRedirectURIs: append([]string(nil), e.ClientRedirectURIs...),
+		Direction:          e.Direction,
 		Owner:              e.Owner,
 		ExpiresAt:          e.ExpiresAt,
 		ReviewAt:           e.ReviewAt,

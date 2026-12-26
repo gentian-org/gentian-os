@@ -700,9 +700,33 @@ spec:
                                           maxItems: 32
                                           type: array
                                           x-kubernetes-list-type: set
+                                        scopesBothWays:
+                                          description: |-
+                                            ScopesBothWays are, on a way to the home, the scopes asked for in
+                                            place of Scopes when the way goes both ways: when the tenant's
+                                            perimeter approver approved it to also write back to the outside
+                                            service what a person changes in the home (TenantExposure.Direction).
+                                            They name the rights to write there, so they are asked of nobody while
+                                            the way goes one way. Absent, the way can only go one way: from the
+                                            outside service into the home.
+                                          items:
+                                            maxLength: 128
+                                            pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                            type: string
+                                          maxItems: 32
+                                          minItems: 1
+                                          type: array
+                                          x-kubernetes-list-type: set
                                       required:
                                       - issuer
                                       type: object
+                                      x-kubernetes-validations:
+                                      - message: 'scopesBothWays are asked for in
+                                          place of scopes: a way that can go both
+                                          ways names the scopes it asks for when it
+                                          goes one way'
+                                        rule: '!has(self.scopesBothWays) || (has(self.scopes)
+                                          && self.scopes.size() > 0)'
                                   required:
                                   - oauth
                                   type: object
@@ -812,7 +836,8 @@ spec:
                                 settings; the component that keeps people's connections holds what the
                                 service hands back and gives the bridge a short credential for each
                                 round, for as long as the way is approved. The scopes named here are
-                                asked for only while this way is approved.
+                                asked for only while this way is approved: its scopes while it goes one
+                                way, its scopesBothWays while the approver has it go both ways.
                               properties:
                                 oauth:
                                   description: |-
@@ -905,9 +930,32 @@ spec:
                                       maxItems: 32
                                       type: array
                                       x-kubernetes-list-type: set
+                                    scopesBothWays:
+                                      description: |-
+                                        ScopesBothWays are, on a way to the home, the scopes asked for in
+                                        place of Scopes when the way goes both ways: when the tenant's
+                                        perimeter approver approved it to also write back to the outside
+                                        service what a person changes in the home (TenantExposure.Direction).
+                                        They name the rights to write there, so they are asked of nobody while
+                                        the way goes one way. Absent, the way can only go one way: from the
+                                        outside service into the home.
+                                      items:
+                                        maxLength: 128
+                                        pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                        type: string
+                                      maxItems: 32
+                                      minItems: 1
+                                      type: array
+                                      x-kubernetes-list-type: set
                                   required:
                                   - issuer
                                   type: object
+                                  x-kubernetes-validations:
+                                  - message: 'scopesBothWays are asked for in place
+                                      of scopes: a way that can go both ways names
+                                      the scopes it asks for when it goes one way'
+                                    rule: '!has(self.scopesBothWays) || (has(self.scopes)
+                                      && self.scopes.size() > 0)'
                               required:
                               - oauth
                               type: object
@@ -1028,6 +1076,11 @@ spec:
                               service a way to the home reads from: present exactly
                               for a way whose callee is home'
                             rule: has(self.signIn) == (self.callee == 'home')
+                          - message: 'scopesBothWays are the scopes of a way to the
+                              home that goes both ways: only on the signIn of a way
+                              whose callee is home'
+                            rule: '!has(self.outside) || !has(self.outside.signIn)
+                              || !has(self.outside.signIn.oauth.scopesBothWays)'
                         maxItems: 16
                         minItems: 1
                         type: array

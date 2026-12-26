@@ -255,6 +255,7 @@ Component is an installed instance of a ComponentProfile.
 | `spec.exposures[].alias` | string |  | `Alias` is the label of a second address for this surface directly under the cluster's own domain, copied from the Tenant's entry. |
 | `spec.exposures[].apex` | boolean |  | `Apex` is the approver saying that this surface is for the tenant's bare name (the cluster's main address, or the tenant's own), copied from the Tenant's entry. |
 | `spec.exposures[].clientRedirectURIs` | []string |  | `ClientRedirectURIs` are the further redirect addresses that were approved with a token entry, copied from the Tenant's entry: exact https addresses the entry's… |
+| `spec.exposures[].direction` | string |  | `Direction` is which way an approved way to the home carries a person's data, copied from the Tenant's entry: oneWay into the home, or twoWay, also back to the… |
 | `spec.exposures[].expiresAt` | string (date-time) |  | `ExpiresAt` ends the exposure, for one that was published for a while: at expiry the operator treats the enablement as absent, and the entry stays in git as… |
 | `spec.exposures[].exposureName` | string | yes | `ExposureName` names an entry of the profile's expose list that asks for approval. |
 | `spec.exposures[].kind` | string |  | `Kind` is what was approved, copied from the Tenant's entry; empty is a public address. |
@@ -374,6 +375,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].outside.signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
 | `spec.bridge.ways[].outside.signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
 | `spec.bridge.ways[].outside.signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
+| `spec.bridge.ways[].outside.signIn.oauth.scopesBothWays` | []string |  | `ScopesBothWays` are, on a way to the home, the scopes asked for in place of Scopes when the way goes both ways: when the tenant's perimeter approver approved… |
 | `spec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
 | `spec.bridge.ways[].outside.tools[].class` | string | yes | `Class` is read for a tool that changes nothing at the service, and change for one that does. |
 | `spec.bridge.ways[].outside.tools[].description` | string | yes | `Description` is what a person who builds with the tool reads. |
@@ -393,6 +395,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
 | `spec.bridge.ways[].signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
 | `spec.bridge.ways[].signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
+| `spec.bridge.ways[].signIn.oauth.scopesBothWays` | []string |  | `ScopesBothWays` are, on a way to the home, the scopes asked for in place of Scopes when the way goes both ways: when the tenant's perimeter approver approved… |
 | `spec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
 | `spec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
 | `spec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
@@ -1374,6 +1377,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
+| `status.profileSpec.bridge.ways[].outside.signIn.oauth.scopesBothWays` | []string |  | `ScopesBothWays` are, on a way to the home, the scopes asked for in place of Scopes when the way goes both ways: when the tenant's perimeter approver approved… |
 | `status.profileSpec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
 | `status.profileSpec.bridge.ways[].outside.tools[].class` | string | yes | `Class` is read for a tool that changes nothing at the service, and change for one that does. |
 | `status.profileSpec.bridge.ways[].outside.tools[].description` | string | yes | `Description` is what a person who builds with the tool reads. |
@@ -1393,6 +1397,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
 | `status.profileSpec.bridge.ways[].signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
 | `status.profileSpec.bridge.ways[].signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
+| `status.profileSpec.bridge.ways[].signIn.oauth.scopesBothWays` | []string |  | `ScopesBothWays` are, on a way to the home, the scopes asked for in place of Scopes when the way goes both ways: when the tenant's perimeter approver approved… |
 | `status.profileSpec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
 | `status.profileSpec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
 | `status.profileSpec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
@@ -2114,6 +2119,7 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.exposures[].apexAcknowledgedAt` | string (date-time) |  |  |
 | `spec.exposures[].apexAcknowledgedBy` | string |  | `ApexAcknowledgedBy` is the subject that acknowledged the rule for a website on a bare name, and ApexAcknowledgedAt when: only a site whose scripts the… |
 | `spec.exposures[].clientRedirectURIs` | []string |  | `ClientRedirectURIs` are, for an approval of kind tokenEntry, further addresses a program may be sent back to once the person has signed in, beside those the… |
+| `spec.exposures[].direction` | string |  | `Direction` is, for an approval of kind bridgeWay of a way to the home, which way the approver has the person's data go: oneWay from the outside service into… |
 | `spec.exposures[].expiresAt` | string (date-time) |  | `ExpiresAt` is when it stops answering, for a surface published for a while. |
 | `spec.exposures[].exposureName` | string | yes | `ExposureName` names an entry of that component's profile that asks for approval: one whose surface is perimeter or inside, or one behind sign-in that declares… |
 | `spec.exposures[].install` | string | yes | `Install` names the Component this publishes from. |

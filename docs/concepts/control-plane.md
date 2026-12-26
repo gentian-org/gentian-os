@@ -1333,9 +1333,16 @@ It keeps a person's sign-ins at services outside the cluster:
   consumer of its own. The operator writes each such bridge into the
   liaison's configuration (`internal/controller/liaison_consumers.go`): the
   hash of the bridge's key, its one connection, named as the bridge's
-  install, with the scopes of the ways approved now, and the profile it
-  runs. The bridge asks for a short credential with that key, and is handed
-  those of its own connection alone; the contract's key opens none of them.
+  install, with the scopes of the ways approved now, each in the direction
+  it is approved to go, the ways among them that go both ways (`both`), and
+  the profile it runs. The bridge asks for a short credential with that key,
+  and is handed those of its own connection alone; the contract's key opens
+  none of them. With the credential it is told the scopes the person gave
+  and which of its ways go both ways now; the second is read from the
+  configuration alone, so a way that goes one way again is written back for
+  no longer, whatever a person's credential still allows. A person whose
+  connection was made under other scopes than are asked for now, more or
+  fewer, is asked in their list to connect again.
   When a person completes such a sign-in the liaison links them to the
   bridge at the registrar, with the token the front door handed its page,
   and keeps nothing where that fails. The bridge reports how each round

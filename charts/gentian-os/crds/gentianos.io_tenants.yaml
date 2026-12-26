@@ -683,6 +683,21 @@ spec:
                       maxItems: 8
                       type: array
                       x-kubernetes-list-type: set
+                    direction:
+                      description: |-
+                        Direction is, for an approval of kind bridgeWay of a way to the home,
+                        which way the approver has the person's data go: oneWay from the
+                        outside service into the home, or twoWay, where the bridge also writes
+                        back to the service what the person changes in the home, with the
+                        scopes the profile's way names for that (scopesBothWays). The
+                        approver's own word, set by the director for a way that declares those
+                        scopes. Empty is oneWay. The operator acts on twoWay only while the
+                        profile's way still declares those scopes; otherwise the approval
+                        stands as oneWay.
+                      enum:
+                      - oneWay
+                      - twoWay
+                      type: string
                     expiresAt:
                       description: |-
                         ExpiresAt is when it stops answering, for a surface published for a
@@ -807,6 +822,11 @@ spec:
                   - owner
                   - reviewAt
                   type: object
+                  x-kubernetes-validations:
+                  - message: 'direction is for an approval of kind bridgeWay: no other
+                      approval has a direction'
+                    rule: '!has(self.direction) || (has(self.kind) && self.kind ==
+                      ''bridgeWay'')'
                 maxItems: 256
                 type: array
                 x-kubernetes-list-map-keys:

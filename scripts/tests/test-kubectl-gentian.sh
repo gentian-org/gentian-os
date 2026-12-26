@@ -1001,6 +1001,68 @@ refused "--redirect on an entry that is no token entry is refused"
 has "... in words" "${OUT}" "--redirect is for a token entry, and cloud/shares is not one. Nothing was sent"
 is "... before anything is sent" "$(grep -c '^PUT' "${CALLS}")" "0"
 
+# A way of a bridge to the home: the directions it offers are shown with
+# what each allows, and --direction approves it to go both ways. Like every
+# term, the direction given replaces the one approved before.
+WAYS='{"tenant":"acme","live":[{"install":"sync","exposureName":"files","kind":"bridgeWay","direction":"twoWay","owner":"u-7","reviewAt":"2027-05-01T00:00:00Z","publishedAt":"2026-05-01T00:00:00Z"}],"expired":[],"reviewDue":[],"kinds":{"bridgeWay":"Bridge to the outside"},"entries":[
+  {"install":"sync","exposureName":"files","state":"approved","kind":"bridgeWay","kindLabel":"Bridge to the outside","publicAddress":false,"insideOnly":false,"passesCredential":false,"anyoneWithoutSignIn":false,"mainAddress":false,"access":"Copies and writes back.","direction":"twoWay",
+   "directions":[{"name":"oneWay","scopes":["files.read"],"access":"Copies into the home."},{"name":"twoWay","scopes":["files.write"],"access":"Copies and writes back."}],
+   "approval":{"install":"sync","exposureName":"files","kind":"bridgeWay","direction":"twoWay","owner":"u-7","reviewAt":"2027-05-01T00:00:00Z","publishedAt":"2026-05-01T00:00:00Z"}},
+  {"install":"sync","exposureName":"calendars","state":"requested","kind":"bridgeWay","kindLabel":"Bridge to the outside","publicAddress":false,"insideOnly":false,"passesCredential":false,"anyoneWithoutSignIn":false,"mainAddress":false,"access":"Copies calendars into the home.",
+   "directions":[{"name":"oneWay","scopes":["calendars.read"],"access":"Copies calendars into the home."}]},
+  {"install":"search","exposureName":"agents","state":"requested","kind":"bridgeWay","kindLabel":"Bridge to the outside","publicAddress":false,"insideOnly":false,"passesCredential":false,"anyoneWithoutSignIn":false,"mainAddress":false,"access":"The agents may call it."}]}'
+WAY_ROUTE="/v1/tenants/acme/exposures/sync/files"
+
+fresh; reply GET "${READ}" 200 "${WAYS}"
+gentian exposures requests --tenant acme
+is "requests lists the ways of a bridge to the home" "${RC}" "0"
+has "... with a column for the direction" "${OUT}" "DIRECTION"
+has "... the direction an approved way goes" "$(grep '^sync *files' <<<"${OUT}")" "twoWay"
+has "... and what a requested way offers" "$(grep '^sync *calendars' <<<"${OUT}")" "offers oneWay"
+
+fresh; reply GET "${READ}" 200 "${WAYS}"
+gentian exposures list --tenant acme
+has "list shows the direction recorded with an approval" "$(grep '^sync *files' <<<"${OUT}")" "twoWay"
+
+fresh; reply GET "${READ}" 200 "${WAYS}"
+reply PUT "${WAY_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
+gentian exposures approve sync files --tenant acme --yes --direction twoWay
+is "approving a way to the home both ways succeeds" "${RC}" "0"
+is "... and sends the direction with the approval" "$(grep '^PUT' "${CALLS}")" "PUT ${WAY_ROUTE} {\"kind\":\"bridgeWay\",\"direction\":\"twoWay\"}"
+has "... after showing the direction" "${OUT}" "goes:     twoWay"
+has "... the rights each person is asked for" "${OUT}" "rights:   files.write"
+has "... and what it allows, in the director's words" "${OUT}" "what:     Copies and writes back."
+
+fresh; reply GET "${READ}" 200 "${WAYS}"
+reply PUT "${WAY_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
+gentian exposures approve sync files --tenant acme --yes
+is "a review without --direction sends none" "$(grep '^PUT' "${CALLS}")" "PUT ${WAY_ROUTE} {\"kind\":\"bridgeWay\"}"
+has "... shows the way going one way" "${OUT}" "goes:     oneWay"
+has "... with the rights of one way" "${OUT}" "rights:   files.read"
+has "... and says that it ends writing back" "${OUT}" "before:   twoWay   (approved before; this approval ends writing back: pass --direction twoWay to keep it)"
+
+fresh; reply GET "${READ}" 200 "${WAYS}"
+gentian exposures approve sync calendars --tenant acme --yes --direction twoWay
+refused "--direction twoWay on a way that offers one way is refused"
+has "... in words" "${OUT}" "sync/calendars does not offer twoWay: it offers oneWay. Nothing was sent"
+is "... before anything is sent" "$(grep -c '^PUT' "${CALLS}")" "0"
+
+fresh; reply GET "${READ}" 200 "${WAYS}"
+gentian exposures approve search agents --tenant acme --yes --direction oneWay
+refused "--direction on a way that is none to the home is refused"
+has "... in words" "${OUT}" "--direction is for a way of a bridge to the home, and search/agents is not one. Nothing was sent"
+
+fresh; reply GET "${READ}" 200 "${REQUESTS}"
+gentian exposures approve cloud shares --tenant acme --yes --direction twoWay
+refused "--direction on an entry that is no way of a bridge is refused"
+has "... in words" "${OUT}" "--direction is for a way of a bridge to the home, and cloud/shares is not one. Nothing was sent"
+is "... before anything is sent" "$(grep -c '^PUT' "${CALLS}")" "0"
+
+fresh
+gentian exposures approve sync files --tenant acme --yes --direction sideways
+refused "a direction that is none is refused"
+has "... in words" "${OUT}" "--direction is oneWay or twoWay, not sideways"
+
 fresh; reply GET "${READ}" 200 "${REQUESTS}"
 reply PUT "${APPROVE_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
 gentian_typing "cloud/shares" exposures approve cloud shares --tenant acme

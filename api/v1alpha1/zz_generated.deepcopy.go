@@ -3873,6 +3873,11 @@ func (in *OutsideOAuth) DeepCopyInto(out *OutsideOAuth) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.ScopesBothWays != nil {
+		in, out := &in.ScopesBothWays, &out.ScopesBothWays
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Parameters != nil {
 		in, out := &in.Parameters, &out.Parameters
 		*out = make([]SignInParameter, len(*in))

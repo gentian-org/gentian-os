@@ -141,7 +141,8 @@
 #   kubectl gentian exposures requests --tenant <tenant>        what its apps ask to have on the internet, or to keep
 #                                                               of their own Authorization header behind sign-in
 #   kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>]
-#                                     [--redirect <https address>]... [--acknowledge-main-address-rule] [--yes]
+#                                     [--redirect <https address>]... [--direction oneWay|twoWay]
+#                                     [--acknowledge-main-address-rule] [--yes]
 #   kubectl gentian exposures list --tenant <tenant>            what the tenant has on the internet
 #   kubectl gentian exposures withdraw <app-instance> <entry> --tenant <tenant>
 #   kubectl gentian trusted-domains list --tenant <tenant>      the domains trusted for this tenant alone
@@ -2900,6 +2901,9 @@ cmd_tenants_domain() {
 # public address: one approved to keep the app's own Authorization header
 # is behind sign-in and publishes nothing. A director that names no kinds is
 # older than they are, and everything it lists is a public address.
+#
+# DIRECTION is, for a way of a bridge to the home, the direction recorded
+# with its approval; none recorded is one way.
 cmd_exposures_list() {
     local t answer
     t="$(_tenant_flag "$@")"
@@ -2918,9 +2922,10 @@ cmd_exposures_list() {
         def row(state): [.install, .exposureName, kind, state, (if .apex then "yes" else "-" end),
             (if (.alias // "") == "" then "-" else .alias end),
             (.owner // "-"), (.publishedAt | day), (.reviewAt | day), (.expiresAt | day),
+            (if (.direction // "") == "" then "-" else .direction end),
             (if (.reason // "") == "" then "-" else .reason end)];
         ((.reviewDue // []) | map(.install + " " + .exposureName)) as $due
-        | (["APP INSTANCE","ENTRY","KIND","STATE","MAIN ADDRESS","ALIAS","APPROVED BY","APPROVED","REVIEW","EXPIRES","REASON"] | @tsv),
+        | (["APP INSTANCE","ENTRY","KIND","STATE","MAIN ADDRESS","ALIAS","APPROVED BY","APPROVED","REVIEW","EXPIRES","DIRECTION","REASON"] | @tsv),
           ((.live // [])[] | (.install + " " + .exposureName) as $k
               | row(if ($due | index($k)) != null then "review due" else "published" end) | @tsv),
           ((.expired // [])[] | row("expired") | @tsv)' |
@@ -3028,6 +3033,10 @@ cmd_exposures_alias() {
 # The same list carries the one request that is no public address: an entry
 # behind sign-in that asks to keep the app's own Authorization header. KIND
 # says which an entry is, in the director's words.
+#
+# DIRECTION is, for an approved way of a bridge to the home, which way a
+# person's data goes: oneWay into the home, or twoWay, also back to the
+# service outside. For one not approved it lists what the way offers.
 cmd_exposures_requests() {
     local t answer
     t="$(_tenant_flag "$@")"
@@ -3050,12 +3059,15 @@ cmd_exposures_requests() {
             elif .publicAddress == false then "required"
             elif .anyoneWithoutSignIn then "none: anyone"
             else "none: the app checks the credential" end;
-        (["APP INSTANCE","ENTRY","KIND","STATE","ADDRESS","PATHS","SIGN-IN","APPROVED BY","REVIEW","EXPIRES"] | @tsv),
+        def direction: if (.direction // "") != "" then .direction
+            elif ((.directions // []) | length) > 0 then "offers " + ([.directions[].name] | join(", "))
+            else "-" end;
+        (["APP INSTANCE","ENTRY","KIND","STATE","ADDRESS","PATHS","SIGN-IN","APPROVED BY","REVIEW","EXPIRES","DIRECTION"] | @tsv),
         (.entries[] | [.install, .exposureName, kind, state,
             (if (.host // "") == "" then "-" else "https://" + .host end),
             (if ((.paths // []) | length) == 0 then "-" else (.paths | join(" ")) end),
             signin,
-            (.approval.owner // "-"), (.approval.reviewAt | day), (.approval.expiresAt | day)] | @tsv)' |
+            (.approval.owner // "-"), (.approval.reviewAt | day), (.approval.expiresAt | day), direction] | @tsv)' |
         column -t -s $'\t'
     # Why an entry has no address, or matches nothing, in the director's words.
     printf '%s' "${answer}" | jq -r '.entries[] | select((.note // "") != "") | "\n" + .install + "/" + .exposureName + ": " + .note'
@@ -3083,18 +3095,26 @@ cmd_exposures_requests() {
 # address with it: for a program that runs as a website. Like the expiry and
 # the reason, the addresses given replace the ones approved before.
 #
+# A way of a bridge to the home copies a person's data from a service outside
+# into the home. --direction twoWay approves it to also write back to the
+# service what the person changes in the home, where the way offers that;
+# what that allows is printed in the director's words. Like the expiry and
+# the reason, the direction given replaces the one approved before: an
+# approval without --direction goes one way, and the command says so.
+#
 # One request (PUT /v1/tenants/<t>/exposures/<app instance>/<entry>); the
 # director decides who may, and its refusals are printed as it worded them.
 cmd_exposures_approve() {
-    local inst="" entry="" t="" expires="" reason="" ack="" yes="" typed="" usage_text
+    local inst="" entry="" t="" expires="" reason="" ack="" yes="" typed="" direction="" usage_text
     local -a redirects=()
-    usage_text="usage: kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>] [--redirect <https address>]... [--acknowledge-main-address-rule] [--yes]"
+    usage_text="usage: kubectl gentian exposures approve <app-instance> <entry> --tenant <tenant> [--expires <date>] [--reason <text>] [--redirect <https address>]... [--direction oneWay|twoWay] [--acknowledge-main-address-rule] [--yes]"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --tenant|-t) t="${2:?}"; shift 2 ;;
             --expires) expires="${2:?}"; shift 2 ;;
             --reason) reason="${2:?}"; shift 2 ;;
             --redirect) redirects+=("${2:?}"); shift 2 ;;
+            --direction) direction="${2:?}"; shift 2 ;;
             --acknowledge-main-address-rule) ack=1; shift ;;
             --yes) yes=1; shift ;;
             -*) die "unknown option $1" ;;
@@ -3111,6 +3131,8 @@ cmd_exposures_approve() {
     _tenant "a tenant" "${t}"
     _label "an app instance" "${inst}"
     _label "an entry" "${entry}"
+    [[ -z "${direction}" || "${direction}" == "oneWay" || "${direction}" == "twoWay" ]] ||
+        die "--direction is oneWay or twoWay, not ${direction}. Nothing was sent"
     # A day is the end of that day, UTC; anything else is the director's to
     # read, and what is sent is what is shown.
     if [[ "${expires}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
@@ -3142,9 +3164,33 @@ cmd_exposures_approve() {
         else
             echo "${inst}/${entry} of tenant ${t} is approved already; approving it again is a review. Nothing of it is on the internet:"
         fi
-        printf '%s' "${asked}" | jq -r '
-            "  kind:     " + (.kindLabel // .kind),
-            "  what:     " + .access'
+        local offered going
+        offered="$(printf '%s' "${asked}" | jq -r '[(.directions // [])[].name] | join(", ")')"
+        if [[ -z "${offered}" ]]; then
+            [[ -z "${direction}" ]] ||
+                die "--direction is for a way of a bridge to the home, and ${inst}/${entry} is not one. Nothing was sent"
+            printf '%s' "${asked}" | jq -r '
+                "  kind:     " + (.kindLabel // .kind),
+                "  what:     " + .access'
+        else
+            # A way to the home: what is approved is the way in one direction,
+            # one way unless the approver says otherwise.
+            going="${direction:-oneWay}"
+            printf '%s' "${asked}" | jq -e --arg d "${going}" '[.directions[] | select(.name == $d)] | length == 1' >/dev/null ||
+                die "${inst}/${entry} does not offer ${going}: it offers ${offered}. Nothing was sent"
+            printf '%s' "${asked}" | jq -r --arg d "${going}" --arg flag "${direction}" '
+                (.directions[] | select(.name == $d)) as $way
+                | "  kind:     " + (.kindLabel // .kind),
+                  "  goes:     " + $d + (if $d == "twoWay" then "   (also writes back to the service outside)"
+                      elif ([.directions[].name] | index("twoWay")) != null then "   (--direction twoWay also writes back to the service outside)"
+                      else "   (the only one this way offers)" end),
+                  "  rights:   " + (($way.scopes // []) | join("  ") | if . == "" then "none named" else . end) + "   (asked of each person at the service outside)",
+                  "  what:     " + $way.access,
+                  (if (.direction // "") == "twoWay" and $d == "oneWay" then
+                      "  before:   twoWay   (approved before; this approval ends writing back" +
+                      (if $flag == "" then ": pass --direction twoWay to keep it)" else ")" end)
+                   else empty end)'
+        fi
     elif [[ "$(printf '%s' "${asked}" | jq -r '.authMode // ""')" == "" ]]; then
         # An entry the director can name and not describe: the platform's own
         # page, which the installer published. Only its review is asked.
@@ -3212,6 +3258,9 @@ cmd_exposures_approve() {
     elif [[ ${#redirects[@]} -gt 0 ]]; then
         die "--redirect is for a token entry, and ${inst}/${entry} is not one. Nothing was sent"
     fi
+    if [[ -n "${direction}" && "${kind}" != "bridgeWay" ]]; then
+        die "--direction is for a way of a bridge to the home, and ${inst}/${entry} is not one. Nothing was sent"
+    fi
     if [[ "${state}" != "requested" ]]; then
         printf '%s' "${asked}" | jq -r '
             def day: if (. // "") == "" then "-" else .[0:10] end;
@@ -3242,11 +3291,12 @@ cmd_exposures_approve() {
     local body
     # The kind that was shown goes with the approval, so the director refuses
     # it if the app's entry has come to ask for something else meanwhile.
-    body="$(jq -cn --arg r "${reason}" --arg x "${expires}" --arg m "${main}" --arg k "${kind}" '
+    body="$(jq -cn --arg r "${reason}" --arg x "${expires}" --arg m "${main}" --arg k "${kind}" --arg d "${direction}" '
         (if $r == "" then {} else {reason: $r} end)
         + (if $k == "" then {} else {kind: $k} end)
         + (if $x == "" then {} else {expiresAt: $x} end)
         + (if $m == "" then {} else {apex: true, acknowledgeMainAddressRule: true} end)
+        + (if $d == "" then {} else {direction: $d} end)
         + (if ($ARGS.positional | length) == 0 then {} else {clientRedirectURIs: $ARGS.positional} end)' \
         --args ${redirects[@]+"${redirects[@]}"})"
     answer="$(_call PUT "/v1/tenants/${t}/exposures/${inst}/${entry}" "${body}")" || exit 1

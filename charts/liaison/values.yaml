@@ -66,9 +66,12 @@ clients: {}
 #       profile: example-bridge-ce        # what a person is linked to
 #       keyHash: "<hex SHA-256 of the bridge's own key>"
 #       issuer: https://sign-in.example.org
-#       scopes: [files.read]              # of the approved ways
+#       scopes: [files.read]              # of the approved ways, each in
+#                                         # the direction it is approved
 #       parameters: {access_type: offline}
 #       ways: [files]
+#       both: [files]                     # the ways approved to go both ways;
+#                                         # absent where none is
 consumers: {}
 
 # The tenant, and the platform's registrar: where a person who connects a

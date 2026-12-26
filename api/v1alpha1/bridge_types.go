@@ -227,6 +227,7 @@ type BridgedApp struct {
 // +kubebuilder:validation:XValidation:rule="self.protocol != 'http' || self.caller == 'apps'",message="http is the protocol of a way from the tenant's apps"
 // +kubebuilder:validation:XValidation:rule="self.callee != 'home' || (self.caller == 'outside' && self.speaksAs == 'person' && (self.protocol == 'webdav' || self.protocol == 'caldav' || self.protocol == 'carddav'))",message="a way to the home carries a person's data from an outside service: its caller is outside, it speaks as the person, in webdav, caldav or carddav"
 // +kubebuilder:validation:XValidation:rule="has(self.signIn) == (self.callee == 'home')",message="signIn is where a person signs in at the outside service a way to the home reads from: present exactly for a way whose callee is home"
+// +kubebuilder:validation:XValidation:rule="!has(self.outside) || !has(self.outside.signIn) || !has(self.outside.signIn.oauth.scopesBothWays)",message="scopesBothWays are the scopes of a way to the home that goes both ways: only on the signIn of a way whose callee is home"
 type BridgeWay struct {
 	// Name names the way within the bridge, and in the tenant's approvals.
 	// +kubebuilder:validation:MinLength=1
@@ -322,7 +323,8 @@ type BridgeWay struct {
 	// settings; the component that keeps people's connections holds what the
 	// service hands back and gives the bridge a short credential for each
 	// round, for as long as the way is approved. The scopes named here are
-	// asked for only while this way is approved.
+	// asked for only while this way is approved: its scopes while it goes one
+	// way, its scopesBothWays while the approver has it go both ways.
 	// +optional
 	SignIn *OutsideSignIn `json:"signIn,omitempty"`
 }
@@ -418,6 +420,7 @@ type OutsideSignIn struct {
 }
 
 // OutsideOAuth names the authorization server of an outside service.
+// +kubebuilder:validation:XValidation:rule="!has(self.scopesBothWays) || (has(self.scopes) && self.scopes.size() > 0)",message="scopesBothWays are asked for in place of scopes: a way that can go both ways names the scopes it asks for when it goes one way"
 type OutsideOAuth struct {
 	// Issuer is the authorization server: its metadata is read at
 	// /.well-known/oauth-authorization-server below it (RFC 8414).
@@ -432,6 +435,21 @@ type OutsideOAuth struct {
 	// +kubebuilder:validation:items:MaxLength=128
 	// +kubebuilder:validation:items:Pattern=`^[\x21\x23-\x5B\x5D-\x7E]+$`
 	Scopes []string `json:"scopes,omitempty"`
+
+	// ScopesBothWays are, on a way to the home, the scopes asked for in
+	// place of Scopes when the way goes both ways: when the tenant's
+	// perimeter approver approved it to also write back to the outside
+	// service what a person changes in the home (TenantExposure.Direction).
+	// They name the rights to write there, so they are asked of nobody while
+	// the way goes one way. Absent, the way can only go one way: from the
+	// outside service into the home.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MaxLength=128
+	// +kubebuilder:validation:items:Pattern=`^[\x21\x23-\x5B\x5D-\x7E]+$`
+	ScopesBothWays []string `json:"scopesBothWays,omitempty"`
 
 	// Client names the client people sign in as at a server that registers
 	// none (it publishes no registration_endpoint, RFC 7591): the supplied
@@ -775,6 +793,12 @@ func (p *ComponentProfile) BridgeWayApproved(install, way string, approvals []Te
 	if !w.OutsideWay() {
 		return true
 	}
+	return bridgeWayApproval(install, way, approvals, now) != nil
+}
+
+// bridgeWayApproval is the tenant's approval of a bridge's way that is in
+// force now, or nil.
+func bridgeWayApproval(install, way string, approvals []TenantExposure, now time.Time) *TenantExposure {
 	for i := range approvals {
 		on := &approvals[i]
 		if on.Install != install || on.ExposureName != way || on.Kind != ExposureKindBridgeWay {
@@ -783,9 +807,23 @@ func (p *ComponentProfile) BridgeWayApproved(install, way string, approvals []Te
 		if on.ExpiresAt != nil && !now.Before(on.ExpiresAt.Time) {
 			continue
 		}
-		return true
+		return on
 	}
-	return false
+	return nil
+}
+
+// BridgeWayBothWays reports whether the named way of a bridge goes both ways
+// now: the profile's way can (BridgeWay.BothWays), and the tenant's approval
+// of it in force says so (TenantExposure.Direction). An approval that says so
+// of a way whose profile names no scopes for it stands as an approval of the
+// way one way: what was approved is held to what the profile declares.
+func (p *ComponentProfile) BridgeWayBothWays(install, way string, approvals []TenantExposure, now time.Time) bool {
+	w := p.BridgeWay(way)
+	if w == nil || !w.BothWays() {
+		return false
+	}
+	on := bridgeWayApproval(install, way, approvals, now)
+	return on != nil && on.Direction == ExposureDirectionTwoWay
 }
 
 // AppsWay is the way of a bridge from the tenant's apps that serves the
@@ -813,9 +851,34 @@ func (p *ComponentProfile) BridgedAppName() string {
 
 // HomeWay reports a way that carries a person's data from an outside service
 // to the tenant's home: the bridge's own pods read at the service with the
-// person's credential there, and write to the home as that person.
+// person's credential there, and write to the home as that person. A way
+// that goes both ways (BothWays) also writes back at the service what the
+// person changes in the home.
 func (w BridgeWay) HomeWay() bool {
 	return w.Caller == BridgeCallerOutside && w.Callee == BridgeCalleeHome && w.HomeContract() != ""
+}
+
+// BothWays reports a way to the home that can go both ways: its sign-in
+// names the scopes to write at the outside service with (ScopesBothWays).
+// Whether it does is the approver's choice at the approval
+// (ComponentProfile.BridgeWayBothWays).
+func (w BridgeWay) BothWays() bool {
+	o := w.OAuth()
+	return w.HomeWay() && o != nil && len(o.ScopesBothWays) > 0
+}
+
+// ScopesFor are the scopes a person is asked for at the outside service of a
+// way to the home: ScopesBothWays when the way goes both ways and names
+// them, Scopes otherwise.
+func (w BridgeWay) ScopesFor(bothWays bool) []string {
+	o := w.OAuth()
+	if o == nil {
+		return nil
+	}
+	if bothWays && w.BothWays() {
+		return o.ScopesBothWays
+	}
+	return o.Scopes
 }
 
 // HomeContract is the contract of the home a way to the home writes to, by

@@ -245,6 +245,117 @@ func TestAPersonReadsHowTheLastRoundWent(t *testing.T) {
 	}
 }
 
+// A way approved to go both ways is asked for with its own scopes, and the
+// bridge and the person are both told which ways go both ways: the bridge
+// with every credential, from what the platform wrote down and whatever the
+// credential allows; the person on their connection. A connection made
+// under other scopes asks the person to sign in again, when more is asked
+// for and when less is: a way that goes one way again is written back for
+// no longer at once, and the person is asked to give up the rights it held.
+func TestAWayThatGoesBothWaysIsToldToTheBridgeAndThePerson(t *testing.T) {
+	w, _ := withBridge(t)
+	w.connectAs(t, "ada", "drive")
+	server := NewServer(w.service, people{"ada-token": "ada"}, "chaperone-key", nil)
+	do := func(method, path, bearer, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, r)
+		return rec
+	}
+	credential := func() map[string]any {
+		t.Helper()
+		rec := do("POST", "/api/v1/internal/credential", "drive-key", `{"person":"ada","connection":"drive"}`)
+		var answer map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &answer) != nil {
+			t.Fatalf("the credential: %d %s", rec.Code, rec.Body)
+		}
+		return answer
+	}
+	row := func() map[string]any {
+		t.Helper()
+		rec := do("GET", "/api/v1/connections/", "ada-token", "")
+		var listed struct {
+			Connections []map[string]any `json:"connections"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &listed) != nil {
+			t.Fatalf("the list: %d %s", rec.Code, rec.Body)
+		}
+		for _, c := range listed.Connections {
+			if c["name"] == "drive" {
+				return c
+			}
+		}
+		t.Fatalf("the bridge's connection is not listed: %s", rec.Body)
+		return nil
+	}
+	configure := func(scopes, both []string) {
+		c := w.service.Consumers["drive"]
+		c.Scopes, c.Both = scopes, both
+		w.service.Consumers["drive"] = c
+	}
+
+	// One way: neither is told of a way that goes both ways.
+	if got := credential(); got["both"] != nil {
+		t.Fatalf("a way that goes one way is told to the bridge as going both: %v", got)
+	}
+	if got := row(); got["both"] != nil || got["reconnect"] != nil {
+		t.Fatalf("the person's row: %v", got)
+	}
+
+	// The approver has the way go both ways. The bridge is told at once,
+	// with the scopes the person gave, which are still those of one way; the
+	// person is asked to sign in again.
+	configure([]string{"files.write"}, []string{"files"})
+	got := credential()
+	if both, _ := got["both"].([]any); len(both) != 1 || both[0] != "files" {
+		t.Fatalf("the bridge is not told the way goes both ways: %v", got)
+	}
+	if scopes, _ := got["scopes"].([]any); len(scopes) != 1 || scopes[0] != "files.read" {
+		t.Fatalf("the scopes the person gave: %v", got)
+	}
+	if got := row(); got["reconnect"] != true || len(got["both"].([]any)) != 1 || got["both"].([]any)[0] != "files" {
+		t.Fatalf("the person's row: %v", got)
+	}
+
+	// The person signs in again and is asked for the scopes to write with.
+	if asked := w.connectAs(t, "ada", "drive"); asked.Get("scope") != "files.write" {
+		t.Fatalf("the sign-in asked for %q", asked.Get("scope"))
+	}
+	if got := row(); got["reconnect"] != nil {
+		t.Fatalf("a connection made for what is asked now asks the person to sign in again: %v", got)
+	}
+	if got := credential(); len(got["both"].([]any)) != 1 || got["scopes"].([]any)[0] != "files.write" {
+		t.Fatalf("after signing in again: %v", got)
+	}
+
+	// The approver goes back to one way. The credential kept still allows
+	// writing; the bridge is told the way goes both ways no longer, and the
+	// person is asked to sign in again with the lesser rights.
+	configure([]string{"files.read"}, nil)
+	got = credential()
+	if got["both"] != nil {
+		t.Fatalf("a way that goes one way again is still told as going both: %v", got)
+	}
+	if scopes, _ := got["scopes"].([]any); len(scopes) != 1 || scopes[0] != "files.write" {
+		t.Fatalf("the scopes the person gave: %v", got)
+	}
+	if got := row(); got["reconnect"] != true || got["both"] != nil {
+		t.Fatalf("the person is not asked to sign in again with the lesser rights: %v", got)
+	}
+
+	// A tool server's connection is never asked again for a scope that
+	// went: that is a consumer's connection alone.
+	w.outside.closed = false
+	w.service.Clients = nil
+	w.connectAs(t, "ada", "recorder")
+	recorder, _ := w.service.connection("recorder")
+	recorder.Scopes = nil
+	if status, err := w.service.StatusOf(context.Background(), "ada", recorder); err != nil || !status.Connected || status.Reconnect {
+		t.Fatalf("a tool server's connection: %+v, %v", status, err)
+	}
+}
+
 // An authorization server that publishes OpenID Connect discovery and no
 // RFC 8414 document is read there, under the issuer's path.
 func TestAnAuthorizationServerIsFoundByOpenIDDiscovery(t *testing.T) {
@@ -285,6 +396,10 @@ func TestConsumersThatCannotBeServedStopTheLiaison(t *testing.T) {
 	if err != nil || consumers["drive"].Profile != "drive-bridge-ce" {
 		t.Fatalf("%v %v", consumers, err)
 	}
+	both, err := ConsumersFrom(strings.Replace(good, `"ways":["files"]`, `"ways":["files"],"both":["files"]`, 1))
+	if err != nil || len(both["drive"].Both) != 1 || both["drive"].Both[0] != "files" {
+		t.Fatalf("%v %v", both, err)
+	}
 	if got, err := ConsumersFrom("  "); got != nil || err != nil {
 		t.Fatalf("none: %v %v", got, err)
 	}
@@ -293,6 +408,7 @@ func TestConsumersThatCannotBeServedStopTheLiaison(t *testing.T) {
 		"an http issuer":         strings.Replace(good, "https://", "http://", 1),
 		"no key":                 strings.Replace(good, hashOf("k"), "", 1),
 		"a sign-in's own":        strings.Replace(good, `"prompt"`, `"redirect_uri"`, 1),
+		"both ways for no way":   strings.Replace(good, `"ways":["files"]`, `"ways":["files"],"both":["calendars"]`, 1),
 		"two that share one key": strings.Replace(good, `{"drive":`, `{"other":`+good[len(`{"drive":`):len(good)-1]+`,"drive":`, 1),
 	} {
 		if _, err := ConsumersFrom(raw); err == nil {

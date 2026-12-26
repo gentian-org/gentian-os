@@ -877,6 +877,21 @@ kubectl gentian exposures approve <app instance> <entry> --tenant demo \
   --redirect https://chat.demo.example.org/oauth/clients/mcp:tools/callback
 ```
 
+**The direction of a way to the home.** A way of a bridge from a service
+outside to the tenant's home copies a person's data into the home.
+`--direction twoWay` approves it to also write back to the service what the
+person changes in the home, where the way offers that; `exposures requests`
+lists what each way offers under DIRECTION. The command prints the
+direction, the rights each person is asked for at the service and, in the
+director's words, what the direction allows. Like the expiry and the reason,
+the direction of a review replaces the one approved before: a review without
+`--direction` goes one way, and the command says when that ends writing
+back. The flag is refused for any other entry.
+
+```bash
+kubectl gentian exposures approve <bridge instance> <way> --tenant demo --direction twoWay
+```
+
 An entry for the cluster's main address (`apex: true` in the profile) is
 approved only with `--acknowledge-main-address-rule`. The command first
 prints the director's rule for a website there in full, and the name of

@@ -191,3 +191,67 @@ func TestSignInCookiesAreRecordedOnlyWithTheirKind(t *testing.T) {
 		t.Fatalf("read back = %+v, %v", all, err)
 	}
 }
+
+// The direction of a way to the home is the approver's own word: written to
+// the registry with the approval, read back from it, kept while another
+// entry is written, and replaced like every other term by the next approval
+// of the same way. It is recorded with a way of a bridge and nothing else.
+func TestTheDirectionOfAWayIsWrittenReadBackAndReplaced(t *testing.T) {
+	remote := dt.Remote(t, "demo")
+	g := gitops.NewGitOps(dt.Clone(t, remote), remote, dt.Cluster, director)
+	ctx := context.Background()
+	meta := gitops.Meta{Author: gitops.Person{Name: "u-tom", Email: "u-tom@example.com"},
+		Subject: "u-tom", RequestID: "req-1", Decision: "can_expose tenant:demo"}
+	review := time.Now().Add(100 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	files := func() gitops.Exposure {
+		t.Helper()
+		all, err := g.TenantExposures(ctx, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range all {
+			if e.Install == "sync" && e.ExposureName == "files" {
+				return e
+			}
+		}
+		t.Fatalf("the way is gone from the registry: %+v", all)
+		return gitops.Exposure{}
+	}
+
+	for _, refused := range []gitops.Exposure{
+		{Install: "sync", ExposureName: "files", Owner: "u-tom", ReviewAt: review, Kind: gitops.KindBridgeWay, Direction: "sideways"},
+		{Install: "nextcloud", ExposureName: "shares", Owner: "u-tom", ReviewAt: review, Direction: gitops.DirectionTwoWay},
+		{Install: "nextcloud", ExposureName: "mcp", Owner: "u-tom", ReviewAt: review, Kind: gitops.KindTokenEntry, Direction: gitops.DirectionOneWay},
+	} {
+		if _, err := g.PublishExposure(ctx, "demo", refused, meta); err == nil {
+			t.Fatalf("recorded %+v", refused)
+		}
+	}
+
+	if _, err := g.PublishExposure(ctx, "demo", gitops.Exposure{
+		Install: "sync", ExposureName: "files", Owner: "u-tom", ReviewAt: review, Kind: gitops.KindBridgeWay, Direction: gitops.DirectionTwoWay,
+	}, meta); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(); got.Direction != gitops.DirectionTwoWay {
+		t.Fatalf("read back = %+v", got)
+	}
+	// Another entry written beside it leaves it as it is.
+	if _, err := g.PublishExposure(ctx, "demo", gitops.Exposure{
+		Install: "nextcloud", ExposureName: "shares", Owner: "u-tom", ReviewAt: review,
+	}, meta); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(); got.Direction != gitops.DirectionTwoWay {
+		t.Fatalf("the direction was lost when another entry was written: %+v", got)
+	}
+	// The next approval of the way names none: it goes one way.
+	if _, err := g.PublishExposure(ctx, "demo", gitops.Exposure{
+		Install: "sync", ExposureName: "files", Owner: "u-tom", ReviewAt: review, Kind: gitops.KindBridgeWay,
+	}, meta); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(); got.Direction != "" {
+		t.Fatalf("the direction outlived the approval that dropped it: %+v", got)
+	}
+}

@@ -37,6 +37,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -70,6 +71,9 @@ type Connection struct {
 	Parameters map[string]string `json:"-"`
 	// Ways are what the connection keeps in step, as the person reads it.
 	Ways []string `json:"-"`
+	// Both are those of Ways that go both ways: what the person changes in
+	// the home is written back at the service as well.
+	Both []string `json:"-"`
 }
 
 var connectionName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`)
@@ -90,12 +94,19 @@ type Consumer struct {
 	KeyHash string `json:"keyHash"`
 	// Issuer is the authorization server people sign in at.
 	Issuer string `json:"issuer"`
-	// Scopes are asked for at sign-in: those of the bridge's approved ways.
+	// Scopes are asked for at sign-in: those of the bridge's approved ways,
+	// each in the direction it is approved to go.
 	Scopes []string `json:"scopes"`
 	// Parameters are sent with the request that sends a person there.
 	Parameters map[string]string `json:"parameters"`
 	// Ways are the bridge's approved ways.
 	Ways []string `json:"ways"`
+	// Both are those of Ways approved to go both ways: the bridge may write
+	// back at the service what a person changes in the home, for these and
+	// no others. It is told so with every credential, so a way that goes
+	// one way again is written back for no longer, whatever the credential
+	// a person gave still allows.
+	Both []string `json:"both,omitempty"`
 }
 
 var keyHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -111,7 +122,8 @@ var reserved = map[string]bool{
 // ConsumersFrom reads the bridges to the home from raw: a JSON object of
 // consumers by the name each is installed under. One that is not a name
 // with an https authorization server and a key's hash is an error, as is a
-// parameter of the sign-in itself, and two that share a key.
+// parameter of the sign-in itself, a way that goes both ways and is none of
+// its ways, and two that share a key.
 func ConsumersFrom(raw string) (map[string]Consumer, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
@@ -130,6 +142,11 @@ func ConsumersFrom(raw string) (map[string]Consumer, error) {
 				return nil, fmt.Errorf("the consumer %s names the parameter %s, which the sign-in sets itself", name, parameter)
 			}
 		}
+		for _, way := range c.Both {
+			if !slices.Contains(c.Ways, way) {
+				return nil, fmt.Errorf("the consumer %s names %s as going both ways, which is none of its ways", name, way)
+			}
+		}
 		if other, twice := keys[c.KeyHash]; twice {
 			return nil, fmt.Errorf("the consumers %s and %s share a key", other, name)
 		}
@@ -143,6 +160,7 @@ func (c Consumer) connectionOf(name string) Connection {
 	return Connection{
 		Name: name, Issuer: c.Issuer, Scopes: append([]string(nil), c.Scopes...),
 		Consumer: name, Profile: c.Profile, Parameters: c.Parameters, Ways: append([]string(nil), c.Ways...),
+		Both: append([]string(nil), c.Both...),
 	}
 }
 
@@ -282,6 +300,13 @@ func (s *Service) connection(name string) (Connection, bool) {
 	return c, ok
 }
 
+// BothOf are the ways of a consumer approved to go both ways now, as the
+// platform wrote them down. Nil for the chaperone and for a consumer that
+// has none.
+func (s *Service) BothOf(consumer string) []string {
+	return append([]string(nil), s.Consumers[consumer].Both...)
+}
+
 // ConsumerOf is the name of the consumer whose key hashes to hash, or "".
 func (s *Service) ConsumerOf(hash string) string {
 	for name, c := range s.Consumers {
@@ -337,8 +362,9 @@ func (s *Service) Report(connection, person string, kinds []KindReport) {
 // Status is a person's connection as their page shows it.
 type Status struct {
 	Connected bool
-	// Reconnect: the connection was made before one of the scopes asked for
-	// now was, so the person signs in again for what was added.
+	// Reconnect: the person was asked for other scopes than are asked for
+	// now, so they sign in again: for what was added, or to give no more
+	// than is still asked for.
 	Reconnect bool
 	// Rounds are what the consumer said of its last round.
 	Rounds []KindReport
@@ -360,8 +386,16 @@ func (s *Service) StatusOf(ctx context.Context, person string, connection Connec
 		for _, scope := range entry.Asked {
 			asked[scope] = true
 		}
+		wanted := map[string]bool{}
 		for _, scope := range connection.Scopes {
+			wanted[scope] = true
 			status.Reconnect = status.Reconnect || !asked[scope]
+		}
+		// A way that goes one way again asks for less: the person holds
+		// more at the service than the connection needs until they sign in
+		// again.
+		for _, scope := range entry.Asked {
+			status.Reconnect = status.Reconnect || !wanted[scope]
 		}
 	}
 	s.mu.Lock()
@@ -576,6 +610,10 @@ var ErrNotYours = errors.New("this connection is not this caller's")
 // credentials of its own connections and of no other, and with them the
 // scopes the person gave at the service: what the service said it granted,
 // or what was asked for where it did not say.
+//
+// Those scopes say what the person gave, not what the bridge may do with it:
+// which of its ways go both ways is the platform's to say (BothOf), and is
+// told beside them.
 func (s *Service) CredentialFor(ctx context.Context, consumer, person, name string) (string, int64, []string, error) {
 	connection, ok := s.connection(name)
 	if ok && connection.Consumer != consumer {
