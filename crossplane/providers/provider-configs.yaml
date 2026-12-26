@@ -50,8 +50,9 @@ spec:
   # Address of the OpenBao server reachable from within the cluster.
   address: https://openbao.kernel-secrets.svc.cluster.local:8200
   # Verified: the provider's pod trusts the vault's CA openbao-ca through
-  # VAULT_CACERT (vault-config in providers.yaml).
-  skip_tls_verify: false
+  # VAULT_CACERT (vault-config in providers.yaml). That is so as long as
+  # skip_tls_verify is not true; written out as false, the live object does
+  # not keep it, and the Application is never Synced.
   credentials:
     source: Kubernetes
   role: crossplane-provider
