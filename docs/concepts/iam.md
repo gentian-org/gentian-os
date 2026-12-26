@@ -227,7 +227,15 @@ What sign-up changes, and only in that tenant's realm:
   until an administrator approves (positions, a mail) or refuses (the
   account is removed) it, and the approvers
   (`spec.signUp.approval.notify`, else the administrator's address) are
-  mailed for each. A waiting account holds no position and stops at every
+  mailed for each. An approval is of the address and stays: the operator
+  keeps the approved addresses in the Secret
+  `tenant-<name>-approved-sign-ups` in its namespace, at most 2000, and an
+  account made with one of them is seated at once, with no mail to the
+  approvers. So a person whose account the nightly removal took registers
+  again without waiting, and an address can be approved before anybody
+  registers with it. Taking an approval back (`withdraw`) leaves an account
+  that is already in; the list goes with the tenant.
+  A waiting account holds no position and stops at every
   sign-in on the realm's required action `gentian-waiting`, which shows the
   text the operator writes on the account (`gentianWaiting`, per language,
   with place and date filled in) and lets nobody past; the operator takes
@@ -237,8 +245,9 @@ What sign-up changes, and only in that tenant's realm:
   (`spec.signUp.texts`, placeholders `{position}`, `{date}`, `{time}`,
   `{address}`, `{link}`), the platform's own wording otherwise; the mails go
   through the cluster's relay. The director lists and decides waiting
-  accounts for the tenant's administrators (`GET
-  /v1/tenants/{t}/sign-ups`, `POST .../sign-ups/actions/approve|refuse`,
+  accounts and approved addresses for the tenant's administrators (`GET
+  /v1/tenants/{t}/sign-ups`, `POST
+  .../sign-ups/actions/approve|refuse|withdraw`,
   `can_administer`), relayed to the operator; the CLI is
   `kubectl gentian tenants sign-ups`.
 - **Its people can be sent home instead** (`spec.signUp.home`, an https

@@ -16,8 +16,8 @@ import (
 	"strings"
 )
 
-// The waiting accounts of a sign-up tenant (spec.signUp.admission), listed
-// and decided by its administrators. The operator keeps them and does what
+// The waiting accounts and the approved addresses of a sign-up tenant
+// (spec.signUp.admission), listed and decided by its administrators. The operator keeps them and does what
 // is decided; the director checks who asks and relays.
 
 func signUpsPath(r *http.Request, rest string) string {
@@ -37,12 +37,16 @@ func (s *Server) refuseSignUp(w http.ResponseWriter, r *http.Request, c call) {
 	s.decideSignUp(w, r, c, "refuse")
 }
 
+func (s *Server) withdrawSignUp(w http.ResponseWriter, r *http.Request, c call) {
+	s.decideSignUp(w, r, c, "withdraw")
+}
+
 func (s *Server) decideSignUp(w http.ResponseWriter, r *http.Request, c call, verb string) {
 	var body struct {
 		Address string `json:"address"`
 	}
 	if err := decode(r, &body); err != nil || !strings.Contains(body.Address, "@") || len(body.Address) > 254 {
-		s.fail(w, r, http.StatusBadRequest, `body must be {"address": "<the account's address>"}`)
+		s.fail(w, r, http.StatusBadRequest, `body must be {"address": "<an email address>"}`)
 		return
 	}
 	status, answer, err := s.cfg.Lifecycle.Do(r.Context(), signUpsPath(r, "/actions/"+verb), c.meta.ActorName(),

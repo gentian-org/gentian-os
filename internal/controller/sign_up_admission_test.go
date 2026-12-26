@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -218,11 +219,11 @@ func TestAnApprovalTenantHoldsAccountsUntilDecided(t *testing.T) {
 	}
 
 	list, err := w.adm.List(ctx, "demo")
-	if err != nil || len(list) != 2 || list[0].State != signUpPending || list[0].Address != "u-1@example.test" {
+	if err != nil || list.Admission != "approval" || len(list.SignUps) != 2 || list.SignUps[0].State != signUpPending || list.SignUps[0].Address != "u-1@example.test" {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
-	if err := w.adm.Decide(ctx, "demo", "U-1@example.test", true); err != nil {
-		t.Fatal(err)
+	if waited, err := w.adm.Approve(ctx, "demo", "U-1@example.test", "boss"); err != nil || !waited {
+		t.Fatalf("approve: %v, %v", waited, err)
 	}
 	if !w.seated(t, "u-1") || w.realm.actions["u-1/"+waitingAction] {
 		t.Fatal("an approved account is not seated, or still held")
@@ -230,14 +231,120 @@ func TestAnApprovalTenantHoldsAccountsUntilDecided(t *testing.T) {
 	if last := w.mails[len(w.mails)-1]; last.to != "u-1@example.test" || !strings.Contains(last.subject, "approved") {
 		t.Fatalf("approved mail = %+v", last)
 	}
-	if err := w.adm.Decide(ctx, "demo", "u-2@example.test", false); err != nil {
+	if err := w.adm.Refuse(ctx, "demo", "u-2@example.test"); err != nil {
 		t.Fatal(err)
 	}
 	if len(w.realm.deleted) != 1 || w.realm.deleted[0] != "u-2" {
 		t.Fatalf("deleted = %v", w.realm.deleted)
 	}
-	if err := w.adm.Decide(ctx, "demo", "nobody@example.test", true); !errors.Is(err, applifecycle.ErrSignUpNotWaiting) {
+	if err := w.adm.Refuse(ctx, "demo", "nobody@example.test"); !errors.Is(err, applifecycle.ErrSignUpNotWaiting) {
 		t.Fatalf("an address that does not wait: %v", err)
+	}
+}
+
+// An approval is of the address: the nightly removal takes the account and
+// not the approval, so the person's next account comes in at once, and so
+// does the first account of an address approved beforehand. Nobody is mailed
+// for either. A withdrawn address waits again.
+func TestAnApprovedAddressComesInAtOnce(t *testing.T) {
+	ctx := context.Background()
+	tenant := demoTenant("03:00")
+	tenant.UID = "tenant-uid"
+	tenant.Spec.SignUp.Admission = gentianov1alpha1.SignUpAdmissionApproval
+	last := metav1.NewTime(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))
+	tenant.Status.SignUp = &gentianov1alpha1.TenantSignUpStatus{LastExpiry: &last}
+	w := newAdmissionWorld(t, tenant, "u-1", "u-2", "u-3")
+	w.register(t, "u-1")
+	if _, err := w.adm.Approve(ctx, "demo", "u-1@example.test", "boss"); err != nil {
+		t.Fatal(err)
+	}
+	// Beforehand, in another spelling, twice.
+	for _, by := range []string{"boss", "other"} {
+		if waited, err := w.adm.Approve(ctx, "demo", " U-2@Example.test ", by); err != nil || waited {
+			t.Fatalf("approve beforehand: %v, %v", waited, err)
+		}
+	}
+	list, err := w.adm.List(ctx, "demo")
+	if err != nil || len(list.SignUps) != 0 || len(list.Approved) != 2 ||
+		list.Approved[1].Address != "u-2@example.test" || list.Approved[1].By != "boss" {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	kept, err := w.adm.approvedSignUps(ctx, "demo")
+	if err != nil || len(kept.OwnerReferences) != 1 || kept.OwnerReferences[0].UID != "tenant-uid" {
+		t.Fatalf("the list does not go with its tenant: %+v, %v", kept, err)
+	}
+
+	// The night takes the account, not the approval.
+	w.now = time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
+	accounts := &fakeSignUpAccounts{}
+	e := &SignUpExpiry{Client: w.c, Rights: w.store, Recorder: record.NewFakeRecorder(32), Admission: w.adm,
+		Accounts: func(context.Context) (signUpAccounts, error) { return accounts, nil },
+		Now:      func() time.Time { return w.now }}
+	if err := e.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := signUpsOf(t, w.c, "demo")["u-1"]; ok {
+		t.Fatal("the approved account is still in the record after the night")
+	}
+	w.mails = nil
+	w.realm.users["u-9"] = authz.KeycloakUser{ID: "u-9", Email: "u-1@example.test", Attributes: map[string][]string{}}
+	w.register(t, "u-9", "u-2", "u-3")
+	if !w.seated(t, "u-9") || !w.seated(t, "u-2") || w.realm.actions["u-2/"+waitingAction] {
+		t.Fatal("an account with an approved address waits")
+	}
+	if w.seated(t, "u-3") || len(w.mails) != 0 {
+		t.Fatalf("an address nobody approved is in, or somebody was mailed: %+v", w.mails)
+	}
+
+	if err := w.adm.Withdraw(ctx, "demo", "u-2@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.adm.Withdraw(ctx, "demo", "u-2@example.test"); !errors.Is(err, applifecycle.ErrSignUpNotApproved) {
+		t.Fatalf("withdraw twice: %v", err)
+	}
+	if !w.seated(t, "u-2") {
+		t.Error("withdrawing an approval took an account that was in")
+	}
+	w.realm.users["u-8"] = authz.KeycloakUser{ID: "u-8", Email: "u-2@example.test", Attributes: map[string][]string{}}
+	w.register(t, "u-8")
+	if w.seated(t, "u-8") {
+		t.Error("a withdrawn address still comes in at once")
+	}
+}
+
+// Approved addresses count in approval admission alone; a queue switched to
+// approval lets the approved in; the list has an end.
+func TestApprovedAddressesBelongToApprovalAdmission(t *testing.T) {
+	ctx := context.Background()
+	tenant := cappedTenant(1)
+	w := newAdmissionWorld(t, tenant, "u-1", "u-2", "u-3")
+	w.register(t, "u-1", "u-2", "u-3")
+	if _, err := w.adm.Approve(ctx, "demo", "u-2@example.test", "boss"); !errors.Is(err, applifecycle.ErrSignUpNotWaiting) {
+		t.Fatalf("approve in a capped tenant: %v", err)
+	}
+	if err := w.adm.approveAddress(ctx, tenant, "u-3@example.test", "boss"); err != nil {
+		t.Fatal(err)
+	}
+	tenant.Spec.SignUp.Admission = gentianov1alpha1.SignUpAdmissionApproval
+	if err := w.adm.Follow(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if w.seated(t, "u-2") || !w.seated(t, "u-3") || w.realm.actions["u-3/"+waitingAction] {
+		t.Fatal("switching to approval did not let in exactly the approved")
+	}
+
+	full, err := w.adm.approvedSignUps(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(full.Data); i < maxApprovedSignUps; i++ {
+		full.Data[fmt.Sprintf("k-%d", i)] = []byte("{}")
+	}
+	if err := w.c.Update(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.adm.approveAddress(ctx, tenant, "more@example.test", "boss"); !errors.Is(err, applifecycle.ErrApprovedSignUpsFull) {
+		t.Fatalf("one too many: %v", err)
 	}
 }
 

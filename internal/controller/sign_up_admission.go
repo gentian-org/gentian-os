@@ -42,7 +42,9 @@ import (
 // and the first seats of it get theirs right after each nightly removal,
 // which removes every seated account and no waiting one. Approval: it is
 // pending until an administrator of the tenant approves (it is given the
-// positions) or refuses (it is removed), through the director.
+// positions) or refuses (it is removed), through the director. An approved
+// address stays approved (sign_up_approved.go): an account made with it is
+// seated at once.
 //
 // A waiting account -- queued or pending -- holds no position, so it enters
 // nothing. The realm shows it why at every sign-in: the platform's required
@@ -197,13 +199,19 @@ func (s *SignUpAdmission) Admit(ctx context.Context, tenant *gentianov1alpha1.Te
 		}
 		state = signUpQueued
 	}
+	realm, err := s.realm(ctx)
+	if err != nil {
+		return false, err
+	}
+	if state == signUpPending {
+		approved, err := s.approvedAccount(ctx, realm, tenant, sub)
+		if err != nil || approved {
+			return approved, err
+		}
+	}
 	entry := readSignUpEntry(secret.Data[sub])
 	entry.State = state
 	if err := writeSignUpEntry(ctx, s.Client, secret, sub, entry); err != nil {
-		return false, err
-	}
-	realm, err := s.realm(ctx)
-	if err != nil {
 		return false, err
 	}
 	place := 0
@@ -217,6 +225,16 @@ func (s *SignUpAdmission) Admit(ctx context.Context, tenant *gentianov1alpha1.Te
 		s.tellApprover(ctx, realm, tenant, sub)
 	}
 	return false, nil
+}
+
+// approvedAccount reports whether the account's address is approved.
+func (s *SignUpAdmission) approvedAccount(ctx context.Context, realm signUpRealm, tenant *gentianov1alpha1.Tenant, sub string) (bool, error) {
+	list, err := s.approvedSignUps(ctx, tenant.Name)
+	if err != nil || list == nil {
+		return false, err
+	}
+	user, found, err := realm.User(ctx, keycloakRealmName(tenant), sub)
+	return found && isApproved(list, user.Email), err
 }
 
 // hold keeps a waiting account on its page: the text, and the action.
@@ -290,8 +308,8 @@ func (s *SignUpAdmission) Seat(ctx context.Context, tenant *gentianov1alpha1.Ten
 }
 
 // Follow keeps the waiting accounts to the tenant's mode when it changes:
-// open lets every one in, approval makes the queued pending, capped makes
-// the pending queued. It does nothing while the mode and the record agree.
+// open lets every one in, approval lets the approved in and makes the other
+// queued pending, capped makes the pending queued. It does nothing while the mode and the record agree.
 func (s *SignUpAdmission) Follow(ctx context.Context, tenant *gentianov1alpha1.Tenant) error {
 	secret, err := signUpRecord(ctx, s.Client, tenant.Name)
 	if err != nil || secret == nil {
@@ -322,6 +340,16 @@ func (s *SignUpAdmission) Follow(ctx context.Context, tenant *gentianov1alpha1.T
 				return err
 			}
 		case gentianov1alpha1.SignUpAdmissionApproval:
+			approved, err := s.approvedAccount(ctx, realm, tenant, w.sub)
+			if err != nil {
+				return err
+			}
+			if approved {
+				if err := s.release(ctx, realm, secret, tenant, w); err != nil {
+					return err
+				}
+				continue
+			}
 			w.entry.State = signUpPending
 			if err := writeSignUpEntry(ctx, s.Client, secret, w.sub, w.entry); err != nil {
 				return err
@@ -353,19 +381,33 @@ func (s *SignUpAdmission) Follow(ctx context.Context, tenant *gentianov1alpha1.T
 // waiting.
 var ErrNotWaiting = applifecycle.ErrSignUpNotWaiting
 
-// List implements applifecycle.SignUps: the tenant's waiting accounts, in
-// queue order, with where each stands.
-func (s *SignUpAdmission) List(ctx context.Context, tenantName string) ([]applifecycle.WaitingSignUp, error) {
-	tenant, secret, realm, err := s.open(ctx, tenantName)
-	if err != nil || secret == nil {
-		return []applifecycle.WaitingSignUp{}, err
+// List implements applifecycle.SignUps: how the tenant admits, its waiting
+// accounts in queue order with where each stands, and the addresses it has
+// approved.
+func (s *SignUpAdmission) List(ctx context.Context, tenantName string) (applifecycle.SignUpList, error) {
+	out := applifecycle.SignUpList{SignUps: []applifecycle.WaitingSignUp{}, Approved: []applifecycle.ApprovedSignUp{}}
+	tenant, secret, err := s.open(ctx, tenantName)
+	if err != nil {
+		return out, err
 	}
+	out.Admission = tenant.SignUpAdmission()
+	approved, err := s.approvedSignUps(ctx, tenantName)
+	if err != nil {
+		return out, err
+	}
+	out.Approved = approvedAddresses(approved)
 	_, queued, pending := entries(secret)
-	out := []applifecycle.WaitingSignUp{}
+	if len(queued)+len(pending) == 0 {
+		return out, nil
+	}
+	realm, err := s.realm(ctx)
+	if err != nil {
+		return out, err
+	}
 	for i, w := range append(queued, pending...) {
 		user, found, err := realm.User(ctx, keycloakRealmName(tenant), w.sub)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		if !found {
 			continue
@@ -377,67 +419,116 @@ func (s *SignUpAdmission) List(ctx context.Context, tenantName string) ([]applif
 				item.SeatAt = &at
 			}
 		}
-		out = append(out, item)
+		out.SignUps = append(out.SignUps, item)
 	}
 	return out, nil
 }
 
-// Decide implements applifecycle.SignUps: approve or refuse a pending
-// account, by its address. A refused account is removed.
-func (s *SignUpAdmission) Decide(ctx context.Context, tenantName, address string, approve bool) error {
-	tenant, secret, realm, err := s.open(ctx, tenantName)
+// waiting finds the waiting account with an address.
+func (s *SignUpAdmission) waiting(ctx context.Context, realm signUpRealm, tenant *gentianov1alpha1.Tenant, secret *corev1.Secret, address string) (waitingEntry, bool, error) {
+	_, queued, pending := entries(secret)
+	for _, w := range append(pending, queued...) {
+		user, found, err := realm.User(ctx, keycloakRealmName(tenant), w.sub)
+		if err != nil {
+			return waitingEntry{}, false, err
+		}
+		if found && normalAddress(user.Email) == normalAddress(address) {
+			return w, true, nil
+		}
+	}
+	return waitingEntry{}, false, nil
+}
+
+// Approve implements applifecycle.SignUps: the address is approved from now
+// on, and a pending account with it comes in. It answers whether there was
+// one. Only a tenant that admits by approval keeps approved addresses.
+func (s *SignUpAdmission) Approve(ctx context.Context, tenantName, address, by string) (bool, error) {
+	tenant, secret, err := s.open(ctx, tenantName)
+	if err != nil {
+		return false, err
+	}
+	if tenant.SignUpAdmission() != gentianov1alpha1.SignUpAdmissionApproval {
+		return false, fmt.Errorf("%w: the tenant does not admit by approval", ErrNotWaiting)
+	}
+	realm, err := s.realm(ctx)
+	if err != nil {
+		return false, err
+	}
+	w, found, err := s.waiting(ctx, realm, tenant, secret, address)
+	if err != nil {
+		return false, err
+	}
+	if err := s.approveAddress(ctx, tenant, address, by); err != nil {
+		return false, err
+	}
+	if !found {
+		s.event(tenant, corev1.EventTypeNormal, "An address was approved")
+		return false, nil
+	}
+	if err := s.release(ctx, realm, secret, tenant, w); err != nil {
+		return false, err
+	}
+	s.mailAccount(ctx, realm, tenant, w.sub, s.mail(tenant, "approved"), nil)
+	s.event(tenant, corev1.EventTypeNormal, "A waiting account was approved")
+	return true, nil
+}
+
+// Refuse implements applifecycle.SignUps: the waiting account with the
+// address is removed.
+func (s *SignUpAdmission) Refuse(ctx context.Context, tenantName, address string) error {
+	tenant, secret, err := s.open(ctx, tenantName)
 	if err != nil {
 		return err
 	}
-	if secret == nil {
+	realm, err := s.realm(ctx)
+	if err != nil {
+		return err
+	}
+	w, found, err := s.waiting(ctx, realm, tenant, secret, address)
+	if err != nil {
+		return err
+	}
+	if !found {
 		return ErrNotWaiting
 	}
-	_, queued, pending := entries(secret)
 	name := keycloakRealmName(tenant)
-	for _, w := range append(pending, queued...) {
-		user, found, err := realm.User(ctx, name, w.sub)
-		if err != nil {
-			return err
-		}
-		if !found || !strings.EqualFold(user.Email, strings.TrimSpace(address)) {
-			continue
-		}
-		if !approve {
-			if err := realm.DeleteUser(ctx, name, w.sub); err != nil {
-				return err
-			}
-			for _, d := range s.Departures {
-				if err := d.PersonRemoved(ctx, name, w.sub); err != nil {
-					return err
-				}
-			}
-			s.event(tenant, corev1.EventTypeNormal, "A waiting account was refused and removed")
-			return retireSignUps(ctx, s.Client, secret, []string{w.sub})
-		}
-		if w.entry.State != signUpPending {
-			return fmt.Errorf("%w: it is in the queue, which seats it at night", ErrNotWaiting)
-		}
-		if err := s.release(ctx, realm, secret, tenant, w); err != nil {
-			return err
-		}
-		s.mailAccount(ctx, realm, tenant, w.sub, s.mail(tenant, "approved"), nil)
-		s.event(tenant, corev1.EventTypeNormal, "A waiting account was approved")
-		return nil
+	if err := realm.DeleteUser(ctx, name, w.sub); err != nil {
+		return err
 	}
-	return ErrNotWaiting
+	for _, d := range s.Departures {
+		if err := d.PersonRemoved(ctx, name, w.sub); err != nil {
+			return err
+		}
+	}
+	s.event(tenant, corev1.EventTypeNormal, "A waiting account was refused and removed")
+	return retireSignUps(ctx, s.Client, secret, []string{w.sub})
 }
 
-func (s *SignUpAdmission) open(ctx context.Context, tenantName string) (*gentianov1alpha1.Tenant, *corev1.Secret, signUpRealm, error) {
+// Withdraw implements applifecycle.SignUps: the address is no longer
+// approved. An account that is in stays in until it is removed.
+func (s *SignUpAdmission) Withdraw(ctx context.Context, tenantName, address string) error {
+	tenant, _, err := s.open(ctx, tenantName)
+	if err != nil {
+		return err
+	}
+	was, err := s.withdrawAddress(ctx, tenant.Name, address)
+	if err != nil {
+		return err
+	}
+	if !was {
+		return applifecycle.ErrSignUpNotApproved
+	}
+	s.event(tenant, corev1.EventTypeNormal, "An address is no longer approved")
+	return nil
+}
+
+func (s *SignUpAdmission) open(ctx context.Context, tenantName string) (*gentianov1alpha1.Tenant, *corev1.Secret, error) {
 	tenant := &gentianov1alpha1.Tenant{}
 	if err := s.Client.Get(ctx, types.NamespacedName{Name: tenantName}, tenant); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	secret, err := signUpRecord(ctx, s.Client, tenant.Name)
-	if err != nil || secret == nil {
-		return tenant, nil, nil, err
-	}
-	realm, err := s.realm(ctx)
-	return tenant, secret, realm, err
+	return tenant, secret, err
 }
 
 // seatAt is when the i-th queued account gets its seat: at the removal

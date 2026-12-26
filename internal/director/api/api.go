@@ -1073,6 +1073,7 @@ func (s *Server) routes() {
 		s.guarded("GET /v1/tenants/{t}/sign-ups", "can_administer", tenantObject, s.listSignUps)
 		s.action("POST /v1/tenants/{t}/sign-ups/actions/approve", "can_administer", tenantObject, s.approveSignUp)
 		s.action("POST /v1/tenants/{t}/sign-ups/actions/refuse", "can_administer", tenantObject, s.refuseSignUp)
+		s.action("POST /v1/tenants/{t}/sign-ups/actions/withdraw", "can_administer", tenantObject, s.withdrawSignUp)
 
 		// Putting one of the tenant's bundles back into it: one of its own
 		// backups, or a bundle of it uploaded here (restore.go). The data a

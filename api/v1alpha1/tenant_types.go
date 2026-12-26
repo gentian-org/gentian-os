@@ -100,7 +100,8 @@ type TenantSignUp struct {
 	// gives it Positions at once; capped gives them while fewer than Seats
 	// accounts hold them and puts the rest in a queue that gets its seats
 	// at the nightly removal (Expiry); approval leaves it pending until an
-	// administrator of the tenant approves or refuses it. A queued or
+	// administrator of the tenant approves or refuses it, unless its
+	// address is approved already. A queued or
 	// pending account holds no position, signs in to a page that says why
 	// (Texts), and is not removed at night. Only with Enabled.
 	// +optional
