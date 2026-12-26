@@ -21,15 +21,32 @@ import (
 
 type fakeSignUps struct{ decided []string }
 
-func (f *fakeSignUps) List(context.Context, string) ([]WaitingSignUp, error) {
-	return []WaitingSignUp{{Address: "a@example.test", State: "pending"}}, nil
+func (f *fakeSignUps) List(context.Context, string) (SignUpList, error) {
+	return SignUpList{Admission: "approval", SignUps: []WaitingSignUp{{Address: "a@example.test", State: "pending"}},
+		Approved: []ApprovedSignUp{{Address: "c@example.test", By: "boss"}}}, nil
 }
 
-func (f *fakeSignUps) Decide(_ context.Context, tenant, address string, approve bool) error {
+func (f *fakeSignUps) Approve(_ context.Context, tenant, address, by string) (bool, error) {
+	if address == "full@example.test" {
+		return false, ErrApprovedSignUpsFull
+	}
+	f.decided = append(f.decided, fmt.Sprintf("approve %s %s %s", tenant, address, by))
+	return address == "a@example.test", nil
+}
+
+func (f *fakeSignUps) Refuse(_ context.Context, tenant, address string) error {
 	if address == "nobody@example.test" {
 		return fmt.Errorf("%w: %s", ErrSignUpNotWaiting, address)
 	}
-	f.decided = append(f.decided, fmt.Sprintf("%s %s %v", tenant, address, approve))
+	f.decided = append(f.decided, fmt.Sprintf("refuse %s %s", tenant, address))
+	return nil
+}
+
+func (f *fakeSignUps) Withdraw(_ context.Context, tenant, address string) error {
+	if address == "nobody@example.test" {
+		return ErrSignUpNotApproved
+	}
+	f.decided = append(f.decided, fmt.Sprintf("withdraw %s %s", tenant, address))
 	return nil
 }
 
@@ -47,23 +64,33 @@ func TestTheDirectorListsAndDecidesWaitingSignUps(t *testing.T) {
 		mux.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
-	if code, body := call("GET", "/v1/tenants/demo/sign-ups", ""); code != http.StatusOK || !strings.Contains(body, "a@example.test") {
+	if code, body := call("GET", "/v1/tenants/demo/sign-ups", ""); code != http.StatusOK ||
+		!strings.Contains(body, "a@example.test") || !strings.Contains(body, "c@example.test") || !strings.Contains(body, `"admission":"approval"`) {
 		t.Fatalf("list: %d %s", code, body)
 	}
-	if code, _ := call("POST", "/v1/tenants/demo/sign-ups/actions/approve", `{"address":"a@example.test"}`); code != http.StatusOK {
-		t.Fatalf("approve: %d", code)
+	const actions = "/v1/tenants/demo/sign-ups/actions/"
+	for _, c := range []struct {
+		verb, body string
+		code       int
+		says       string
+	}{
+		{"approve", `{"address":"a@example.test"}`, http.StatusOK, `"waited":true`},
+		{"approve", `{"address":" b@example.test "}`, http.StatusOK, `"waited":false`},
+		{"refuse", `{"address":"b@example.test"}`, http.StatusOK, `"approved":false`},
+		{"withdraw", `{"address":"c@example.test"}`, http.StatusOK, `"approved":false`},
+		{"approve", `{"address":"full@example.test"}`, http.StatusConflict, "full"},
+		{"refuse", `{"address":"nobody@example.test"}`, http.StatusNotFound, ""},
+		{"withdraw", `{"address":"nobody@example.test"}`, http.StatusNotFound, ""},
+		{"approve", `{}`, http.StatusBadRequest, ""},
+		{"approve", `{"address":"two@example.test, more@example.test"}`, http.StatusBadRequest, ""},
+	} {
+		if code, body := call("POST", actions+c.verb, c.body); code != c.code || !strings.Contains(body, c.says) {
+			t.Errorf("%s %s: %d %s", c.verb, c.body, code, body)
+		}
 	}
-	if code, _ := call("POST", "/v1/tenants/demo/sign-ups/actions/refuse", `{"address":"b@example.test"}`); code != http.StatusOK {
-		t.Fatalf("refuse: %d", code)
-	}
-	if len(f.decided) != 2 || f.decided[0] != "demo a@example.test true" || f.decided[1] != "demo b@example.test false" {
-		t.Fatalf("decided = %v", f.decided)
-	}
-	if code, _ := call("POST", "/v1/tenants/demo/sign-ups/actions/approve", `{"address":"nobody@example.test"}`); code != http.StatusNotFound {
-		t.Errorf("an address that does not wait: %d", code)
-	}
-	if code, _ := call("POST", "/v1/tenants/demo/sign-ups/actions/approve", `{}`); code != http.StatusBadRequest {
-		t.Errorf("no address: %d", code)
+	want := "approve demo a@example.test app-lifecycle-api|approve demo b@example.test app-lifecycle-api|refuse demo b@example.test|withdraw demo c@example.test"
+	if got := strings.Join(f.decided, "|"); got != want {
+		t.Fatalf("decided = %v", got)
 	}
 	none := (&HTTPServer{Auth: auth}).routes()
 	r := httptest.NewRequest("GET", "/v1/tenants/demo/sign-ups", nil)

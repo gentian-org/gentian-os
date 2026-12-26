@@ -497,6 +497,29 @@ fresh; reply POST /v1/clusters/c1/tenants 202 '{"status":"created","commit":"012
 gentian tenants create globex
 has "... and a tenant made without it is not warned" "$(grep -c 'self-sign-up' <<<"${OUT}" || true)" "0"
 
+# The sign-ups of a tenant: who waits and which addresses are approved, and
+# one request per decision.
+fresh; reply GET /v1/tenants/demo/sign-ups 200 '{"admission":"approval","signUps":[],"approved":[{"address":"ann@example.org","approvedAt":"2026-12-01T10:00:00Z","by":"boss"}]}'
+gentian tenants sign-ups demo
+has "sign-ups says that nobody waits" "${OUT}" "No account of demo is waiting."
+has "... and lists the approved addresses" "${OUT}" "ann@example.org"
+fresh; reply GET /v1/tenants/demo/sign-ups 200 '{"signUps":[{"address":"bob@example.org","state":"pending","signedUpAt":"2026-12-01T10:00:00Z"}]}'
+gentian tenants sign-ups demo
+has "sign-ups lists who waits" "${OUT}" "bob@example.org"
+fresh; reply POST /v1/tenants/demo/sign-ups/actions/approve 200 '{"address":"ann@example.org","approved":true,"waited":false}'
+gentian tenants sign-ups demo approve ann@example.org
+is "approve sends the address" "$(writes | tr -d ' \n')" \
+    'POST/v1/tenants/demo/sign-ups/actions/approve{"address":"ann@example.org"}'
+has "... and says that nobody was waiting with it" "${OUT}" "no account with it was waiting"
+fresh; reply POST /v1/tenants/demo/sign-ups/actions/withdraw 200 '{"address":"ann@example.org","approved":false}'
+gentian tenants sign-ups demo withdraw ann@example.org
+is "withdraw sends the address" "$(writes | tr -d ' \n')" \
+    'POST/v1/tenants/demo/sign-ups/actions/withdraw{"address":"ann@example.org"}'
+has "... and says what stays" "${OUT}" "no longer approved in demo"
+fresh
+gentian tenants sign-ups demo withdraw
+refused "withdraw without an address is a usage error"
+
 # A country: sent upper case, refused when it is not two letters.
 fresh; reply POST /v1/clusters/c1/tenants 202 '{"status":"created","commit":"0123456789abcdef","country":"CH"}'
 gentian tenants create acme --country ch

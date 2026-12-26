@@ -45,9 +45,11 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
                                                             or default for the cluster's default
   kubectl gentian tenants hibernate <name>                   hibernate it: it runs nothing and keeps its data
   kubectl gentian tenants wake <name> [--for <duration>]     wake it; with --for (5d, 36h) it is hibernated again by itself
-  kubectl gentian tenants sign-ups <name> [approve|refuse <address>]
-                                                            accounts waiting to come in: queued for a seat or pending
-                                                            approval; approve lets one in, refuse removes it
+  kubectl gentian tenants sign-ups <name> [approve|refuse|withdraw <address>]
+                                                            accounts waiting to come in (queued for a seat or pending
+                                                            approval) and approved addresses; approve lets an address
+                                                            in, now or when it registers; refuse removes a waiting
+                                                            account; withdraw takes an approval back
   kubectl gentian tenants sign-up <name> [--set <key>=<value> ...]
                                                             a sign-up tenant's options; the cluster's administrators
                                                             set enabled, positions, notify; the tenant's set admission,

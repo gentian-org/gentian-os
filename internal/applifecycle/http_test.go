@@ -381,6 +381,7 @@ func TestTheRoutesOpenToTheReaderAreTheUshersReads(t *testing.T) {
 		{"GET", "/v1/tenants/demo/sign-ups"},
 		{"POST", "/v1/tenants/demo/sign-ups/actions/approve"},
 		{"POST", "/v1/tenants/demo/sign-ups/actions/refuse"},
+		{"POST", "/v1/tenants/demo/sign-ups/actions/withdraw"},
 	}
 	for _, c := range directorOnly {
 		if got := answer(mux, c.method, c.path, "usher"); got != http.StatusForbidden {
