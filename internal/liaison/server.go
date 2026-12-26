@@ -12,8 +12,10 @@ package liaison
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -41,6 +43,11 @@ import (
 // the contract between the two: it tells the liaison which outside tool
 // servers the tenant's agent bridges name, and asks for a short credential
 // when it carries a call for a person.
+//
+// A bridge to the home, inside the tenant, under /api/v1/internal/ with its
+// own key, which the platform told the liaison the hash of: it asks for the
+// short credential of a person at its one connection, and says how its last
+// round for that person went. It tells the liaison of no connection.
 
 // People says which person a token names.
 type People interface {
@@ -91,8 +98,9 @@ func NewServer(service *Service, people People, chaperoneKey string, log *slog.L
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/connect", s.personOrDesktop(s.changing(s.connect)))
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/disconnect", s.personOrDesktop(s.changing(s.disconnect)))
 
-	s.mux.HandleFunc("PUT /api/v1/internal/connections", s.chaperone(s.tell))
-	s.mux.HandleFunc("POST /api/v1/internal/credential", s.chaperone(s.credential))
+	s.mux.HandleFunc("PUT /api/v1/internal/connections", s.consumer(false, s.tell))
+	s.mux.HandleFunc("POST /api/v1/internal/credential", s.consumer(true, s.credential))
+	s.mux.HandleFunc("POST /api/v1/internal/report", s.consumer(true, s.report))
 	return s
 }
 
@@ -169,14 +177,24 @@ func (s *Server) changing(h func(http.ResponseWriter, *http.Request, caller)) fu
 	}
 }
 
-func (s *Server) chaperone(h http.HandlerFunc) http.HandlerFunc {
+// consumer accepts the chaperone's key and, where bridges says so, the key
+// of a bridge to the home. The handler is told which bridge asks, or "" for
+// the chaperone.
+func (s *Server) consumer(bridges bool, h func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := bearer(r)
-		if s.ChaperoneKey == "" || key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(s.ChaperoneKey)) != 1 {
-			fail(w, http.StatusUnauthorized, "The chaperone's key is needed here.")
+		if key != "" && s.ChaperoneKey != "" && subtle.ConstantTimeCompare([]byte(key), []byte(s.ChaperoneKey)) == 1 {
+			h(w, r, "")
 			return
 		}
-		h(w, r)
+		if key != "" && bridges {
+			sum := sha256.Sum256([]byte(key))
+			if name := s.Service.ConsumerOf(hex.EncodeToString(sum[:])); name != "" {
+				h(w, r, name)
+				return
+			}
+		}
+		fail(w, http.StatusUnauthorized, "A consumer's key is needed here.")
 	}
 }
 
@@ -193,20 +211,35 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, c caller) {
 		Name      string `json:"name"`
 		Service   string `json:"service"`
 		Connected bool   `json:"connected"`
+		// Keeps are the kinds of data a bridge to the home keeps in step
+		// through this connection; absent for a tool server's.
+		Keeps []string `json:"keeps,omitempty"`
+		// Reconnect: the person signs in again for what the connection
+		// keeps in step since they connected.
+		Reconnect bool `json:"reconnect,omitempty"`
+		// Rounds are how the last round went, per kind.
+		Rounds []KindReport `json:"rounds,omitempty"`
 	}
 	rows := []row{}
 	for _, connection := range s.Service.Connections() {
-		connected, err := s.Service.Connected(r.Context(), c.person, connection.Name)
+		status, err := s.Service.StatusOf(r.Context(), c.person, connection)
 		if err != nil {
 			s.Log.ErrorContext(r.Context(), "the confidant could not be asked", "error", err.Error())
 			fail(w, http.StatusBadGateway, "Your connections could not be read. Try again.")
 			return
 		}
-		host := connection.URL
-		if u, err := url.Parse(connection.URL); err == nil {
+		// Whom the person signs in at: the tool server, or, for a
+		// connection that names none, the authorization server.
+		address := connection.URL
+		if address == "" {
+			address = connection.Issuer
+		}
+		host := address
+		if u, err := url.Parse(address); err == nil {
 			host = u.Host
 		}
-		rows = append(rows, row{Name: connection.Name, Service: host, Connected: connected})
+		rows = append(rows, row{Name: connection.Name, Service: host, Connected: status.Connected,
+			Keeps: connection.Ways, Reconnect: status.Reconnect, Rounds: status.Rounds})
 	}
 	write(w, http.StatusOK, map[string]any{"connections": rows})
 }
@@ -278,7 +311,7 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, c caller) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) tell(w http.ResponseWriter, r *http.Request) {
+func (s *Server) tell(w http.ResponseWriter, r *http.Request, _ string) {
 	var body struct {
 		Connections []Connection `json:"connections"`
 	}
@@ -289,7 +322,7 @@ func (s *Server) tell(w http.ResponseWriter, r *http.Request) {
 	write(w, http.StatusOK, map[string]int{"connections": s.Service.Tell(body.Connections)})
 }
 
-func (s *Server) credential(w http.ResponseWriter, r *http.Request) {
+func (s *Server) credential(w http.ResponseWriter, r *http.Request, consumer string) {
 	var body struct {
 		Person     string `json:"person"`
 		Connection string `json:"connection"`
@@ -298,8 +331,13 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "Send {\"person\": ..., \"connection\": ...}.")
 		return
 	}
-	credential, expires, err := s.Service.Credential(r.Context(), body.Person, body.Connection)
+	credential, expires, scopes, err := s.Service.CredentialFor(r.Context(), consumer, body.Person, body.Connection)
 	switch {
+	case errors.Is(err, ErrNotYours):
+		s.Log.WarnContext(r.Context(), "refused: a consumer asked for a connection that is another's",
+			"consumer", consumer, "connection", body.Connection)
+		fail(w, http.StatusForbidden, "A consumer is handed the credentials of its own connections, and no others.")
+		return
 	case errors.Is(err, ErrNotConnected):
 		s.Log.InfoContext(r.Context(), "connection", "action", "credential", "outcome", "not connected",
 			"person", body.Person, "connection", body.Connection)
@@ -313,7 +351,31 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.InfoContext(r.Context(), "connection", "action", "credential", "outcome", "handed",
 		"person", body.Person, "connection", body.Connection)
-	write(w, http.StatusOK, map[string]any{"credential": credential, "expires_at": expires})
+	if scopes == nil {
+		scopes = []string{}
+	}
+	write(w, http.StatusOK, map[string]any{"credential": credential, "expires_at": expires, "scopes": scopes})
+}
+
+// report takes what a bridge to the home says of its last round for a
+// person: what the person reads beside the connection.
+func (s *Server) report(w http.ResponseWriter, r *http.Request, consumer string) {
+	var body struct {
+		Person     string       `json:"person"`
+		Connection string       `json:"connection"`
+		Kinds      []KindReport `json:"kinds"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil || body.Person == "" || body.Connection == "" {
+		fail(w, http.StatusUnprocessableEntity, "Send {\"person\": ..., \"connection\": ..., \"kinds\": [...]}.")
+		return
+	}
+	// A consumer's connection is named as the consumer is.
+	if consumer == "" || body.Connection != consumer {
+		fail(w, http.StatusForbidden, "A bridge reports on its own connection, and no other.")
+		return
+	}
+	s.Service.Report(body.Connection, body.Person, body.Kinds)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // notConnected says where a person who is not connected connects: the

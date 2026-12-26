@@ -27,7 +27,8 @@ import (
 
 // A person signs in at an outside service by OAuth 2.0 authorization code
 // with PKCE (RFC 7636). The service's authorization server is found by its
-// metadata (RFC 8414), and the liaison registers itself there as a client
+// metadata (RFC 8414, or OpenID Connect discovery where the server publishes
+// only that), and the liaison registers itself there as a client
 // when a person connects (RFC 7591): a public client, which holds no secret
 // of its own unless the server hands it one. A server that registers no
 // clients is signed in at as a client somebody registered there by hand,
@@ -130,24 +131,25 @@ func (o *OAuth) Discover(ctx context.Context, issuer string) (Authority, error) 
 		return server, fmt.Errorf("the authorization server %q is not an https address", issuer)
 	}
 	u, _ := url.Parse(issuer)
+	path := strings.TrimRight(u.Path, "/")
 	// RFC 8414 §3: the well-known segment goes between the host and the
-	// issuer's path.
-	address := u.Scheme + "://" + u.Host + "/.well-known/oauth-authorization-server" + strings.TrimRight(u.Path, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	// issuer's path. A server that publishes no such document may publish
+	// OpenID Connect discovery, which names the same endpoints and puts the
+	// segment after the issuer's path (OpenID Connect Discovery 1.0 §4).
+	addresses := []string{
+		u.Scheme + "://" + u.Host + "/.well-known/oauth-authorization-server" + path,
+		u.Scheme + "://" + u.Host + path + "/.well-known/openid-configuration",
+	}
+	var err error
+	for _, address := range addresses {
+		var found bool
+		if server, found, err = o.metadata(ctx, address); err != nil || found {
+			break
+		}
+		err = errors.New("the authorization server publishes no metadata: neither RFC 8414's nor OpenID Connect discovery")
+	}
 	if err != nil {
-		return server, err
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := o.HTTP.Do(req)
-	if err != nil {
-		return server, fmt.Errorf("the authorization server could not be asked: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return server, fmt.Errorf("the authorization server answered %d for its metadata", resp.StatusCode)
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&server); err != nil {
-		return server, fmt.Errorf("the authorization server's metadata could not be read: %w", err)
+		return Authority{}, err
 	}
 	if !secure(server.Authorization) || !secure(server.Token) {
 		return server, errors.New("the authorization server names no https endpoints for sign-in and tokens")
@@ -158,6 +160,31 @@ func (o *OAuth) Discover(ctx context.Context, issuer string) (Authority, error) 
 		}
 	}
 	return server, nil
+}
+
+// metadata reads one metadata document. found is false where the server has
+// none at that address.
+func (o *OAuth) metadata(ctx context.Context, address string) (server Authority, found bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return server, false, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := o.HTTP.Do(req)
+	if err != nil {
+		return server, false, fmt.Errorf("the authorization server could not be asked: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return server, false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return server, false, fmt.Errorf("the authorization server answered %d for its metadata", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&server); err != nil {
+		return server, false, fmt.Errorf("the authorization server's metadata could not be read: %w", err)
+	}
+	return server, true, nil
 }
 
 // ErrNoClient is a server the liaison cannot sign anybody in at: it registers
@@ -216,16 +243,27 @@ func random(n int) string {
 }
 
 // AuthorizeURL is where the person is sent to sign in. resource is the tool
-// server the credential is for (RFC 8707).
-func AuthorizeURL(server Authority, client Client, redirect, state, verifier, resource string, scopes []string) string {
-	q := url.Values{
-		"response_type":         {"code"},
-		"client_id":             {client.ID},
-		"redirect_uri":          {redirect},
-		"state":                 {state},
-		"code_challenge":        {Challenge(verifier)},
-		"code_challenge_method": {"S256"},
-		"resource":              {resource},
+// server the credential is for (RFC 8707), and empty for a service that is
+// not one: no resource is named then. parameters are what the service asks
+// for beside, and never replace one of the sign-in's own.
+func AuthorizeURL(server Authority, client Client, redirect, state, verifier, resource string, scopes []string, parameters map[string]string) string {
+	q := url.Values{}
+	for name, value := range parameters {
+		q.Set(name, value)
+	}
+	for name, value := range map[string]string{
+		"response_type":         "code",
+		"client_id":             client.ID,
+		"redirect_uri":          redirect,
+		"state":                 state,
+		"code_challenge":        Challenge(verifier),
+		"code_challenge_method": "S256",
+	} {
+		q.Set(name, value)
+	}
+	q.Del("resource")
+	if resource != "" {
+		q.Set("resource", resource)
 	}
 	if len(scopes) > 0 {
 		q.Set("scope", strings.Join(scopes, " "))
@@ -282,22 +320,29 @@ func (o *OAuth) token(ctx context.Context, endpoint string, client Client, form 
 
 // Exchange turns the code a sign-in came back with into a grant.
 func (o *OAuth) Exchange(ctx context.Context, endpoint string, client Client, code, verifier, redirect, resource string) (Grant, error) {
-	return o.token(ctx, endpoint, client, url.Values{
+	return o.token(ctx, endpoint, client, resourced(url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
 		"code_verifier": {verifier},
 		"redirect_uri":  {redirect},
-		"resource":      {resource},
-	})
+	}, resource))
 }
 
 // Refresh asks for a new access token with the lasting one.
 func (o *OAuth) Refresh(ctx context.Context, endpoint string, client Client, refresh, resource string) (Grant, error) {
-	return o.token(ctx, endpoint, client, url.Values{
+	return o.token(ctx, endpoint, client, resourced(url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {refresh},
-		"resource":      {resource},
-	})
+	}, resource))
+}
+
+// resourced is form with the resource the credential is for, where there is
+// one.
+func resourced(form url.Values, resource string) url.Values {
+	if resource != "" {
+		form.Set("resource", resource)
+	}
+	return form
 }
 
 // Revoke tells the service the lasting credential is given up (RFC 7009).

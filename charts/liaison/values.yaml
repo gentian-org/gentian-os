@@ -55,6 +55,27 @@ clientName: "Gentian workspace"
 # (signIn.oauth.client), from what the tenant's administrator set.
 clients: {}
 
+# The bridges to the home the liaison serves (internal/liaison, Consumer):
+# each is a consumer with the one connection its ways name, and asks with
+# its own key. In a tenant the operator fills this in
+# (internal/controller/liaison_consumers.go), one entry per installed bridge
+# with an approved way, under the name the bridge is installed by:
+#
+#   consumers:
+#     example-bridge:
+#       profile: example-bridge-ce        # what a person is linked to
+#       keyHash: "<hex SHA-256 of the bridge's own key>"
+#       issuer: https://sign-in.example.org
+#       scopes: [files.read]              # of the approved ways
+#       parameters: {access_type: offline}
+#       ways: [files]
+consumers: {}
+
+# The tenant, and the platform's registrar: where a person who connects a
+# bridge to the home is linked to it. Empty, nobody connects one.
+tenantId: ""
+registrarUrl: ""
+
 resources:
   requests:
     cpu: 20m

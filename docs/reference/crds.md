@@ -354,6 +354,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.homes` | []object |  | `Homes` are the homes of the tenant an agent bridge works in, as the person a call is made for and by the grant of the app it connects: each only while that app… |
 | `spec.bridge.homes[].contract` | string | yes | `Contract` is the home's contract. |
 | `spec.bridge.homes[].endpointKey` | string | yes | `EndpointKey` is the dot-separated Helm values path at which the bridge is told the home's address inside the tenant, while the grant stands. |
+| `spec.bridge.homes[].scopeKey` | string |  | `ScopeKey` is the dot-separated Helm values path at which a bridge to the home (a way whose callee is home) is told the scope it asks the tenant's realm for a… |
 | `spec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `spec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `spec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
@@ -367,7 +368,11 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].outside.signIn` | object |  | `SignIn` is how a person the calls are made for is known to the server. |
 | `spec.bridge.ways[].outside.signIn.oauth` | object | yes | `OAuth` is a sign-in by OAuth 2.0 authorization code with PKCE: the person is sent to the service, and the component that keeps people's connections is handed a… |
 | `spec.bridge.ways[].outside.signIn.oauth.client` | string |  | `Client` names the client people sign in as at a server that registers none (it publishes no registration_endpoint, RFC 7591): the supplied credential of this… |
+| `spec.bridge.ways[].outside.signIn.oauth.endpointHosts` | []string |  | `EndpointHosts` are the hosts, beside the issuer's own, at which the authorization server's metadata names its endpoints: a server that takes the sign-in at one… |
 | `spec.bridge.ways[].outside.signIn.oauth.issuer` | string | yes | `Issuer` is the authorization server: its metadata is read at /.well-known/oauth-authorization-server below it (RFC 8414). |
+| `spec.bridge.ways[].outside.signIn.oauth.parameters` | []object |  | `Parameters` are sent with the request that sends a person to the service, beside those the sign-in itself needs: what a service asks for to hand out a… |
+| `spec.bridge.ways[].outside.signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
+| `spec.bridge.ways[].outside.signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
 | `spec.bridge.ways[].outside.signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
 | `spec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
 | `spec.bridge.ways[].outside.tools[].class` | string | yes | `Class` is read for a tool that changes nothing at the service, and change for one that does. |
@@ -379,6 +384,15 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].paths` | []string |  | `Paths` are the path prefixes of the app a caller from outside the platform reaches. |
 | `spec.bridge.ways[].protocol` | string | yes | `Protocol` is what the calls are made in. |
 | `spec.bridge.ways[].root` | string |  | `Root` is where a calendar or contact program that found the door by its discovery address (RFC 6764: /.well-known/caldav, /.well-known/carddav) is sent, to ask… |
+| `spec.bridge.ways[].signIn` | object |  | `SignIn` is how a person is known to the outside service a way to the home reads from. |
+| `spec.bridge.ways[].signIn.oauth` | object | yes | `OAuth` is a sign-in by OAuth 2.0 authorization code with PKCE: the person is sent to the service, and the component that keeps people's connections is handed a… |
+| `spec.bridge.ways[].signIn.oauth.client` | string |  | `Client` names the client people sign in as at a server that registers none (it publishes no registration_endpoint, RFC 7591): the supplied credential of this… |
+| `spec.bridge.ways[].signIn.oauth.endpointHosts` | []string |  | `EndpointHosts` are the hosts, beside the issuer's own, at which the authorization server's metadata names its endpoints: a server that takes the sign-in at one… |
+| `spec.bridge.ways[].signIn.oauth.issuer` | string | yes | `Issuer` is the authorization server: its metadata is read at /.well-known/oauth-authorization-server below it (RFC 8414). |
+| `spec.bridge.ways[].signIn.oauth.parameters` | []object |  | `Parameters` are sent with the request that sends a person to the service, beside those the sign-in itself needs: what a service asks for to hand out a… |
+| `spec.bridge.ways[].signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
+| `spec.bridge.ways[].signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
+| `spec.bridge.ways[].signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
 | `spec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
 | `spec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
 | `spec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |
@@ -1340,6 +1354,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.homes` | []object |  | `Homes` are the homes of the tenant an agent bridge works in, as the person a call is made for and by the grant of the app it connects: each only while that app… |
 | `status.profileSpec.bridge.homes[].contract` | string | yes | `Contract` is the home's contract. |
 | `status.profileSpec.bridge.homes[].endpointKey` | string | yes | `EndpointKey` is the dot-separated Helm values path at which the bridge is told the home's address inside the tenant, while the grant stands. |
+| `status.profileSpec.bridge.homes[].scopeKey` | string |  | `ScopeKey` is the dot-separated Helm values path at which a bridge to the home (a way whose callee is home) is told the scope it asks the tenant's realm for a… |
 | `status.profileSpec.bridge.ways` | []object | yes | `Ways` are the directions the bridge's calls go, each in one protocol and each approved on its own. |
 | `status.profileSpec.bridge.ways[].callee` | string | yes | `Callee` is who answers them. |
 | `status.profileSpec.bridge.ways[].caller` | string | yes | `Caller` is who opens the calls. |
@@ -1353,7 +1368,11 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].outside.signIn` | object |  | `SignIn` is how a person the calls are made for is known to the server. |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth` | object | yes | `OAuth` is a sign-in by OAuth 2.0 authorization code with PKCE: the person is sent to the service, and the component that keeps people's connections is handed a… |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.client` | string |  | `Client` names the client people sign in as at a server that registers none (it publishes no registration_endpoint, RFC 7591): the supplied credential of this… |
+| `status.profileSpec.bridge.ways[].outside.signIn.oauth.endpointHosts` | []string |  | `EndpointHosts` are the hosts, beside the issuer's own, at which the authorization server's metadata names its endpoints: a server that takes the sign-in at one… |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.issuer` | string | yes | `Issuer` is the authorization server: its metadata is read at /.well-known/oauth-authorization-server below it (RFC 8414). |
+| `status.profileSpec.bridge.ways[].outside.signIn.oauth.parameters` | []object |  | `Parameters` are sent with the request that sends a person to the service, beside those the sign-in itself needs: what a service asks for to hand out a… |
+| `status.profileSpec.bridge.ways[].outside.signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
+| `status.profileSpec.bridge.ways[].outside.signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
 | `status.profileSpec.bridge.ways[].outside.signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
 | `status.profileSpec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
 | `status.profileSpec.bridge.ways[].outside.tools[].class` | string | yes | `Class` is read for a tool that changes nothing at the service, and change for one that does. |
@@ -1365,6 +1384,15 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].paths` | []string |  | `Paths` are the path prefixes of the app a caller from outside the platform reaches. |
 | `status.profileSpec.bridge.ways[].protocol` | string | yes | `Protocol` is what the calls are made in. |
 | `status.profileSpec.bridge.ways[].root` | string |  | `Root` is where a calendar or contact program that found the door by its discovery address (RFC 6764: /.well-known/caldav, /.well-known/carddav) is sent, to ask… |
+| `status.profileSpec.bridge.ways[].signIn` | object |  | `SignIn` is how a person is known to the outside service a way to the home reads from. |
+| `status.profileSpec.bridge.ways[].signIn.oauth` | object | yes | `OAuth` is a sign-in by OAuth 2.0 authorization code with PKCE: the person is sent to the service, and the component that keeps people's connections is handed a… |
+| `status.profileSpec.bridge.ways[].signIn.oauth.client` | string |  | `Client` names the client people sign in as at a server that registers none (it publishes no registration_endpoint, RFC 7591): the supplied credential of this… |
+| `status.profileSpec.bridge.ways[].signIn.oauth.endpointHosts` | []string |  | `EndpointHosts` are the hosts, beside the issuer's own, at which the authorization server's metadata names its endpoints: a server that takes the sign-in at one… |
+| `status.profileSpec.bridge.ways[].signIn.oauth.issuer` | string | yes | `Issuer` is the authorization server: its metadata is read at /.well-known/oauth-authorization-server below it (RFC 8414). |
+| `status.profileSpec.bridge.ways[].signIn.oauth.parameters` | []object |  | `Parameters` are sent with the request that sends a person to the service, beside those the sign-in itself needs: what a service asks for to hand out a… |
+| `status.profileSpec.bridge.ways[].signIn.oauth.parameters[].name` | string | yes | `Name` is the parameter's name. |
+| `status.profileSpec.bridge.ways[].signIn.oauth.parameters[].value` | string | yes | `Value` is its value: printable characters without spaces. |
+| `status.profileSpec.bridge.ways[].signIn.oauth.scopes` | []string |  | `Scopes` are the scopes asked for. |
 | `status.profileSpec.bridge.ways[].speaksAs` | string | yes | `SpeaksAs` is whom the calls are made for. |
 | `status.profileSpec.bridge.ways[].tools` | []object |  | `Tools` are the tools of the tool server at Endpoint, each with its class, as they were when the profile was reviewed. |
 | `status.profileSpec.bridge.ways[].tools[].class` | string | yes | `Class` is read for a tool that changes nothing, change for one whose change can be taken back, and irreversible for one whose change cannot. |

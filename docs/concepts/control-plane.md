@@ -1329,10 +1329,23 @@ It keeps a person's sign-ins at services outside the cluster:
 - A component that was granted the contract `connections` tells the liaison
   which services there are and asks it for a short credential for one call.
   The lasting credential never leaves the liaison.
+- A bridge to the tenant's home ([bridges.md §4.6](bridges.md)) is a
+  consumer of its own. The operator writes each such bridge into the
+  liaison's configuration (`internal/controller/liaison_consumers.go`): the
+  hash of the bridge's key, its one connection, named as the bridge's
+  install, with the scopes of the ways approved now, and the profile it
+  runs. The bridge asks for a short credential with that key, and is handed
+  those of its own connection alone; the contract's key opens none of them.
+  When a person completes such a sign-in the liaison links them to the
+  bridge at the registrar, with the token the front door handed its page,
+  and keeps nothing where that fails. The bridge reports how each round
+  went, and the liaison shows the last report in the person's list; reports
+  are kept in memory only.
 - It asks for no egress of its own. It reaches the sign-in hosts the
-  tenant's bridges name (`bridge.ways[].outside.signIn.oauth.issuer`),
+  tenant's bridges name (`signIn.oauth.issuer` and `.endpointHosts`),
   through the outgoing gateway, each once that bridge's own requests are
-  answered, and no other host outside. What a tenant's approver answers is
+  answered, and for a bridge to the home once one of its ways is approved,
+  and no other host outside. What a tenant's approver answers is
   each bridge to an outside service ([edge.md §3.3](edge.md)).
 
 The platform places it in no tenant. A tenant has a liaison while an app it

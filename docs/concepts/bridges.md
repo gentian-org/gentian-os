@@ -19,8 +19,8 @@ of the tenant, or out of it, that the platform checks.
 
 A bridge is a component of class `bridge`. It is a class of its own: nobody
 opens it, it exposes and integrates nothing of its own, it provides only the
-contract of a way from the tenant's apps (§4.5), it never vouches for people,
-and it is never placed. A tenant's administrator installs it, beside the app
+contract of a way from the tenant's apps (§4.5), it vouches for people only
+to write to the tenant's home (§4.6), and it is never placed. A tenant's administrator installs it, beside the app
 it connects where it connects one. What the platform opens for it is read from
 its **ways**, and nothing else is opened for it. A bridge that connects an app
 needs that app: once the app is uninstalled, the bridge is uninstalled too ([app-catalog.md §14.4](app-catalog.md#144-needs-what-a-component-is-kept-for)).
@@ -32,12 +32,13 @@ A bridge declares one or more ways. A way is one direction of calls:
 | Field | Values | Says |
 |---|---|---|
 | `caller` | `device`, `outside`, `agents`, `app`, `apps` | who opens the calls: a program on a person's device, a service outside the platform, the tenant's agents, the app the bridge connects, the tenant's other apps that are granted the way's contract |
-| `callee` | `app`, `agents`, `outside`, `partner`, `platform` | who answers them: the app the bridge connects, the tenant's agents (started by the call), a service outside the platform, a partner's service, a service the platform runs for the tenant's people |
+| `callee` | `app`, `agents`, `outside`, `partner`, `platform`, `home` | who answers them: the app the bridge connects, the tenant's agents (started by the call), a service outside the platform, a partner's service, a service the platform runs for the tenant's people, the tenant's home for the way's kind of data |
 | `protocol` | `mcp`, `webdav`, `caldav`, `carddav`, `http` | what the calls are made in; one protocol per way; `http` only for a way from `apps` |
 | `speaksAs` | `person`, `tenant` | whom the calls are made for; `tenant` only for what every member of the tenant may see |
 | `paths` | path prefixes | where a caller from outside the platform reaches the app; present exactly for a way from `device` or `outside` to `app` |
 | `root` | a path under `paths` | where a calendar or contact program is sent from the discovery address; only for a way in `caldav` or `carddav`, one per protocol in a bridge |
 | `contract` | a contract's name | what a way from `apps` serves; present exactly for such a way, and listed under `spec.provides` with its endpoint |
+| `signIn` | `oauth` | where a person signs in at the service a way to `home` reads from; present exactly for such a way (§4.6) |
 
 A bridge in both directions declares two ways. Each way is approved on its own.
 
@@ -59,19 +60,23 @@ ways of a bridge share it. A bridge that needs both is two profiles.
 | Partner Bridge | `agents` | `partner` |
 | Event Bridge | `outside` | `agents` |
 | Search Bridge | `apps`, `agents` | `outside` |
+| Home Bridge | `outside` | `home` |
 
 The names are for prose and the user interface; the schema has the ways.
 
 ## 4. What the platform serves
 
-Three kinds of way are served:
+Four kinds of way are served:
 
 - a way from `device` to `app` in `webdav`, `caldav` or `carddav`, of a bridge
   packaged as `api` with a `backend`, at the tenant's **door** (§4.1);
 - a way from `agents` in `mcp`, to the tenant's components that call tools for
   a person (§4.4);
 - a way from `apps` to `outside` in `http`, to the apps of the tenant that are
-  granted the contract the way serves (§4.5).
+  granted the contract the way serves (§4.5);
+- a way from `outside` to `home` in `webdav`, `caldav` or `carddav`, of a
+  bridge packaged as a chart: its pods copy a person's data at a service
+  outside into the tenant's home (§4.6).
 
 A bridge with none of them is held with the reason `WayUnsupported`.
 
@@ -416,3 +421,119 @@ spec:
 A way to a tool server outside the platform (`outside` on the way, §4.4) is
 not approved this way: nothing runs for it in the tenant, and what is decided
 there is its callers' way out.
+
+### 4.6 Ways from a service outside to the tenant's home
+
+A bridge may keep a person's data at a service outside the platform in step
+with the tenant's home: the files of a drive, the calendars and the contacts
+of an account there. Its own pods read at the service and write to the home,
+as the person, while the person is away. One way is one kind of data:
+
+| Protocol | Home | Contract |
+|---|---|---|
+| `webdav` | the tenant's files | `file-store` |
+| `caldav` | the tenant's calendars | `calendar-store` |
+| `carddav` | the tenant's contacts | `contacts-store` |
+
+```yaml
+spec:
+  classes: [bridge]
+  launch: none
+  trustTier: certified
+  comesWith: [liaison]
+  package: {chart: {repository: oci://example/charts, name: drive-sync, version: "1.0.0"}}
+  secrets:
+    supplied:
+    - name: drive
+      displayName: Drive client
+      fields:
+      - {key: client_id, valuePath: id, public: true}
+      - {key: client_secret, valuePath: secret}
+  requires:
+    services:
+      vouching: {keys: {}, consent: liaison}
+    privileges:
+      egress:
+      - {name: drive, hosts: [api.drive.example], reason: "Reads a person's files at the drive."}
+  bridge:
+    homes:
+    - {contract: file-store, endpointKey: homes.files.url, scopeKey: homes.files.scope}
+    ways:
+    - name: files
+      caller: outside
+      callee: home
+      protocol: webdav
+      speaksAs: person
+      signIn:
+        oauth:
+          issuer: https://accounts.drive.example
+          scopes: [files.read]
+          client: drive
+          parameters:
+          - {name: access_type, value: offline}
+```
+
+- **The schema.** A way to `home` goes from `outside`, speaks as a person,
+  and carries `signIn.oauth`. A bridge with such a way has no other kind of
+  way, at most one per protocol, a chart, and names no `spec.bridge.app`. It
+  lists each way's contract under `spec.bridge.homes`, with the chart values
+  it reads the home's address (`endpointKey`) and the home's scope
+  (`scopeKey`) at. All its ways name the same authorization server and the
+  same client: a person connects one account, once.
+- **Each way is approved on its own**, by the tenant's perimeter approver, as
+  kind `bridgeWay`, as in §4.5. The approval is never waived, and it is also
+  the grant of that home to the bridge. For an approved way, and only while
+  it is approved:
+  - the bridge's client at the realm may ask for the home's scope
+    (`home-<app>`), and for no app's;
+  - the bridge's chart is told the home's address and scope;
+  - the bridge's pods reach the home's pods, which admit them, and the
+    tenant's liaison;
+  - people are offered the connection, and the liaison asks the service for
+    that way's scopes.
+  A way that is not approved has none of them, and the bridge reads its empty
+  values as a kind that is switched off.
+- **A person connects their own account.** The connection is listed in the
+  desktop under Connections, named as the bridge. The person signs in at the
+  service and agrees there; the liaison runs the authorization code flow
+  with PKCE and keeps what the service hands back
+  ([control-plane.md](control-plane.md)). `signIn.oauth` is as for a way to a
+  tool server outside (§4.4), with three differences. The authorization
+  server's metadata is also read from
+  `<issuer>/.well-known/openid-configuration`. `parameters` are sent with the
+  sign-in, for a service that hands out a lasting credential only when asked
+  in its own words; the sign-in's own parameter names are refused.
+  `endpointHosts` name the hosts of the server's endpoints that are not the
+  issuer's, which the liaison then reaches too. The client is one registered
+  at the service by hand, per workspace: the profile asks the tenant's
+  administrator for it under `secrets.supplied`, with
+  `https://liaison.<tenant's domain>/connections/callback` as its redirect
+  address.
+- **Connecting links the person to the bridge.** The bridge vouches with
+  keys (`requires.services.vouching.keys`), and names the liaison as where
+  consent is asked (`consent: liaison`). When a person completes the sign-in
+  the liaison links them to the bridge at the registrar with the person's own
+  token; without that link the realm hands the bridge no token for them
+  ([custom-catalogs.md](../guides/custom-catalogs.md)). A sign-in that cannot
+  be linked is not kept.
+- **What the bridge holds.** The bridge asks the liaison for a short
+  credential of one person's connection, with its own key
+  (`rights-check-<install>`), one round at a time. The liaison hands a
+  bridge the credentials of its own connection and of no other, and the
+  lasting credential never leaves the liaison. For the home the bridge
+  obtains a token of the person from the realm, with the home's scope.
+- **Reading only.** The profile names the scopes the person is asked at the
+  service. A bridge that asks for scopes to read there cannot change
+  anything at the service: it copies into the home.
+- **What a person sees.** The bridge reports each round to the liaison, per
+  kind: when, whether it went through, how many items. The connection's row
+  under Connections shows it, and says when the person has to connect again
+  because a way was approved after they did.
+- **Disconnecting.** A person ends the connection under Connections: the
+  liaison forgets the credential, and the bridge is told nothing more for
+  them. The administrator uninstalls the bridge as any other; what was
+  copied into the home stays there.
+- **Where the bridge may go** is its own request for outbound access, as in
+  §4.5. Vouching below trust tier `platform` is open to a bridge to the home
+  of tier `certified` alone, with keys alone: no token exchange, no token
+  for the director, and no home by name (`vouching.homes`).

@@ -462,9 +462,17 @@ spec:
                           pods reach the home's. Without the grant, and once it is withdrawn or
                           the app uninstalled, none of the three. Absent, the bridge works in no
                           home, whatever its app is granted.
+
+                          A bridge to the home (a way whose callee is home) names here, for each
+                          of its ways, the home of the way's kind: by the tenant's perimeter
+                          approver's approval of that way, and for as long as it stands, the
+                          bridge is told the home's address and the scope to ask a person's
+                          token with, its client at the realm may ask for that scope, and its
+                          pods reach the home's.
                         items:
-                          description: BridgeHome is one home an agent bridge works
-                            in by its app's grant.
+                          description: |-
+                            BridgeHome is one home a bridge works in: an agent bridge by its app's
+                            grant, a bridge to the home by the approval of its way of that kind.
                           properties:
                             contract:
                               description: Contract is the home's contract.
@@ -477,6 +485,17 @@ spec:
                               description: |-
                                 EndpointKey is the dot-separated Helm values path at which the bridge
                                 is told the home's address inside the tenant, while the grant stands.
+                              maxLength: 253
+                              minLength: 1
+                              pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$
+                              type: string
+                            scopeKey:
+                              description: |-
+                                ScopeKey is the dot-separated Helm values path at which a bridge to
+                                the home (a way whose callee is home) is told the scope it asks the
+                                tenant's realm for a person's token with, while its way of that kind
+                                is approved. A name, not a credential. An agent bridge names none: it
+                                is handed the token with each call.
                               maxLength: 253
                               minLength: 1
                               pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$
@@ -508,6 +527,7 @@ spec:
                               - outside
                               - partner
                               - platform
+                              - home
                               type: string
                             caller:
                               description: Caller is who opens the calls.
@@ -608,6 +628,20 @@ spec:
                                           maxLength: 32
                                           pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
                                           type: string
+                                        endpointHosts:
+                                          description: |-
+                                            EndpointHosts are the hosts, beside the issuer's own, at which the
+                                            authorization server's metadata names its endpoints: a server that
+                                            takes the sign-in at one host and hands out tokens at another. The
+                                            component that keeps people's connections reaches them as it reaches
+                                            the issuer's, once the bridge's own requests are answered.
+                                          items:
+                                            maxLength: 253
+                                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$
+                                            type: string
+                                          maxItems: 4
+                                          type: array
+                                          x-kubernetes-list-type: set
                                         issuer:
                                           description: |-
                                             Issuer is the authorization server: its metadata is read at
@@ -615,6 +649,47 @@ spec:
                                           maxLength: 512
                                           pattern: ^https://[^\s/]+(/[^\s]*)?$
                                           type: string
+                                        parameters:
+                                          description: |-
+                                            Parameters are sent with the request that sends a person to the
+                                            service, beside those the sign-in itself needs: what a service asks
+                                            for to hand out a credential that lasts while the person is away
+                                            (access_type and prompt at one, say). None of them may be a parameter
+                                            of the sign-in itself.
+                                          items:
+                                            description: |-
+                                              SignInParameter is one parameter a service asks for with the request that
+                                              sends a person to it.
+                                            properties:
+                                              name:
+                                                description: Name is the parameter's
+                                                  name.
+                                                maxLength: 32
+                                                pattern: ^[a-z][a-z0-9_]*$
+                                                type: string
+                                              value:
+                                                description: 'Value is its value:
+                                                  printable characters without spaces.'
+                                                maxLength: 128
+                                                pattern: ^[\x21-\x7E]*$
+                                                type: string
+                                            required:
+                                            - name
+                                            - value
+                                            type: object
+                                            x-kubernetes-validations:
+                                            - message: the sign-in sets this parameter
+                                                itself
+                                              rule: '!(self.name in [''response_type'',
+                                                ''client_id'', ''redirect_uri'', ''state'',
+                                                ''scope'', ''code_challenge'', ''code_challenge_method'',
+                                                ''resource'', ''client_secret'', ''code'',
+                                                ''code_verifier''])'
+                                          maxItems: 8
+                                          type: array
+                                          x-kubernetes-list-map-keys:
+                                          - name
+                                          x-kubernetes-list-type: map
                                         scopes:
                                           description: Scopes are the scopes asked
                                             for.
@@ -730,6 +805,112 @@ spec:
                               maxLength: 128
                               pattern: ^/[A-Za-z0-9][A-Za-z0-9._~-]*(/[A-Za-z0-9][A-Za-z0-9._~-]*)*/?$
                               type: string
+                            signIn:
+                              description: |-
+                                SignIn is how a person is known to the outside service a way to the
+                                home reads from. The person signs in there once, in their own
+                                settings; the component that keeps people's connections holds what the
+                                service hands back and gives the bridge a short credential for each
+                                round, for as long as the way is approved. The scopes named here are
+                                asked for only while this way is approved.
+                              properties:
+                                oauth:
+                                  description: |-
+                                    OAuth is a sign-in by OAuth 2.0 authorization code with PKCE: the
+                                    person is sent to the service, and the component that keeps people's
+                                    connections is handed a credential it presents for them afterwards.
+                                  properties:
+                                    client:
+                                      description: |-
+                                        Client names the client people sign in as at a server that registers
+                                        none (it publishes no registration_endpoint, RFC 7591): the supplied
+                                        credential of this profile (spec.secrets.supplied) that holds a client
+                                        registered at the service by hand, which the tenant's administrator
+                                        sets. Of its fields, the one whose valuePath is id is the client's id
+                                        and the one whose valuePath is secret its secret. The component that
+                                        keeps people's connections is handed both once the bridge's own
+                                        requests are answered, and signs people in as that client; until they
+                                        are set nobody signs in there. Absent, the server is asked to
+                                        register a client.
+                                      maxLength: 32
+                                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                                      type: string
+                                    endpointHosts:
+                                      description: |-
+                                        EndpointHosts are the hosts, beside the issuer's own, at which the
+                                        authorization server's metadata names its endpoints: a server that
+                                        takes the sign-in at one host and hands out tokens at another. The
+                                        component that keeps people's connections reaches them as it reaches
+                                        the issuer's, once the bridge's own requests are answered.
+                                      items:
+                                        maxLength: 253
+                                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$
+                                        type: string
+                                      maxItems: 4
+                                      type: array
+                                      x-kubernetes-list-type: set
+                                    issuer:
+                                      description: |-
+                                        Issuer is the authorization server: its metadata is read at
+                                        /.well-known/oauth-authorization-server below it (RFC 8414).
+                                      maxLength: 512
+                                      pattern: ^https://[^\s/]+(/[^\s]*)?$
+                                      type: string
+                                    parameters:
+                                      description: |-
+                                        Parameters are sent with the request that sends a person to the
+                                        service, beside those the sign-in itself needs: what a service asks
+                                        for to hand out a credential that lasts while the person is away
+                                        (access_type and prompt at one, say). None of them may be a parameter
+                                        of the sign-in itself.
+                                      items:
+                                        description: |-
+                                          SignInParameter is one parameter a service asks for with the request that
+                                          sends a person to it.
+                                        properties:
+                                          name:
+                                            description: Name is the parameter's name.
+                                            maxLength: 32
+                                            pattern: ^[a-z][a-z0-9_]*$
+                                            type: string
+                                          value:
+                                            description: 'Value is its value: printable
+                                              characters without spaces.'
+                                            maxLength: 128
+                                            pattern: ^[\x21-\x7E]*$
+                                            type: string
+                                        required:
+                                        - name
+                                        - value
+                                        type: object
+                                        x-kubernetes-validations:
+                                        - message: the sign-in sets this parameter
+                                            itself
+                                          rule: '!(self.name in [''response_type'',
+                                            ''client_id'', ''redirect_uri'', ''state'',
+                                            ''scope'', ''code_challenge'', ''code_challenge_method'',
+                                            ''resource'', ''client_secret'', ''code'',
+                                            ''code_verifier''])'
+                                      maxItems: 8
+                                      type: array
+                                      x-kubernetes-list-map-keys:
+                                      - name
+                                      x-kubernetes-list-type: map
+                                    scopes:
+                                      description: Scopes are the scopes asked for.
+                                      items:
+                                        maxLength: 128
+                                        pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                        type: string
+                                      maxItems: 32
+                                      type: array
+                                      x-kubernetes-list-type: set
+                                  required:
+                                  - issuer
+                                  type: object
+                              required:
+                              - oauth
+                              type: object
                             speaksAs:
                               description: SpeaksAs is whom the calls are made for.
                               enum:
@@ -837,6 +1018,16 @@ spec:
                           - message: http is the protocol of a way from the tenant's
                               apps
                             rule: self.protocol != 'http' || self.caller == 'apps'
+                          - message: 'a way to the home carries a person''s data from
+                              an outside service: its caller is outside, it speaks
+                              as the person, in webdav, caldav or carddav'
+                            rule: self.callee != 'home' || (self.caller == 'outside'
+                              && self.speaksAs == 'person' && (self.protocol == 'webdav'
+                              || self.protocol == 'caldav' || self.protocol == 'carddav'))
+                          - message: 'signIn is where a person signs in at the outside
+                              service a way to the home reads from: present exactly
+                              for a way whose callee is home'
+                            rule: has(self.signIn) == (self.callee == 'home')
                         maxItems: 16
                         minItems: 1
                         type: array
@@ -871,9 +1062,42 @@ spec:
                         app it connects: it needs spec.bridge.app'
                       rule: '!has(self.addonsValuesPath) || has(self.app)'
                     - message: 'homes are worked in by the grant of the app an agent
-                        bridge connects: they need a way from agents to app'
-                      rule: '!has(self.homes) || self.ways.exists(w, w.caller == ''agents''
-                        && w.callee == ''app'')'
+                        bridge connects, or by the approval of a way to the home:
+                        they need a way from agents to app, or a way whose callee
+                        is home'
+                      rule: '!has(self.homes) || self.ways.exists(w, (w.caller ==
+                        ''agents'' && w.callee == ''app'') || w.callee == ''home'')'
+                    - message: 'a bridge to the home has ways to the home only: what
+                        it is given, it is given for them'
+                      rule: '!self.ways.exists(w, w.callee == ''home'') || self.ways.all(w,
+                        w.callee == ''home'')'
+                    - message: 'a kind of data has one home: at most one way to the
+                        home per protocol'
+                      rule: self.ways.filter(w, w.callee == 'home' && w.protocol ==
+                        'webdav').size() <= 1 && self.ways.filter(w, w.callee == 'home'
+                        && w.protocol == 'caldav').size() <= 1 && self.ways.filter(w,
+                        w.callee == 'home' && w.protocol == 'carddav').size() <= 1
+                    - message: 'a way to the home needs the home named under homes,
+                        by the contract of its protocol (webdav file-store, caldav
+                        calendar-store, carddav contacts-store): where the bridge
+                        is told the home''s address'
+                      rule: 'self.ways.all(w, w.callee != ''home'' || (has(self.homes)
+                        && self.homes.exists(h, h.contract == (w.protocol == ''webdav''
+                        ? ''file-store'' : (w.protocol == ''caldav'' ? ''calendar-store''
+                        : ''contacts-store'')))))'
+                    - message: 'a person signs in at the outside service once for
+                        all ways of a bridge to the home: they name one authorization
+                        server and one client'
+                      rule: self.ways.all(w, w.callee != 'home' || !has(w.signIn)
+                        || self.ways.all(x, x.callee != 'home' || !has(x.signIn) ||
+                        (x.signIn.oauth.issuer == w.signIn.oauth.issuer && has(x.signIn.oauth.client)
+                        == has(w.signIn.oauth.client) && (!has(x.signIn.oauth.client)
+                        || x.signIn.oauth.client == w.signIn.oauth.client))))
+                    - message: 'scopeKey is where a bridge to the home is told the
+                        scope it asks a person''s token with: an agent bridge is handed
+                        the token with each call'
+                      rule: '!has(self.homes) || self.homes.all(h, !has(h.scopeKey))
+                        || self.ways.exists(w, w.callee == ''home'')'
                   classes:
                     description: |-
                       Classes lists the modes this component may be deployed under. It is a
@@ -6392,16 +6616,18 @@ spec:
                     or trustTier certified for a component that calls a home as the
                     person (integrations[].asPerson): with keys of its own and no
                     exchange, or with exchange, no keys and an entry that says exchangeToken;
-                    never director or homes'
+                    never director or homes. A certified bridge to the home vouches
+                    too, as its own rule says'
                   rule: '!has(self.requires) || !has(self.requires.services) || !has(self.requires.services.vouching)
                     || self.trustTier == ''platform'' || (self.trustTier == ''certified''
-                    && has(self.integrations) && self.integrations.exists(i, has(i.asPerson)
-                    && i.asPerson) && !(has(self.requires.services.vouching.director)
-                    && self.requires.services.vouching.director.size() > 0) && !(has(self.requires.services.vouching.homes)
-                    && self.requires.services.vouching.homes) && (has(self.requires.services.vouching.keys)
-                    ? !(has(self.requires.services.vouching.exchange) && self.requires.services.vouching.exchange)
-                    : (has(self.expose) && self.expose.exists(e, has(e.exchangeToken)
-                    && e.exchangeToken))))'
+                    && has(self.bridge) && self.bridge.ways.exists(w, w.callee ==
+                    ''home'')) || (self.trustTier == ''certified'' && has(self.integrations)
+                    && self.integrations.exists(i, has(i.asPerson) && i.asPerson)
+                    && !(has(self.requires.services.vouching.director) && self.requires.services.vouching.director.size()
+                    > 0) && !(has(self.requires.services.vouching.homes) && self.requires.services.vouching.homes)
+                    && (has(self.requires.services.vouching.keys) ? !(has(self.requires.services.vouching.exchange)
+                    && self.requires.services.vouching.exchange) : (has(self.expose)
+                    && self.expose.exists(e, has(e.exchangeToken) && e.exchangeToken))))'
                 - message: 'requires.services.personSecrets requires trustTier platform:
                     a secret kept for a person opens what that person may reach elsewhere'
                   rule: '!has(self.requires) || !has(self.requires.services) || !has(self.requires.services.personSecrets)
@@ -6533,9 +6759,22 @@ spec:
                     has(w.contract)).size() && (!has(self.integrations) || self.integrations.size()
                     == 0))'
                 - message: 'a bridge does not vouch for people: the door hands it
-                    the person''s own credential for the app'
+                    the person''s own credential for the app. Only a bridge to the
+                    home does (a way whose callee is home), with keys and nothing
+                    else: no exchange, director or homes'
                   rule: '!has(self.bridge) || !has(self.requires) || !has(self.requires.services)
-                    || !has(self.requires.services.vouching)'
+                    || !has(self.requires.services.vouching) || (self.bridge.ways.exists(w,
+                    w.callee == ''home'') && has(self.requires.services.vouching.keys)
+                    && !(has(self.requires.services.vouching.exchange) && self.requires.services.vouching.exchange)
+                    && !(has(self.requires.services.vouching.director) && self.requires.services.vouching.director.size()
+                    > 0) && !(has(self.requires.services.vouching.homes) && self.requires.services.vouching.homes))'
+                - message: 'a bridge to the home runs pods of its own (package.chart)
+                    and vouches with keys (requires.services.vouching.keys): it writes
+                    to the home as a person who is away'
+                  rule: '!has(self.bridge) || !self.bridge.ways.exists(w, w.callee
+                    == ''home'') || (has(self.__package__.chart) && has(self.requires)
+                    && has(self.requires.services) && has(self.requires.services.vouching)
+                    && has(self.requires.services.vouching.keys))'
                 - message: 'a bridge is deployed or routed to: a chart, a composition,
                     or an api -- not an addon inside another component'
                   rule: '!has(self.bridge) || !has(self.__package__.addon)'
