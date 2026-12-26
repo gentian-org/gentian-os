@@ -593,6 +593,8 @@ func (r *TenantReconciler) reconcileTenantStageFinalize(ctx context.Context, sta
 		tenant.Status.Phase = gentianov1alpha1.TenantPhaseProvisioning
 	default:
 		tenant.Status.Phase = gentianov1alpha1.TenantPhaseReady
+		r.setCondition(tenant, gentianov1alpha1.TenantConditionEstablished, metav1.ConditionTrue, "Provisioned",
+			"The tenant has been Ready; what it has published stays while it is changed")
 		provisioningDuration.WithLabelValues(tenant.Name).Observe(time.Since(state.start).Seconds())
 	}
 	tenantAppsTotal.WithLabelValues(tenant.Name).Set(float64(tenant.Status.AppCount))

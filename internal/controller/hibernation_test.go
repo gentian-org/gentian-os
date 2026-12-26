@@ -211,7 +211,14 @@ func TestASleepingTenantRunsNothingAndAdmitsNothing(t *testing.T) {
 // off before stays so.
 func TestWakingPutsBackWhatSleepTook(t *testing.T) {
 	w := newSleepWorld(t, &gentianov1alpha1.TenantHibernation{Asleep: true})
+	setStatusCondition(&w.tenant.Status.Conditions, 1, gentianov1alpha1.TenantConditionEstablished, metav1.ConditionTrue, "Provisioned", "")
+	if err := w.r.Status().Update(context.Background(), w.tenant); err != nil {
+		t.Fatal(err)
+	}
 	w.step(t)
+	if w.tenant.Serves() {
+		t.Error("a sleeping tenant keeps its website on its bare name")
+	}
 	since := w.tenant.Status.Hibernation.Since
 
 	w.setHibernation(t, nil)
@@ -249,6 +256,9 @@ func TestWakingPutsBackWhatSleepTook(t *testing.T) {
 		w.tenant.Status.Hibernation.Since.Before(since) ||
 		apimeta.IsStatusConditionTrue(w.tenant.Status.Conditions, conditionHibernated) {
 		t.Errorf("status does not say woken: %+v", w.tenant.Status)
+	}
+	if w.tenant.Serves() {
+		t.Error("a woken tenant has its website back before it is Ready")
 	}
 	// Awake and never asleep again: nothing more to do.
 	if step := w.step(t); step != (hibernationStep{}) {

@@ -21,6 +21,7 @@ package v1alpha1
 import (
 	"time"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -600,6 +601,28 @@ func (t *Tenant) SignUpNotifies() string {
 // registration page are removed every night (spec.signUp.expiry).
 func (t *Tenant) SignUpExpires() bool {
 	return t.SignUpEnabled() && t.Spec.SignUp.Expiry != nil
+}
+
+// TenantConditionEstablished says the tenant has been Ready since it was made
+// or last woken. Unlike the phase it stays while a change of the tenant is
+// being carried out.
+const TenantConditionEstablished = "Established"
+
+// Serves reports whether what the tenant has on a bare name answers there:
+// from the first time it is Ready until it is put to sleep or deleted. A
+// tenant goes back to Provisioning for every change that makes a stage run
+// again, and what it has published does not go away for that.
+func (t *Tenant) Serves() bool {
+	if t.DeletionTimestamp != nil {
+		return false
+	}
+	switch t.Status.Phase {
+	case TenantPhaseReady:
+		return true
+	case TenantPhaseHibernated, TenantPhaseDeleting:
+		return false
+	}
+	return apimeta.IsStatusConditionTrue(t.Status.Conditions, TenantConditionEstablished)
 }
 
 // SignUpExpiryLocation is the time zone the expiry's time of day is read

@@ -478,8 +478,9 @@ type kernelFrontDoor struct {
 	single bool
 	// userDesktop is the user tenant's desktop on a single-tenancy cluster:
 	// desktop.<kernel>, or desktop.<its custom domain> when a TenantDomain
-	// binds one. Empty until that tenant is Ready, and the bare domain is the
-	// concierge's form until then: before that the desktop does not answer,
+	// binds one. Empty until that tenant has been Ready (Tenant.Serves), and
+	// the bare domain is the concierge's form until then: before that the
+	// desktop does not answer,
 	// and a browser sent to a name that is not published yet remembers that
 	// it is missing.
 	userDesktop string
@@ -500,7 +501,7 @@ func kernelFrontDoorOf(tenants []gentianov1alpha1.Tenant, kernelDomain, kernelRe
 	for i := range tenants {
 		t := &tenants[i]
 		if t.DeletionTimestamp != nil || tenantAdoptsKernelRealm(t, kernelRealm) ||
-			t.Name != gentianov1alpha1.SingleUserTenantName || t.Status.Phase != gentianov1alpha1.TenantPhaseReady {
+			t.Name != gentianov1alpha1.SingleUserTenantName || !t.Serves() {
 			continue
 		}
 		if domain := t.EffectiveDomain(kernelDomain, tenancyMode); domain != "" {

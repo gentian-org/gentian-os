@@ -37,7 +37,8 @@ import (
 //   - the profile's entry is a perimeter one that says apex;
 //   - the tenant's perimeter approver published it and said apex too;
 //   - it has not expired, and it stays off the paths the platform keeps;
-//   - the tenant is Ready, and no earlier surface already holds the address.
+//   - the tenant has been Ready and is not asleep (Tenant.Serves), and no
+//     earlier surface already holds the address.
 //
 // Three writers have to agree on who holds it: the website's own component
 // (its route), the platform tenant's component on the bare domain (which
@@ -248,7 +249,7 @@ func (in Inputs) Refusal(tenant *gentianov1alpha1.Tenant, e *gentianov1alpha1.Te
 			"%s/%s declares a path inside %s, which the platform keeps on every bare name (%s). Nothing is published",
 			e.Install, e.ExposureName, reserved, strings.Join(ReservedPrefixes, ", "))
 	}
-	if tenant.Status.Phase != gentianov1alpha1.TenantPhaseReady {
+	if !tenant.Serves() {
 		return "TenantNotReady", "the tenant is not Ready yet; " + where + " changes once it is"
 	}
 	return "", ""
