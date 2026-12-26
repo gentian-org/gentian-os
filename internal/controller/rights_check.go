@@ -108,7 +108,9 @@ func (r *ComponentReconciler) ensureRightsCheck(ctx context.Context, comp *genti
 	if err != nil {
 		return err
 	}
-	if named || wantsAccountCommission(profile) {
+	// And for a bridge to the home, which reads there who is linked to it
+	// and takes the link of a person who disconnected away.
+	if named || wantsAccountCommission(profile) || servesHome(profile) {
 		registrar = r.registrarURL()
 	}
 	return r.ensureKeySecret(ctx, comp, tenantName, rightsCheckKeys, map[string]string{

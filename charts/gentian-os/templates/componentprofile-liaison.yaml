@@ -6,6 +6,11 @@
   the liaison for a short credential for one call. The lasting one never
   leaves the liaison.
 
+  A bridge to the home (docs/concepts/bridges.md §4.6) is a consumer of
+  another kind: the operator tells the liaison of it, with the hash of the
+  bridge's own key, and the bridge is handed the credentials of its own
+  connection alone.
+
   It is placed nowhere: a tenant has one while an app it installed comes with
   it (spec.comesWith). It keeps people's secrets, which is why it is of the
   platform's trust.
@@ -41,6 +46,12 @@ spec:
         audienceKey: auth.edgeAudience
         hostKey: host
         desktopHostKey: desktopHost
+        # A person who connects a bridge to the home is linked to it at
+        # the registrar, on the token the front door hands this page for
+        # them (the bridge's profile names the liaison under
+        # requires.services.vouching.consent).
+        tenantKey: tenantId
+        registrarUrlKey: registrarUrl
       integrations:
         # The credential the consumer of the contract presents.
         connections:

@@ -75,7 +75,15 @@ type BuildInput struct {
 	// through its component policy, not through these.
 	BridgeGrants []gentianov1alpha1.TenantPrivilegeGrant
 	Bindings     []*gentianov1alpha1.IntegrationBinding
-	Grants       map[string]*gentianov1alpha1.AppGrant
+	// Exposures are the approvals the Tenant carries, read for the ways of
+	// its bridges to the home and nothing else: such a bridge's pods reach
+	// the home of a way only while that way is approved
+	// (HomeBridgeNetworkPolicies).
+	Exposures []gentianov1alpha1.TenantExposure
+	// Homes are the providers the Tenant names for its homes, by contract
+	// (spec.homes).
+	Homes  map[string]string
+	Grants map[string]*gentianov1alpha1.AppGrant
 	// PodSelectors are the labels each app's pods carry, for an app whose
 	// delivery does not put the app label on them. A contract's two sides,
 	// and the app's own policies (forPods), are selected by these.
@@ -99,6 +107,7 @@ func BuildDesired(in BuildInput) []*networkingv1.NetworkPolicy {
 	out = append(out, AgentBridgeNetworkPolicies(in)...)
 	out = append(out, HomeSyncNetworkPolicies(in)...)
 	out = append(out, PorterNetworkPolicies(in)...)
+	out = append(out, HomeBridgeNetworkPolicies(in)...)
 
 	for _, app := range in.Apps {
 		profile := in.Profiles[app.Profile]
@@ -204,6 +213,9 @@ func ManagedPolicyNames(in BuildInput) map[string]struct{} {
 		names[np.Name] = struct{}{}
 	}
 	for _, np := range PorterNetworkPolicies(in) {
+		names[np.Name] = struct{}{}
+	}
+	for _, np := range HomeBridgeNetworkPolicies(in) {
 		names[np.Name] = struct{}{}
 	}
 	// Only while there is a Memcached app to build them for: named

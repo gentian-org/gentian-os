@@ -560,7 +560,9 @@ assessment.
 **Trust tier: how far it was reviewed.** Required, no default (§4).
 `shared-app`, `forwardToken`, `requires.services.rights`, `.vouching`,
 `.logDestination`, `valueMapping.platform.storeUrlKey`, `.desktopUrlKey` and
-`.desktopHostKey` need `platform`.
+`.desktopHostKey` need `platform`. Vouching with keys alone is also open to
+`certified`, for a component that only calls the tenant's homes as the person
+and for a bridge to the tenant's home ([bridges.md §4.6](bridges.md)).
 
 ### 13.3 Placement
 
@@ -1095,7 +1097,9 @@ On the profile (`api/v1alpha1/componentprofile_types.go`):
   `spec.action`;
 - a bridge has `launch: none`, no `expose`, `provides`, `integrations`,
   `vouching`, `placement`, `package.addon` or tile, and carries `spec.bridge`
-  with at least one way and at most one way from `agents`; a bridge packaged
+  with at least one way and at most one way from `agents`; a bridge with a
+  way to `home` has only such ways and a chart, and does declare `vouching`,
+  with `keys` alone; a bridge packaged
   as `api` names a `backend`, or a `baseUrl` when every way goes from
   `agents` to `outside`; `backend` is for a bridge alone; a way to `partner`
   needs `requires.services.partners.call`; `endpoint` is for a way from

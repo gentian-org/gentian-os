@@ -309,6 +309,8 @@ func (r *TenantReconciler) ensureNetworkPolicies(ctx context.Context, tenant *ge
 		Profiles:            profiles,
 		Bindings:            bindings,
 		BridgeGrants:        tenant.Spec.Privileges,
+		Exposures:           tenant.Spec.Exposures,
+		Homes:               tenant.Spec.Homes,
 		Grants:              grants,
 		PodSelectors:        selectors,
 		ModelAccessWithheld: withheld,

@@ -304,6 +304,9 @@ func bridgeAccessOf(app string, protocol gentianov1alpha1.BridgeProtocolName) st
 // agent_bridge_list.go), and an app is bound to the way's contract
 // (tenant_data_plane_manifests.go), only while the way is approved.
 func bridgeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
+	if way.HomeWay() {
+		return bridgeHomeWayAccessOf(install, way)
+	}
 	s := "This is not a public address: nothing is published, and nothing outside the tenant can call the bridge. "
 	switch way.Caller {
 	case gentianov1alpha1.BridgeCallerApps:
@@ -318,6 +321,36 @@ func bridgeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
 		fmt.Sprintf("Where %s may go is its own request for outbound access, which names the hosts and is decided separately. ", install) +
 		"Until approved, nobody is told of this way and nothing is bound to it."
 	return s
+}
+
+// bridgeHomeWayAccessOf says what approving a way of a bridge to the home
+// allows (api/v1alpha1, BridgeWay.HomeWay): the bridge fetches a person's
+// data at the service outside and writes it to the tenant's home of that
+// kind as that person. The approval is also the grant of that home to the
+// bridge: the operator admits the bridge's key for the home's scope, and
+// tells the bridge of the home, only while the way is approved
+// (internal/controller, bridge_home_ways.go).
+func bridgeHomeWayAccessOf(install string, way *gentianov1alpha1.BridgeWay) string {
+	what := map[string]string{
+		"file-store":     "files",
+		"calendar-store": "calendars",
+		"contacts-store": "contacts",
+	}[way.HomeContract()]
+	service := "the service outside"
+	scopes := ""
+	if o := way.OAuth(); o != nil {
+		service = o.Issuer
+		if len(o.Scopes) > 0 {
+			scopes = fmt.Sprintf(" The rights it asks of each person there are: %s.", strings.Join(o.Scopes, ", "))
+		}
+	}
+	return "This is not a public address: nothing is published, and nothing outside the tenant can call the bridge. " +
+		fmt.Sprintf("Once approved, each person of the tenant may connect their own account at %s under Connections, and %s then copies that person's %s from there into the tenant's home for %s, acting there as that person. ",
+			service, install, what, what) +
+		"Nobody is connected by the approval itself: each person signs in at the service and agrees there, and may disconnect at any time. " +
+		fmt.Sprintf("The approval also grants %s the home: it may write there as each connected person, and as nobody else.%s ", install, scopes) +
+		fmt.Sprintf("Where %s may go is its own request for outbound access, which names the hosts and is decided separately. ", install) +
+		"Until approved, no person is offered this connection and the bridge is told nothing of the home."
 }
 
 // rateLimitOf says the limit one client address is held to on a public
@@ -678,6 +711,9 @@ func (v *exposureView) entries() []exposureEntry {
 			if way := profile.BridgeWay(entry.Name); way != nil && e.Kind == kindBridgeWay {
 				e.Access = bridgeWayAccessOf(install, way)
 				e.Note = "A way of a bridge to the outside. Each way of the bridge is approved on its own."
+				if way.HomeWay() {
+					e.Note = "A way of a bridge from a service outside to the tenant's home. Each way of the bridge is approved on its own."
+				}
 			}
 			if changed != "" {
 				e.Note = strings.TrimSpace(changed + ". " + e.Note)

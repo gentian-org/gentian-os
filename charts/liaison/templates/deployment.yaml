@@ -56,6 +56,14 @@ spec:
               value: {{ .Values.desktopHost | quote }}
             - name: CLIENT_NAME
               value: {{ .Values.clientName | quote }}
+            - name: TENANT_ID
+              value: {{ .Values.tenantId | quote }}
+            - name: REGISTRAR_URL
+              value: {{ .Values.registrarUrl | quote }}
+            # The bridges to the home, with the hash of each one's key: names
+            # and hashes, no secret.
+            - name: CONSUMERS
+              value: {{ .Values.consumers | default dict | toJson | quote }}
             - name: CHAPERONE_KEY
               valueFrom:
                 secretKeyRef:

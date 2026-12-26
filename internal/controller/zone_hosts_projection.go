@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"sort"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -192,6 +193,11 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 	// contract: the tenant's homes are known once all are read.
 	syncers := map[string]map[string]*gentianov1alpha1.ComponentProfile{}
 	providers := map[string]map[string][]string{}
+	// The bridges to the home, by profile, per tenant, each with the name it
+	// is installed under, which is what its ways are approved by: their
+	// vouching line names the homes of their approved ways
+	// (bridge_home_ways.go).
+	homeBridges := map[string]map[string]homeBridge{}
 	// Every profile of the tenant's components, for mailboxVouchers.
 	installed := map[string][]*gentianov1alpha1.ComponentProfile{}
 	for i := range tenants.Items {
@@ -258,6 +264,12 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 			}
 			if profile.Services().Vouching.Homes {
 				syncers[tenant][profile.Name] = profile
+			}
+			if servesHome(profile) {
+				if homeBridges[tenant] == nil {
+					homeBridges[tenant] = map[string]homeBridge{}
+				}
+				homeBridges[tenant][profile.Name] = homeBridge{profile: profile, install: comp.Name}
 			}
 		}
 		for _, c := range profile.Spec.Provides {
@@ -332,6 +344,29 @@ func (r *TileProjectionReconciler) projectZoneHosts(ctx context.Context) error {
 			vouching[tenant.Name][name] = vouchingLine(profile, tenant.Name, homes)
 			for _, h := range homes {
 				homeApps[tenant.Name][h] = true
+			}
+		}
+	}
+
+	// A bridge to the home is given the scope of the home of each way the
+	// tenant's perimeter approver has approved, and the realm holds it.
+	now := time.Now()
+	for tenant, bridges := range homeBridges {
+		for name, b := range bridges {
+			homes := bridgeHomesOf(byName[tenant], b.install, b.profile, providers[tenant], now)
+			if len(homes) == 0 {
+				continue
+			}
+			set := map[string]bool{}
+			for _, home := range homes {
+				set[home] = true
+			}
+			vouching[tenant][name] = vouchingLine(b.profile, tenant, sortedKeys(set))
+			if homeApps[tenant] == nil {
+				homeApps[tenant] = map[string]bool{}
+			}
+			for home := range set {
+				homeApps[tenant][home] = true
 			}
 		}
 	}
@@ -512,10 +547,20 @@ func vouchingLine(profile *gentianov1alpha1.ComponentProfile, tenant string, hom
 }
 
 // vouchesNarrowly reports whether a vouching profile's client is given no
-// app scope (vouchingNarrowWord).
+// app scope (vouchingNarrowWord): a certified component, one that
+// only exchanges a present person's token for a home's, and a bridge to the
+// home, whatever its trust.
 func vouchesNarrowly(profile *gentianov1alpha1.ComponentProfile) bool {
 	vouching := profile.Services().Vouching
-	return profile.Spec.TrustTier == gentianov1alpha1.TrustTierCertified || (vouching.Keys == nil && callsHomesAsPerson(profile))
+	return profile.Spec.TrustTier == gentianov1alpha1.TrustTierCertified || (vouching.Keys == nil && callsHomesAsPerson(profile)) ||
+		servesHome(profile)
+}
+
+// homeBridge is an installed bridge to the home: its profile, and the name
+// it is installed under.
+type homeBridge struct {
+	profile *gentianov1alpha1.ComponentProfile
+	install string
 }
 
 // withVouchingWord is a vouching line with one more word in its fifth

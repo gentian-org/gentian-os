@@ -54,7 +54,7 @@ const (
 )
 
 // BridgeCallee is who answers the calls of a way.
-// +kubebuilder:validation:Enum=app;agents;outside;partner;platform
+// +kubebuilder:validation:Enum=app;agents;outside;partner;platform;home
 type BridgeCallee string
 
 const (
@@ -70,6 +70,12 @@ const (
 	// tenant's people, such as the mail server, reached as the person with
 	// what the component's own requirements provide (requires.services).
 	BridgeCalleePlatform BridgeCallee = "platform"
+	// BridgeCalleeHome is the tenant's home for one kind of data: the
+	// provider of file-store, calendar-store or contacts-store the tenant's
+	// consumers are bound to (Tenant spec.homes), whichever app that is. The
+	// way's protocol says which: webdav the files, caldav the calendars,
+	// carddav the contacts.
+	BridgeCalleeHome BridgeCallee = "home"
 )
 
 // BridgeProtocolName is the protocol the calls of a way are made in.
@@ -106,7 +112,12 @@ const (
 // +kubebuilder:validation:XValidation:rule="self.ways.filter(w, w.caller == 'agents').size() <= 1",message="an agent bridge has one way from the tenant's agents: the tool server its callers are told of"
 // +kubebuilder:validation:XValidation:rule="self.ways.all(w, !has(w.contract) || self.ways.filter(x, has(x.contract) && x.contract == w.contract).size() == 1)",message="a contract is served by one way of the bridge"
 // +kubebuilder:validation:XValidation:rule="!has(self.addonsValuesPath) || has(self.app)",message="addonsValuesPath tells the bridge the add-ons of the app it connects: it needs spec.bridge.app"
-// +kubebuilder:validation:XValidation:rule="!has(self.homes) || self.ways.exists(w, w.caller == 'agents' && w.callee == 'app')",message="homes are worked in by the grant of the app an agent bridge connects: they need a way from agents to app"
+// +kubebuilder:validation:XValidation:rule="!has(self.homes) || self.ways.exists(w, (w.caller == 'agents' && w.callee == 'app') || w.callee == 'home')",message="homes are worked in by the grant of the app an agent bridge connects, or by the approval of a way to the home: they need a way from agents to app, or a way whose callee is home"
+// +kubebuilder:validation:XValidation:rule="!self.ways.exists(w, w.callee == 'home') || self.ways.all(w, w.callee == 'home')",message="a bridge to the home has ways to the home only: what it is given, it is given for them"
+// +kubebuilder:validation:XValidation:rule="self.ways.filter(w, w.callee == 'home' && w.protocol == 'webdav').size() <= 1 && self.ways.filter(w, w.callee == 'home' && w.protocol == 'caldav').size() <= 1 && self.ways.filter(w, w.callee == 'home' && w.protocol == 'carddav').size() <= 1",message="a kind of data has one home: at most one way to the home per protocol"
+// +kubebuilder:validation:XValidation:rule="self.ways.all(w, w.callee != 'home' || (has(self.homes) && self.homes.exists(h, h.contract == (w.protocol == 'webdav' ? 'file-store' : (w.protocol == 'caldav' ? 'calendar-store' : 'contacts-store')))))",message="a way to the home needs the home named under homes, by the contract of its protocol (webdav file-store, caldav calendar-store, carddav contacts-store): where the bridge is told the home's address"
+// +kubebuilder:validation:XValidation:rule="self.ways.all(w, w.callee != 'home' || !has(w.signIn) || self.ways.all(x, x.callee != 'home' || !has(x.signIn) || (x.signIn.oauth.issuer == w.signIn.oauth.issuer && has(x.signIn.oauth.client) == has(w.signIn.oauth.client) && (!has(x.signIn.oauth.client) || x.signIn.oauth.client == w.signIn.oauth.client))))",message="a person signs in at the outside service once for all ways of a bridge to the home: they name one authorization server and one client"
+// +kubebuilder:validation:XValidation:rule="!has(self.homes) || self.homes.all(h, !has(h.scopeKey)) || self.ways.exists(w, w.callee == 'home')",message="scopeKey is where a bridge to the home is told the scope it asks a person's token with: an agent bridge is handed the token with each call"
 type BridgeSpec struct {
 	// App is the app of the tenant the bridge connects: the app's
 	// ComponentProfile, which must be installed in the same tenant. A way
@@ -144,6 +155,13 @@ type BridgeSpec struct {
 	// pods reach the home's. Without the grant, and once it is withdrawn or
 	// the app uninstalled, none of the three. Absent, the bridge works in no
 	// home, whatever its app is granted.
+	//
+	// A bridge to the home (a way whose callee is home) names here, for each
+	// of its ways, the home of the way's kind: by the tenant's perimeter
+	// approver's approval of that way, and for as long as it stands, the
+	// bridge is told the home's address and the scope to ask a person's
+	// token with, its client at the realm may ask for that scope, and its
+	// pods reach the home's.
 	// +optional
 	// +listType=map
 	// +listMapKey=contract
@@ -151,7 +169,8 @@ type BridgeSpec struct {
 	Homes []BridgeHome `json:"homes,omitempty"`
 }
 
-// BridgeHome is one home an agent bridge works in by its app's grant.
+// BridgeHome is one home a bridge works in: an agent bridge by its app's
+// grant, a bridge to the home by the approval of its way of that kind.
 type BridgeHome struct {
 	// Contract is the home's contract.
 	// +kubebuilder:validation:Enum=file-store;calendar-store;contacts-store
@@ -163,6 +182,17 @@ type BridgeHome struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$`
 	EndpointKey string `json:"endpointKey"`
+
+	// ScopeKey is the dot-separated Helm values path at which a bridge to
+	// the home (a way whose callee is home) is told the scope it asks the
+	// tenant's realm for a person's token with, while its way of that kind
+	// is approved. A name, not a credential. An agent bridge names none: it
+	// is handed the token with each call.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$`
+	ScopeKey string `json:"scopeKey,omitempty"`
 }
 
 // BridgedApp names the app a bridge connects, and which of its versions.
@@ -195,6 +225,8 @@ type BridgedApp struct {
 // +kubebuilder:validation:XValidation:rule="has(self.contract) == (self.caller == 'apps')",message="contract is what a way from the tenant's apps serves: present exactly for a way whose caller is apps"
 // +kubebuilder:validation:XValidation:rule="self.caller != 'apps' || (self.callee == 'outside' && self.protocol == 'http' && self.speaksAs == 'tenant')",message="a way from the tenant's apps is served to the outside, in http, for the tenant as a whole"
 // +kubebuilder:validation:XValidation:rule="self.protocol != 'http' || self.caller == 'apps'",message="http is the protocol of a way from the tenant's apps"
+// +kubebuilder:validation:XValidation:rule="self.callee != 'home' || (self.caller == 'outside' && self.speaksAs == 'person' && (self.protocol == 'webdav' || self.protocol == 'caldav' || self.protocol == 'carddav'))",message="a way to the home carries a person's data from an outside service: its caller is outside, it speaks as the person, in webdav, caldav or carddav"
+// +kubebuilder:validation:XValidation:rule="has(self.signIn) == (self.callee == 'home')",message="signIn is where a person signs in at the outside service a way to the home reads from: present exactly for a way whose callee is home"
 type BridgeWay struct {
 	// Name names the way within the bridge, and in the tenant's approvals.
 	// +kubebuilder:validation:MinLength=1
@@ -284,6 +316,15 @@ type BridgeWay struct {
 	// here: the tools that may be called and where a person signs in.
 	// +optional
 	Outside *OutsideToolServer `json:"outside,omitempty"`
+
+	// SignIn is how a person is known to the outside service a way to the
+	// home reads from. The person signs in there once, in their own
+	// settings; the component that keeps people's connections holds what the
+	// service hands back and gives the bridge a short credential for each
+	// round, for as long as the way is approved. The scopes named here are
+	// asked for only while this way is approved.
+	// +optional
+	SignIn *OutsideSignIn `json:"signIn,omitempty"`
 }
 
 // BridgeToolClass says what a call of a tool does to the app's data.
@@ -406,6 +447,44 @@ type OutsideOAuth struct {
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
 	Client string `json:"client,omitempty"`
+
+	// Parameters are sent with the request that sends a person to the
+	// service, beside those the sign-in itself needs: what a service asks
+	// for to hand out a credential that lasts while the person is away
+	// (access_type and prompt at one, say). None of them may be a parameter
+	// of the sign-in itself.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=8
+	Parameters []SignInParameter `json:"parameters,omitempty"`
+
+	// EndpointHosts are the hosts, beside the issuer's own, at which the
+	// authorization server's metadata names its endpoints: a server that
+	// takes the sign-in at one host and hands out tokens at another. The
+	// component that keeps people's connections reaches them as it reaches
+	// the issuer's, once the bridge's own requests are answered.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=4
+	// +kubebuilder:validation:items:MaxLength=253
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$`
+	EndpointHosts []string `json:"endpointHosts,omitempty"`
+}
+
+// SignInParameter is one parameter a service asks for with the request that
+// sends a person to it.
+// +kubebuilder:validation:XValidation:rule="!(self.name in ['response_type', 'client_id', 'redirect_uri', 'state', 'scope', 'code_challenge', 'code_challenge_method', 'resource', 'client_secret', 'code', 'code_verifier'])",message="the sign-in sets this parameter itself"
+type SignInParameter struct {
+	// Name is the parameter's name.
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_]*$`
+	Name string `json:"name"`
+
+	// Value is its value: printable characters without spaces.
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[\x21-\x7E]*$`
+	Value string `json:"value"`
 }
 
 // BridgeDiscoveryPath is the discovery address of a protocol at the door
@@ -638,13 +717,17 @@ func (p *ComponentProfile) AgentWay() *BridgeWay {
 }
 
 // OutsideWay reports a way on which the bridge's own pods carry the
-// tenant's calls to the outside: from the tenant's apps, or from its agents
-// to a tool server the bridge runs inside the tenant. The tenant's perimeter
+// tenant's calls to the outside: from the tenant's apps, from its agents
+// to a tool server the bridge runs inside the tenant, or for a person's data
+// at an outside service, to the home (HomeWay). The tenant's perimeter
 // approver approves each such way on its own (ExposureKindBridgeWay); until
 // then nobody is told of it and nothing is bound to it. A way to a tool
 // server outside the platform (Outside) is not one: nothing runs for it, and
 // what is decided there is its callers' way out.
 func (w BridgeWay) OutsideWay() bool {
+	if w.HomeWay() {
+		return true
+	}
 	if w.Callee != BridgeCalleeOutside || w.Outside != nil {
 		return false
 	}
@@ -726,4 +809,69 @@ func (p *ComponentProfile) BridgedAppName() string {
 		return ""
 	}
 	return p.Spec.Bridge.App.Profile
+}
+
+// HomeWay reports a way that carries a person's data from an outside service
+// to the tenant's home: the bridge's own pods read at the service with the
+// person's credential there, and write to the home as that person.
+func (w BridgeWay) HomeWay() bool {
+	return w.Caller == BridgeCallerOutside && w.Callee == BridgeCalleeHome && w.HomeContract() != ""
+}
+
+// HomeContract is the contract of the home a way to the home writes to, by
+// its protocol, or "" for a protocol no home speaks.
+func (w BridgeWay) HomeContract() string {
+	switch w.Protocol {
+	case BridgeProtocolWebDAV:
+		return "file-store"
+	case BridgeProtocolCalDAV:
+		return "calendar-store"
+	case BridgeProtocolCardDAV:
+		return "contacts-store"
+	}
+	return ""
+}
+
+// OAuth is where a person signs in at the outside service the way names,
+// whichever kind of way it is: a tool server outside the platform
+// (Outside.SignIn) or the service a way to the home reads from (SignIn). Nil
+// for a way that names no sign-in.
+func (w BridgeWay) OAuth() *OutsideOAuth {
+	switch {
+	case w.Outside != nil && w.Outside.SignIn != nil:
+		return w.Outside.SignIn.OAuth
+	case w.SignIn != nil:
+		return w.SignIn.OAuth
+	}
+	return nil
+}
+
+// BridgeHomeWays are the ways of a bridge to the tenant's home, in the
+// profile's order. Nil for a profile that has none, or that runs no pods to
+// carry them: such a bridge is delivered as a chart.
+func (p *ComponentProfile) BridgeHomeWays() []BridgeWay {
+	if p == nil || p.Spec.Bridge == nil || p.Spec.Package.Chart == nil {
+		return nil
+	}
+	var out []BridgeWay
+	for _, w := range p.Spec.Bridge.Ways {
+		if w.HomeWay() {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// BridgeHomeFor is where a bridge is told of the home of one contract
+// (spec.bridge.homes), or nil.
+func (p *ComponentProfile) BridgeHomeFor(contract string) *BridgeHome {
+	if p == nil || p.Spec.Bridge == nil {
+		return nil
+	}
+	for i := range p.Spec.Bridge.Homes {
+		if p.Spec.Bridge.Homes[i].Contract == contract {
+			return &p.Spec.Bridge.Homes[i]
+		}
+	}
+	return nil
 }

@@ -135,7 +135,8 @@ requires:
 - **Through a bridge.** Two components reach hosts without asking, each
   once the bridge's own requests are answered. The liaison, which keeps
   people's sign-ins at outside services, reaches the sign-in hosts the
-  tenant's bridges name. The caller of the tenant's agent bridges reaches
+  tenant's bridges name; those of a bridge to the tenant's home only while
+  one of its ways is approved. The caller of the tenant's agent bridges reaches
   the hosts granted to a bridge that runs nothing of its own, a tool server
   outside reached where it is.
 

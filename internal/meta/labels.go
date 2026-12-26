@@ -45,6 +45,10 @@ const (
 	// NetPolicyPorter marks the policies that open the tenant's porter's way
 	// to the tenant's file home, and the home's for it.
 	NetPolicyPorter = "porter"
+	// NetPolicyHomeBridge marks the policies that open a bridge to the home
+	// its way to the homes of its approved ways and to the liaison, and
+	// theirs for it.
+	NetPolicyHomeBridge = "home-bridge"
 
 	// ComponentLabel classifies pods within a tenant app (init jobs, sidecars, etc.).
 	ComponentLabel = "gentianos.io/component"

@@ -72,6 +72,19 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("REGISTERED_CLIENTS: %w", err)
 	}
 	service.Clients = clients
+	// The bridges to the home the platform wrote down, each with the hash of
+	// the key it asks with, and where a person who connects one is linked to
+	// it.
+	consumers, err := liaison.ConsumersFrom(os.Getenv("CONSUMERS"))
+	if err != nil {
+		return fmt.Errorf("CONSUMERS: %w", err)
+	}
+	service.Consumers = consumers
+	if registrar, tenant := os.Getenv("REGISTRAR_URL"), os.Getenv("TENANT_ID"); registrar != "" && tenant != "" {
+		service.Linker = liaison.NewRegistrarLinker(registrar, tenant, nil)
+	} else if len(consumers) > 0 {
+		log.Warn("REGISTRAR_URL or TENANT_ID is not set: nobody can connect a bridge that keeps their data in step with the home")
+	}
 	// The desktop calls with the person's own token, made out to the edge
 	// audience, and sends the person to the liaison's own host and back.
 	audiences := []string{audience}

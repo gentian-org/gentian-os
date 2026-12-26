@@ -9,19 +9,27 @@ SPDX-License-Identifier: MPL-2.0
 */
 
 // Package liaison keeps a person's connections to services outside the
-// cluster: the tool servers the tenant's agent bridges name with a sign-in.
+// cluster: the tool servers the tenant's agent bridges name with a sign-in,
+// and the services the tenant's bridges to the home read a person's data at.
 //
 // A person connects on the liaison's own page: they are sent to the service,
 // sign in there, and the liaison is handed a credential it may present for
 // them afterwards. The lasting part of it is kept by the platform's
 // confidant, under the person, and nowhere else: the liaison has no
-// database. The chaperone asks the liaison for a short credential when it
-// carries a call for the person, and is never handed the lasting one.
+// database. A consumer asks the liaison for a short credential when it
+// acts for the person, and is never handed the lasting one.
+//
+// There are two kinds of consumer. The chaperone tells the liaison the tool
+// servers of the agent bridges, and asks with the key of the contract
+// between the two. A bridge to the home is written down by the platform
+// (Consumer), with the one connection it has, and asks with its own key. A
+// key opens the credentials of its own connections and no others.
 package liaison
 
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,12 +54,103 @@ type Connection struct {
 	Issuer string `json:"issuer"`
 	// Scopes are asked for at sign-in.
 	Scopes []string `json:"scopes,omitempty"`
+
+	// The rest is the platform's to say, of a consumer's connection, and is
+	// never read from what a caller tells.
+
+	// Consumer is the bridge to the home whose connection this is: its
+	// credentials are handed to that bridge's key alone. Empty for a
+	// connection the chaperone told.
+	Consumer string `json:"-"`
+	// Profile is the profile the consumer runs: what a person is linked to
+	// at the realm when they connect.
+	Profile string `json:"-"`
+	// Parameters are sent with the request that sends a person to the
+	// service, beside those the sign-in sets.
+	Parameters map[string]string `json:"-"`
+	// Ways are what the connection keeps in step, as the person reads it.
+	Ways []string `json:"-"`
 }
 
 var connectionName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$`)
 
 func (c Connection) valid() bool {
 	return connectionName.MatchString(c.Name) && secure(c.URL) && secure(c.Issuer)
+}
+
+// Consumer is a bridge to the home the platform wrote down for the liaison:
+// the hash of the key it asks with, and its one connection, named as the
+// bridge is installed. Such a connection names no tool server: the
+// credential is for the service the authorization server stands in front
+// of, and no resource is named at the sign-in.
+type Consumer struct {
+	// Profile is the profile the bridge runs.
+	Profile string `json:"profile"`
+	// KeyHash is the hex SHA-256 of the bridge's own key.
+	KeyHash string `json:"keyHash"`
+	// Issuer is the authorization server people sign in at.
+	Issuer string `json:"issuer"`
+	// Scopes are asked for at sign-in: those of the bridge's approved ways.
+	Scopes []string `json:"scopes"`
+	// Parameters are sent with the request that sends a person there.
+	Parameters map[string]string `json:"parameters"`
+	// Ways are the bridge's approved ways.
+	Ways []string `json:"ways"`
+}
+
+var keyHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// reserved are the parameters of the sign-in itself: a consumer's may not
+// replace one.
+var reserved = map[string]bool{
+	"response_type": true, "client_id": true, "redirect_uri": true, "state": true, "scope": true,
+	"code_challenge": true, "code_challenge_method": true, "resource": true,
+	"client_secret": true, "code": true, "code_verifier": true,
+}
+
+// ConsumersFrom reads the bridges to the home from raw: a JSON object of
+// consumers by the name each is installed under. One that is not a name
+// with an https authorization server and a key's hash is an error, as is a
+// parameter of the sign-in itself, and two that share a key.
+func ConsumersFrom(raw string) (map[string]Consumer, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var consumers map[string]Consumer
+	if err := json.Unmarshal([]byte(raw), &consumers); err != nil {
+		return nil, errors.New("the consumers are not a JSON object of entries")
+	}
+	keys := map[string]string{}
+	for name, c := range consumers {
+		if !connectionName.MatchString(name) || !connectionName.MatchString(c.Profile) || !secure(c.Issuer) || !keyHash.MatchString(c.KeyHash) {
+			return nil, fmt.Errorf("the consumer %s needs a name, a profile, an https issuer and the hash of its key", name)
+		}
+		for parameter := range c.Parameters {
+			if reserved[parameter] {
+				return nil, fmt.Errorf("the consumer %s names the parameter %s, which the sign-in sets itself", name, parameter)
+			}
+		}
+		if other, twice := keys[c.KeyHash]; twice {
+			return nil, fmt.Errorf("the consumers %s and %s share a key", other, name)
+		}
+		keys[c.KeyHash] = name
+	}
+	return consumers, nil
+}
+
+// connectionOf is a consumer's one connection.
+func (c Consumer) connectionOf(name string) Connection {
+	return Connection{
+		Name: name, Issuer: c.Issuer, Scopes: append([]string(nil), c.Scopes...),
+		Consumer: name, Profile: c.Profile, Parameters: c.Parameters, Ways: append([]string(nil), c.Ways...),
+	}
+}
+
+// Linker links a person to a component that vouches for them at the
+// tenant's realm, on that person's own token: a bridge to the home writes to
+// the home as the person from then on.
+type Linker interface {
+	Link(ctx context.Context, profile, personToken string) error
 }
 
 // kept is what the confidant keeps for one person and one connection.
@@ -62,6 +161,10 @@ type kept struct {
 	Resource   string `json:"resource"`
 	Refresh    string `json:"refresh_token,omitempty"`
 	Access     string `json:"access_token"`
+	// Asked are the scopes the sign-in asked for, and Granted what the
+	// service said it gave, where it said.
+	Asked   []string `json:"asked,omitempty"`
+	Granted []string `json:"granted,omitempty"`
 	// Expires is when Access runs out, in seconds since the epoch; 0 where
 	// the service did not say.
 	Expires int64 `json:"expires_at"`
@@ -108,7 +211,13 @@ type Service struct {
 	// server each is a client of (ClientsFrom). The liaison signs people in
 	// as one of them where it has one, and registers itself where not.
 	Clients map[string]Client
-	Now     func() time.Time
+	// Consumers are the bridges to the home the platform wrote down, by the
+	// name each is installed under (ConsumersFrom). Set before serving.
+	Consumers map[string]Consumer
+	// Linker links a person who connects a consumer's connection to that
+	// consumer. Nil, such a connection cannot be made.
+	Linker Linker
+	Now    func() time.Time
 
 	mu          sync.Mutex
 	connections map[string]Connection
@@ -116,6 +225,9 @@ type Service struct {
 	// renewing serializes renewals per person and connection: a service
 	// that rotates the lasting credential honors each one once.
 	renewing map[string]*sync.Mutex
+	// reports are what the consumers said of their last round, by connection
+	// and person. Held in memory: a consumer says it again every round.
+	reports map[string][]KindReport
 }
 
 // NewService returns a Service.
@@ -123,16 +235,19 @@ func NewService(oauth *OAuth, confidant Confidant, clientName string) *Service {
 	return &Service{
 		OAuth: oauth, Confidant: confidant, ClientName: clientName, Now: time.Now,
 		connections: map[string]Connection{}, waiting: map[string]pending{}, renewing: map[string]*sync.Mutex{},
+		reports: map[string][]KindReport{},
 	}
 }
 
-// Tell replaces the connections the liaison knows of. One that is not a
-// name with two https addresses is left out.
+// Tell replaces the connections the chaperone told the liaison of. One that
+// is not a name with two https addresses is left out, and so is one under
+// the name of a consumer: that name is the platform's.
 func (s *Service) Tell(connections []Connection) int {
 	known := map[string]Connection{}
 	for _, c := range connections {
-		if c.valid() {
-			known[c.Name] = c
+		if _, taken := s.Consumers[c.Name]; c.valid() && !taken {
+			// Only what a caller may say: the rest is the platform's.
+			known[c.Name] = Connection{Name: c.Name, URL: c.URL, Issuer: c.Issuer, Scopes: c.Scopes}
 		}
 	}
 	s.mu.Lock()
@@ -141,23 +256,118 @@ func (s *Service) Tell(connections []Connection) int {
 	return len(known)
 }
 
-// Connections are the known connections, by name.
+// Connections are the known connections, by name: those the chaperone told,
+// and each consumer's.
 func (s *Service) Connections() []Connection {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all := make([]Connection, 0, len(s.connections))
+	all := make([]Connection, 0, len(s.connections)+len(s.Consumers))
 	for _, c := range s.connections {
 		all = append(all, c)
+	}
+	for name, c := range s.Consumers {
+		all = append(all, c.connectionOf(name))
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 	return all
 }
 
 func (s *Service) connection(name string) (Connection, bool) {
+	if c, ok := s.Consumers[name]; ok {
+		return c.connectionOf(name), true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.connections[name]
 	return c, ok
+}
+
+// ConsumerOf is the name of the consumer whose key hashes to hash, or "".
+func (s *Service) ConsumerOf(hash string) string {
+	for name, c := range s.Consumers {
+		if subtle.ConstantTimeCompare([]byte(c.KeyHash), []byte(hash)) == 1 {
+			return name
+		}
+	}
+	return ""
+}
+
+// KindReport is what a consumer says of its last round for one person and
+// one kind of data.
+type KindReport struct {
+	// Name is the way: files, calendars, contacts.
+	Name string `json:"name"`
+	// At is when the round ended, in seconds since the epoch.
+	At int64 `json:"at"`
+	// OK is false for a round that failed.
+	OK bool `json:"ok"`
+	// Detail is one sentence for the person, where there is something to
+	// say.
+	Detail string `json:"detail,omitempty"`
+	// Items are how many items are kept in step.
+	Items int64 `json:"items"`
+}
+
+// Report keeps what a consumer says of its last round for a person. Only
+// the kinds the connection keeps in step are taken, each once, and a
+// sentence is cut to a length a page shows.
+func (s *Service) Report(connection, person string, kinds []KindReport) {
+	c, ok := s.connection(connection)
+	if !ok || c.Consumer == "" || person == "" {
+		return
+	}
+	var kept []KindReport
+	for _, way := range c.Ways {
+		for _, k := range kinds {
+			if k.Name != way {
+				continue
+			}
+			if len(k.Detail) > 300 {
+				k.Detail = k.Detail[:300]
+			}
+			kept = append(kept, k)
+			break
+		}
+	}
+	s.mu.Lock()
+	s.reports[connection+"/"+person] = kept
+	s.mu.Unlock()
+}
+
+// Status is a person's connection as their page shows it.
+type Status struct {
+	Connected bool
+	// Reconnect: the connection was made before one of the scopes asked for
+	// now was, so the person signs in again for what was added.
+	Reconnect bool
+	// Rounds are what the consumer said of its last round.
+	Rounds []KindReport
+}
+
+// StatusOf is person's connection as their page shows it.
+func (s *Service) StatusOf(ctx context.Context, person string, connection Connection) (Status, error) {
+	raw, found, err := s.Confidant.Get(ctx, person, connection.Name)
+	if err != nil || !found {
+		return Status{}, err
+	}
+	status := Status{Connected: true}
+	if connection.Consumer == "" {
+		return status, nil
+	}
+	var entry kept
+	if json.Unmarshal([]byte(raw), &entry) == nil {
+		asked := map[string]bool{}
+		for _, scope := range entry.Asked {
+			asked[scope] = true
+		}
+		for _, scope := range connection.Scopes {
+			status.Reconnect = status.Reconnect || !asked[scope]
+		}
+	}
+	s.mu.Lock()
+	status.Rounds = append([]KindReport(nil), s.reports[connection.Name+"/"+person]...)
+	s.mu.Unlock()
+	return status, nil
 }
 
 // Connected reports whether something is kept for person at connection.
@@ -172,7 +382,10 @@ func (s *Service) Connected(ctx context.Context, person, connection string) (boo
 func (s *Service) Begin(ctx context.Context, person, name, redirect string, desktop bool) (string, error) {
 	connection, ok := s.connection(name)
 	if !ok {
-		return "", fmt.Errorf("no installed agent bridge is named %s, or it names no sign-in", name)
+		return "", fmt.Errorf("no installed bridge is named %s, or it names no sign-in", name)
+	}
+	if connection.Consumer != "" && s.Linker == nil {
+		return "", errors.New("this liaison cannot link a person to a bridge, so nobody can connect one")
 	}
 	server, err := s.OAuth.Discover(ctx, connection.Issuer)
 	if err != nil {
@@ -196,7 +409,7 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 	s.waiting[state] = pending{person: person, connection: connection, server: server, client: client,
 		verifier: verifier, redirect: redirect, desktop: desktop, at: now}
 	s.mu.Unlock()
-	return AuthorizeURL(server, client, redirect, state, verifier, connection.URL, connection.Scopes), nil
+	return AuthorizeURL(server, client, redirect, state, verifier, connection.URL, connection.Scopes, connection.Parameters), nil
 }
 
 // Complete finishes the sign-in state names, for the person who came back
@@ -215,8 +428,20 @@ func (s *Service) Complete(ctx context.Context, person, personToken, state, code
 	if err != nil {
 		return "", p.desktop, err
 	}
-	entry := kept{Client: p.client, Token: p.server.Token, Revocation: p.server.Revocation, Resource: p.connection.URL}
+	entry := kept{Client: p.client, Token: p.server.Token, Revocation: p.server.Revocation, Resource: p.connection.URL,
+		Asked: p.connection.Scopes}
 	s.take(&entry, grant)
+	// A bridge to the home acts for the person while they are away: the
+	// person is linked to it here, on their own token and by their own
+	// sign-in at the service, before anything is kept for it.
+	if p.connection.Consumer != "" {
+		if s.Linker == nil {
+			return "", p.desktop, errors.New("this liaison cannot link a person to a bridge")
+		}
+		if err := s.Linker.Link(ctx, p.connection.Profile, personToken); err != nil {
+			return "", p.desktop, err
+		}
+	}
 	if err := s.keep(ctx, person, p.connection.Name, entry, personToken); err != nil {
 		return "", p.desktop, err
 	}
@@ -249,6 +474,9 @@ func (s *Service) take(entry *kept, grant Grant) {
 	entry.Expires = 0
 	if grant.ExpiresIn > 0 {
 		entry.Expires = s.Now().Unix() + grant.ExpiresIn
+	}
+	if granted := strings.Fields(grant.Scope); len(granted) > 0 {
+		entry.Granted = granted
 	}
 }
 
@@ -340,13 +568,41 @@ func (s *Service) read(ctx context.Context, person, name string) (kept, error) {
 // renewed, so that one handed out lasts for the call it is for.
 const renewEarly = 2 * time.Minute
 
-// Credential is a short credential to call connection's tool server as
+// ErrNotYours is a consumer asking for a connection that is another's.
+var ErrNotYours = errors.New("this connection is not this caller's")
+
+// CredentialFor is Credential for one consumer: consumer is the bridge to
+// the home that asks, or "" for the chaperone. Each is handed the
+// credentials of its own connections and of no other, and with them the
+// scopes the person gave at the service: what the service said it granted,
+// or what was asked for where it did not say.
+func (s *Service) CredentialFor(ctx context.Context, consumer, person, name string) (string, int64, []string, error) {
+	connection, ok := s.connection(name)
+	if ok && connection.Consumer != consumer {
+		return "", 0, nil, ErrNotYours
+	}
+	credential, expires, err := s.Credential(ctx, person, name)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	entry, err := s.read(ctx, person, name)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	scopes := entry.Granted
+	if len(scopes) == 0 {
+		scopes = entry.Asked
+	}
+	return credential, expires, scopes, nil
+}
+
+// Credential is a short credential to call connection's service as
 // person, and when it runs out (0 where the service did not say). The
 // lasting credential never leaves the liaison.
 func (s *Service) Credential(ctx context.Context, person, name string) (string, int64, error) {
 	connection, ok := s.connection(name)
 	if !ok {
-		return "", 0, fmt.Errorf("no installed agent bridge is named %s, or it names no sign-in", name)
+		return "", 0, fmt.Errorf("no installed bridge is named %s, or it names no sign-in", name)
 	}
 	lock := s.lockFor(person + "/" + name)
 	lock.Lock()
@@ -413,7 +669,53 @@ func (s *Service) Disconnect(ctx context.Context, person, name string) error {
 			_ = s.OAuth.Revoke(ctx, entry.Revocation, entry.Client, token)
 		}
 	}
+	s.mu.Lock()
+	delete(s.reports, name+"/"+person)
+	s.mu.Unlock()
 	return s.Confidant.Delete(ctx, person, name)
+}
+
+// RegistrarLinker links people at the platform's registrar, with the token
+// the front door handed the liaison's page for the person: the registrar
+// takes it for a component whose profile names the liaison as the page that
+// asks people (requires.services.vouching.consent).
+type RegistrarLinker struct {
+	base   string
+	tenant string
+	http   *http.Client
+}
+
+// NewRegistrarLinker links the people of tenant at the registrar at base.
+func NewRegistrarLinker(base, tenant string, client *http.Client) *RegistrarLinker {
+	if client == nil {
+		client = &http.Client{
+			Timeout:       10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+	}
+	return &RegistrarLinker{base: strings.TrimRight(base, "/"), tenant: tenant, http: client}
+}
+
+// Link implements Linker.
+func (l *RegistrarLinker) Link(ctx context.Context, profile, personToken string) error {
+	if personToken == "" {
+		return errors.New("a person is linked to a bridge on their own token, and none came with this sign-in")
+	}
+	address := l.base + "/v1/tenants/" + url.PathEscape(l.tenant) + "/vouching/" + url.PathEscape(profile) + "/link"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+personToken)
+	resp, err := l.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("the registrar could not be asked: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("the registrar answered %d to linking the person to %s", resp.StatusCode, profile)
+	}
+	return nil
 }
 
 // ConfidantClient asks the platform's confidant, with the liaison's own

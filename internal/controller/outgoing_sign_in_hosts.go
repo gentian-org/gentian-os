@@ -40,19 +40,62 @@ func isLiaison(profile *gentianov1alpha1.ComponentProfile) bool {
 	return profile != nil && profile.Name == liaisonProfile && hostnames.PlatformShipped(profile)
 }
 
-// signInIssuers are the authorization servers a bridge's ways to the outside
-// name, where a person signs in at the service.
+// signInIssuers are the authorization servers a bridge's ways name, where a
+// person signs in at the outside service: the tool server of a way from the
+// agents, and the service a way to the home reads from.
 func signInIssuers(profile *gentianov1alpha1.ComponentProfile) []string {
 	if profile == nil || profile.Spec.Bridge == nil {
 		return nil
 	}
 	var out []string
 	for _, w := range profile.Spec.Bridge.Ways {
-		if w.Outside != nil && w.Outside.SignIn != nil && w.Outside.SignIn.OAuth != nil {
-			out = append(out, w.Outside.SignIn.OAuth.Issuer)
+		if oauth := w.OAuth(); oauth != nil {
+			out = append(out, oauth.Issuer)
 		}
 	}
 	return out
+}
+
+// signInHosts are the hosts the liaison reaches for a bridge's sign-ins: the
+// host of each authorization server, and the further hosts a sign-in says
+// the server's endpoints are at (signIn.oauth.endpointHosts).
+func signInHosts(profile *gentianov1alpha1.ComponentProfile) []string {
+	if profile == nil || profile.Spec.Bridge == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(host string) {
+		if host != "" && !seen[host] {
+			seen[host] = true
+			out = append(out, host)
+		}
+	}
+	for _, w := range profile.Spec.Bridge.Ways {
+		oauth := w.OAuth()
+		if oauth == nil {
+			continue
+		}
+		// The schema admits https:// and a host only; anything else is
+		// left out, never carried.
+		if u, err := url.Parse(oauth.Issuer); err == nil && u.Scheme == "https" {
+			add(u.Host)
+		}
+		for _, host := range oauth.EndpointHosts {
+			add(host)
+		}
+	}
+	return out
+}
+
+// signInServed reports whether the liaison signs people in for a bridge now,
+// as far as the bridge's ways say: always for a way from the agents, and for
+// a bridge to the home only while one of its ways is approved.
+func signInServed(tenant *gentianov1alpha1.Tenant, install string, profile *gentianov1alpha1.ComponentProfile, now time.Time) bool {
+	if !servesHome(profile) {
+		return true
+	}
+	return len(approvedHomeWays(tenant, install, profile, now)) > 0
 }
 
 // signInClientOf is the client registered by hand one sign-in names: the
@@ -93,10 +136,7 @@ func signInClientProblem(profile *gentianov1alpha1.ComponentProfile) string {
 		return ""
 	}
 	for _, w := range profile.Spec.Bridge.Ways {
-		if w.Outside == nil || w.Outside.SignIn == nil {
-			continue
-		}
-		if _, _, _, problem, _ := signInClientOf(profile, w.Outside.SignIn.OAuth); problem != "" {
+		if _, _, _, problem, _ := signInClientOf(profile, w.OAuth()); problem != "" {
 			return problem
 		}
 	}
@@ -143,10 +183,10 @@ func signInClients(ctx context.Context, c client.Client, profile *gentianov1alph
 		}
 		var named []apprender.SignInClient
 		for _, w := range bp.Spec.Bridge.Ways {
-			if w.Outside == nil || w.Outside.SignIn == nil {
+			oauth := w.OAuth()
+			if oauth == nil {
 				continue
 			}
-			oauth := w.Outside.SignIn.OAuth
 			credential, idKey, secretKey, problem, ok := signInClientOf(bp, oauth)
 			if !ok || problem != "" {
 				continue
@@ -163,7 +203,7 @@ func signInClients(ctx context.Context, c client.Client, profile *gentianov1alph
 		if err != nil {
 			return nil, err
 		}
-		if len(security.PendingPrivilegesUnder(bp, bridge, now, answered)) > 0 {
+		if len(security.PendingPrivilegesUnder(bp, bridge, now, answered)) > 0 || !signInServed(tenant, bridge.Name, bp, now) {
 			continue
 		}
 		for _, named := range named {
@@ -182,7 +222,9 @@ func signInClients(ctx context.Context, c client.Client, profile *gentianov1alph
 // tenant's bridges, without naming them itself:
 //
 //   - the liaison reaches the hosts of the authorization servers the bridges
-//     name (signIn.oauth.issuer), where their people sign in;
+//     name (signIn.oauth.issuer, and endpointHosts beside it), where their
+//     people sign in; for a bridge to the home, while one of its ways is
+//     approved;
 //   - a caller of the tenant's agent bridges (netpolicy.CallsAgentBridges)
 //     reaches the hosts granted to each agent bridge that
 //     runs nothing of its own (an api bridge to a tool server outside): the
@@ -222,12 +264,12 @@ func bridgeHosts(ctx context.Context, c client.Client, profile *gentianov1alpha1
 			}
 			profiles[name] = bp
 		}
-		var issuers []string
-		if liaison {
-			issuers = signInIssuers(bp)
+		var signIns []string
+		if liaison && signInServed(tenant, bridge.Name, bp, now) {
+			signIns = signInHosts(bp)
 		}
 		outsideBridge := caller && netpolicy.IsAgentBridge(bp) && !netpolicy.DeploysPods(bp)
-		if len(issuers) == 0 && !outsideBridge {
+		if len(signIns) == 0 && !outsideBridge {
 			continue
 		}
 		answered, err := answeredEgress(ctx, c, bp, tenant)
@@ -237,13 +279,7 @@ func bridgeHosts(ctx context.Context, c client.Client, profile *gentianov1alpha1
 		if len(security.PendingPrivilegesUnder(bp, bridge, now, answered)) > 0 {
 			continue
 		}
-		for _, issuer := range issuers {
-			// The schema admits https:// and a host only; anything else is
-			// left out, never carried.
-			if u, err := url.Parse(issuer); err == nil && u.Scheme == "https" && u.Host != "" {
-				out = append(out, u.Host)
-			}
-		}
+		out = append(out, signIns...)
 		if outsideBridge {
 			out = append(out, security.GrantedEgressHostsUnder(bp, bridge, now, answered)...)
 		}

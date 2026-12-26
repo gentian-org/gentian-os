@@ -770,6 +770,20 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, err
 	}
 	mergeValues(operatorValues, bridgeHomes)
+	// The addresses and scopes of the homes a bridge to the home writes to,
+	// one per approved way (bridge_home_ways.go).
+	wayHomes, err := homeWayValues(ctx, r.Client, comp, profile, tenant)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	mergeValues(operatorValues, wayHomes)
+	// The bridges to the home the tenant's liaison serves, each with the
+	// hash of its key and its one connection (liaison_consumers.go).
+	consumers, err := liaisonConsumers(ctx, r.Client, profile, comp, tenant)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	mergeValues(operatorValues, consumers)
 	// The namespace is closed by default; the component's pods may reach
 	// what its requirements were fulfilled with, written down before the
 	// chart runs so its first connection is not the one that is refused.
@@ -847,14 +861,16 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// it connects, for an agent bridge by the tenant's network rules and
 	// the list its callers are told (agent_bridge_list.go), or, for a way
 	// from the tenant's apps, by the binding of the contract it serves
-	// (bridge_outside_ways.go). One with none of these has nothing here
-	// that serves it: held, and said so, rather than deployed where no
-	// caller can reach it.
-	if isBridge(profile) && bridgeEntryOf(profile) == nil && profile.AgentWay() == nil && !servesApps(profile) {
+	// (bridge_outside_ways.go), or, for a way to the home, by what its
+	// approval gives the bridge's own pods (bridge_home_ways.go). One with
+	// none of these has nothing here that serves it: held, and said so,
+	// rather than deployed where no caller can reach it.
+	if isBridge(profile) && bridgeEntryOf(profile) == nil && profile.AgentWay() == nil && !servesApps(profile) && !servesHome(profile) {
 		return r.status(ctx, comp, metav1.ConditionFalse, "WayUnsupported",
 			"no way of this bridge is served yet: the platform serves a way from a program on a person's device to the app the bridge connects, in webdav, caldav or carddav, "+
 				"for a bridge packaged as an api that names the Service of that app (package.api.backend), a way from the tenant's agents, "+
-				"and a way from the tenant's apps to the outside for a bridge that provides the way's contract with an endpoint", 0)
+				"a way from the tenant's apps to the outside for a bridge that provides the way's contract with an endpoint, "+
+				"and a way from an outside service to the home for a bridge that runs pods of its own (package.chart)", 0)
 	}
 	switch {
 	case profile.Spec.Package.Chart != nil && appComposition(comp, profile) != "":
@@ -2405,6 +2421,11 @@ func (r *ComponentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// none, which every component is rendered at (tenant_size_watch.go).
 		Watches(&gentianov1alpha1.Tenant{}, componentsOfResizedTenant(mgr.GetClient()),
 			builder.WithPredicates(sizeChanged())).
+		// A way of a bridge to the home approved or withdrawn, or another
+		// home named: what such a bridge is told, and what the liaison is
+		// told of it (liaison_consumers.go).
+		Watches(&gentianov1alpha1.Tenant{}, componentsOfHomeWays(mgr.GetClient()),
+			builder.WithPredicates(homeWaysChanged())).
 		Watches(&corev1.ConfigMap{}, componentsFollowingTheDefaultSize(mgr.GetClient()),
 			builder.WithPredicates(defaultSizeChanged())).
 		// Which desktops may frame a tenant's apps turns on the sign-ins the
