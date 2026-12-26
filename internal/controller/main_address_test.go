@@ -65,6 +65,16 @@ func readyTenant(tenant *gentianov1alpha1.Tenant) *gentianov1alpha1.Tenant {
 	return tenant
 }
 
+// inPhase is the user tenant in a phase, with or without having been Ready.
+func inPhase(phase gentianov1alpha1.TenantPhase, established bool) *gentianov1alpha1.Tenant {
+	tenant := singleUserTenantFixture()
+	tenant.Status.Phase = phase
+	if established {
+		setStatusCondition(&tenant.Status.Conditions, 1, gentianov1alpha1.TenantConditionEstablished, metav1.ConditionTrue, "Provisioned", "")
+	}
+	return tenant
+}
+
 func platformWithConcierge() *gentianov1alpha1.Tenant {
 	p := readyTenant(platformTenantFixture())
 	p.Spec.Exposures = []gentianov1alpha1.TenantExposure{{Install: "concierge", ExposureName: "front", Owner: "installer"}}
@@ -131,6 +141,10 @@ func TestWhoHoldsTheMainAddress(t *testing.T) {
 		{"published, but not for the main address", "single", withSite(readyTenant(singleUserTenantFixture()), unasked), false, "NotRequested", ""},
 		{"the approval expired", "single", withSite(readyTenant(singleUserTenantFixture()), expired), false, "Expired", ""},
 		{"the tenant is not Ready yet", "single", withSite(singleUserTenantFixture(), approved("website", now)), false, "TenantNotReady", ""},
+		{"a change of a running tenant", "single", withSite(inPhase(gentianov1alpha1.TenantPhaseProvisioning, true), approved("website", now)), true, "Published", mainKD},
+		{"a running tenant that is Degraded", "single", withSite(inPhase(gentianov1alpha1.TenantPhaseDegraded, true), approved("website", now)), true, "Published", mainKD},
+		{"a tenant that never was Ready is Degraded", "single", withSite(inPhase(gentianov1alpha1.TenantPhaseDegraded, false), approved("website", now)), false, "TenantNotReady", ""},
+		{"the tenant sleeps", "single", withSite(inPhase(gentianov1alpha1.TenantPhaseHibernated, true), approved("website", now)), false, "TenantNotReady", ""},
 		{"the user tenant on a domain of its own: that domain's bare name", "single", custom, false, "Published", "acme.example"},
 	}
 	for _, tc := range cases {

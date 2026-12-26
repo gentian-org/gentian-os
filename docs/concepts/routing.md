@@ -966,7 +966,10 @@ domain, with the cluster's certificate.
 3. The tenant has the main address as its bare name: the cluster
    administrator names it (`mainAddress.tenant`), or, where nobody is named,
    it is the user tenant of a single-tenancy cluster on the cluster's own
-   domain. It is Ready, and no other surface holds the address. Every other
+   domain. It has been Ready since it was made or last woken (condition
+   `Established`), and no other surface holds the address. A change of the
+   tenant that takes it back to `Provisioning` leaves the website where it
+   is. Every other
    tenant's apex entry takes the tenant's own bare name instead (below).
 
 *The rule, and the acknowledgement.* A website goes on the main address only
@@ -1052,7 +1055,7 @@ on the same listener, so a person is sent on, and `/branding/` -- which every
 desktop loads the cluster's brand from -- is still the concierge's.
 `kernel-apex-redirect` is the same redirect on `https-wildcard`, for a cluster
 where nothing is published on the bare domain. Both exist only once the user
-tenant is Ready; until then the bare domain shows the concierge's form. A
+tenant has been Ready; until then the bare domain shows the concierge's form. A
 browser sent to a name that is not published yet remembers that it is missing.
 
 Nothing is forwarded by the page. The `concierge-lookup` ConfigMap the

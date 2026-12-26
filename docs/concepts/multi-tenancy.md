@@ -166,7 +166,7 @@ holds (`internal/addresses/main_address.go`): the profile's entry is a
 perimeter one that says `apex`; the tenant's approver published it and said
 `apex` too; the approval has not expired; the entry stays off the paths the
 platform keeps there (`/branding/`, `/sign-in`, `/.well-known/acme-challenge/`,
-`/.well-known/pki-validation/`); the tenant is Ready, and, for the user
+`/.well-known/pki-validation/`); the tenant has been Ready and is not asleep, and, for the user
 tenant, still on the cluster's own domain; and no surface published earlier
 holds the address.
 Otherwise nothing is published and the component says why

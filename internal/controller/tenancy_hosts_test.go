@@ -167,6 +167,18 @@ func redirectsOf(specs []kernelHTTPRouteSpec) map[string]string {
 	return out
 }
 
+// The bare domain keeps leading to the user tenant's desktop while a running
+// tenant is changed.
+func TestTheFrontDoorStaysWhileTheUserTenantIsChanged(t *testing.T) {
+	for _, established := range []bool{false, true} {
+		user := *inPhase(gentianov1alpha1.TenantPhaseProvisioning, established)
+		door := kernelFrontDoorOf([]gentianov1alpha1.Tenant{user}, "k.example", "kernel", "single")
+		if got := door.userDesktop != ""; got != established {
+			t.Errorf("has been Ready %v: the front door leads to %q", established, door.userDesktop)
+		}
+	}
+}
+
 // The bare domain, www and desktop.<kernel>, per mode.
 func TestTheFrontDoorPerTenancyMode(t *testing.T) {
 	const kd = "k.example"

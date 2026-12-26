@@ -28,6 +28,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -679,6 +680,9 @@ func TestTenantReconciler_SetsStatusReady(t *testing.T) {
 		return updated.Status.Phase == gentianov1alpha1.TenantPhaseReady
 	})
 
+	if !apimeta.IsStatusConditionTrue(updated.Status.Conditions, gentianov1alpha1.TenantConditionEstablished) {
+		t.Errorf("a Ready tenant does not say that it has been Ready: %+v", updated.Status.Conditions)
+	}
 	if updated.Status.Namespace != "tenant-beta" {
 		t.Errorf("expected status.namespace tenant-beta, got %q", updated.Status.Namespace)
 	}

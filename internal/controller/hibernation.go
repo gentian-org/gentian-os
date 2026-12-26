@@ -200,6 +200,8 @@ func (r *TenantReconciler) reconcileHibernation(ctx context.Context, tenant *gen
 	}
 	tenant.Status.Phase = gentianov1alpha1.TenantPhaseHibernated
 	tenant.Status.ObservedGeneration = tenant.Generation
+	setStatusCondition(&tenant.Status.Conditions, tenant.Generation, gentianov1alpha1.TenantConditionEstablished,
+		metav1.ConditionFalse, "Asleep", "what the tenant has published on a bare name is back once it is woken and Ready")
 	setStatusCondition(&tenant.Status.Conditions, tenant.Generation, conditionHibernated,
 		metav1.ConditionTrue, "Asleep", "the tenant is asleep: none of its pods run, and everything it holds is kept")
 	if !equality.Semantic.DeepEqual(before, &tenant.Status) {
