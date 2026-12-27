@@ -470,3 +470,47 @@ func TestAPinnedAddonIsReportedAndMovedUnderItsAppsMode(t *testing.T) {
 		t.Fatalf("the app itself changed: %+v", a)
 	}
 }
+
+// An add-on waits while its app's own move is under way, and does not wait
+// while the operator holds that move for a build: the add-on's move can be
+// what ends the hold, and waiting for each other would end neither.
+func TestAnAddonIsMovedWhileItsAppsMoveIsHeldForABuild(t *testing.T) {
+	notes := profileNamed("notes", "one")
+	talk := strings.ReplaceAll(addonProfile("notes-talk"), "of: element", "of: notes")
+	talk2 := strings.ReplaceAll(talk, `version: "1.0.0"`, `version: "2.0.0"`)
+	content := served{"gentian": {"notes": notes, "notes-talk": talk}}
+	src := catalogues(t, content)
+	op := &rolloutsOperator{}
+	h := startCatalogues(t, src, withOperator(op))
+	alice := h.token(t, "gentian", "alice")
+	if code, out := h.do(t, "POST", "/v1/tenants/demo/apps/notes", alice,
+		fmt.Sprintf(`{"coordinate":"gentian/notes","digest":%q}`, sha(notes))); code != http.StatusAccepted {
+		t.Fatalf("install = %d %v", code, out)
+	}
+	if code, out := h.do(t, "PUT", "/v1/tenants/demo/apps/notes/addons", alice,
+		`{"addons":[`+pinnedAddon("gentian/notes-talk", sha(talk))+`]}`); code != http.StatusAccepted {
+		t.Fatalf("set addons = %d %v", code, out)
+	}
+	content["gentian"]["notes-talk"] = talk2
+	rolling := func(readyReason string) {
+		op.set([]map[string]any{{"tenant": "demo", "profile": "notes", "pinned": sha(notes), "running": sha("before"),
+			"target": sha(notes), "phase": "Rolling", "ready": false, "readyReason": readyReason}})
+	}
+	pin := func() string {
+		return appNamed(t, gitops.NewGitOps(dt.Clone(t, h.remote), h.remote, dt.Cluster, gitops.Person{}), "demo", "notes").AddonPins[0].Digest
+	}
+
+	rolling("Installing")
+	if moved := h.server().RunLatestMoves(context.Background()); moved != 0 || pin() != sha(talk) {
+		t.Fatalf("moved %d while the app's own move is under way; pinned %s", moved, pin())
+	}
+	_, out := h.do(t, "GET", "/v1/clusters/"+dt.Cluster+"/updates", alice, "")
+	if e := updateEntryOf(t, out, "demo", "notes-talk"); !strings.Contains(fmt.Sprint(e["held"]), "the move of notes is under way") {
+		t.Fatalf("add-on entry = %v", e)
+	}
+
+	rolling("DigestMismatch")
+	if moved := h.server().RunLatestMoves(context.Background()); moved != 1 || pin() != sha(talk2) {
+		t.Fatalf("moved %d while the app's move is held for a build; pinned %s", moved, pin())
+	}
+}

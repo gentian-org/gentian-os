@@ -76,7 +76,8 @@ func appComposition(comp *gentianov1alpha1.Component, profile *gentianov1alpha1.
 }
 
 // addonIDs answers what the app calls each addon the component lists, from
-// the addon profiles' package.addon (customization.ResolveAddons). One that
+// the package.addon of each addon's profile, at the build it is pinned to
+// (customization.ResolveAddons). One that
 // does not resolve -- no such profile, or an addon of another base -- is
 // left out and logged, as the tenant's app list resolves them: one bad
 // addon does not hold back the app or the others.
@@ -90,8 +91,7 @@ func (r *ComponentReconciler) addonIDs(ctx context.Context, comp *gentianov1alph
 	}
 	index := map[string]*gentianov1alpha1.ComponentProfile{}
 	for _, name := range comp.Spec.Addons {
-		addon := &gentianov1alpha1.ComponentProfile{}
-		err := r.Get(ctx, types.NamespacedName{Name: name}, addon)
+		addon, err := getProfileFor(ctx, r.Client, name, addonPin(comp, name))
 		if errors.IsNotFound(err) {
 			continue
 		}
