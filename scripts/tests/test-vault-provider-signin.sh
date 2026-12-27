@@ -49,6 +49,12 @@ echo ""
 check "the library names an account, a role and a mount" \
     '[[ -n "${VAULT_PROVIDER_SA:-}" && -n "${VAULT_PROVIDER_ROLE:-}" && -n "${VAULT_PROVIDER_AUTH_MOUNT:-}" ]]'
 
+# Absent, the vault's certificate is verified. true would turn that off; false
+# is not kept on the live object, so the gentian-providers Application would
+# never be Synced and C-02 would wait for it in vain.
+check "the ProviderConfig leaves skip_tls_verify out" \
+    '! grep -qE "^[[:space:]]*skip_tls_verify:" "${CONFIGS}"'
+
 # The vault-config runtime config, from its name to the end of its document.
 vault_config="$(awk '/^  name: vault-config$/ { on = 1 } on && /^---/ { exit } on' "${PROVIDERS}")"
 check "the provider runs as that account" \
