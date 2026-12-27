@@ -246,6 +246,10 @@ type Service struct {
 	// reports are what the consumers said of their last round, by connection
 	// and person. Held in memory: a consumer says it again every round.
 	reports map[string][]KindReport
+	// answers are what a person answered for the deletions a consumer
+	// holds, by connection and person, then by kind. Held in memory with
+	// the reports they answer.
+	answers map[string]map[string]HeldAnswer
 }
 
 // NewService returns a Service.
@@ -253,7 +257,7 @@ func NewService(oauth *OAuth, confidant Confidant, clientName string) *Service {
 	return &Service{
 		OAuth: oauth, Confidant: confidant, ClientName: clientName, Now: time.Now,
 		connections: map[string]Connection{}, waiting: map[string]pending{}, renewing: map[string]*sync.Mutex{},
-		reports: map[string][]KindReport{},
+		reports: map[string][]KindReport{}, answers: map[string]map[string]HeldAnswer{},
 	}
 }
 
@@ -331,11 +335,61 @@ type KindReport struct {
 	Detail string `json:"detail,omitempty"`
 	// Items are how many items are kept in step.
 	Items int64 `json:"items"`
+	// Held are the deletions of this kind the consumer holds until the
+	// person decides; nil where it holds none.
+	Held *Held `json:"held,omitempty"`
 }
+
+// Held are deletions a consumer that writes back holds instead of carrying
+// them out at the service, because they are many.
+type Held struct {
+	// Count is how many deletions are held.
+	Count int64 `json:"count"`
+	// Token stands for exactly that set of deletions. It is the consumer's
+	// to say and is told to nobody but that consumer.
+	Token string `json:"token,omitempty"`
+	// Answer is what the person answered for that set, Release or Restore;
+	// empty until they have. It is the liaison's to say.
+	Answer string `json:"answer,omitempty"`
+}
+
+// What a person answers for held deletions.
+const (
+	// Release has the held items moved to the trash at the service.
+	Release = "release"
+	// Restore has the held items brought back into the home.
+	Restore = "restore"
+)
+
+// maxHeldToken is the longest token a consumer may name held deletions by.
+const maxHeldToken = 128
+
+// Valid reports whether h is what a consumer may report: at least one
+// deletion, under a token of a length the liaison keeps.
+func (h *Held) Valid() bool {
+	return h.Count > 0 && h.Token != "" && len(h.Token) <= maxHeldToken
+}
+
+// HeldAnswer is a person's answer for the deletions a consumer holds under
+// Token.
+type HeldAnswer struct {
+	Token  string `json:"token"`
+	Answer string `json:"answer"`
+}
+
+// ErrNothingHeld is returned for an answer where the consumer holds no
+// deletions of that kind for the person.
+var ErrNothingHeld = errors.New("nothing is held there")
+
+// ErrHeldChanged is returned for an answer that names another count than is
+// held now: the person answered for a set the consumer holds no longer.
+var ErrHeldChanged = errors.New("what is held there changed")
 
 // Report keeps what a consumer says of its last round for a person. Only
 // the kinds the connection keeps in step are taken, each once, and a
-// sentence is cut to a length a page shows.
+// sentence is cut to a length a page shows. A person's answer for held
+// deletions is kept only while the consumer names the same token: it is
+// dropped where the kind holds nothing now, or holds another set.
 func (s *Service) Report(connection, person string, kinds []KindReport) {
 	c, ok := s.connection(connection)
 	if !ok || c.Consumer == "" || person == "" {
@@ -350,13 +404,77 @@ func (s *Service) Report(connection, person string, kinds []KindReport) {
 			if len(k.Detail) > 300 {
 				k.Detail = k.Detail[:300]
 			}
+			if k.Held != nil {
+				if !k.Held.Valid() {
+					k.Held = nil
+				} else {
+					k.Held = &Held{Count: k.Held.Count, Token: k.Held.Token}
+				}
+			}
 			kept = append(kept, k)
 			break
 		}
 	}
+	key := connection + "/" + person
 	s.mu.Lock()
-	s.reports[connection+"/"+person] = kept
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	s.reports[key] = kept
+	answered := map[string]HeldAnswer{}
+	for _, k := range kept {
+		if answer, ok := s.answers[key][k.Name]; ok && k.Held != nil && k.Held.Token == answer.Token {
+			answered[k.Name] = answer
+		}
+	}
+	if len(answered) == 0 {
+		delete(s.answers, key)
+		return
+	}
+	s.answers[key] = answered
+}
+
+// Answer keeps what person answers for the deletions of kind the consumer
+// of connection holds for them: Release or Restore, with the token of the
+// set held now. Count is how many deletions the person was shown: an answer
+// is kept only for the set of that many, so that none reaches a set the
+// person has not seen. A later answer for the same set replaces an earlier
+// one.
+func (s *Service) Answer(person, connection, kind, answer string, count int64) error {
+	if answer != Release && answer != Restore {
+		return errors.New("an answer is release or restore")
+	}
+	key := connection + "/" + person
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.reports[key] {
+		if k.Name != kind || k.Held == nil {
+			continue
+		}
+		if k.Held.Count != count {
+			return ErrHeldChanged
+		}
+		if s.answers[key] == nil {
+			s.answers[key] = map[string]HeldAnswer{}
+		}
+		s.answers[key][kind] = HeldAnswer{Token: k.Held.Token, Answer: answer}
+		return nil
+	}
+	return ErrNothingHeld
+}
+
+// HeldOf are person's answers for the deletions the consumer of connection
+// holds, by kind, each with the token it answers. Nil where there is none.
+func (s *Service) HeldOf(connection, person string) map[string]HeldAnswer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	answers := s.answers[connection+"/"+person]
+	if len(answers) == 0 {
+		return nil
+	}
+	held := make(map[string]HeldAnswer, len(answers))
+	for kind, answer := range answers {
+		held[kind] = answer
+	}
+	return held
 }
 
 // Status is a person's connection as their page shows it.
@@ -366,7 +484,8 @@ type Status struct {
 	// now, so they sign in again: for what was added, or to give no more
 	// than is still asked for.
 	Reconnect bool
-	// Rounds are what the consumer said of its last round.
+	// Rounds are what the consumer said of its last round. What it holds
+	// is given without its token and with the person's answer.
 	Rounds []KindReport
 }
 
@@ -398,8 +517,14 @@ func (s *Service) StatusOf(ctx context.Context, person string, connection Connec
 			status.Reconnect = status.Reconnect || !wanted[scope]
 		}
 	}
+	key := connection.Name + "/" + person
 	s.mu.Lock()
-	status.Rounds = append([]KindReport(nil), s.reports[connection.Name+"/"+person]...)
+	for _, k := range s.reports[key] {
+		if k.Held != nil {
+			k.Held = &Held{Count: k.Held.Count, Answer: s.answers[key][k.Name].Answer}
+		}
+		status.Rounds = append(status.Rounds, k)
+	}
 	s.mu.Unlock()
 	return status, nil
 }
@@ -709,6 +834,7 @@ func (s *Service) Disconnect(ctx context.Context, person, name string) error {
 	}
 	s.mu.Lock()
 	delete(s.reports, name+"/"+person)
+	delete(s.answers, name+"/"+person)
 	s.mu.Unlock()
 	return s.Confidant.Delete(ctx, person, name)
 }

@@ -1348,7 +1348,11 @@ It keeps a person's sign-ins at services outside the cluster:
   bridge at the registrar, with the token the front door handed its page,
   and keeps nothing where that fails. The bridge reports how each round
   went, and the liaison shows the last report in the person's list; reports
-  are kept in memory only.
+  are kept in memory only. A bridge that writes back may hold a round's
+  deletions when they are many and report how many it holds: the person
+  answers in their list whether they are moved to the trash at the service
+  or the items are brought back into the home, and the bridge reads the
+  answer with its next credential.
 - It asks for no egress of its own. It reaches the sign-in hosts the
   tenant's bridges name (`signIn.oauth.issuer` and `.endpointHosts`),
   through the outgoing gateway, each once that bridge's own requests are
