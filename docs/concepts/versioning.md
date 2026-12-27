@@ -221,7 +221,8 @@ one `ProfileBuild` per build a tenant runs, named by the profile and a
 prefix of its digest: the bundle at that digest, verified by the operator, its
 profile's spec written on its status for a Composition to read. A tenant's
 `Component` pins a build; one pinned to a build that is not the profile's
-current one is rendered from its `ProfileBuild`. Two tenants on two builds of
+current one is rendered from its `ProfileBuild`, and so is an add-on pinned to
+one, in its app's release. Two tenants on two builds of
 one app share nothing but their companions, which are one object per name
 like the profile; a build whose companions differ from the current build's is
 held (`CompanionMismatch`) until the tenant moves.
@@ -261,7 +262,9 @@ under `can_configure`, so by the cluster administrator alone
 `kubectl gentian apps update-mode`). The answer for one app is the tenant's
 override, else the cluster's answer for the app, else a customization hold,
 else the cluster's mode. An add-on has no mode of its own: it follows its
-base and moves with it.
+base and moves with it. While its base's own move is under way it waits for
+that move to end, unless the operator holds the base because the cluster does
+not have a build that the base or an add-on of it is pinned to (§5).
 
 An app with a `Customization` record at L3 or above that carries
 `upgradeRisk` is in `manual` mode for the tenants the record applies to,
@@ -387,7 +390,8 @@ and the operator carries the move out (`internal/controller/component_move.go`):
    holds as a `ProfileBuild`, and the reason is recorded.
    The fifteen minutes do not run while the build waits for an approval of
    a privilege it asks for, or while the cluster does not have the build yet
-   (the pin arrives with the tenant's entry, the build with the catalog):
+   (the pin arrives with the tenant's entry, the build with the catalog),
+   its own or a pinned add-on's:
    they start with the first pass that renders the build.
 5. **Record** who or what moved it. The Component's `status.rollout` says the
    build the instance runs, the target, the phase and why; the pin says what

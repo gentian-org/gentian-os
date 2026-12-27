@@ -24,6 +24,7 @@ import (
 	"github.com/gentian-org/gentian-os/internal/director/catalogue"
 	"github.com/gentian-org/gentian-os/internal/director/gitops"
 	"github.com/gentian-org/gentian-os/internal/director/lifecycle"
+	"github.com/gentian-org/gentian-os/internal/profilebundle"
 )
 
 // The report of outdated apps, and the moves it leads to
@@ -90,6 +91,8 @@ type updateEntry struct {
 	Rollout *rolloutView `json:"rollout,omitempty"`
 	// Ready is the instance's Ready condition.
 	Ready bool `json:"ready"`
+	// readyReason is why, as the operator says it.
+	readyReason string
 	// Asleep: the tenant sleeps, and nothing of it is moved until it wakes.
 	Asleep bool `json:"asleep,omitempty"`
 }
@@ -176,7 +179,7 @@ func (s *Server) updateReport(ctx context.Context, tenant string) (*updateReport
 			}
 			e := updateEntry{Tenant: t, Profile: app.Profile, Pinned: app.Digest, Asleep: asleep[t]}
 			if ro, ok := rollouts[t+"/"+app.Profile]; ok {
-				e.Running, e.Ready = ro.Running, ro.Ready
+				e.Running, e.Ready, e.readyReason = ro.Running, ro.Ready, ro.ReadyReason
 				if ro.Phase != "" {
 					e.Rollout = &rolloutView{Target: ro.Target, Phase: ro.Phase, Reason: ro.Reason, Message: ro.Message, MovedAt: ro.MovedAt, MovedBy: ro.MovedBy}
 				}
@@ -221,7 +224,10 @@ func (s *Server) updateReport(ctx context.Context, tenant string) (*updateReport
 
 // addonEntry is one pinned add-on of an app in the report: compared with the
 // catalogue its build came from, under its app's mode, and held by what
-// holds its app -- and while its app's own move is under way.
+// holds its app -- and while its app's own move is under way. Not while that
+// move is itself held: the operator renders nothing of an app when it does
+// not have a build the app or an add-on of it is pinned to, and moving the
+// add-on to a build the cluster does have is what can end that.
 func (s *Server) addonEntry(ctx context.Context, sources []visibleSource, base updateEntry, pin gitops.AddonPin, holds []customizationHold, unread map[string]bool) updateEntry {
 	e := updateEntry{
 		Tenant: base.Tenant, Profile: pin.Name, AddonOf: base.Profile, Pinned: pin.Digest,
@@ -231,16 +237,29 @@ func (s *Server) addonEntry(ctx context.Context, sources []visibleSource, base u
 		s.stepFields(ctx, &e, src, entry)
 	}
 	e.Held = heldReasons(e, holds, base.Tenant)
-	if e.Outdated && base.Rollout != nil && (base.Rollout.Phase == "Exporting" || base.Rollout.Phase == "Rolling") {
+	if e.Outdated && base.Rollout != nil && (base.Rollout.Phase == "Exporting" || base.Rollout.Phase == "Rolling") && !buildMissing(base.readyReason) {
 		e.Held = append(e.Held, "the move of "+base.Profile+" is under way")
 	}
 	return e
+}
+
+// buildMissing says whether an instance's Ready reason is the operator
+// holding it for a build: one it is pinned to, or an add-on of it is, that
+// the cluster does not have or cannot vouch for.
+func buildMissing(readyReason string) bool {
+	switch readyReason {
+	case profilebundle.ReasonMismatch, profilebundle.ReasonUnverifiable,
+		profilebundle.ReasonCompanionMissing, profilebundle.ReasonCompanionMismatch:
+		return true
+	}
+	return false
 }
 
 // operatorRollout is one entry of the operator's rollouts.
 type operatorRollout struct {
 	Tenant, Profile, Pinned, Running, Target, Phase, Reason, Message, MovedAt, MovedBy string
 	Ready                                                                              bool
+	ReadyReason                                                                        string
 }
 
 // customizationHold is a customization record that keeps an app on a manual
