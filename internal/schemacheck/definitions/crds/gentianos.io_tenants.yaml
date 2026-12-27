@@ -290,6 +290,43 @@ spec:
                           format: int32
                           minimum: 0
                           type: integer
+                        settings:
+                          description: |-
+                            Settings are the values the tenant's administrator set for settings
+                            the installed profile declares (ComponentProfile.spec.settings), by
+                            the setting's name. Written by the director when an administrator
+                            changes a setting in the Admin Console. A setting with no entry has
+                            its default; an entry the installed build does not declare, or whose
+                            value it does not admit, is ignored.
+                          items:
+                            description: |-
+                              TenantAppSetting is the value a tenant's administrator set for one setting
+                              the installed profile declares.
+                            properties:
+                              name:
+                                description: |-
+                                  Name is the setting's name, as the profile declares it
+                                  (ComponentProfile.spec.settings[].name).
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                                type: string
+                              value:
+                                description: |-
+                                  Value is the value, in the form the setting's type takes: true or
+                                  false, an option's value, a whole number, oneWay or twoWay.
+                                maxLength: 63
+                                minLength: 1
+                                type: string
+                            required:
+                            - name
+                            - value
+                            type: object
+                          maxItems: 16
+                          type: array
+                          x-kubernetes-list-map-keys:
+                          - name
+                          x-kubernetes-list-type: map
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
                     defaultGrant:

@@ -122,6 +122,9 @@
 #   kubectl gentian apps list --tenant <tenant> [--available]
 #   kubectl gentian apps install <app> --tenant <tenant> [--from <source>] [--digest sha256:<hex>] [--positions <a,b>] [--approve-egress] [--grant-integrations] [--approve-authorization]
 #   kubectl gentian apps uninstall <app> --tenant <tenant> [--purge]
+#   kubectl gentian apps settings <app> --tenant <tenant> [--set <name>=<value>]... [--unset <name>]...
+#                                                             the choices the app's catalog entry leaves to the tenant's
+#                                                             administrator: listed, set, or put back to their default
 #   kubectl gentian apps approve <app> --tenant <tenant>       what the app asks for that nobody has approved yet
 #   kubectl gentian apps approve <app> <kind>/<name> --tenant <tenant> [--reason "<comment>"] [--expires <RFC 3339>] [--host <host>]...
 #                                                             approve one request: egress (the tenant's perimeter approver),
@@ -3439,11 +3442,87 @@ cmd_apps_update_mode() {
     fi
 }
 
+# apps settings <app> --tenant <t> [--set <name>=<value>]... [--unset <name>]...
+#
+# The settings of an installed app are the choices its catalog entry leaves
+# to the tenant's administrator. Without --set or --unset they are listed:
+# what each is, what was set, and what applies. SET is "-" for a setting
+# nobody set, which has its default. For the direction of a way to the home,
+# APPROVED is the direction the way's approval gives it: a way approved
+# oneWay goes one way whatever is set, and "no" is a way that is not approved.
+#
+# --set and --unset are one request to the director (PUT /v1/tenants/<t>/
+# apps/<app>/settings), which holds each value to what the entry declares
+# and writes all of them or none. --unset puts a setting back to its default.
+cmd_apps_settings() {
+    local usage_text app="" t="" answer body pair name
+    local -a sets=() unsets=()
+    usage_text="usage: kubectl gentian apps settings <app> --tenant <tenant> [--set <name>=<value>]... [--unset <name>]..."
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --tenant|-t) t="${2:?}"; shift 2 ;;
+            --set) sets+=("${2:?}"); shift 2 ;;
+            --unset) unsets+=("${2:?}"); shift 2 ;;
+            -*) die "unknown option $1" ;;
+            *)
+                [[ -z "${app}" ]] || die "unexpected argument $1"
+                app="$1"; shift ;;
+        esac
+    done
+    [[ -n "${app}" ]] || die "${usage_text}"
+    [[ -n "${t}" ]] || die "--tenant is required"
+    _tenant "a tenant" "${t}"
+    _label "an app" "${app}"
+    need jq
+    if [[ ${#sets[@]} -eq 0 && ${#unsets[@]} -eq 0 ]]; then
+        answer="$(_call GET "/v1/tenants/${t}/apps/${app}/settings")" || exit 1
+        if [[ "$(printf '%s' "${answer}" | jq -r '(.settings // []) | length')" == "0" ]]; then
+            echo "${app} has no settings: its catalog entry leaves nothing to the tenant's administrator."
+            return 0
+        fi
+        printf '%s' "${answer}" | jq -r '
+            def dash: if (. // "") == "" then "-" else . end;
+            def takes: if .type == "boolean" then "true|false"
+                elif .type == "choice" then ((.options // []) | map(.value) | join("|"))
+                elif .type == "integer" then "\(.minimum)..\(.maximum)"
+                elif .type == "wayDirection" then "oneWay|twoWay"
+                else .type end;
+            (["SETTING","SET","APPLIES","DEFAULT","APPROVED","VALUES","WHAT"] | @tsv),
+            ((.settings // [])[] | [.name, (.value | dash), (.effective | dash), (.default | dash),
+                (if .type != "wayDirection" then "-" elif (.approved // "") == "" then "no" else .approved end), takes, (.displayName // "")] | @tsv)' |
+            column -t -s $'\t'
+        echo
+        printf '%s' "${answer}" | jq -r '(.settings // [])[] | "\(.name): \(.description // "")"'
+        return 0
+    fi
+    body='{"values":{}}'
+    for pair in "${sets[@]}"; do
+        [[ "${pair}" == *=* ]] || die "--set takes <name>=<value>, not '${pair}'"
+        name="${pair%%=*}"
+        _label "a setting" "${name}"
+        [[ -n "${pair#*=}" ]] || die "--set ${name}= names no value: --unset ${name} puts it back to its default"
+        body="$(jq -c --arg n "${name}" --arg v "${pair#*=}" '.values[$n] = $v' <<<"${body}")"
+    done
+    for name in "${unsets[@]}"; do
+        _label "a setting" "${name}"
+        [[ "$(jq -r --arg n "${name}" '.values | has($n)' <<<"${body}")" == "false" ]] ||
+            die "${name} is given to both --set and --unset"
+        body="$(jq -c --arg n "${name}" '.values[$n] = null' <<<"${body}")"
+    done
+    answer="$(_call PUT "/v1/tenants/${t}/apps/${app}/settings" "${body}")" || exit 1
+    if [[ "$(printf '%s' "${answer}" | jq -r '.status // ""')" == "no_change" ]]; then
+        echo "The settings of ${app} in ${t} are already so; nothing was committed."
+        return 0
+    fi
+    echo "Settings of ${app} in ${t}: committed ($(_committed "${answer}")). The platform applies them to the app."
+}
+
 cmd_apps() {
     local sub="${1:-}"
     shift || true
     case "${sub}" in
         list) cmd_apps_list "$@" ;;
+        settings) cmd_apps_settings "$@" ;;
         outdated) cmd_apps_outdated "$@" ;;
         move-outdated) cmd_apps_move_outdated "$@" ;;
         update-mode) cmd_apps_update_mode "$@" ;;
@@ -3485,7 +3564,7 @@ cmd_apps() {
         approve) cmd_apps_approve "$@" ;;
         decline) cmd_apps_decline "$@" ;;
         withdraw) cmd_apps_withdraw "$@" ;;
-        *) die "usage: kubectl gentian apps list|install|uninstall|approve|decline|withdraw ..." ;;
+        *) die "usage: kubectl gentian apps list|install|uninstall|settings|approve|decline|withdraw ..." ;;
     esac
 }
 

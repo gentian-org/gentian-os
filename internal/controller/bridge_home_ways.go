@@ -49,6 +49,9 @@ import (
 // asks for those scopes in place of the way's own, and tells the bridge with
 // every credential that the way goes both ways. An approval both ways of a
 // way whose profile names no such scopes is an approval of the way one way.
+// The install's administrator may hold a way approved both ways to one way,
+// with a setting the profile declares for it (wayDirection), and cannot have
+// a way approved one way go both.
 //
 // The approval withdrawn, the bridge uninstalled or the home gone, all four
 // end. A way that is not approved has none of them.

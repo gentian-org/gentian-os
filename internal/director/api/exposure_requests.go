@@ -455,8 +455,11 @@ type exposureView struct {
 	profiles  map[string]*gentianov1alpha1.ComponentProfile
 	unread    map[string]bool // installed, and its profile could not be read
 	published []gitops.Exposure
-	inputs    addresses.Inputs
-	subject   *gentianov1alpha1.Tenant
+	// settings are what the tenant's administrator set for each install's
+	// settings, by install and name (app_settings.go).
+	settings map[string]map[string]string
+	inputs   addresses.Inputs
+	subject  *gentianov1alpha1.Tenant
 }
 
 // kernelRealmName is the realm the platform tenant's people are in. The
@@ -493,8 +496,13 @@ func (s *Server) readExposureView(ctx context.Context, tenant string) (*exposure
 		return nil, err
 	}
 
+	set, err := s.cfg.Repo.AppSettings(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+
 	v := &exposureView{
-		tenant: tenant, installs: tenantInstalls(apps), published: published,
+		tenant: tenant, installs: tenantInstalls(apps), published: published, settings: set,
 		profiles: map[string]*gentianov1alpha1.ComponentProfile{}, unread: map[string]bool{},
 	}
 	for name := range v.installs {
@@ -769,14 +777,19 @@ func (v *exposureView) entries() []exposureEntry {
 					e.Directions = directionsOf(install, way)
 					if e.Approval != nil && changed == "" {
 						// What the operator acts on: both ways only while
-						// the profile's way names the rights to write with.
+						// the profile's way names the rights to write with,
+						// and the install's administrator does not hold the
+						// way to one way with a setting.
 						e.Direction = gitops.DirectionOneWay
 						if e.Approval.Direction == gitops.DirectionTwoWay {
-							if way.BothWays() {
+							switch {
+							case !way.BothWays():
+								e.Note += " It was approved to go both ways, and the app's catalog entry names no rights to write at the service outside with: it goes one way."
+							case profile.WayHeldOneWay(way.Name, settingsConfig(v.settings[install])):
+								e.Note += " It was approved to go both ways, and a setting of the app, set by the workspace's administrator, holds it to one way: it goes one way."
+							default:
 								e.Direction = gitops.DirectionTwoWay
 								e.Access = bridgeHomeWayAccessOf(install, way, true)
-							} else {
-								e.Note += " It was approved to go both ways, and the app's catalog entry names no rights to write at the service outside with: it goes one way."
 							}
 						}
 					}

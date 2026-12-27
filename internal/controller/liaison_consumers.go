@@ -41,10 +41,11 @@ import (
 //   - the hash of the bridge's own key (rights-check-<bridge>), which is
 //     what the bridge asks with;
 //   - its one connection: the authorization server its ways name, the
-//     scopes of the ways approved now, each in the direction it is approved
-//     to go, and the parameters the sign-in is sent with;
+//     scopes of the ways approved now, each in the direction it goes, and
+//     the parameters the sign-in is sent with;
 //   - those of its approved ways that go both ways, which the liaison tells
-//     the bridge with every credential;
+//     the bridge with every credential: a way approved to, unless the
+//     install's administrator holds it to one way with a setting;
 //   - the profile it runs, which is what a person is linked to at the
 //     realm when they connect.
 //
@@ -118,9 +119,12 @@ func liaisonConsumers(
 		var both []interface{}
 		for _, w := range ways {
 			names = append(names, w.Name)
-			// The scopes of the direction the way is approved to go: those
-			// to write with are asked of nobody while it goes one way.
-			bothWays := bp.BridgeWayBothWays(bridge.Name, w.Name, tenant.Spec.Exposures, now)
+			// The scopes of the direction the way goes: both ways while its
+			// approval says so and the install's administrator does not
+			// hold it to one way (component_settings.go). Those to write
+			// with are asked of nobody while it goes one way.
+			bothWays := bp.BridgeWayBothWays(bridge.Name, w.Name, tenant.Spec.Exposures, now) &&
+				!bp.WayHeldOneWay(w.Name, installConfig(tenant, bridge))
 			if bothWays {
 				both = append(both, w.Name)
 			}
@@ -178,7 +182,8 @@ func bridgeWayApprovals(tenant *gentianov1alpha1.Tenant) []string {
 
 // homeWaysChanged admits a change to what a tenant's bridges to the home are
 // given: an approval of a way made, withdrawn, given another end or another
-// direction, and another home named.
+// direction, a setting of an install changed, which may hold a way to one
+// way, and another home named.
 func homeWaysChanged() predicate.Predicate {
 	return predicate.Funcs{
 		CreateFunc:  func(event.CreateEvent) bool { return false },
@@ -188,6 +193,7 @@ func homeWaysChanged() predicate.Predicate {
 			before, ok1 := e.ObjectOld.(*gentianov1alpha1.Tenant)
 			after, ok2 := e.ObjectNew.(*gentianov1alpha1.Tenant)
 			return ok1 && ok2 && (!equality.Semantic.DeepEqual(bridgeWayApprovals(before), bridgeWayApprovals(after)) ||
+				!equality.Semantic.DeepEqual(installSettings(before), installSettings(after)) ||
 				!equality.Semantic.DeepEqual(before.Spec.Homes, after.Spec.Homes))
 		},
 	}

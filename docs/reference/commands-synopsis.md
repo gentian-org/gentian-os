@@ -123,6 +123,9 @@ The synopsis of every `kubectl gentian` command, as the plugin's own header stat
   kubectl gentian apps list --tenant <tenant> [--available]
   kubectl gentian apps install <app> --tenant <tenant> [--from <source>] [--digest sha256:<hex>] [--positions <a,b>] [--approve-egress] [--grant-integrations] [--approve-authorization]
   kubectl gentian apps uninstall <app> --tenant <tenant> [--purge]
+  kubectl gentian apps settings <app> --tenant <tenant> [--set <name>=<value>]... [--unset <name>]...
+                                                            the choices the app's catalog entry leaves to the tenant's
+                                                            administrator: listed, set, or put back to their default
   kubectl gentian apps approve <app> --tenant <tenant>       what the app asks for that nobody has approved yet
   kubectl gentian apps approve <app> <kind>/<name> --tenant <tenant> [--reason "<comment>"] [--expires <RFC 3339>] [--host <host>]...
                                                             approve one request: egress (the tenant's perimeter approver),

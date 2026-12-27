@@ -1334,7 +1334,8 @@ It keeps a person's sign-ins at services outside the cluster:
   liaison's configuration (`internal/controller/liaison_consumers.go`): the
   hash of the bridge's key, its one connection, named as the bridge's
   install, with the scopes of the ways approved now, each in the direction
-  it is approved to go, the ways among them that go both ways (`both`), and
+  it goes (as approved, unless a setting of the install holds it to one
+  way), the ways among them that go both ways (`both`), and
   the profile it runs. The bridge asks for a short credential with that key,
   and is handed those of its own connection alone; the contract's key opens
   none of them. With the credential it is told the scopes the person gave
