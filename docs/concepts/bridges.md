@@ -509,6 +509,18 @@ spec:
   approval of the way. `twoWay` is refused for a way that names no
   `scopesBothWays`, and an approval recorded as `twoWay` counts as `oneWay`
   while the profile's way names none.
+- **The administrator may hold a way to one way.** A bridge's profile can
+  declare a setting of type `wayDirection` that names one of its ways that
+  can go both ways (`spec.settings`,
+  [app-customization.md §2.1](../guides/app-customization.md)). The
+  tenant's administrator sets it on the installed bridge, in the Admin
+  Console: `oneWay` holds the way to one way although its approval says
+  `twoWay`; `twoWay`, like no value, leaves the way as approved. A way goes
+  both ways only while its approval says `twoWay` and the setting is not
+  `oneWay`, so the setting never widens an approval. The approver's list
+  shows the way as going one way and says that a setting holds it. The
+  liaison then asks for the scopes of one way, and people are asked to
+  connect again as for any change of direction.
 - **What goes both ways.** For a way approved `twoWay` the bridge writes
   back to the person's account at the service what the person creates,
   changes or deletes in the home. What is deleted in the home is moved to
@@ -517,7 +529,7 @@ spec:
   writing it back could send updates to them, and a document the service
   converts on the way into the home. The liaison tells the bridge with every
   credential which of its ways go both ways now (`both`), from the approvals
-  and not from what the credential allows: a way that goes one way again is
+  and the administrator's setting and not from what the credential allows: a way that goes one way again is
   written back for no longer from the bridge's next round.
 - **A change of direction asks people to connect again.** A person who
   connected while the way went one way gave the scopes to read. After the

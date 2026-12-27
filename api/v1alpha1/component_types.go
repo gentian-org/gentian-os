@@ -111,7 +111,8 @@ type ComponentSpec struct {
 	MovedBy string `json:"movedBy,omitempty"`
 
 	// Config is what this install overrides of the profile's defaults: the
-	// replica count and chart values the tenant chose. It is the install's
+	// replica count and chart values the tenant chose, and its
+	// administrator's values for the settings the profile declares. It is the install's
 	// and not the profile's, so two tenants installing one profile may differ
 	// here and nowhere else.
 	// +optional

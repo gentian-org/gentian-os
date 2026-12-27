@@ -34,6 +34,7 @@ import (
 	structuraldefaulting "k8s.io/apiextensions-apiserver/pkg/apiserver/schema/defaulting"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 )
@@ -96,8 +97,10 @@ func (v *crdValidator) check(t *testing.T, objYAML, oldYAML string) string {
 		if s == "" {
 			return nil
 		}
+		// Whole numbers as the API server reads them, which is what a rule
+		// that compares one is compiled for.
 		var m map[string]any
-		if err := yaml.Unmarshal([]byte(s), &m); err != nil {
+		if err := utilyaml.Unmarshal([]byte(s), &m); err != nil {
 			t.Fatalf("fixture does not parse: %v\n%s", err, s)
 		}
 		return m

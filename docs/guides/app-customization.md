@@ -486,12 +486,71 @@ Change behavior using knobs the app already exposes. No new files, no new code.
 | Scope | Where | Mechanism |
 |---|---|---|
 | Tenant | the tenant's manifest in the deployments repository | `Tenant.spec.apps[].config.extraValues` (deep-merged over profile) |
+| Tenant, by its administrator | the Admin Console, on the installed app's details | `Tenant.spec.apps[].config.settings`, a value for a setting the profile declares under `spec.settings` (laid over `config.extraValues`) |
 | Tenant size | `Tenant.spec.size`, else the Cluster claim's `tenantDefaults.size` | the block of that size under the profile's `spec.package.sizes` (deep-merged over `extraValues`, under the tenant's own `config.extraValues`) |
 | Profile | `gentian-apps/profiles/<n>/profile.yaml` | `spec.package.extraValues`, `spec.expose` (with its tiles), `spec.requires.services` |
 
 The director's install route writes an app's profile, digest, catalog, add-ons and default
-grant, and nothing under `config`: a tenant-scoped value is an edit of the tenant's manifest that
-no route of the director makes.
+grant, and nothing under `config`. Of `config`, the director writes the settings alone
+(`PUT /v1/tenants/{t}/apps/{app}/settings`); every other tenant-scoped value is an edit of the
+tenant's manifest that no route of the director makes.
+
+**Settings: what a tenant's administrator chooses.** A profile declares, under `spec.settings`,
+the choices it leaves to the administrator of a tenant that installed it: at most sixteen, each a
+`boolean`, a `choice` among named options, an `integer` between a minimum and a maximum, or a
+`wayDirection`. Each has a name, a label and a description that says what the choice implies,
+which the Admin Console shows beside it.
+
+```yaml
+# gentian-apps/profiles/notes/profile.yaml
+spec:
+  settings:
+    - name: sharing
+      displayName: Sharing by link
+      description: Lets people share a note with anyone who has its link. Shared notes are readable without sign-in.
+      type: boolean
+      default: "false"
+      valuePath: features.sharing          # the chart is told true or false here
+    - name: trash-days
+      displayName: Days in the trash
+      description: How long a deleted note can be restored.
+      type: integer
+      default: "30"
+      minimum: 1
+      maximum: 365
+      valuePath: retention.days
+    - name: cache
+      displayName: Cache size
+      description: How much memory the app keeps for open notes.
+      type: choice
+      default: small
+      valuePath: cache.size
+      options:
+        - { value: small, displayName: Small }
+        - { value: large, displayName: Large, description: Takes four times the memory. }
+```
+
+The administrator's value is kept on the install (`config.settings`, by the setting's name) and
+written by the director, which holds it to the declaration: a name the profile does not declare
+and a value outside the options or the range are refused, and a request is applied whole or not
+at all. The operator lays each setting into the chart's values at its `valuePath`, typed: a
+boolean as `true` or `false`, an integer as a number, a choice as a string. A setting nobody set
+has its `default` there. The order, later over earlier:
+
+1. the profile's `package.extraValues`, then its `package.sizes` block;
+2. the install's `config.extraValues`;
+3. the settings;
+4. what the platform sets itself (`valueMapping`, a bridge's homes, placement).
+
+So a `valuePath` the platform also sets keeps the platform's value, and a setting always wins
+over a value a commit put at the same path. A value the installed build does not admit, of a
+setting it no longer declares or outside its options or range, is ignored and the default
+applies; the Component reports it (condition `SettingsApplied` false, reason `ValueIgnored`)
+and runs.
+
+A `wayDirection` names a way of a bridge to the tenant's home that can go both ways and has no
+`valuePath`, `default` or `options`: its values are `oneWay` and `twoWay`, and it holds an
+approved way to one way ([bridges.md §4.6](../concepts/bridges.md)).
 
 **Obligations:** none beyond normal review. **Test:** chart renders; app starts.
 
@@ -596,10 +655,12 @@ holds every drop-in of the tenant back (the Tenant's `DropInsReady` condition is
 | Content must parse as the declared `format` | a malformed fragment must fail before it is mounted, not crash the app at boot |
 | No secret material — values land in a ConfigMap, in etcd | secrets go through `valueMapping`, always |
 
-**Set by a commit, and by nothing else.** A tenant's values (`config.extraValues`, §2.1), its
+**Set by a commit, with one exception.** A tenant's values (`config.extraValues`, §2.1), its
 drop-ins (`config.dropIns`) and a customization record of tenant scope (§5) can be set only
 by a commit to the deployments repository. No route of the director writes any of them and the
-admin console has no screen for them.
+admin console has no screen for them. The exception is a setting the profile declares
+(`spec.settings`, §2.1): the tenant's administrator sets it in the Admin Console, and the
+director makes the commit.
 
 ### 2.3 L2 — Companion (side-by-side)
 

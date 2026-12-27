@@ -513,6 +513,8 @@ kubectl gentian apps uninstall xwiki-ce --tenant demo --purge    # removes the a
 kubectl gentian apps outdated [--tenant demo]                     # which installs are behind their catalog, and why they stay
 kubectl gentian apps move-outdated [--tenant demo] [--app xwiki-ce]   # move them to the newest build, retry rolled-back moves (cluster administrator)
 kubectl gentian apps update-mode xwiki-ce --tenant demo --mode tenant # who moves this app: latest | manual | tenant | default
+kubectl gentian apps settings xwiki-ce --tenant demo                  # the choices its catalog entry leaves to the tenant's administrator
+kubectl gentian apps settings xwiki-ce --tenant demo --set sharing=true --unset trash-days   # set one, put another back to its default
 ```
 
 **The command line installs a pinned build.** An app is installed from one

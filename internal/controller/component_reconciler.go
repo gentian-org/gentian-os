@@ -639,7 +639,10 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// What the operator itself tells the chart -- the platform's facts, the
 	// component's placement, a placed component's database and model
 	// gateway -- laid over the profile's values and the component's own.
-	operatorValues := map[string]interface{}{}
+	// The component's settings lie under all of it: they are the first
+	// thing laid, and every fact of the operator's goes over them
+	// (component_settings.go).
+	operatorValues := r.applySettings(comp, profile)
 
 	// An authorization model that does not compile holds the install before
 	// anything is written: the store would be decided against something the

@@ -271,6 +271,8 @@ type ComponentPlacement struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.placement) || !has(self.classes) || ('app' in self.classes)",message="placement is for class app: a service and a shared-app have one instance"
 // +kubebuilder:validation:XValidation:rule="!has(self.placement) || !has(self.placement.while) || self.placement.while != 'credentialSet' || (self.placement.tenants == 'platform' && self.trustTier == 'platform' && has(self.__package__.images) && self.__package__.images.size() > 0)",message="placement while credentialSet is for the platform tenant, at trustTier platform, with package.images naming what may be pulled"
 // +kubebuilder:validation:XValidation:rule="!has(self.requires) || !has(self.requires.services) || !has(self.requires.services.llm) || !has(self.placement) || (has(self.placement.while) && self.placement.while == 'llm') || self.trustTier == 'platform'",message="a component the platform places on tenants declares requires.services.llm only at trustTier platform: it is given a key at the model gateway without a tenant having installed it"
+// A wayDirection holds a way the approver can have go both ways.
+// +kubebuilder:validation:XValidation:rule="!has(self.settings) || self.settings.all(s, !has(s.way) || (has(self.bridge) && self.bridge.ways.exists(w, w.name == s.way && w.callee == 'home' && has(w.signIn) && has(w.signIn.oauth.scopesBothWays))))",message="a setting of type wayDirection names a way to the home that can go both ways: one of bridge.ways whose signIn names scopesBothWays"
 type ComponentProfileSpec struct {
 	// Classes lists the modes this component may be deployed under. It is a
 	// certification claim, not a choice: whether a component *can* serve
@@ -469,6 +471,18 @@ type ComponentProfileSpec struct {
 	// published before it keep working.
 	// +optional
 	DefaultWhereStoreOffered bool `json:"defaultWhereStoreOffered,omitempty"`
+
+	// Settings are the choices a tenant's administrator makes for an install
+	// of this profile, in the tenant's Admin Console: each a boolean, one of
+	// a few options, a bounded whole number, or the direction of a way to
+	// the home. What an administrator chose is the install's
+	// (Tenant.spec.apps[].config.settings); a setting nobody set has its
+	// default.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Settings []ProfileSetting `json:"settings,omitempty"`
 }
 
 // UpstreamSourceKind is where an upstream source publishes its releases.

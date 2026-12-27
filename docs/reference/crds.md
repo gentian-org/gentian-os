@@ -245,12 +245,15 @@ Component is an installed instance of a ComponentProfile.
 | `spec.addonPins[].name` | string | yes | `Name` is the addon's profile name, as addons lists it. |
 | `spec.addons` | []string |  | `Addons` enabled on this instance, by the profile's own names. |
 | `spec.class` | string | yes | `Class` is the one mode this instance runs under. |
-| `spec.config` | object |  | `Config` is what this install overrides of the profile's defaults: the replica count and chart values the tenant chose. |
+| `spec.config` | object |  | `Config` is what this install overrides of the profile's defaults: the replica count and chart values the tenant chose, and its administrator's values for the… |
 | `spec.config.dropIns` | []object |  | `DropIns` supply tenant-authored files into drop-in directories the target ComponentProfile declares as tenantEditable. |
 | `spec.config.dropIns[].files` | map[string]string | yes | `Files` maps filename to content. |
 | `spec.config.dropIns[].name` | string | yes | `Name` must match a ComponentProfile.spec.customization.dropIns[].name entry that sets tenantEditable: true. |
 | `spec.config.extraValues` | object (free-form) |  | `ExtraValues` deep-merges Helm values over the profile's defaults. |
 | `spec.config.replicas` | integer (int32) |  | `Replicas` overrides the default replica count. |
+| `spec.config.settings` | []object |  | `Settings` are the values the tenant's administrator set for settings the installed profile declares (ComponentProfile.spec.settings), by the setting's name. |
+| `spec.config.settings[].name` | string | yes | `Name` is the setting's name, as the profile declares it (ComponentProfile.spec.settings[].name). |
+| `spec.config.settings[].value` | string | yes | `Value` is the value, in the form the setting's type takes: true or false, an option's value, a whole number, oneWay or twoWay. |
 | `spec.exposures` | []object |  | `Exposures` are the entries of the profile a perimeter approver approved: the perimeter entries that are switched on, and the entries behind sign-in whose… |
 | `spec.exposures[].alias` | string |  | `Alias` is the label of a second address for this surface directly under the cluster's own domain, copied from the Tenant's entry. |
 | `spec.exposures[].apex` | boolean |  | `Apex` is the approver saying that this surface is for the tenant's bare name (the cluster's main address, or the tenant's own), copied from the Tenant's entry. |
@@ -982,6 +985,20 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
 | `spec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `spec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
+| `spec.settings` | []object |  | `Settings` are the choices a tenant's administrator makes for an install of this profile, in the tenant's Admin Console: each a boolean, one of a few options, a… |
+| `spec.settings[].default` | string |  | `Default` is the value that applies while nobody set one, in the form a value is set in: true or false, an option's value, a whole number. |
+| `spec.settings[].description` | string | yes | `Description` says what the choice implies, for a tenant administrator who did not write the profile: what each value switches on, and what it costs or risks. |
+| `spec.settings[].displayName` | string | yes | `DisplayName` is the label the Admin Console shows. |
+| `spec.settings[].maximum` | integer (int32) |  | `Maximum` is the most an integer may be. |
+| `spec.settings[].minimum` | integer (int32) |  | `Minimum` is the least an integer may be. |
+| `spec.settings[].name` | string | yes | `Name` names the setting within the profile, and in the install's values. |
+| `spec.settings[].options` | []object |  | `Options` are the values of a choice. |
+| `spec.settings[].options[].description` | string |  | `Description` says what choosing the option implies. |
+| `spec.settings[].options[].displayName` | string | yes | `DisplayName` is the label the Admin Console shows. |
+| `spec.settings[].options[].value` | string | yes | `Value` is what the install carries and the chart is told. |
+| `spec.settings[].type` | string | yes | `Type` is the kind of choice. |
+| `spec.settings[].valuePath` | string |  | `ValuePath` is the dot-separated Helm values path at which the chart is told the value: a boolean as true or false, an integer as a number, a choice as a string. |
+| `spec.settings[].way` | string |  | `Way` names the way to the home a wayDirection holds: one of the bridge's ways that can go both ways (signIn.oauth.scopesBothWays). |
 | `spec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `spec.upgrade` | object |  | `Upgrade` is which builds of this profile an install may come to this one from. |
 | `spec.upgrade.from` | string | yes | `From` is the oldest version of this profile an install must have run before this build may run, as ">=\<version>": ">=0.5.17-dev". |
@@ -1984,6 +2001,20 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.secrets.supplied[].name` | string | yes | `Name` identifies the credential within the app: the last part of its vault path and of the requirement's name, app-{tenant}-{app}-{name}. |
 | `status.profileSpec.secrets.supplied[].optional` | boolean |  | `Optional` marks a credential the app goes without until a person sets it. |
 | `status.profileSpec.sessionMaxAge` | string |  | `SessionMaxAge` caps, at the realm, how long a sign-in through the app's own OIDC clients lasts: the operator sets it as the clients' session lifespan, and past… |
+| `status.profileSpec.settings` | []object |  | `Settings` are the choices a tenant's administrator makes for an install of this profile, in the tenant's Admin Console: each a boolean, one of a few options, a… |
+| `status.profileSpec.settings[].default` | string |  | `Default` is the value that applies while nobody set one, in the form a value is set in: true or false, an option's value, a whole number. |
+| `status.profileSpec.settings[].description` | string | yes | `Description` says what the choice implies, for a tenant administrator who did not write the profile: what each value switches on, and what it costs or risks. |
+| `status.profileSpec.settings[].displayName` | string | yes | `DisplayName` is the label the Admin Console shows. |
+| `status.profileSpec.settings[].maximum` | integer (int32) |  | `Maximum` is the most an integer may be. |
+| `status.profileSpec.settings[].minimum` | integer (int32) |  | `Minimum` is the least an integer may be. |
+| `status.profileSpec.settings[].name` | string | yes | `Name` names the setting within the profile, and in the install's values. |
+| `status.profileSpec.settings[].options` | []object |  | `Options` are the values of a choice. |
+| `status.profileSpec.settings[].options[].description` | string |  | `Description` says what choosing the option implies. |
+| `status.profileSpec.settings[].options[].displayName` | string | yes | `DisplayName` is the label the Admin Console shows. |
+| `status.profileSpec.settings[].options[].value` | string | yes | `Value` is what the install carries and the chart is told. |
+| `status.profileSpec.settings[].type` | string | yes | `Type` is the kind of choice. |
+| `status.profileSpec.settings[].valuePath` | string |  | `ValuePath` is the dot-separated Helm values path at which the chart is told the value: a boolean as true or false, an integer as a number, a choice as a string. |
+| `status.profileSpec.settings[].way` | string |  | `Way` names the way to the home a wayDirection holds: one of the bridge's ways that can go both ways (signIn.oauth.scopesBothWays). |
 | `status.profileSpec.trustTier` | string | yes | `TrustTier` is the review level of this entry. |
 | `status.profileSpec.upgrade` | object |  | `Upgrade` is which builds of this profile an install may come to this one from. |
 | `status.profileSpec.upgrade.from` | string | yes | `From` is the oldest version of this profile an install must have run before this build may run, as ">=\<version>": ">=0.5.17-dev". |
@@ -2075,6 +2106,9 @@ Tenant is the Schema for the tenants API. Tenant is cluster-scoped and represent
 | `spec.apps[].config.dropIns[].name` | string | yes | `Name` must match a ComponentProfile.spec.customization.dropIns[].name entry that sets tenantEditable: true. |
 | `spec.apps[].config.extraValues` | object (free-form) |  | `ExtraValues` deep-merges Helm values over the profile's defaults. |
 | `spec.apps[].config.replicas` | integer (int32) |  | `Replicas` overrides the default replica count. |
+| `spec.apps[].config.settings` | []object |  | `Settings` are the values the tenant's administrator set for settings the installed profile declares (ComponentProfile.spec.settings), by the setting's name. |
+| `spec.apps[].config.settings[].name` | string | yes | `Name` is the setting's name, as the profile declares it (ComponentProfile.spec.settings[].name). |
+| `spec.apps[].config.settings[].value` | string | yes | `Value` is the value, in the form the setting's type takes: true or false, an option's value, a whole number, oneWay or twoWay. |
 | `spec.apps[].defaultGrant` | boolean |  | `DefaultGrant` is accepted and has no effect. |
 | `spec.apps[].digest` | string |  | `Digest` pins the profile bundle this app was installed from: the build the install asked for. |
 | `spec.apps[].movedAt` | string |  | `MovedAt` is when the pin was last moved to another build, RFC 3339, and MovedBy who or what moved it: a person's id, or the policy that did ("policy:latest"). |
