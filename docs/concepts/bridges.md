@@ -573,6 +573,11 @@ spec:
   person has to connect again because the scopes asked for are no longer
   the ones they gave: a way was approved, or its direction changed, after
   they connected.
+- **Many deletions wait for the person.** A bridge may hold a round's
+  deletions instead of writing them back when they are many. The
+  connection's row under Connections then says how many are held, and the
+  person either releases them, which moves the items to the trash at the
+  service, or undoes them, which brings the items back into the home.
 - **Disconnecting.** A person ends the connection under Connections: the
   liaison forgets the credential, and the bridge is told nothing more for
   them. The administrator uninstalls the bridge as any other; what was

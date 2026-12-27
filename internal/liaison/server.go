@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -97,6 +98,7 @@ func NewServer(service *Service, people People, chaperoneKey string, log *slog.L
 	s.mux.HandleFunc("GET /api/v1/connections/{$}", s.personOrDesktop(s.list))
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/connect", s.personOrDesktop(s.changing(s.connect)))
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/disconnect", s.personOrDesktop(s.changing(s.disconnect)))
+	s.mux.HandleFunc("POST /api/v1/connections/{name}/held/{kind}", s.personOrDesktop(s.changing(s.held)))
 
 	s.mux.HandleFunc("PUT /api/v1/internal/connections", s.consumer(false, s.tell))
 	s.mux.HandleFunc("POST /api/v1/internal/credential", s.consumer(true, s.credential))
@@ -220,7 +222,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, c caller) {
 		// Reconnect: the person signs in again, because the connection asks
 		// for other rights at the service than it did when they connected.
 		Reconnect bool `json:"reconnect,omitempty"`
-		// Rounds are how the last round went, per kind.
+		// Rounds are how the last round went, per kind, each with the
+		// deletions the bridge holds and what the person answered.
 		Rounds []KindReport `json:"rounds,omitempty"`
 	}
 	rows := []row{}
@@ -314,6 +317,40 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, c caller) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// held takes the person's answer for the deletions a bridge to the home
+// holds of one kind: release has them moved to the trash at the service,
+// restore has the items brought back into the home. The answer names how
+// many deletions the person was shown, and is kept only while that many are
+// held. The bridge reads the answer with its next credential.
+func (s *Server) held(w http.ResponseWriter, r *http.Request, c caller) {
+	name, kind := r.PathValue("name"), r.PathValue("kind")
+	var body struct {
+		Answer string `json:"answer"`
+		Count  int64  `json:"count"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil ||
+		(body.Answer != Release && body.Answer != Restore) || body.Count < 1 {
+		fail(w, http.StatusUnprocessableEntity, "Send {\"answer\": \"release\" or \"restore\", \"count\": ...}, with the count of held deletions the answer is for.")
+		return
+	}
+	connection, ok := s.Service.connection(name)
+	if !ok || !slices.Contains(connection.Ways, kind) {
+		fail(w, http.StatusNotFound, "There is no such connection, or it does not keep that kind of data.")
+		return
+	}
+	switch err := s.Service.Answer(c.person, name, kind, body.Answer, body.Count); {
+	case errors.Is(err, ErrHeldChanged):
+		fail(w, http.StatusConflict, "The held deletions changed since they were shown. Look at the connection again, then answer.")
+		return
+	case err != nil:
+		fail(w, http.StatusConflict, "Nothing is held for that kind of data now.")
+		return
+	}
+	s.Log.InfoContext(r.Context(), "connection", "action", "held", "answer", body.Answer, "person", c.person,
+		"connection", name, "kind", kind)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) tell(w http.ResponseWriter, r *http.Request, _ string) {
 	var body struct {
 		Connections []Connection `json:"connections"`
@@ -364,6 +401,11 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, consumer str
 	if both := s.Service.BothOf(consumer); len(both) > 0 {
 		answer["both"] = both
 	}
+	// What the person answered for the deletions the bridge holds, each
+	// with the token it answers.
+	if held := s.Service.HeldOf(body.Connection, body.Person); len(held) > 0 {
+		answer["held"] = held
+	}
 	write(w, http.StatusOK, answer)
 }
 
@@ -383,6 +425,12 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request, consumer string)
 	if consumer == "" || body.Connection != consumer {
 		fail(w, http.StatusForbidden, "A bridge reports on its own connection, and no other.")
 		return
+	}
+	for _, k := range body.Kinds {
+		if k.Held != nil && !k.Held.Valid() {
+			fail(w, http.StatusUnprocessableEntity, "Held deletions are reported as {\"count\": ..., \"token\": ...}: a count above zero and a token of at most 128 characters.")
+			return
+		}
 	}
 	s.Service.Report(body.Connection, body.Person, body.Kinds)
 	w.WriteHeader(http.StatusNoContent)

@@ -416,3 +416,203 @@ func TestConsumersThatCannotBeServedStopTheLiaison(t *testing.T) {
 		}
 	}
 }
+
+// A bridge that holds a round's deletions says how many, under a token; the
+// person reads the count and never the token, answers for their own
+// connection, and the bridge reads the answer with its next credential. The
+// answer lasts while the bridge names the same set: another token, or a
+// round that holds nothing, drops it, and so does disconnecting.
+func TestAPersonAnswersForTheDeletionsABridgeHolds(t *testing.T) {
+	w, _ := withBridge(t)
+	w.connectAs(t, "ada", "drive")
+	w.connectAs(t, "bob", "drive")
+	server := NewServer(w.service, people{"ada-token": "ada", "bob-token": "bob"}, "chaperone-key", nil)
+	do := func(method, path, bearer, body string, fromPage bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		if fromPage {
+			r.Header.Set(requestHeader, "1")
+		}
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, r)
+		return rec
+	}
+	report := func(held string) {
+		t.Helper()
+		body := `{"person":"ada","connection":"drive","kinds":[{"name":"files","at":1800000100,"ok":true,"items":12` + held + `}]}`
+		if rec := do("POST", "/api/v1/internal/report", "drive-key", body, false); rec.Code != http.StatusNoContent {
+			t.Fatalf("report: %d %s", rec.Code, rec.Body)
+		}
+	}
+	// held is what ada's row says is held of files, and the row as sent.
+	held := func() (map[string]any, string) {
+		t.Helper()
+		rec := do("GET", "/api/v1/connections/", "ada-token", "", false)
+		var listed struct {
+			Connections []struct {
+				Name   string `json:"name"`
+				Rounds []struct {
+					Name string         `json:"name"`
+					Held map[string]any `json:"held"`
+				} `json:"rounds"`
+			} `json:"connections"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &listed) != nil {
+			t.Fatalf("the list: %d %s", rec.Code, rec.Body)
+		}
+		for _, c := range listed.Connections {
+			if c.Name == "drive" && len(c.Rounds) == 1 && c.Rounds[0].Name == "files" {
+				return c.Rounds[0].Held, rec.Body.String()
+			}
+		}
+		t.Fatalf("the bridge's round is not listed: %s", rec.Body)
+		return nil, ""
+	}
+	credential := func() map[string]any {
+		t.Helper()
+		rec := do("POST", "/api/v1/internal/credential", "drive-key", `{"person":"ada","connection":"drive"}`, false)
+		var answer map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &answer) != nil {
+			t.Fatalf("the credential: %d %s", rec.Code, rec.Body)
+		}
+		return answer
+	}
+	answer := func(bearer, path, body string) int {
+		return do("POST", path, bearer, body, true).Code
+	}
+	const route = "/api/v1/connections/drive/held/files"
+
+	// Nothing is held: nothing is shown, nothing is handed, and there is
+	// nothing to answer.
+	report("")
+	if got, _ := held(); got != nil {
+		t.Fatalf("a round that holds nothing shows %v", got)
+	}
+	if got := credential(); got["held"] != nil {
+		t.Fatalf("the bridge is handed an answer nobody gave: %v", got)
+	}
+	if code := answer("ada-token", route, `{"answer":"release","count":40}`); code != http.StatusConflict {
+		t.Fatalf("an answer where nothing is held: %d", code)
+	}
+
+	// What a bridge may not report as held is refused.
+	for _, bad := range []string{`{"count":0,"token":"t"}`, `{"count":3}`, `{"count":3,"token":"` + strings.Repeat("t", 129) + `"}`} {
+		body := `{"person":"ada","connection":"drive","kinds":[{"name":"files","at":1,"ok":true,"held":` + bad + `}]}`
+		if rec := do("POST", "/api/v1/internal/report", "drive-key", body, false); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("held as %s was taken: %d", bad, rec.Code)
+		}
+	}
+
+	// The bridge holds forty deletions. The person reads the count, and
+	// the token is in no part of what the browser is sent. An answer a
+	// bridge names itself is not the person's.
+	report(`,"held":{"count":40,"token":"set-one","answer":"release"}`)
+	got, sent := held()
+	if got["count"] != float64(40) || got["answer"] != nil || len(got) != 1 || strings.Contains(sent, "set-one") {
+		t.Fatalf("the person's row: %s", sent)
+	}
+	if got := credential(); got["held"] != nil {
+		t.Fatalf("the bridge is handed an answer nobody gave: %v", got)
+	}
+
+	// Who may answer, and with what.
+	if code := do("POST", route, "ada-token", `{"answer":"release","count":40}`, false).Code; code != http.StatusForbidden {
+		t.Fatalf("an answer that did not come from the page: %d", code)
+	}
+	if code := answer("nobody", route, `{"answer":"release","count":40}`); code != http.StatusUnauthorized {
+		t.Fatalf("an answer without a person: %d", code)
+	}
+	if code := answer("drive-key", route, `{"answer":"release","count":40}`); code != http.StatusUnauthorized {
+		t.Fatalf("a bridge answered for the person: %d", code)
+	}
+	for _, bad := range []string{``, `{}`, `{"answer":"delete","count":40}`, `{"answer":"release"}`, `{"answer":"release","count":0}`, `{"answer":"release","count":"40"}`} {
+		if code := answer("ada-token", route, bad); code != http.StatusUnprocessableEntity {
+			t.Fatalf("the answer %q: %d", bad, code)
+		}
+	}
+	if code := answer("ada-token", "/api/v1/connections/nowhere/held/files", `{"answer":"release","count":40}`); code != http.StatusNotFound {
+		t.Fatalf("an answer for a connection there is none of: %d", code)
+	}
+	if code := answer("ada-token", "/api/v1/connections/drive/held/contacts", `{"answer":"release","count":40}`); code != http.StatusNotFound {
+		t.Fatalf("an answer for a kind the connection does not keep: %d", code)
+	}
+	// Another person holds nothing there, and their answer is not ada's.
+	if code := answer("bob-token", route, `{"answer":"release","count":40}`); code != http.StatusConflict {
+		t.Fatalf("another person answered: %d", code)
+	}
+	if got, _ := held(); got["answer"] != nil {
+		t.Fatalf("another person's answer reached the row: %v", got)
+	}
+	if got := credential(); got["held"] != nil {
+		t.Fatalf("another person's answer reached the bridge: %v", got)
+	}
+
+	// The person answers; the bridge reads the answer with the token, the
+	// person without it. A later answer replaces the earlier one, and the
+	// same set reported again keeps it.
+	if code := answer("ada-token", route, `{"answer":"restore","count":40}`); code != http.StatusNoContent {
+		t.Fatalf("the answer: %d", code)
+	}
+	if code := answer("ada-token", route, `{"answer":"release","count":40}`); code != http.StatusNoContent {
+		t.Fatalf("the later answer: %d", code)
+	}
+	report(`,"held":{"count":40,"token":"set-one"}`)
+	got, sent = held()
+	if got["count"] != float64(40) || got["answer"] != "release" || strings.Contains(sent, "set-one") {
+		t.Fatalf("the person's row: %s", sent)
+	}
+	files, _ := credential()["held"].(map[string]any)["files"].(map[string]any)
+	if files["token"] != "set-one" || files["answer"] != "release" {
+		t.Fatalf("the bridge reads %v", files)
+	}
+
+	// Another set is answered anew.
+	report(`,"held":{"count":7,"token":"set-two"}`)
+	if got, _ := held(); got["count"] != float64(7) || got["answer"] != nil {
+		t.Fatalf("an answer was kept for another set: %v", got)
+	}
+	if got := credential(); got["held"] != nil {
+		t.Fatalf("the bridge reads an answer for another set: %v", got)
+	}
+
+	// An answer for the count the person was shown before reaches no other
+	// set: it is refused, and nothing is kept.
+	rec := do("POST", route, "ada-token", `{"answer":"release","count":40}`, true)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "changed") {
+		t.Fatalf("an answer for a set that is held no longer: %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := held(); got["answer"] != nil {
+		t.Fatalf("an answer for another set reached the row: %v", got)
+	}
+	if got := credential(); got["held"] != nil {
+		t.Fatalf("an answer for another set reached the bridge: %v", got)
+	}
+
+	// A round that holds nothing drops the answer, and the same token
+	// held again later is answered anew.
+	if code := answer("ada-token", route, `{"answer":"restore","count":7}`); code != http.StatusNoContent {
+		t.Fatalf("the answer: %d", code)
+	}
+	report("")
+	if got, _ := held(); got != nil {
+		t.Fatalf("a round that holds nothing shows %v", got)
+	}
+	report(`,"held":{"count":7,"token":"set-two"}`)
+	if got := credential(); got["held"] != nil {
+		t.Fatalf("an answer outlived the round that held nothing: %v", got)
+	}
+
+	// Disconnecting drops the answer with the report.
+	if code := answer("ada-token", route, `{"answer":"restore","count":7}`); code != http.StatusNoContent {
+		t.Fatalf("the answer: %d", code)
+	}
+	if err := w.service.Disconnect(context.Background(), "ada", "drive"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.service.HeldOf("drive", "ada"); got != nil {
+		t.Fatalf("after disconnecting: %v", got)
+	}
+	if code := answer("ada-token", route, `{"answer":"restore","count":7}`); code != http.StatusConflict {
+		t.Fatalf("an answer after disconnecting: %d", code)
+	}
+}
