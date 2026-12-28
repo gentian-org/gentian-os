@@ -145,7 +145,8 @@ func signInClientProblem(profile *gentianov1alpha1.ComponentProfile) string {
 
 // signInClients are the clients registered by hand the liaison signs people
 // in as: what the tenant's bridges name at their sign-ins
-// (signIn.oauth.client), each only for a bridge whose own privileges are
+// (signIn.oauth.client, or signIn.oauth.deviceClient for a public client
+// people sign in as by device code), each only for a bridge whose own privileges are
 // all answered, as its hosts are (bridgeHosts). Approving the bridge is
 // what hands the liaison the client its administrator set; a bridge that
 // goes, or loses a grant, takes the client with it.
@@ -185,6 +186,12 @@ func signInClients(ctx context.Context, c client.Client, profile *gentianov1alph
 		for _, w := range bp.Spec.Bridge.Ways {
 			oauth := w.OAuth()
 			if oauth == nil {
+				continue
+			}
+			if oauth.DeviceClient != "" {
+				named = append(named, apprender.SignInClient{
+					Name: bridge.Name + "-" + w.Name, Issuer: oauth.Issuer, Bridge: bridge.Name, DeviceID: oauth.DeviceClient,
+				})
 				continue
 			}
 			credential, idKey, secretKey, problem, ok := signInClientOf(bp, oauth)

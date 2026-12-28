@@ -33,6 +33,11 @@ import (
 // of its own unless the server hands it one. A server that registers no
 // clients is signed in at as a client somebody registered there by hand,
 // whose id and secret the liaison is configured with.
+//
+// Where such a client is a public one made for it, people sign in by device
+// code (RFC 8628): the liaison asks the server for a code, the person
+// confirms it at the server, and the liaison asks the token endpoint until
+// they have. No secret takes part, and nothing comes back by redirect.
 
 // Authority is what an authorization server says of itself, as far as the
 // liaison asks.
@@ -42,6 +47,9 @@ type Authority struct {
 	Token         string `json:"token_endpoint"`
 	Registration  string `json:"registration_endpoint"`
 	Revocation    string `json:"revocation_endpoint"`
+	// Device is where a code is asked for a person to confirm (RFC 8628);
+	// empty where the server offers none.
+	Device string `json:"device_authorization_endpoint"`
 	// Methods are the ways a client shows its secret at the token endpoint;
 	// empty where the server does not say.
 	Methods []string `json:"token_endpoint_auth_methods_supported"`
@@ -54,6 +62,8 @@ type Client struct {
 	// Configured marks a client registered by hand: its secret is the
 	// liaison's configuration, and is not kept with a person's connection.
 	Configured bool `json:"configured,omitempty"`
+	// Device marks a public client people sign in as by device code.
+	Device bool `json:"device,omitempty"`
 	// SecretInBody: the secret goes in the request's form
 	// (client_secret_post), not in its Authorization header.
 	SecretInBody bool `json:"secret_in_body,omitempty"`
@@ -154,7 +164,7 @@ func (o *OAuth) Discover(ctx context.Context, issuer string) (Authority, error) 
 	if !secure(server.Authorization) || !secure(server.Token) {
 		return server, errors.New("the authorization server names no https endpoints for sign-in and tokens")
 	}
-	for _, optional := range []*string{&server.Registration, &server.Revocation} {
+	for _, optional := range []*string{&server.Registration, &server.Revocation, &server.Device} {
 		if *optional != "" && !secure(*optional) {
 			*optional = ""
 		}
@@ -313,6 +323,145 @@ func (o *OAuth) token(ctx context.Context, endpoint string, client Client, form 
 		return grant, ErrGrantRefused
 	}
 	if answer.AccessToken == "" {
+		return grant, errors.New("the service's token answer could not be read")
+	}
+	return answer.Grant, nil
+}
+
+// DeviceCode is a code a person confirms at the service (RFC 8628 §3.2).
+type DeviceCode struct {
+	// Device is what the liaison asks the token endpoint with, and tells
+	// nobody.
+	Device string `json:"device_code"`
+	// User is the code the person enters, and At the address they enter it
+	// at.
+	User string `json:"user_code"`
+	At   string `json:"verification_uri"`
+	// ExpiresIn is how long the code holds, and Interval how long to wait
+	// between two questions, both in seconds.
+	ExpiresIn int64 `json:"expires_in"`
+	Interval  int64 `json:"interval"`
+}
+
+// ErrNoDeviceCodes is a server that hands out no device codes.
+var ErrNoDeviceCodes = errors.New("the authorization server offers no sign-in by device code")
+
+// AskDeviceCode asks server for a code a person confirms there.
+func (o *OAuth) AskDeviceCode(ctx context.Context, server Authority, client Client, resource string, scopes []string) (DeviceCode, error) {
+	var code DeviceCode
+	if server.Device == "" {
+		return code, ErrNoDeviceCodes
+	}
+	form := resourced(url.Values{"client_id": {client.ID}}, resource)
+	if len(scopes) > 0 {
+		form.Set("scope", strings.Join(scopes, " "))
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.Device, strings.NewReader(form.Encode()))
+	if err != nil {
+		return code, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := o.HTTP.Do(req)
+	if err != nil {
+		return code, fmt.Errorf("the authorization server could not be asked: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return code, fmt.Errorf("the authorization server answered %d to the request for a device code", resp.StatusCode)
+	}
+	var answer struct {
+		DeviceCode
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil {
+		return code, errors.New("the authorization server's device code could not be read")
+	}
+	if answer.Error != "" {
+		return code, fmt.Errorf("the authorization server hands this client no device code: %s", printable(answer.Error))
+	}
+	code = answer.DeviceCode
+	// The person is sent to the address: it has to be the server's own kind.
+	if code.Device == "" || code.User == "" || !secure(code.At) || code.ExpiresIn <= 0 {
+		return code, errors.New("the authorization server's device code could not be read")
+	}
+	if code.Interval <= 0 {
+		code.Interval = 5 // RFC 8628 §3.2
+	}
+	return code, nil
+}
+
+// printable is an error code a server named, as far as it is one (RFC 6749
+// §5.2), cut to a length a page shows.
+func printable(code string) string {
+	out := []rune{}
+	for _, r := range code {
+		if r >= 0x20 && r <= 0x7e && r != '"' && r != '\\' && len(out) < 64 {
+			out = append(out, r)
+		}
+	}
+	return string(out)
+}
+
+// What a token endpoint says of a device code nobody has a grant for yet.
+var (
+	// ErrPending: the person has not confirmed the code yet.
+	ErrPending = errors.New("the person has not confirmed the code yet")
+	// ErrSlowDown: as ErrPending, and the liaison waits longer between two
+	// questions from now on.
+	ErrSlowDown = errors.New("the service asks to be asked less often")
+	// ErrDeclined: the person said no at the service.
+	ErrDeclined = errors.New("the person declined at the service")
+)
+
+// Redeem asks the token endpoint for the grant of a device code. Until the
+// person has confirmed it, the answer is ErrPending or ErrSlowDown; where
+// they declined, ErrDeclined; and ErrGrantRefused for a code that ran out
+// or that the server turns down for another reason.
+func (o *OAuth) Redeem(ctx context.Context, endpoint string, client Client, device, resource string) (Grant, error) {
+	var grant Grant
+	if !secure(endpoint) {
+		return grant, errors.New("the token endpoint is not an https address")
+	}
+	form := resourced(url.Values{
+		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
+		"device_code": {device},
+		"client_id":   {client.ID},
+	}, resource)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return grant, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := o.HTTP.Do(req)
+	if err != nil {
+		return grant, fmt.Errorf("the service could not be asked for a token: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// A server says "not yet" with 400 (RFC 8628 §3.5); some say it with 200.
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusUnauthorized {
+		return grant, fmt.Errorf("the service answered %d for a token", resp.StatusCode)
+	}
+	var answer struct {
+		Grant
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil {
+		return grant, errors.New("the service's token answer could not be read")
+	}
+	switch answer.Error {
+	case "":
+	case "authorization_pending":
+		return grant, ErrPending
+	case "slow_down":
+		return grant, ErrSlowDown
+	case "access_denied":
+		return grant, ErrDeclined
+	default:
+		return grant, ErrGrantRefused
+	}
+	if resp.StatusCode != http.StatusOK || answer.AccessToken == "" {
 		return grant, errors.New("the service's token answer could not be read")
 	}
 	return answer.Grant, nil

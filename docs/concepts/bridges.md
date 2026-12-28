@@ -343,6 +343,32 @@ spec:
   An authorization server has one client per tenant: where two bridges
   name one for the same server, the liaison is handed that of the bridge
   first by name.
+
+  Some servers that register no clients hand a public client a device
+  code (RFC 8628; their metadata names a `device_authorization_endpoint`)
+  and ask it for no secret, neither for the first credential nor when it
+  is renewed. Whoever publishes a bridge to such a service registers one
+  client there, once, and the profile names its id:
+
+  ```yaml
+  bridge:
+    ways:
+    - name: tools
+      outside:
+        signIn:
+          oauth: {issuer: https://tools.example, deviceClient: Iv1.0123456789abcdef}
+  ```
+
+  The id is no secret, so the tenant's administrator sets nothing: the
+  liaison is handed it once the bridge's own requests are answered. A
+  person who connects is shown a code on the liaison's page and where to
+  enter it; they confirm it at the service, and the liaison asks the
+  service until they have, no more often than the service says. Nothing
+  comes back by redirect, so the client needs no address of the tenant's.
+  The code is asked for the person signed in at the page and is shown
+  there alone: the desktop sends a person who connects such a service to
+  that page, and they go back to the desktop afterwards. A sign-in names
+  `client` or `deviceClient`, never both.
 - **Callee `partner`.** The bridge names the partner's realm in
   `requires.services.partners.call`, and its token is exchanged for an
   assertion towards the partner.

@@ -144,6 +144,23 @@ func RenderWithoutRelease(in *Input) (*Rendered, error) {
 	return out, nil
 }
 
+// DeviceClientValues are the chart values of the public clients people sign
+// in as by device code among clients: clients.<name> with the issuer, the
+// id and device. Nil where there is none.
+func DeviceClientValues(clients []SignInClient) map[string]interface{} {
+	out := map[string]interface{}{}
+	for _, c := range clients {
+		if c.Name == "" || c.Issuer == "" || c.DeviceID == "" {
+			continue
+		}
+		out[c.Name] = map[string]interface{}{"issuer": c.Issuer, "id": c.DeviceID, "device": true}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return map[string]interface{}{"clients": out}
+}
+
 // signInClients are the ExternalSecrets of the clients registered by hand
 // the tenant's bridges name (in.SignInClients), one each, so that one that
 // is not set keeps no other from the release. Each reads the two fields of

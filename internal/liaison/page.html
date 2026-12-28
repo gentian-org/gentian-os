@@ -21,6 +21,12 @@
   button:disabled { opacity: .5; cursor: default; }
   #note { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
   #note:empty { display: none; }
+  #code { margin: 0 0 16px; padding: 14px 12px; border: 1px solid var(--accent); border-radius: 6px; }
+  #code[hidden] { display: none; }
+  #code p { margin: 0 0 10px; }
+  #code output { display: block; font: 600 1.75rem/1.2 ui-monospace, monospace; letter-spacing: .12em; margin: 0 0 12px; user-select: all; }
+  #code a { color: var(--accent); }
+  #code div { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -28,6 +34,11 @@
   <h1 data-t="title"></h1>
   <p class="lead" data-t="lead"></p>
   <p id="note" role="status"></p>
+  <section id="code" hidden aria-live="polite">
+    <p id="code-lead"></p>
+    <output id="code-value"></output>
+    <div><a id="code-at" target="_blank" rel="noopener noreferrer"></a><button id="code-copy" type="button"></button><button id="code-cancel" type="button"></button></div>
+  </section>
   <ul id="list"></ul>
 </main>
 <script>
@@ -39,6 +50,8 @@ const texts = {
     none: "No installed app names a service to connect to.",
     done: "Connected to {name}.", failed: "The sign-in did not complete. Start it again.",
     declined: "The service did not grant access.", error: "That did not work: {detail}",
+    codeLead: "To connect {name}, enter this code at {host} and confirm there. Enter it only if you started this yourself, here, just now.",
+    codeAt: "Open {host}", copy: "Copy the code", copied: "Copied", cancel: "Cancel",
   },
   de: {
     title: "Verbindungen",
@@ -47,6 +60,8 @@ const texts = {
     none: "Keine installierte App nennt einen Dienst, mit dem Sie sich verbinden können.",
     done: "Mit {name} verbunden.", failed: "Die Anmeldung wurde nicht abgeschlossen. Starten Sie sie erneut.",
     declined: "Der Dienst hat keinen Zugriff gewährt.", error: "Das hat nicht geklappt: {detail}",
+    codeLead: "Um {name} zu verbinden, geben Sie diesen Code bei {host} ein und bestätigen Sie dort. Geben Sie ihn nur ein, wenn Sie das selbst, hier und eben gestartet haben.",
+    codeAt: "{host} öffnen", copy: "Code kopieren", copied: "Kopiert", cancel: "Abbrechen",
   },
 };
 const lang = (navigator.language || "en").slice(0, 2) in texts ? navigator.language.slice(0, 2) : "en";
@@ -61,14 +76,64 @@ const said = new URLSearchParams(location.search);
 if (said.has("connected")) note.textContent = t("done", { name: said.get("connected") });
 else if (said.get("failed") === "declined") note.textContent = t("declined");
 else if (said.has("failed")) note.textContent = t("failed");
+// A person the desktop sent here to connect one service by device code.
+const wanted = said.get("connect");
+const fromDesktop = said.get("from") === "desktop";
 if (location.search) history.replaceState(null, "", location.pathname);
 
-async function ask(method, path) {
-  const answer = await fetch(path, { method, headers: { "X-Liaison-Request": "1" } });
+async function ask(method, path, body) {
+  const headers = { "X-Liaison-Request": "1" };
+  if (body) headers["Content-Type"] = "application/json";
+  const answer = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   if (answer.status === 204) return null;
-  const body = await answer.json().catch(() => ({}));
-  if (!answer.ok) throw new Error(body.detail || answer.status);
-  return body;
+  const answered = await answer.json().catch(() => ({}));
+  if (!answer.ok && !answered.failed) throw new Error(answered.detail || answer.status);
+  return { ...answered, status: answer.status };
+}
+
+// A sign-in by device code: the code is shown here, the person confirms it
+// at the service, and the liaison is asked until they have.
+const code = document.getElementById("code");
+let waiting = 0;
+function endCode() { waiting++; code.hidden = true; }
+async function byCode(name, base, device) {
+  const mine = ++waiting;
+  const host = new URL(device.at).host;
+  document.getElementById("code-lead").textContent = t("codeLead", { name, host });
+  document.getElementById("code-value").textContent = device.code;
+  const at = document.getElementById("code-at");
+  at.href = device.at;
+  at.textContent = t("codeAt", { host });
+  const copy = document.getElementById("code-copy");
+  copy.textContent = t("copy");
+  copy.onclick = async () => { await navigator.clipboard.writeText(device.code); copy.textContent = t("copied"); };
+  const cancel = document.getElementById("code-cancel");
+  cancel.textContent = t("cancel");
+  cancel.onclick = () => { endCode(); show(); };
+  note.textContent = "";
+  code.hidden = false;
+  const until = Date.now() + device.expires_in * 1000;
+  let wait = device.interval;
+  while (mine === waiting && Date.now() < until) {
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    if (mine !== waiting) return;
+    let answer;
+    try { answer = await ask("POST", base + "/confirm", { state: device.state }); }
+    catch (e) { continue; }
+    if (answer.status === 202) { wait = Math.max(answer.wait || wait, 1); continue; }
+    endCode();
+    if (answer.back) { location.assign(answer.back); return; }
+    note.textContent = answer.connected ? t("done", { name: answer.connected }) : t(answer.failed === "declined" ? "declined" : "failed");
+    await show();
+    return;
+  }
+  if (mine === waiting) { endCode(); note.textContent = t("failed"); await show(); }
+}
+
+async function connect(name, base, from) {
+  const started = await ask("POST", base + "/connect" + (from ? "?from=" + from : ""));
+  if (started.device) { byCode(name, base, started.device); return; }
+  location.assign(started.url);
 }
 
 async function show() {
@@ -96,7 +161,7 @@ async function show() {
       try {
         const base = "/api/v1/connections/" + encodeURIComponent(c.name);
         if (c.connected) { await ask("POST", base + "/disconnect"); await show(); }
-        else { location.assign((await ask("POST", base + "/connect")).url); }
+        else { await connect(c.name, base); }
       } catch (e) {
         note.textContent = t("error", { detail: e.message });
         button.disabled = false;
@@ -106,7 +171,9 @@ async function show() {
     list.append(li);
   }
 }
-show().catch((e) => { note.textContent = t("error", { detail: e.message }); });
+show().then(() => {
+  if (wanted) return connect(wanted, "/api/v1/connections/" + encodeURIComponent(wanted), fromDesktop ? "desktop" : "");
+}).catch((e) => { note.textContent = t("error", { detail: e.message }); });
 </script>
 </body>
 </html>

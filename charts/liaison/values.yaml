@@ -49,10 +49,13 @@ clientName: "Gentian workspace"
 #       issuer: https://sign-in.example.org   # as the bridge names it
 #       id: "the client's id"
 #       secret: "its secret; empty for a public client"
+#       device: false   # true: a public client people sign in as by device
+#                       # code (RFC 8628); it holds no secret
 #
 # An entry with nothing filled in is left out. In a tenant the operator fills
 # this in: one entry per bridge whose sign-in names a client
-# (signIn.oauth.client), from what the tenant's administrator set.
+# (signIn.oauth.client), from what the tenant's administrator set, and one
+# per bridge whose sign-in names a public client (signIn.oauth.deviceClient).
 clients: {}
 
 # The bridges to the home the liaison serves (internal/liaison, Consumer):
