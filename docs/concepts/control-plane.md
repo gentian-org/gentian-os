@@ -1315,6 +1315,12 @@ It keeps a person's sign-ins at services outside the cluster:
   (`internal/controller/outgoing_sign_in_hosts.go`). The client's secret
   stays in the liaison's configuration and is not kept with a person's
   connection.
+- At a service that registers no clients and hands a public client device
+  codes (RFC 8628), people sign in as the client the bridge's profile names
+  by its id (`bridge.ways[].outside.signIn.oauth.deviceClient`). The page
+  shows the person a code to confirm at the service, and the liaison asks
+  the service's token endpoint until they have. No secret takes part, and
+  the tenant's administrator sets nothing.
 - A person manages the same connections in the desktop's account panel,
   under Connections. The desktop's API calls the liaison in-cluster with the
   person's own token, the one the registrar and the usher accept

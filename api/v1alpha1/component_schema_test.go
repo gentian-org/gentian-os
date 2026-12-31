@@ -648,6 +648,11 @@ spec:
 	toPartner := "  bridge:\n    ways:\n    - {name: tools, caller: agents, callee: partner, protocol: mcp, speaksAs: person, endpoint: {service: tools, port: 8765, path: /mcp}}\n"
 	toPlatform := "  bridge:\n    ways:\n    - {name: tools, caller: agents, callee: platform, protocol: mcp, speaksAs: person, endpoint: {service: tools, port: 8765, path: /mcp}}\n"
 	partners := "  requires:\n    services:\n      partners: {call: [store]}\n"
+	signsIn := func(client string) string {
+		return "  bridge:\n    ways:\n    - name: tools\n      caller: agents\n      callee: outside\n      protocol: mcp\n      speaksAs: person\n" +
+			"      outside:\n        signIn:\n          oauth: {issuer: \"https://tools.example\", " + client + "}\n" +
+			"        tools:\n        - {name: list, tool: list, version: 1, class: read, description: Lists.}\n"
+	}
 	mailbox := func(clientID, accessType, redirect string) string {
 		client := "clientId: " + clientID
 		if accessType != "" {
@@ -663,6 +668,12 @@ spec:
 		{"an agent bridge told the app's add-ons", toApp + "    addonsValuesPath: tools.active\n" + chart, ""},
 		{"an agent bridge to an outside tool server, reached where it is", toOutside + api, ""},
 		{"an agent bridge to a partner", toPartner + chart + partners, ""},
+
+		// Where people sign in at the outside service: as a client registered
+		// by hand, or as a public one by device code, never both.
+		{"a sign-in as a public client by device code", signsIn("deviceClient: Iv1.0123456789abcdef") + api, ""},
+		{"a sign-in as both kinds of client", signsIn("client: app, deviceClient: Iv1.0123456789abcdef") + api, "not both"},
+		{"a device client with a space in its id", signsIn("deviceClient: \"a b\"") + api, "deviceClient"},
 
 		{"an agent bridge to an app reached at a baseUrl", toApp + api, "names the Service of the app it connects"},
 		{"an agent bridge to a partner it does not name", toPartner + chart, "requires.services.partners.call"},

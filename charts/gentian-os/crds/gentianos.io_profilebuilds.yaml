@@ -628,6 +628,20 @@ spec:
                                           maxLength: 32
                                           pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
                                           type: string
+                                        deviceClient:
+                                          description: |-
+                                            DeviceClient is the id of a public client people sign in as by
+                                            device code (RFC 8628), at a server that registers no clients but
+                                            hands such a client a code without a secret: the component that
+                                            keeps people's connections shows the person a code, the person
+                                            confirms it at the service, and nothing comes back by redirect. The
+                                            id is no secret; whoever publishes the bridge registered the client
+                                            at the service once, for every tenant. The server's metadata has to
+                                            name a device_authorization_endpoint. Absent, people are sent to the
+                                            service to sign in.
+                                          maxLength: 128
+                                          pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                          type: string
                                         endpointHosts:
                                           description: |-
                                             EndpointHosts are the hosts, beside the issuer's own, at which the
@@ -727,6 +741,10 @@ spec:
                                           goes one way'
                                         rule: '!has(self.scopesBothWays) || (has(self.scopes)
                                           && self.scopes.size() > 0)'
+                                      - message: people sign in as a client registered
+                                          by hand (client) or as a public one by device
+                                          code (deviceClient), not both
+                                        rule: '!(has(self.client) && has(self.deviceClient))'
                                   required:
                                   - oauth
                                   type: object
@@ -860,6 +878,20 @@ spec:
                                       maxLength: 32
                                       pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
                                       type: string
+                                    deviceClient:
+                                      description: |-
+                                        DeviceClient is the id of a public client people sign in as by
+                                        device code (RFC 8628), at a server that registers no clients but
+                                        hands such a client a code without a secret: the component that
+                                        keeps people's connections shows the person a code, the person
+                                        confirms it at the service, and nothing comes back by redirect. The
+                                        id is no secret; whoever publishes the bridge registered the client
+                                        at the service once, for every tenant. The server's metadata has to
+                                        name a device_authorization_endpoint. Absent, people are sent to the
+                                        service to sign in.
+                                      maxLength: 128
+                                      pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                      type: string
                                     endpointHosts:
                                       description: |-
                                         EndpointHosts are the hosts, beside the issuer's own, at which the
@@ -956,6 +988,10 @@ spec:
                                       the scopes it asks for when it goes one way'
                                     rule: '!has(self.scopesBothWays) || (has(self.scopes)
                                       && self.scopes.size() > 0)'
+                                  - message: people sign in as a client registered
+                                      by hand (client) or as a public one by device
+                                      code (deviceClient), not both
+                                    rule: '!(has(self.client) && has(self.deviceClient))'
                               required:
                               - oauth
                               type: object

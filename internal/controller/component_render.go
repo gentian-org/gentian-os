@@ -159,6 +159,13 @@ func (r *ComponentReconciler) renderInput(
 	if in.SignInClients, err = signInClients(ctx, r.Client, profile, comp, tenant); err != nil {
 		return nil, err
 	}
+	// The public clients among them hold no secret, and are plain values.
+	if device := apprender.DeviceClientValues(in.SignInClients); device != nil {
+		if operatorValues == nil {
+			operatorValues = map[string]interface{}{}
+		}
+		mergeValues(operatorValues, device)
+	}
 	// A placed component's configuration is the platform's: it was never
 	// read from the Component, and is not now.
 	cfg := comp.Spec.Config

@@ -116,7 +116,9 @@ type Input struct {
 	// the clients registered by hand the tenant's bridges name at their
 	// sign-ins (signIn.oauth.client): each is read from where the bridge's
 	// supplied credential is stored and reaches the chart at
-	// clients.<name>, once it is set.
+	// clients.<name>, once it is set. A public client people sign in as by
+	// device code (signIn.oauth.deviceClient) is among them and reaches the
+	// chart at the same place, as a plain value (DeviceClientValues).
 	SignInClients []SignInClient
 	Replicas      *int64
 	ExtraValues   map[string]interface{}
@@ -157,6 +159,10 @@ type SignInClient struct {
 	Credential string
 	IDKey      string
 	SecretKey  string
+	// DeviceID is, in place of those four, the id of a public client people
+	// sign in as by device code (signIn.oauth.deviceClient): no secret of
+	// anybody's, so it reaches the chart as a plain value.
+	DeviceID string
 }
 
 // TokenRoles is what an app's sign-in token carries of a person's roles.

@@ -97,6 +97,7 @@ func NewServer(service *Service, people People, chaperoneKey string, log *slog.L
 	s.mux.HandleFunc("GET /connections/callback", s.person(s.callback))
 	s.mux.HandleFunc("GET /api/v1/connections/{$}", s.personOrDesktop(s.list))
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/connect", s.personOrDesktop(s.changing(s.connect)))
+	s.mux.HandleFunc("POST /api/v1/connections/{name}/confirm", s.personOrDesktop(s.changing(s.confirm)))
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/disconnect", s.personOrDesktop(s.changing(s.disconnect)))
 	s.mux.HandleFunc("POST /api/v1/connections/{name}/held/{kind}", s.personOrDesktop(s.changing(s.held)))
 
@@ -274,7 +275,12 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, c caller) {
 		fail(w, http.StatusServiceUnavailable, "This liaison does not know where the desktop is, so a sign-in cannot be started from it.")
 		return
 	}
-	address, err := s.Service.Begin(r.Context(), c.person, r.PathValue("name"), s.redirect(r), c.desktop)
+	name := r.PathValue("name")
+	if s.Service.ByCode(name) {
+		s.connectByCode(w, r, c, name)
+		return
+	}
+	address, err := s.Service.Begin(r.Context(), c.person, name, s.redirect(r), c.desktop)
 	if err != nil {
 		s.Log.WarnContext(r.Context(), "a sign-in could not be started", "connection", r.PathValue("name"), "error", err.Error())
 		fail(w, http.StatusBadGateway, err.Error())
@@ -282,6 +288,67 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, c caller) {
 	}
 	s.Log.InfoContext(r.Context(), "connection", "action", "begin", "person", c.person, "connection", r.PathValue("name"))
 	write(w, http.StatusOK, map[string]string{"url": address})
+}
+
+// connectByCode starts a sign-in by device code. The code is shown on the
+// liaison's own page and nowhere else, so the desktop is answered that page's
+// address, where the sign-in is started for the person; from there they go
+// back to the desktop, as after any sign-in.
+func (s *Server) connectByCode(w http.ResponseWriter, r *http.Request, c caller, name string) {
+	if c.desktop {
+		write(w, http.StatusOK, map[string]string{
+			"url": "https://" + s.Host + "/connections/?connect=" + url.QueryEscape(name) + "&from=desktop",
+		})
+		return
+	}
+	// The page says the person came from the desktop; where they go back to
+	// is the address the platform told the liaison, whatever the page says.
+	desktop := r.URL.Query().Get("from") == "desktop" && s.DesktopHost != ""
+	shown, err := s.Service.BeginByCode(r.Context(), c.person, name, desktop)
+	if err != nil {
+		s.Log.WarnContext(r.Context(), "a sign-in could not be started", "connection", name, "error", err.Error())
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.Log.InfoContext(r.Context(), "connection", "action", "begin", "by", "device code", "person", c.person, "connection", name)
+	write(w, http.StatusOK, map[string]any{"device": shown})
+}
+
+// confirm answers whether the person has confirmed the device code of the
+// sign-in they started: 200 with the connection once they have, 202 with how
+// long to wait before asking again until then, and 409 where the sign-in is
+// over without a connection.
+func (s *Server) confirm(w http.ResponseWriter, r *http.Request, c caller) {
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil || body.State == "" {
+		fail(w, http.StatusUnprocessableEntity, "Send {\"state\": ...}, as the sign-in was answered with.")
+		return
+	}
+	name, desktop, wait, err := s.Service.Confirm(r.Context(), c.person, c.token, body.State)
+	back := func(outcome string) string {
+		if desktop && s.DesktopHost != "" {
+			return s.desktopPage(outcome)
+		}
+		return ""
+	}
+	switch {
+	case err == nil:
+		s.Log.InfoContext(r.Context(), "connection", "action", "connected", "person", c.person, "connection", name)
+		write(w, http.StatusOK, map[string]string{"connected": name, "back": back("connected=" + url.QueryEscape(name))})
+	case errors.Is(err, ErrPending):
+		write(w, http.StatusAccepted, map[string]int64{"wait": wait})
+	case errors.Is(err, ErrDeclined):
+		write(w, http.StatusConflict, map[string]string{"failed": "declined", "back": back("failed=declined")})
+	case wait > 0:
+		// The service could not be asked this time: the code still holds.
+		s.Log.WarnContext(r.Context(), "a device code could not be asked about", "person", c.person, "error", err.Error())
+		write(w, http.StatusAccepted, map[string]int64{"wait": wait})
+	default:
+		s.Log.WarnContext(r.Context(), "a sign-in could not be completed", "person", c.person, "error", err.Error())
+		write(w, http.StatusConflict, map[string]string{"failed": "1", "back": back("failed=1")})
+	}
 }
 
 func (s *Server) callback(w http.ResponseWriter, r *http.Request, c caller) {

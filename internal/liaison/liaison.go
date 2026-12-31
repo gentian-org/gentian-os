@@ -214,6 +214,15 @@ type pending struct {
 	// back there.
 	desktop bool
 	at      time.Time
+
+	// A sign-in by device code has no verifier and no redirect, and these
+	// in their place: the code the token endpoint is asked with, how long
+	// to wait between two questions, when it was last asked, and when the
+	// code runs out.
+	device   string
+	interval time.Duration
+	asked    time.Time
+	until    time.Time
 }
 
 // pendingFor is how long a person has to come back from the service.
@@ -551,6 +560,9 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 		return "", err
 	}
 	client, configured := s.configured(connection.Issuer)
+	if client.Device {
+		return "", errors.New("people sign in at this service by device code, not by being sent there")
+	}
 	if !configured {
 		if client, err = s.OAuth.Register(ctx, server, s.ClientName, redirect); err != nil {
 			return "", err
@@ -558,17 +570,141 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 	}
 	client = client.As(server)
 	state, verifier := random(24), Verifier()
-	now := s.Now()
+	s.wait(state, pending{person: person, connection: connection, server: server, client: client,
+		verifier: verifier, redirect: redirect, desktop: desktop, at: s.Now()})
+	return AuthorizeURL(server, client, redirect, state, verifier, connection.URL, connection.Scopes, connection.Parameters), nil
+}
+
+// wait keeps a sign-in a person started under state, and drops those nobody
+// came back for.
+func (s *Service) wait(state string, p pending) {
 	s.mu.Lock()
-	for old, p := range s.waiting {
-		if now.Sub(p.at) > pendingFor {
+	defer s.mu.Unlock()
+	for old, other := range s.waiting {
+		if p.at.Sub(other.at) > pendingFor {
 			delete(s.waiting, old)
 		}
 	}
-	s.waiting[state] = pending{person: person, connection: connection, server: server, client: client,
-		verifier: verifier, redirect: redirect, desktop: desktop, at: now}
+	s.waiting[state] = p
+}
+
+// ByCode reports whether people sign in at connection by device code: the
+// client configured for its authorization server is a public one made for
+// that.
+func (s *Service) ByCode(name string) bool {
+	connection, ok := s.connection(name)
+	if !ok {
+		return false
+	}
+	client, _ := s.configured(connection.Issuer)
+	return client.Device
+}
+
+// Shown is a sign-in by device code as the person who started it sees it.
+type Shown struct {
+	// State names the sign-in when the liaison is asked whether the person
+	// has confirmed.
+	State string `json:"state"`
+	// Code is what the person enters at the service, and At where.
+	Code string `json:"code"`
+	At   string `json:"at"`
+	// ExpiresIn is how long they have, and Interval how long to wait between
+	// two questions, both in seconds.
+	ExpiresIn int64 `json:"expires_in"`
+	Interval  int64 `json:"interval"`
+}
+
+// BeginByCode starts a sign-in of person at a connection people sign in at
+// by device code (ByCode), and answers the code they confirm at the service.
+// The code is asked for the person who is signed in here and is shown to
+// nobody else.
+func (s *Service) BeginByCode(ctx context.Context, person, name string, desktop bool) (Shown, error) {
+	connection, ok := s.connection(name)
+	if !ok {
+		return Shown{}, fmt.Errorf("no installed bridge is named %s, or it names no sign-in", name)
+	}
+	if connection.Consumer != "" && s.Linker == nil {
+		return Shown{}, errors.New("this liaison cannot link a person to a bridge, so nobody can connect one")
+	}
+	client, _ := s.configured(connection.Issuer)
+	if !client.Device {
+		return Shown{}, errors.New("people do not sign in at this service by device code")
+	}
+	server, err := s.OAuth.Discover(ctx, connection.Issuer)
+	if err != nil {
+		return Shown{}, err
+	}
+	code, err := s.OAuth.AskDeviceCode(ctx, server, client, connection.URL, connection.Scopes)
+	if err != nil {
+		return Shown{}, err
+	}
+	now := s.Now()
+	holds := time.Duration(code.ExpiresIn) * time.Second
+	if holds > pendingFor {
+		holds = pendingFor
+	}
+	state := random(24)
+	s.wait(state, pending{person: person, connection: connection, server: server, client: client, desktop: desktop,
+		at: now, device: code.Device, interval: time.Duration(code.Interval) * time.Second, asked: now, until: now.Add(holds)})
+	return Shown{State: state, Code: code.User, At: code.At, ExpiresIn: int64(holds / time.Second), Interval: code.Interval}, nil
+}
+
+// slowDown is how much longer the liaison waits between two questions once
+// a service asks to be asked less often (RFC 8628 §3.5).
+const slowDown = 5 * time.Second
+
+// Confirm asks whether the person has confirmed the device code of the
+// sign-in state names, and finishes the sign-in where they have. Until
+// then the answer is ErrPending, with how many seconds to wait before
+// asking again: the service is asked no more often than it said, however
+// often the liaison is. ErrDeclined says the person said no at the service.
+func (s *Service) Confirm(ctx context.Context, person, personToken, state string) (name string, desktop bool, wait int64, err error) {
+	now := s.Now()
+	s.mu.Lock()
+	p, ok := s.waiting[state]
+	if !ok || p.device == "" || p.person != person || !now.Before(p.until) {
+		if ok && p.person == person {
+			delete(s.waiting, state)
+		}
+		s.mu.Unlock()
+		return "", ok && p.person == person && p.desktop, 0, errors.New("this sign-in was not started here, or took too long: start it again")
+	}
+	if next := p.asked.Add(p.interval); now.Before(next) {
+		s.mu.Unlock()
+		return "", p.desktop, int64(next.Sub(now)/time.Second) + 1, ErrPending
+	}
+	p.asked = now
+	s.waiting[state] = p
 	s.mu.Unlock()
-	return AuthorizeURL(server, client, redirect, state, verifier, connection.URL, connection.Scopes, connection.Parameters), nil
+
+	grant, err := s.OAuth.Redeem(ctx, p.server.Token, p.client, p.device, p.connection.URL)
+	switch {
+	case errors.Is(err, ErrSlowDown):
+		s.mu.Lock()
+		if still, ok := s.waiting[state]; ok {
+			still.interval += slowDown
+			p = still
+			s.waiting[state] = still
+		}
+		s.mu.Unlock()
+		return "", p.desktop, int64(p.interval / time.Second), ErrPending
+	case errors.Is(err, ErrPending):
+		return "", p.desktop, int64(p.interval / time.Second), ErrPending
+	case errors.Is(err, ErrDeclined), errors.Is(err, ErrGrantRefused):
+		s.take1(state)
+		return "", p.desktop, 0, err
+	case err != nil:
+		// The service could not be asked: the code still holds.
+		return "", p.desktop, int64(p.interval / time.Second), err
+	}
+	// The code is spent: nobody confirms it twice.
+	if _, mine := s.take1(state); !mine {
+		return "", p.desktop, 0, errors.New("this sign-in was finished already")
+	}
+	if err := s.settle(ctx, p, grant, person, personToken); err != nil {
+		return "", p.desktop, 0, err
+	}
+	return p.connection.Name, p.desktop, 0, nil
 }
 
 // Complete finishes the sign-in state names, for the person who came back
@@ -577,7 +713,7 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 // to, and is known whenever the sign-in was started here by this person.
 func (s *Service) Complete(ctx context.Context, person, personToken, state, code string) (name string, desktop bool, err error) {
 	p, ok := s.take1(state)
-	if !ok || s.Now().Sub(p.at) > pendingFor || code == "" {
+	if !ok || p.device != "" || s.Now().Sub(p.at) > pendingFor || code == "" {
 		return "", false, errors.New("this sign-in was not started here, or took too long: start it again")
 	}
 	if p.person != person {
@@ -587,6 +723,14 @@ func (s *Service) Complete(ctx context.Context, person, personToken, state, code
 	if err != nil {
 		return "", p.desktop, err
 	}
+	if err := s.settle(ctx, p, grant, person, personToken); err != nil {
+		return "", p.desktop, err
+	}
+	return p.connection.Name, p.desktop, nil
+}
+
+// settle keeps what the service granted for the sign-in p, as person's.
+func (s *Service) settle(ctx context.Context, p pending, grant Grant, person, personToken string) error {
 	entry := kept{Client: p.client, Token: p.server.Token, Revocation: p.server.Revocation, Resource: p.connection.URL,
 		Asked: p.connection.Scopes}
 	s.take(&entry, grant)
@@ -595,16 +739,13 @@ func (s *Service) Complete(ctx context.Context, person, personToken, state, code
 	// sign-in at the service, before anything is kept for it.
 	if p.connection.Consumer != "" {
 		if s.Linker == nil {
-			return "", p.desktop, errors.New("this liaison cannot link a person to a bridge")
+			return errors.New("this liaison cannot link a person to a bridge")
 		}
 		if err := s.Linker.Link(ctx, p.connection.Profile, personToken); err != nil {
-			return "", p.desktop, err
+			return err
 		}
 	}
-	if err := s.keep(ctx, person, p.connection.Name, entry, personToken); err != nil {
-		return "", p.desktop, err
-	}
-	return p.connection.Name, p.desktop, nil
+	return s.keep(ctx, person, p.connection.Name, entry, personToken)
 }
 
 // Forget drops the sign-in state names, which the service turned down, and
@@ -645,8 +786,10 @@ func issuerKey(issuer string) string { return strings.TrimRight(issuer, "/") }
 // ClientsFrom reads the clients registered by hand from raw: a JSON object
 // of entries, each with the authorization server (issuer), the client's id
 // (client_id) and its secret (client_secret, absent for a public client).
-// The entries' names are for whoever writes them. An entry without an https
-// issuer or an id is an error, as are two for one server.
+// One marked device is a public client people sign in as by device code,
+// and holds no secret. The entries' names are for whoever writes them. An
+// entry without an https issuer or an id is an error, as are two for one
+// server and a device client with a secret.
 func ClientsFrom(raw string) (map[string]Client, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
@@ -655,6 +798,7 @@ func ClientsFrom(raw string) (map[string]Client, error) {
 		Issuer string `json:"issuer"`
 		ID     string `json:"client_id"`
 		Secret string `json:"client_secret"`
+		Device bool   `json:"device"`
 	}
 	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
 		return nil, errors.New("the registered clients are not a JSON object of entries")
@@ -662,7 +806,7 @@ func ClientsFrom(raw string) (map[string]Client, error) {
 	clients := map[string]Client{}
 	for name, e := range entries {
 		// An entry nobody has filled in yet is no client.
-		if e.Issuer == "" && e.ID == "" && e.Secret == "" {
+		if e.Issuer == "" && e.ID == "" && e.Secret == "" && !e.Device {
 			continue
 		}
 		if !secure(e.Issuer) || e.ID == "" {
@@ -672,7 +816,10 @@ func ClientsFrom(raw string) (map[string]Client, error) {
 		if _, twice := clients[key]; twice {
 			return nil, fmt.Errorf("two registered clients name the authorization server %s", e.Issuer)
 		}
-		clients[key] = Client{ID: e.ID, Secret: e.Secret, Configured: true}
+		if e.Device && e.Secret != "" {
+			return nil, fmt.Errorf("the registered client %s is one people sign in as by device code, which holds no secret", name)
+		}
+		clients[key] = Client{ID: e.ID, Secret: e.Secret, Configured: true, Device: e.Device}
 	}
 	return clients, nil
 }
@@ -691,7 +838,7 @@ func (s *Service) own(entry *kept, issuer string) error {
 		return nil
 	}
 	client, ok := s.configured(issuer)
-	if !ok || client.ID != entry.Client.ID {
+	if !ok || client.ID != entry.Client.ID || client.Device != entry.Client.Device {
 		return ErrNotConnected
 	}
 	entry.Client.Secret = client.Secret

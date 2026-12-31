@@ -421,6 +421,7 @@ type OutsideSignIn struct {
 
 // OutsideOAuth names the authorization server of an outside service.
 // +kubebuilder:validation:XValidation:rule="!has(self.scopesBothWays) || (has(self.scopes) && self.scopes.size() > 0)",message="scopesBothWays are asked for in place of scopes: a way that can go both ways names the scopes it asks for when it goes one way"
+// +kubebuilder:validation:XValidation:rule="!(has(self.client) && has(self.deviceClient))",message="people sign in as a client registered by hand (client) or as a public one by device code (deviceClient), not both"
 type OutsideOAuth struct {
 	// Issuer is the authorization server: its metadata is read at
 	// /.well-known/oauth-authorization-server below it (RFC 8414).
@@ -465,6 +466,20 @@ type OutsideOAuth struct {
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
 	Client string `json:"client,omitempty"`
+
+	// DeviceClient is the id of a public client people sign in as by
+	// device code (RFC 8628), at a server that registers no clients but
+	// hands such a client a code without a secret: the component that
+	// keeps people's connections shows the person a code, the person
+	// confirms it at the service, and nothing comes back by redirect. The
+	// id is no secret; whoever publishes the bridge registered the client
+	// at the service once, for every tenant. The server's metadata has to
+	// name a device_authorization_endpoint. Absent, people are sent to the
+	// service to sign in.
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[\x21\x23-\x5B\x5D-\x7E]+$`
+	DeviceClient string `json:"deviceClient,omitempty"`
 
 	// Parameters are sent with the request that sends a person to the
 	// service, beside those the sign-in itself needs: what a service asks
