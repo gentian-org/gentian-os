@@ -2541,6 +2541,9 @@ check_prereqs() {
     if [[ -r "${_os_values}" ]]; then
         _os_tag="$(yq_get '.image.tag' "${_os_values}" 2>/dev/null || true)"
     fi
+    # Whether the tag this run renders is one somebody named, or the one
+    # worked out from the branch the cluster follows and this checkout's commit.
+    local _os_tag_named="${GENTIAN_OS_IMAGE_TAG:-}"
     resolve_gentian_os_image_tag
     # Two tags can decide what runs — the one in the cluster's values file and
     # the one the installer renders into the Application — and which of them
@@ -2549,6 +2552,13 @@ check_prereqs() {
     # cluster was never going to pull. Both are checked, and each is named.
     local _os_ok=1
     check_build_images "${_os_values}" "${_os_tag}" "${GENTIAN_OS_IMAGE_TAG:-}" || _os_ok=0
+    # The commonest cause of a missing <branch>-<sha>: the checkout is not a
+    # commit of the branch the cluster follows (a release's tag, most often).
+    if [[ "${_os_ok}" != "1" && -z "${_os_tag_named}" \
+        && "${GENTIAN_OS_IMAGE_TAG:-}" == "${GENTIAN_OS_BRANCH:-}-"* ]] \
+        && ! validate_image_tag "${_os_repo}" "${GENTIAN_OS_IMAGE_TAG}"; then
+        gentian_os_off_track_hint "${GENTIAN_OS_BRANCH}"
+    fi
     if [[ -n "${_os_tag}" && -n "${GENTIAN_OS_IMAGE_TAG:-}" && "${_os_tag}" != "${GENTIAN_OS_IMAGE_TAG}" ]]; then
         info "  The cluster's values file says ${_os_tag}; this run renders ${GENTIAN_OS_IMAGE_TAG}."
     fi
@@ -3428,6 +3438,33 @@ gentian_os_image_tag_moves() {
         *-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*|[0-9]*.[0-9]*.[0-9]*) return 1 ;;
     esac
     return 0
+}
+
+# gentian_os_checkout_release — the release this checkout is at (vX.Y.Z), when
+# its commit is exactly a release's tag; nothing otherwise.
+gentian_os_checkout_release() {
+    git -C "${SCRIPT_DIR}" describe --exact-match --tags --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null
+}
+
+# gentian_os_off_track_hint <branch> — why <branch>-<sha> of this checkout does
+# not exist, and the two ways on, when the cluster follows <branch> and the
+# installer is run from somewhere else. CI publishes <branch>-<sha> for the
+# commits of <branch> alone: a release's commit is published as its version.
+gentian_os_off_track_hint() {
+    local branch="$1" release sha
+    release="$(gentian_os_checkout_release || true)"
+    sha="$(git -C "${SCRIPT_DIR}" rev-parse --short=7 HEAD 2>/dev/null || true)"
+    if [[ -n "${release}" ]]; then
+        error "  This checkout is the release ${release}, and the cluster follows ${branch}:"
+        error "  CI publishes a release's commit as ${release#v}, never as ${branch}-${sha}."
+        error "  Either run the installer from a checkout of ${branch}, or move the cluster"
+        error "  to the release first:"
+        error "    kubectl gentian release set ${release}"
+    else
+        error "  The cluster follows ${branch}, and CI publishes ${branch}-<sha> for the commits"
+        error "  of ${branch} alone. Run the installer from a commit of ${branch} whose CI run"
+        error "  is green, or move the cluster: kubectl gentian release set vX.Y.Z"
+    fi
 }
 
 resolve_gentian_os_image_tag() {
