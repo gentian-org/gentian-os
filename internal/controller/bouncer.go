@@ -565,13 +565,18 @@ func (r *GatewayPlatformReconciler) ensureBouncerRouteTable(ctx context.Context,
 		},
 		Data: map[string]string{bouncerRoutesKey: table},
 	}
-	return ensureObject(ctx, r.Client, desired, func(existing *corev1.ConfigMap) bool {
+	if err := ensureObject(ctx, r.Client, desired, func(existing *corev1.ConfigMap) bool {
 		if existing.Data[bouncerRoutesKey] == table {
 			return false
 		}
 		existing.Data, existing.Labels = desired.Data, desired.Labels
 		return true
-	})
+	}); err != nil {
+		return err
+	}
+	// The kubelet brings a changed ConfigMap to a pod on its next sync of
+	// the pod; marking the pods has it do so now (edge_table.go).
+	return nudgeBouncerPods(ctx, r.Client, bouncer.TableHash([]byte(table)))
 }
 
 func (r *GatewayPlatformReconciler) kernelRealm() string {

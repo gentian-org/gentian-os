@@ -70,6 +70,10 @@ type ComponentReconciler struct {
 	MainAddressTenant string
 	Cluster           string
 	BouncerService    string
+	// EdgeTable asks the bouncer's replicas which route table they have
+	// loaded: a component is ready once each decides by the one that lists
+	// its hosts (edge_table.go). Nil waits for nothing.
+	EdgeTable EdgeTableProber
 	// DirectorURL is where the desktop relays to; empty derives it from the
 	// layout's control namespace.
 	DirectorURL string
@@ -1216,6 +1220,21 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		logger.Error(err, "perimeter", "component", comp.Name, "namespace", comp.Namespace)
 		return r.status(ctx, comp, metav1.ConditionFalse, "PerimeterFailed",
 			fmt.Sprintf("the perimeter's published surfaces could not be set up: %v", err), componentRequeue)
+	}
+
+	// The edge knows the component: every replica of the bouncer decides by a
+	// route table that lists its hosts. Before that a person who opens the
+	// app is refused, whatever else is in place.
+	if r.EdgeTable != nil {
+		edgeHosts, err := componentEdgeHosts(ctx, r.Client, comp.Namespace, comp.Name)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("edge hosts: %w", err)
+		}
+		if decided, waiting, err := edgeDecidesFor(ctx, r.Client, r.EdgeTable, edgeHosts); err != nil {
+			return ctrl.Result{}, fmt.Errorf("edge route table: %w", err)
+		} else if !decided {
+			return r.status(ctx, comp, metav1.ConditionFalse, "EdgePending", waiting, edgeTableRequeue)
+		}
 	}
 
 	// What Ready MEANS differs by package, so the message says which it is

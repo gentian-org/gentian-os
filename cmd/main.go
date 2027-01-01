@@ -465,6 +465,7 @@ func main() {
 		MainAddressTenant: mainAddressTenant,
 		Cluster:           envvar.Or("GENTIAN_DEPLOYMENTS_CLUSTER_ID", "default-cluster"),
 		BouncerService:    envvar.Or("BOUNCER_SERVICE", "gentian-os-bouncer"),
+		EdgeTable:         controller.HTTPEdgeTableProber{},
 		DirectorURL:       os.Getenv("DIRECTOR_URL"),
 		UsherURL:          os.Getenv("USHER_URL"),
 		DispatcherURL:     os.Getenv("DISPATCHER_URL"),

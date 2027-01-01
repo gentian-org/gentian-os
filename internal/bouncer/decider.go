@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 
 	"github.com/gentian-org/gentian-os/internal/audit"
@@ -181,6 +182,21 @@ func (d *Decider) Table() *Table {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.table
+}
+
+// TableHandler answers with the hash of the route table this process decides
+// by (Table.Hash), and nothing else about it. The operator asks each replica
+// before it says a component is ready: a table written is not a table loaded,
+// and a host this process does not know yet is refused.
+func (d *Decider) TableHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		hash := ""
+		if t := d.Table(); t != nil {
+			hash = t.Hash
+		}
+		_, _ = io.WriteString(w, hash)
+	})
 }
 
 // Evict forgets every cached decision: the changelog moved.

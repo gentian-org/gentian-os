@@ -630,6 +630,17 @@ the offending bytes replaced. The rewrite touches only the request to the
 backend: the filter has read its cookies before the bouncer is asked, and
 `Set-Cookie` on the way back is the filter's.
 
+**A component is ready once the bouncer knows it.** The bouncer reads the
+route table as a file mounted from the ConfigMap `bouncer-routes`, and refuses
+a host the table it has loaded does not list. The kubelet brings a changed
+ConfigMap to a pod on its next sync of that pod, which can be a minute later.
+So the operator marks each of the bouncer's pods with the hash of the table
+it wrote (`gentianos.io/route-table`), which has the kubelet sync the file at
+once, and each replica says which table it decides by (`GET /table` on its
+health port, open to the operator alone). A component with a route at the
+edge is `Ready` only when every replica has loaded the table that lists its
+hosts; until then its condition says `EdgePending` and what is waited for.
+
 **A token entry takes a token in place of the session.** A program with no
 browser, such as an AI assistant on a person's computer, cannot hold the
 session's cookies. A profile of `trustTier: platform` may declare one gateway
