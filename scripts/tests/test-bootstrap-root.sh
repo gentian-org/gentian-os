@@ -160,6 +160,10 @@ check "what Argo CD renders has the operator and the ApplicationSets" \
     'grep -q "^  name: gentian-os$" <<<"${rendered}" && grep -q "^  name: gentian-appsets$" <<<"${rendered}"'
 check "and neither the namespace tier guard nor the kubeconfig of Headlamp" \
     '! grep -q "ValidatingAdmissionPolicy" <<<"${rendered}" && ! grep -q "^  name: headlamp-kubeconfig$" <<<"${rendered}"'
+# Argo CD takes a stated default off the live Application; the root Application
+# would then differ from it after every sync, and never be Synced.
+check "and no Application states a source directory that is not recursed into, which Argo CD drops" \
+    '! grep -q "recurse: false" <<<"${rendered}"'
 check "nor the root Application itself" '! grep -q "^  name: gentian-bootstrap$" <<<"${rendered}"'
 
 bare_claim
