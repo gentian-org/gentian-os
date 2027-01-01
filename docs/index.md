@@ -34,6 +34,7 @@ How to do one thing, for operators, tenant administrators and app authors.
 | [quickstart.mdx](guides/quickstart.mdx) | Your own cloud workspace for one team in ten steps, from a new Mac mini or Ubuntu machine: MicroK8s, the Cloudflare tunnel, the install |
 | [install-apps.md](guides/install-apps.md) | Installing apps from the App Store, as a workspace administrator |
 | [invite-people.md](guides/invite-people.md) | Inviting people to a workspace, with mail or by handing over the link |
+| [outside-accounts.md](guides/outside-accounts.md) | Connecting people's Microsoft 365 and Google Workspace accounts: files, calendars and contacts copied into the workspace, one way or two way |
 | [mail-relay.md](guides/mail-relay.md) | Turning mail on for a cluster installed without it: the relay, its login, the platform's sign-in |
 | [microk8s.md](guides/microk8s.md) | Setting up a one-machine cluster with MicroK8s on Ubuntu or a Mac mini, with the tools the installer runs |
 | [cloudflare.md](guides/cloudflare.md) | A domain, a tunnel run in the cluster, and the API token from Cloudflare |
