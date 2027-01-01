@@ -94,4 +94,29 @@ missing=""
 out="$(run develop)"
 check "every image present passes" '[[ "${out}" == *"rc=0"* ]]' "${out}"
 
+# A cluster that follows a branch, and an installer run from somewhere else:
+# <branch>-<sha> of that checkout was never published, and the run says why.
+REPO="$(mktemp -d)"
+trap 'rm -rf "${REPO}"' EXIT
+git -C "${REPO}" init -q
+git -C "${REPO}" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m one
+hint() {
+    SCRIPT_DIR="$(pwd)" CHECKOUT="${REPO}" bash -c 'source scripts/lib/load.sh >/dev/null 2>&1; trap - ERR; set +e
+        SCRIPT_DIR="${CHECKOUT}"; gentian_os_off_track_hint develop' 2>&1
+}
+out="$(hint)"
+check "a checkout that is no release: the branch's commits alone are published" \
+    'grep -q "CI publishes develop-<sha> for the commits" <<<"${out}" && ! grep -q "is the release" <<<"${out}"' "${out}"
+git -C "${REPO}" tag v9.8.7
+# shellcheck disable=SC2034  # read in the check below, which eval expands
+sha="$(git -C "${REPO}" rev-parse --short=7 HEAD)"
+out="$(hint)"
+check "a release's checkout: named, with the version CI published it as" \
+    'grep -q "This checkout is the release v9.8.7, and the cluster follows develop" <<<"${out}" && grep -q "as 9.8.7, never as develop-${sha}" <<<"${out}"' "${out}"
+check "and the way to move the cluster to it" 'grep -q "kubectl gentian release set v9.8.7" <<<"${out}"' "${out}"
+git -C "${REPO}" tag not-a-release
+git -C "${REPO}" tag -d v9.8.7 >/dev/null
+out="$(hint)"
+check "a tag that is no version is no release" '! grep -q "is the release" <<<"${out}"' "${out}"
+
 finish
