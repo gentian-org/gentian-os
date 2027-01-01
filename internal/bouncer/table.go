@@ -19,6 +19,8 @@ SPDX-License-Identifier: MPL-2.0
 package bouncer
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -281,6 +283,10 @@ const (
 
 // Table is the route table.
 type Table struct {
+	// Hash names the table by its bytes (TableHash): what this process says
+	// it has loaded, so that whoever wrote a table can tell when it is the
+	// one deciding. Empty for a table no file was read for.
+	Hash   string  `json:"-"`
 	Routes []Route `json:"routes"`
 	// Checkers are the components that may ask whether a person may use an
 	// app of their tenant (check.go). None by default.
@@ -296,6 +302,13 @@ func LoadTable(path string) (*Table, error) {
 	return ParseTable(b)
 }
 
+// TableHash names a table by its bytes, as written: the operator takes it of
+// what it put in the ConfigMap, this service of the file it read.
+func TableHash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
 // ParseTable parses a table and refuses one that names a route incompletely:
 // a host with no relation is a route nothing decides, which is not a route.
 func ParseTable(b []byte) (*Table, error) {
@@ -303,6 +316,7 @@ func ParseTable(b []byte) (*Table, error) {
 	if err := yaml.Unmarshal(b, &t); err != nil {
 		return nil, fmt.Errorf("route table: %w", err)
 	}
+	t.Hash = TableHash(b)
 	seen := map[string]bool{}
 	for i, r := range t.Routes {
 		host := strings.ToLower(strings.TrimSpace(r.Host))

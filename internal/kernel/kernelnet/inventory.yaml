@@ -947,8 +947,11 @@ namespaces:
                 why: a component whose profile declares the rights check asks it; the tenant's own policy opens this port to that component alone
                 evidence: [internal/controller/rights_check.go:60, internal/controller/component_network_policy.go:75]
           - port: 8081
-            what: health
-            closed: the kubelet's probes only
+            what: health, and which route table the replica has loaded
+            from:
+              - peer: operator
+                why: a component is ready once every replica decides by the route table that lists its hosts
+                evidence: [internal/controller/edge_table.go:69, cmd/bouncer/main.go:146]
       - name: cert-manager
         installedBy: step:A-02-cert-manager
         readAt: cert-manager chart v1.21.0

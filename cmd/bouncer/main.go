@@ -142,6 +142,8 @@ func run(log *slog.Logger) error {
 	// Keycloak answering. A tenant realm's keys follow on its first token.
 	readiness := &bouncer.Readiness{}
 	http.Handle("GET /readyz", readiness)
+	// Which route table this replica decides by, for the operator.
+	http.Handle("GET /table", decider.TableHandler())
 	go bouncer.WarmUntilReady(ctx, verifier, envvar.Or("BOUNCER_KERNEL_REALM", "kernel"), 2*time.Second, readiness, log)
 	go func() { _ = httpSrv.ListenAndServe() }()
 
