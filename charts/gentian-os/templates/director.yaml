@@ -165,7 +165,10 @@ spec:
                 CLONE_URL="$(cat /etc/git/credentials)"
               fi
               {{- end }}
-              rm -rf {{ $checkout }}/* {{ $checkout }}/.git 2>/dev/null || true
+              # A pod that is started again still holds its last clone, and
+              # git refuses a directory that is not empty: everything goes,
+              # hidden files included, which `*` alone does not match.
+              rm -rf {{ $checkout }}/* {{ $checkout }}/.[!.]* {{ $checkout }}/..?* 2>/dev/null || true
               # The branch this cluster follows, when it is not the
               # repository's default: fetch, rebase and push all follow the
               # upstream of what is checked out, so the clone decides where
