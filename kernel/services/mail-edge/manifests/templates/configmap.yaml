@@ -18,6 +18,7 @@
 {{- $enabled := splitList "," (include "mail-edge.enabled" .) | compact }}
 {{- if $enabled }}
 {{- $pp := .Values.loadBalancer.proxyProtocol }}
+{{- $ppOn := eq (toString $pp.enabled) "true" }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -87,14 +88,14 @@ data:
     {{- $l := index $.Values.listeners $name }}
 
     frontend {{ $name }}
-        {{- if and $pp.enabled (not $pp.from) }}
+        {{- if and $ppOn (not $pp.from) }}
         bind :{{ $l.listen }} accept-proxy
         {{- else }}
         bind :{{ $l.listen }}
         {{- end }}
         maxconn {{ $l.maxConnections }}
         timeout client {{ $l.timeout }}
-        {{- if and $pp.enabled $pp.from }}
+        {{- if and $ppOn $pp.from }}
         # The load balancer says who the client is; nobody else may.
         tcp-request connection expect-proxy layer4 if { src {{ join " " $pp.from }} }
         {{- end }}

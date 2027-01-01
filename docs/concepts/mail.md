@@ -958,12 +958,23 @@ holds that listener back for a minute. The proxy's own readiness is what the
 load balancer sees.
 
 **A load balancer that is itself a proxy** (an Octavia amphora) arrives from its
-own address, so the proxy would name the load balancer as every client.
-`loadBalancer.proxyProtocol.enabled` with `from: [<the load balancer's
-addresses>]` makes the proxy take a PROXY header from those addresses and from
-nobody else; the load balancer has to be switched to send one
-(`loadbalancer.openstack.org/proxy-protocol: "true"`). Off by default, and no
-field of the Cluster claim sets it.
+own address, so the proxy would name the load balancer as every client. Where
+the platform's entry in `kernel/platforms.yaml` says its load balancers send
+the PROXY protocol (`gentianos.io/proxy-protocol`, as on OpenStack and
+Infomaniak), the mail edge is switched with the edge: its load balancer is
+asked for the header (`loadbalancer.openstack.org/proxy-protocol: "true"`)
+and every listener of the proxy requires one, so a connection without a
+header gets no greeting. One switch sets both
+(`loadBalancer.proxyProtocol.enabled` on the chart, which the mail
+ApplicationSet passes), and no field of the Cluster claim is involved: the
+installer resolves the platform, from the claim or from the nodes.
+
+The header is then believed from whoever reaches a listener, as at the edge:
+a pod of the cluster that dials the proxy's pods directly can name any client
+address. The cluster's own senders and readers do not come this way. They are
+given `submission.<kernelDomain>` and `imap.<kernelDomain>` at Postfix's and
+Dovecot's own Services. `loadBalancer.proxyProtocol.from` narrows the header
+to named addresses on a cluster that sets the chart's values itself.
 
 **Proven** by `make test-mail-edge-lab`, which runs the rendered proxy in front
 of the rendered Postfix and Dovecot in local containers: mail on 25 with

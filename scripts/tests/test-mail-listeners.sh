@@ -56,6 +56,29 @@ out="$(boot)"
 check "the bootstrap chart hands on empty when the installer passes nothing" \
     'grep -q "mailSubmission: \"\"" <<<"${out}" && grep -q "mailImaps: \"\"" <<<"${out}"' "${out}"
 
+# The PROXY protocol, switched by the platform's entry in kernel/platforms.yaml:
+# the bootstrap chart reads the entry, the wrapper hands it to the edge's
+# chart, and that chart sets the load balancer and the proxy together.
+out="$(boot --set-string platform=infomaniak)"
+check "a platform whose load balancers send the header: the bootstrap chart says so" 'grep -q "mailProxyProtocol: \"true\"" <<<"${out}"' "${out}"
+out="$(boot --set-string platform=openstack)"
+check "openstack likewise" 'grep -q "mailProxyProtocol: \"true\"" <<<"${out}"' "${out}"
+out="$(boot --set-string platform=hetzner --set-string platformParams.location=fsn1)"
+check "a platform whose load balancers do not: false" 'grep -q "mailProxyProtocol: \"false\"" <<<"${out}"' "${out}"
+out="$(boot)"
+check "no platform: false" 'grep -q "mailProxyProtocol: \"false\"" <<<"${out}"' "${out}"
+
+proxy() { python3 scripts/tests/mail_listeners.py proxy --set mailServiceMode=internal "$@" 2>&1; }
+out="$(proxy --set-string mailProxyProtocol=true)"
+check "switched on: the load balancer is asked for the header and every listener requires it" \
+    '[[ "${out}" == "load balancer true, 3 of 3 listeners expect the header" ]]' "${out}"
+out="$(proxy --set-string mailProxyProtocol=false)"
+check "switched off: neither" '[[ "${out}" == "load balancer absent, 0 of 3 listeners expect the header" ]]' "${out}"
+out="$(proxy)"
+check "a cluster bootstrapped before the setting: neither" '[[ "${out}" == "load balancer absent, 0 of 3 listeners expect the header" ]]' "${out}"
+out="$(proxy --set-string mailProxyProtocol=yes)"
+check "a value other than true or false is refused" 'grep -q "mailProxyProtocol must be true or false" <<<"${out}"' "${out}"
+
 # A claim the installer writes for a cluster that runs its own mail states
 # both client ports closed; one for a cluster that relays names none.
 SANDBOX="$(mktemp -d)"

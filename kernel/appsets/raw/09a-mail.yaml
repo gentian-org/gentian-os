@@ -129,6 +129,11 @@ spec:
               value: 'mail.submission.placeholder'
             - name: listeners.imaps.enabled
               value: 'mail.imaps.placeholder'
+            # Whether the load balancer in front of the edge says who the
+            # client is with the PROXY protocol, from the platform's entry in
+            # kernel/platforms.yaml. Only the edge's chart reads it.
+            - name: loadBalancer.proxyProtocol.enabled
+              value: 'mail.proxyprotocol.placeholder'
             # Each chart carries the NetworkPolicy that says who may connect
             # to its server, synced with the values the server is installed
             # from. The switch is the stores' (kernel/appsets/values.yaml

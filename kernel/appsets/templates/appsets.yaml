@@ -35,6 +35,11 @@
 {{- if not (has $v (list "true" "false")) }}{{ fail (printf "%s must be true or false, not %q" $key $v) }}{{ end -}}
 {{- $_ := set $mailPorts $key $v -}}
 {{- end }}
+{{- /* Whether the mail edge's load balancer sends the PROXY protocol, from the
+     platform's entry in kernel/platforms.yaml: "true" or "false". Empty is
+     "false". */ -}}
+{{- $mailProxyProtocol := toString ($.Values.mailProxyProtocol | default "false") -}}
+{{- if not (has $mailProxyProtocol (list "true" "false")) }}{{ fail (printf "mailProxyProtocol must be true or false, not %q" $mailProxyProtocol) }}{{ end -}}
 {{- /* Where the cluster's mailboxes are (none, hosted, outside): as the
      bootstrap chart passes it, else as mail.serviceMode implies it --
      "system" is what internal was called. Postfix runs either way; Dovecot
@@ -92,6 +97,7 @@
      | replace "mail.egress.placeholder" ($.Values.egressHost | default "")
      | replace "mail.submission.placeholder" $mailPorts.mailSubmission
      | replace "mail.imaps.placeholder" $mailPorts.mailImaps
+     | replace "mail.proxyprotocol.placeholder" $mailProxyProtocol
      | replace "store.networkpolicies.placeholder" $storeNetworkPolicies }}
 {{- range $fn, $name := $ns }}{{ $text = replace (printf "ns.%s.placeholder" $fn) $name $text }}{{ end }}
 {{- range $fn, $name := $sys }}{{ $text = replace (printf "sys.%s.placeholder" $fn) $name $text }}{{ end }}

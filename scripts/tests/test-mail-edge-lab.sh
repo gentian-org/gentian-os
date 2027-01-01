@@ -398,4 +398,26 @@ sleep 6
 named="$(postfix_log | grep -Ec 'edge-smtp/smtpd\[[0-9]+\]: connect from [^ ]*\[203\.0\.113\.9\]' || true)"
 check "a header from anybody else is not believed: no second connection is logged from the address it names" "named=${named}" '^named=1$'
 
+echo "(h) as the platform's entry switches it: every connection carries a header (no from)"
+render --set loadBalancer.proxyProtocol.enabled=true
+python3 - "${W}" <<'PY'
+import sys, yaml
+w = sys.argv[1]
+for doc in yaml.safe_load_all(open(w + "/render/edge.yaml")):
+    if doc and doc["kind"] == "ConfigMap":
+        open(w + "/work/edge/haproxy.cfg", "w").write(doc["data"]["haproxy.cfg"])
+    if doc and doc["kind"] == "Service" and doc["spec"].get("type") == "LoadBalancer":
+        open(w + "/render/edge-lb-annotations", "w").write("\n".join(sorted(doc["metadata"]["annotations"])))
+PY
+check "the load balancer is asked for the header by the same switch" "$(cat "${W}/render/edge-lb-annotations")" '^loadbalancer\.openstack\.org/proxy-protocol$'
+docker restart mlab-edge >/dev/null
+sleep 65   # a fresh proxy and a fresh minute for Postfix's counters
+header='PROXY TCP4 203.0.113.77 172.31.0.10 40000 25\r\n'
+got="$(out raw "${EDGE_OUT}" 2525 "${header}")"
+check "a connection with a PROXY header is served" "${got}" "b'220 "
+got="$(out raw "${EDGE_OUT}" 2525)"
+refuse "a connection without one is not" "${got}" "b'220 "
+sleep 3
+check "Postfix logs the address the header named" "$(postfix_log)" 'edge-smtp/smtpd\[[0-9]+\]: connect from [^ ]*\[203\.0\.113\.77\]'
+
 finish

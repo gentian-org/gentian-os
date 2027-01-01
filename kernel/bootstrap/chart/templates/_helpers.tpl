@@ -151,6 +151,14 @@ name of its own.
 {{- if not (kindIs "invalid" $value) -}}{{- toString $value -}}{{- end -}}
 {{- end -}}
 
+{{- /* platform.proxyProtocol -- "true" where the load balancers of this cluster's
+     platform send the PROXY protocol (gentianos.io/proxy-protocol in the
+     entry's lbAnnotations in kernel/platforms.yaml), else "false". */ -}}
+{{- define "platform.proxyProtocol" -}}
+{{- $entry := index (.Values.platforms | default dict) (.Values.platform | toString) | default dict -}}
+{{- eq (toString (index ($entry.lbAnnotations | default dict) "gentianos.io/proxy-protocol")) "true" | toString -}}
+{{- end -}}
+
 {{- /*
   rootValues -- the values the root Application (templates/bootstrap-root.yaml)
   hands this chart, as YAML: every value the installer passes that is neither
@@ -166,6 +174,7 @@ name of its own.
 {{- $values := dict
     "cluster" (.Values.cluster | toString)
     "stage" (.Values.stage | toString)
+    "platform" (.Values.platform | toString)
     "osRepo" (.Values.osRepo | default "https://github.com/gentian-org/gentian-os")
     "gentianOsBranch" (.Values.gentianOsBranch | toString)
     "gentianOsRevision" (.Values.gentianOsRevision | toString)

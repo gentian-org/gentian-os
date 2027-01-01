@@ -253,6 +253,7 @@ _v5_render() {
         --set-string "spec.kernelDomain=${KERNEL_DOMAIN:-}" \
         --set-string "waysIn.edge=$(gentian_way_in_address edge)" \
         --set-string "waysIn.submission=$(gentian_way_in_address submission)" \
+        --set-string "platform=$(gentian_platform)" \
         --set-string "cluster=${GENTIAN_DEPLOYMENTS_CLUSTER_ID:-}" \
         --set-string "spec.networkMode=${NETWORK_MODE:-tunnel}" \
         --set-string "osRepo=${GENTIAN_OS_REPO:-https://github.com/gentian-org/gentian-os}" \

@@ -59,6 +59,10 @@ spec:
              and would come out as "", which serves the port. */}}
         mailSubmission: {{ include "claim.listener" (list . "submission") | quote }}
         mailImaps: {{ include "claim.listener" (list . "imaps") | quote }}
+        {{- /* Whether the platform's load balancers send the PROXY protocol
+             (kernel/platforms.yaml): the mail edge then requires the header
+             and asks its load balancer for it, as the edge does. */}}
+        mailProxyProtocol: {{ include "platform.proxyProtocol" . | quote }}
         storageClass: {{ $claim.storageClass | default "" | quote }}
         {{- /* The stores' NetworkPolicies (the claim's
              networkPolicies.stores): on unless the cluster says false.

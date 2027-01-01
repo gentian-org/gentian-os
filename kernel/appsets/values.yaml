@@ -40,6 +40,11 @@ egressHost: ""
 # or empty for a claim that names neither, which keeps both served.
 mailSubmission: ""
 mailImaps: ""
+# Whether the load balancer in front of the mail edge sends the PROXY
+# protocol ("true" or "false"), from the platform's entry in
+# kernel/platforms.yaml. Empty, a cluster bootstrapped before the setting,
+# is "false".
+mailProxyProtocol: ""
 storageClass: ""
 
 # Whether the four shared stores -- PostgreSQL, MariaDB, the cache, SeaweedFS -- each
