@@ -19,7 +19,6 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -69,8 +68,6 @@ const (
 	reasonInstallRetried = "InterruptedInstallCleared"
 )
 
-var helmReleaseListGVK = schema.GroupVersionKind{Group: "helm.crossplane.io", Version: "v1beta1", Kind: "ReleaseList"}
-
 // A Helm record is a Secret in the namespace the chart installs into, a
 // tenant's included.
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list
@@ -110,7 +107,7 @@ func (i *InterruptedInstalls) Pass(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	releases := &unstructured.UnstructuredList{}
-	releases.SetGroupVersionKind(helmReleaseListGVK)
+	releases.SetGroupVersionKind(helmReleaseGVK.GroupVersion().WithKind(helmReleaseGVK.Kind + "List"))
 	if err := i.Reader.List(ctx, releases); err != nil {
 		if apimeta.IsNoMatchError(err) {
 			return nil, nil

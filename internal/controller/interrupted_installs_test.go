@@ -60,10 +60,10 @@ func helmPod(t *testing.T, name, created string, phase corev1.PodPhase, deleting
 
 func helmReleaseWith(name string, marks map[string]string) *unstructured.Unstructured {
 	rel := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "helm.crossplane.io/v1beta1", "kind": "Release",
 		"metadata": map[string]any{"name": name},
 		"spec":     map[string]any{"forProvider": map[string]any{"namespace": "tenant-demo"}},
 	}}
+	rel.SetGroupVersionKind(helmReleaseGVK)
 	rel.SetAnnotations(marks)
 	return rel
 }
@@ -81,8 +81,8 @@ func interruptedFixture(t *testing.T, funcs interceptor.Funcs, objs ...client.Ob
 	if err := clientgoscheme.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	s.AddKnownTypeWithName(helmReleaseListGVK.GroupVersion().WithKind("Release"), &unstructured.Unstructured{})
-	s.AddKnownTypeWithName(helmReleaseListGVK, &unstructured.UnstructuredList{})
+	s.AddKnownTypeWithName(helmReleaseGVK, &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(helmReleaseGVK.GroupVersion().WithKind("ReleaseList"), &unstructured.UnstructuredList{})
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
 	rec := record.NewFakeRecorder(10)
 	return &InterruptedInstalls{Client: c, Reader: c, Recorder: rec}, c, rec
@@ -91,7 +91,7 @@ func interruptedFixture(t *testing.T, funcs interceptor.Funcs, objs ...client.Ob
 func stillPending(t *testing.T, c client.Client, name string) bool {
 	t.Helper()
 	rel := &unstructured.Unstructured{}
-	rel.SetGroupVersionKind(helmReleaseListGVK.GroupVersion().WithKind("Release"))
+	rel.SetGroupVersionKind(helmReleaseGVK)
 	if err := c.Get(context.Background(), types.NamespacedName{Name: name}, rel); err != nil {
 		t.Fatal(err)
 	}
