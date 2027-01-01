@@ -344,11 +344,22 @@ policy, the provider and function packages with their runtime
 configurations, the providers' RBAC and their ProviderConfigs
 (`crossplane/providers/`) are applied by the `gentian-providers` Application
 at the revision the cluster follows, one sync wave before the definitions.
-Installer step B-05 applies them on a first install, with the waits that
-needs, and stays the one that writes each provider's requests at the
-cluster's size: the Application leaves that field as it finds it. A release
-that moves provider-helm to another package restarts it; a Helm install that
-restart cut off stays pending until `./install.sh --only B-05` has cleared it.
+Each provider's requests are the cluster's size, which the Application takes
+from the claim. Installer step B-05 applies them on a first install, with the
+waits that needs.
+
+A release or a size that changes provider-helm replaces its pod. A Helm
+install the replaced pod was running is left unfinished, and neither
+Crossplane nor Helm tries it again. The operator looks for such an install
+every five minutes: one begun before the running pod was created, with no
+outcome, while no old pod is still shutting down. It deletes the install's
+`pending-install` Helm record, in a tenant's namespace too, and Crossplane's
+mark, and provider-helm installs the chart again. The Release carries an
+`InterruptedInstallCleared` event:
+
+```bash
+kubectl get events -n default --field-selector reason=InterruptedInstallCleared
+```
 
 An API server prunes what it does not know. When a definition on the cluster is
 older than the software — Argo CD following a branch that moved back under a

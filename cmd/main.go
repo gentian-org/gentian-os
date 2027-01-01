@@ -514,6 +514,16 @@ func main() {
 		setupLog.Error(err, "unable to add the profile build sweep")
 		os.Exit(1)
 	}
+	// A Release whose install a provider-helm restart cut off is cleared, so
+	// that provider-helm installs it again.
+	if err := mgr.Add(&controller.InterruptedInstalls{
+		Client:   mgr.GetClient(),
+		Reader:   mgr.GetAPIReader(),
+		Recorder: mgr.GetEventRecorderFor("interrupted-installs"), //nolint:staticcheck
+	}); err != nil {
+		setupLog.Error(err, "unable to add the repair of interrupted Helm installs")
+		os.Exit(1)
+	}
 
 	if err := (&controller.PlatformSecurityPolicyReconciler{
 		Definitions:       held,

@@ -2163,6 +2163,9 @@ force_reconcile_failed_helm_releases() {
 # so nothing is judged while one exists. Clearing deletes the pending-install
 # Helm record and the mark; provider-helm installs again, and Helm adopts the
 # objects the cut-off install already made.
+#
+# For an install run, which may have no operator yet. On a running cluster the
+# operator does the same (internal/controller/interrupted_installs.go).
 # =============================================================================
 clear_interrupted_helm_installs() {
     local pods started stuck name release ns
