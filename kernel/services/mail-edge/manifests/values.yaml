@@ -118,14 +118,24 @@ loadBalancer:
   # nothing reaches the proxy except through the load balancer, which on most
   # clusters is not true of a pod dialing the public name.
   #
-  # The load balancer has to be switched to match, by its own annotation:
-  #   loadbalancer.openstack.org/proxy-protocol: "true"        (Octavia)
-  # A header the proxy does not expect is read as mail and refused; one it
-  # expects and does not get closes the connection. Either way mail stops,
-  # loudly, rather than arriving with the wrong address.
+  # The load balancer is switched to match: `annotations` below go on the
+  # Service where this is enabled and nowhere else, so the two cannot be set
+  # apart. A header the proxy does not expect is read as mail and refused;
+  # one it expects and does not get closes the connection. Either way mail
+  # stops, loudly, rather than arriving with the wrong address.
+  #
+  # The mail ApplicationSet passes `enabled`: on where the platform's entry
+  # in kernel/platforms.yaml says its load balancers send the header
+  # (gentianos.io/proxy-protocol), which is also what has the edge read one.
+  # `from` stays empty there. The senders inside the cluster do not come this
+  # way: they are given submission.<kernelDomain> and imap.<kernelDomain> at
+  # Postfix's and Dovecot's own Services.
   proxyProtocol:
     enabled: false
     from: []
+    # What asks the load balancer for the header (Octavia's).
+    annotations:
+      loadbalancer.openstack.org/proxy-protocol: "true"
 
 # Who may connect to the proxy and what the proxy may connect to
 # (templates/networkpolicy.yaml). On by default; needs a CNI that enforces

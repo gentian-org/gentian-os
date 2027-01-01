@@ -37,6 +37,12 @@ cluster: ""
 waysIn:
   edge: ""
   submission: ""
+# The entry of kernel/platforms.yaml this cluster takes, as the installer
+# resolved it: the claim's platform, else what the nodes say. Read here for
+# one thing, whether the platform's load balancers send the PROXY protocol
+# (gentianos.io/proxy-protocol in the entry's lbAnnotations): the mail edge
+# then expects the header and asks its own load balancer for it.
+platform: ""
 # The namespace layout, the component pins and the size table are no values:
 # the templates read kernel/namespaces.yaml, versions.yaml and
 # kernel/sizes.yaml of this repository, which files/ links to. The row of the

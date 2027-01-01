@@ -41,7 +41,7 @@ def appsets(*extra):
         return helm("appsets", "kernel/appsets", "-f", f.name, "--set", "mailServiceMode=internal", *extra)
 
 
-def edge_ports(*extra):
+def edge(*extra):
     sets = [d for d in appsets(*extra) if d.get("kind") == "ApplicationSet" and d["metadata"]["name"] == "gentian-mail"]
     if len(sets) != 1:
         raise Failure("no gentian-mail ApplicationSet rendered")
@@ -60,18 +60,36 @@ def edge_ports(*extra):
     for p in chart["helm"]["parameters"]:
         value = p["value"].replace("{{.namespace}}", edge["namespace"]).replace("{{.env}}", stage)
         args += ["--set-string" if p.get("forceString") else "--set", f"{p['name']}={value}"]
-    services = [d for d in helm(*args) if d.get("kind") == "Service" and d["spec"].get("type") == "LoadBalancer"]
+    return helm(*args)
+
+
+def edge_ports(*extra):
+    services = [d for d in edge(*extra) if d.get("kind") == "Service" and d["spec"].get("type") == "LoadBalancer"]
     if not services:
         return []
     return sorted(port["port"] for port in services[0]["spec"]["ports"])
 
 
+def edge_proxy(*extra):
+    """What the switch sets: the load balancer's annotation and the proxy's binds."""
+    docs = edge(*extra)
+    service = next(d for d in docs if d.get("kind") == "Service" and d["spec"].get("type") == "LoadBalancer")
+    config = next(d for d in docs if d.get("kind") == "ConfigMap")["data"]["haproxy.cfg"]
+    binds = [line.split() for line in config.splitlines() if line.strip().startswith("bind :") and ":8404" not in line]
+    asked = service["metadata"]["annotations"].get("loadbalancer.openstack.org/proxy-protocol", "absent")
+    expecting = sum(1 for b in binds if "accept-proxy" in b)
+    return f"load balancer {asked}, {expecting} of {len(binds)} listeners expect the header"
+
+
 def main(argv):
-    if not argv or argv[0] != "ports":
-        print(__doc__ or "usage: mail_listeners.py ports [helm args]", file=sys.stderr)
+    if not argv or argv[0] not in ("ports", "proxy"):
+        print(__doc__ or "usage: mail_listeners.py ports|proxy [helm args]", file=sys.stderr)
         return 2
     try:
-        print(" ".join(str(p) for p in edge_ports(*argv[1:])))
+        if argv[0] == "ports":
+            print(" ".join(str(p) for p in edge_ports(*argv[1:])))
+        else:
+            print(edge_proxy(*argv[1:]))
     except Failure as e:
         print(f"FAIL {e}")
         return 1

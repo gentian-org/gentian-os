@@ -27,6 +27,13 @@ metadata:
     {{- with .Values.loadBalancer.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+    {{- /* The load balancer sends the PROXY header exactly where the proxy
+         expects one (configmap.yaml). */}}
+    {{- if eq (toString .Values.loadBalancer.proxyProtocol.enabled) "true" }}
+    {{- with .Values.loadBalancer.proxyProtocol.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
 spec:
   type: LoadBalancer
   externalTrafficPolicy: Local

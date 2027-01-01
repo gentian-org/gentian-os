@@ -407,6 +407,17 @@ _detect_platform() {
     esac
 }
 
+# gentian_platform — the entry of kernel/platforms.yaml this cluster takes:
+# PLATFORM where the claim or the environment names one ("" opts out), else
+# what the nodes say.
+gentian_platform() {
+    if [[ -n "${PLATFORM+x}" ]]; then
+        echo "${PLATFORM}"
+    else
+        _detect_platform
+    fi
+}
+
 
 # apply_envoy_gateway_crds — the pinned chart's CRDs, applied before the chart.
 #

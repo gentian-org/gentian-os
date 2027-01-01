@@ -184,7 +184,7 @@ The provider's login is held by Postfix alone (`postfix-sensitive-values`, from 
 | Per client address: at most 20 connections at once and 60 a minute on 25 and on 587, 100 and 120 on 993, counted by each proxy replica; over that the connection is closed and logged | — |
 | The proxy can reach nothing but the three PROXY-protocol ports and DNS | — |
 | Egress from `system-mail` | Not restricted. Postfix has to reach port 25 of any address; no policy says so and none denies the rest |
-| The client's address behind a load balancer that is itself a proxy (an Octavia amphora) | A setting, off by default, that no claim field sets. `loadBalancer.proxyProtocol` on the mail-edge chart makes the proxy take a PROXY header from the load balancer's addresses and from nobody else. Without it, on such a load balancer, every client is the load balancer's address |
+| The client's address behind a load balancer that is itself a proxy (an Octavia amphora) | Switched with the edge, by the platform's entry in `kernel/platforms.yaml`: the mail load balancer sends a PROXY header and every listener of the proxy requires one. The header is believed from whoever reaches a listener, so a pod of the cluster that dials the proxy's pods directly can name any client address and so evade the limits per address. It gains no relay: that takes a login |
 
 What stays open, and why:
 

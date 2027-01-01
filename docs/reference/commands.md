@@ -1419,7 +1419,8 @@ PROXY-protocol header, on ports of their own (10025, 10587, 10993) that
 admit the proxy alone. The load balancer in front of it has to hand the
 sender's address on as well: by forwarding packets
 (`externalTrafficPolicy: Local`, which the Service sets), or, where it opens
-its own connection, with the PROXY protocol switched on at both ends
+its own connection, with the PROXY protocol, which the platform's entry in
+`kernel/platforms.yaml` switches on at both ends
 (`loadBalancer.proxyProtocol` in `kernel/services/mail-edge`,
 [mail.md §9b](../concepts/mail.md#9b-the-mail-edge)).
 
