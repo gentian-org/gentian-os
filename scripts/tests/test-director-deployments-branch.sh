@@ -64,5 +64,14 @@ got="$(git -C "${T}/checkout-other" rev-parse --abbrev-ref '@{u}')"
 got="$(run_clone "")"
 [[ "${got}" == main ]] && ok "no branch keeps the repository's default" || bad "checked out ${got} without a branch"
 
+# A pod that is started again clones into the checkout its last start left
+# (os #2092): hidden files of the repository are in it, which git refuses.
+mkdir -p "${T}/checkout-other/.github" "${T}/checkout-other/..odd"
+touch "${T}/checkout-other/.gitignore" "${T}/checkout-other/.github/x" "${T}/checkout-other/..odd/x"
+got="$(run_clone other || true)"
+[[ "${got}" == other ]] && ok "a checkout left by an earlier start is cloned over" || bad "clone into a left checkout: ${got:-failed}"
+left="$(find "${T}/checkout-other" -mindepth 1 -maxdepth 1 ! -name .git)"
+[[ -z "${left}" ]] && ok "and nothing of it is left" || bad "left in the checkout: ${left}"
+
 if (( fail )); then echo "FAILED"; exit 1; fi
 echo "All checks passed."
