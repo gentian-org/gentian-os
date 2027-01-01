@@ -23,8 +23,6 @@ spec:
     repoURL: {{ default "https://github.com/gentian-org/gentian-os" .Values.osRepo }}
     targetRevision: {{ include "gentianOsRevision" . }}
     path: charts/gentian-os/crds
-    directory:
-      recurse: false
   destination:
     server: https://kubernetes.default.svc
     # CRDs are cluster-scoped and ignore it, but the gentian AppProject
