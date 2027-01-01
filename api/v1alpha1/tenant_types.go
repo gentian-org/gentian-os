@@ -2001,6 +2001,18 @@ type TenantAppConfig struct {
 	// +listType=map
 	// +listMapKey=name
 	DropIns []TenantAppDropIn `json:"dropIns,omitempty"`
+
+	// Settings are the values the tenant's administrator set for settings
+	// the installed profile declares (ComponentProfile.spec.settings), by
+	// the setting's name. Written by the director when an administrator
+	// changes a setting in the Admin Console. A setting with no entry has
+	// its default; an entry the installed build does not declare, or whose
+	// value it does not admit, is ignored.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Settings []TenantAppSetting `json:"settings,omitempty"`
 }
 
 // TenantAppDropIn is tenant-authored content for one declared drop-in directory.

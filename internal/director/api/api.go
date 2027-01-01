@@ -66,6 +66,8 @@ type Repository interface {
 	Unplace(ctx context.Context, tenant, profile string, meta gitops.Meta) (gitops.Result, error)
 	SetAddonsPinned(ctx context.Context, tenant, profile string, addons []string, pins []gitops.AddonPin, meta gitops.Meta) (gitops.Result, error)
 	Apps(ctx context.Context, tenant string) ([]gitops.App, error)
+	AppSettings(ctx context.Context, tenant string) (map[string]map[string]string, error)
+	SetAppSettings(ctx context.Context, tenant, profile string, set map[string]string, unset []string, meta gitops.Meta) (gitops.Result, error)
 	Tenants(ctx context.Context) ([]string, error)
 	IsPlatformTenant(ctx context.Context, tenant string) (bool, error)
 	KernelDomain(ctx context.Context) (string, error)
@@ -578,6 +580,9 @@ func (s *Server) routes() {
 	// The same report for one tenant: what of its apps is behind, and why.
 	s.guarded("GET /v1/tenants/{t}/updates", "can_view", tenantObject, s.updatesForTenant)
 	s.guarded("GET /v1/tenants/{t}/apps/{p}/addons", "can_view", tenantObject, s.getAddons)
+	// What an administrator chose among the choices an installed app's
+	// profile declares (app_settings.go).
+	s.guarded("GET /v1/tenants/{t}/apps/{p}/settings", "can_view", tenantObject, s.appSettings)
 
 	// The catalogs a tenant sees (AD-14): the cluster's and its own.
 	// can_view, like every other read of a tenant: whoever may see a tenant
@@ -812,6 +817,7 @@ func (s *Server) routes() {
 	s.guarded("POST /v1/tenants/{t}/apps/{p}", "can_install_app", tenantObject, s.install)
 	s.guarded("DELETE /v1/tenants/{t}/apps/{p}", "can_install_app", tenantObject, s.uninstall)
 	s.guarded("PUT /v1/tenants/{t}/apps/{p}/addons", "can_install_app", tenantObject, s.setAddons)
+	s.guarded("PUT /v1/tenants/{t}/apps/{p}/settings", "can_install_app", tenantObject, s.setAppSettings)
 	// One app's update, asked for by the tenant's administrator
 	// (updates.go, updateApp): a move that failed is asked for once more by
 	// whoever may install here, whatever the app's mode; a move to a newer

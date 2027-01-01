@@ -431,8 +431,9 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// nothing: the addon takes effect in THIS component's release, through
 	// the list this component hands on. The check therefore sits here, on
 	// the base, and at the same point as the base's own -- before anything
-	// is rendered -- so an addon whose profile is not the pinned build never
-	// reaches the release values, by any path through what follows.
+	// is rendered -- so an addon the cluster does not hold at the pinned
+	// build never reaches the release values, by any path through what
+	// follows.
 	//
 	// The base is held whole rather than rolled out without the addon. The
 	// list reconciles: a release rendered without an addon that is already
@@ -449,6 +450,9 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		logger.Info("component held: an addon's profile is not the build it is pinned to",
 			"component", comp.Name, "namespace", comp.Namespace, "reason", refusal.Reason, "detail", refusal.Message)
+		// Nothing of a build that is rolling out has begun to come up while
+		// an addon holds it: its deadline does not run.
+		holdMove(comp)
 		// No requeue for the profile: a change to the addon's profile or to
 		// the pin re-runs this. A companion is looked for again.
 		return r.status(ctx, comp, metav1.ConditionFalse, refusal.Reason, message, heldRequeue(refusal))
@@ -639,7 +643,10 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// What the operator itself tells the chart -- the platform's facts, the
 	// component's placement, a placed component's database and model
 	// gateway -- laid over the profile's values and the component's own.
-	operatorValues := map[string]interface{}{}
+	// The component's settings lie under all of it: they are the first
+	// thing laid, and every fact of the operator's goes over them
+	// (component_settings.go).
+	operatorValues := r.applySettings(comp, profile)
 
 	// An authorization model that does not compile holds the install before
 	// anything is written: the store would be decided against something the
@@ -1281,9 +1288,12 @@ func (r *ComponentReconciler) addonBaseReady(
 }
 
 // unverifiedAddon answers the first addon this component activates at a
-// pinned build whose profile is not shown to be that build, or nil when
-// every pinned addon is. An addon with no pin is not checked, like an app
-// installed with no digest.
+// pinned build that the cluster is not shown to hold, or nil when it holds
+// every pinned addon's. An addon's profile is one object per name for the
+// whole cluster, as an app's is: when it is another build than the pinned
+// one, the ProfileBuild of the pinned digest is checked instead, so one
+// tenant's move of an addon does not hold another's base. An addon with no
+// pin is not checked, like an app installed with no digest.
 func (r *ComponentReconciler) unverifiedAddon(ctx context.Context, comp *gentianov1alpha1.Component) (*profilebundle.Refusal, error) {
 	for _, pin := range comp.Spec.AddonPins {
 		if !slices.Contains(comp.Spec.Addons, pin.Name) {
@@ -1300,6 +1310,15 @@ func (r *ComponentReconciler) unverifiedAddon(ctx context.Context, comp *gentian
 		refusal, err := profilebundle.VerifyOnCluster(ctx, r.Client, catalogueNamespace(), addon, pin.Digest)
 		if err != nil {
 			return nil, err
+		}
+		if refusal != nil && refusal.Reason == profilebundle.ReasonMismatch {
+			_, ofBuild, found, err := r.profileFromBuild(ctx, pin.Name, pin.Digest)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				refusal = ofBuild
+			}
 		}
 		if refusal != nil {
 			return &profilebundle.Refusal{
@@ -1343,8 +1362,8 @@ func (r *ComponentReconciler) unusableProfile(
 		return refusal, nil
 	}
 	for _, name := range comp.Spec.Addons {
-		addon := &gentianov1alpha1.ComponentProfile{}
-		if err := r.Get(ctx, types.NamespacedName{Name: name}, addon); err != nil {
+		addon, err := getProfileFor(ctx, r.Client, name, addonPin(comp, name))
+		if err != nil {
 			if !errors.IsNotFound(err) {
 				return nil, err
 			}
@@ -1363,14 +1382,25 @@ func (r *ComponentReconciler) unusableProfile(
 	return nil, nil
 }
 
-// addonProfiles are the profiles of the addons this component activates, as
-// far as they are on the cluster: an addon without one is unusableProfile's
-// to refuse, before this is asked.
+// addonPin is the build this component activates an addon at, and "" for an
+// addon it activates with no pin.
+func addonPin(comp *gentianov1alpha1.Component, name string) string {
+	for _, pin := range comp.Spec.AddonPins {
+		if pin.Name == name {
+			return pin.Digest
+		}
+	}
+	return ""
+}
+
+// addonProfiles are the profiles of the addons this component activates, each
+// at the build it is pinned to, as far as they are on the cluster: an addon
+// without one is unusableProfile's to refuse, before this is asked.
 func (r *ComponentReconciler) addonProfiles(ctx context.Context, comp *gentianov1alpha1.Component) ([]*gentianov1alpha1.ComponentProfile, error) {
 	var out []*gentianov1alpha1.ComponentProfile
 	for _, name := range comp.Spec.Addons {
-		addon := &gentianov1alpha1.ComponentProfile{}
-		if err := r.Get(ctx, types.NamespacedName{Name: name}, addon); err != nil {
+		addon, err := getProfileFor(ctx, r.Client, name, addonPin(comp, name))
+		if err != nil {
 			if errors.IsNotFound(err) {
 				continue
 			}

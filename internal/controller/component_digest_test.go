@@ -502,6 +502,57 @@ func TestAComponentPinnedToAnotherBuildRendersFromItsProfileBuild(t *testing.T) 
 	}
 }
 
+// The same for an add-on: another tenant moved its profile on, and the cluster
+// still holds the build this base pins. The base is rolled out, with the
+// add-on read from that build and not from the profile.
+func TestABaseWhoseAddonIsPinnedToAnOlderBuildRollsOutWithThatBuild(t *testing.T) {
+	older := talkBundle + "      id: talk_one\n"
+	newer := strings.ReplaceAll(strings.ReplaceAll(older, "talk_one", "talk_two"), `version: "1.0.0"`, `version: "2.0.0"`)
+	h := startAddonHarness(t, materialised(t, newer), profilebundle.Digest([]byte(older)))
+	if err := h.c.Create(context.Background(), profileBuildOf(t, older)); err != nil {
+		t.Fatal(err)
+	}
+	got := h.reconcile()
+	if ready := componentReadyCondition(got); ready == nil || ready.Reason != "Installing" {
+		t.Fatalf("condition = %+v, want the release under way", ready)
+	}
+	if h.releasedVersion() != "1.0.0" {
+		t.Fatalf("release at %q", h.releasedVersion())
+	}
+	if e := h.events(); len(e) != 0 {
+		t.Fatalf("events for an add-on the cluster holds at the pinned build: %v", e)
+	}
+	ids, err := h.r.addonIDs(context.Background(), got)
+	if err != nil || len(ids) != 1 || ids[0] != "talk_one" {
+		t.Fatalf("add-ons activated = %v (%v), want the pinned build's talk_one", ids, err)
+	}
+	addons, err := h.r.addonProfiles(context.Background(), got)
+	if err != nil || len(addons) != 1 || addons[0].Spec.Version != "1.0.0" {
+		t.Fatalf("the add-on's profile is not the pinned build's: %+v (%v)", addons, err)
+	}
+}
+
+// A ProfileBuild of the add-on whose bundle is not the digest it claims
+// vouches for nothing: the base is held.
+func TestATamperedBuildOfAnAddonHoldsTheBase(t *testing.T) {
+	older := talkBundle + "      id: talk_one\n"
+	newer := strings.ReplaceAll(older, `version: "1.0.0"`, `version: "2.0.0"`)
+	h := startAddonHarness(t, materialised(t, newer), profilebundle.Digest([]byte(older)))
+	build := profileBuildOf(t, older)
+	build.Spec.Bundle = profilebundle.Encode([]byte(strings.ReplaceAll(older, "talk_one", "talk_six")))
+	if err := h.c.Create(context.Background(), build); err != nil {
+		t.Fatal(err)
+	}
+	ready := componentReadyCondition(h.reconcile())
+	if ready == nil || ready.Reason != profilebundle.ReasonMismatch ||
+		!strings.Contains(ready.Message, "addon wiki-talk") || !strings.Contains(ready.Message, "ProfileBuild") {
+		t.Fatalf("condition = %+v, want %s naming the add-on's ProfileBuild", ready, profilebundle.ReasonMismatch)
+	}
+	if h.releasedVersion() != "" {
+		t.Fatal("rendered for a base whose add-on's build could not be verified")
+	}
+}
+
 // A ProfileBuild whose bundle is not the digest it claims vouches for
 // nothing: the instance is held as it is without a build.
 func TestATamperedProfileBuildHoldsTheInstance(t *testing.T) {

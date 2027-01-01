@@ -276,8 +276,10 @@ It is not signed and it is not a permission. What it does:
   readers of a profile -- the tile, the app's roles, the authorization
   projection -- read it by name as before. One name is one profile for the
   whole cluster, so a tenant that installs an entry at a newer digest replaces
-  the profile under every other tenant pinned to the older one, and those are
-  then held with `DigestMismatch` until they move their pin. And the check is
+  the profile under every other tenant pinned to the older one; those are
+  checked against, and rendered from, the `ProfileBuild` of the digest they
+  are pinned to, and held with `DigestMismatch` only where the cluster has
+  none ([versioning.md §3](versioning.md)). And the check is
   on the profile, not on what the profile points at: a chart or image it
   names by tag is whatever that tag is when it is pulled.
 
@@ -306,8 +308,8 @@ base hands on. So the base is what is held. Before it renders anything for an
 app, the operator checks every pinned add-on the app activates the way it
 checks the app's own profile; if one fails, the *app's* Component reports
 `Ready=False` with `DigestMismatch` or `DigestUnverifiable`, naming the
-add-on, and nothing is rolled out for the app until the add-on's profile is
-the pinned build again or the pin is moved. The app is held whole rather
+add-on, and nothing is rolled out for the app until the cluster has the
+pinned build or the pin is moved. The app is held whole rather
 than rolled out without the add-on, because a release rendered without an
 add-on that is already active switches it off. An add-on with no pin is not
 checked.

@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gentianov1alpha1 "github.com/gentian-org/gentian-os/api/v1alpha1"
+	"github.com/gentian-org/gentian-os/internal/apprender"
 	"github.com/gentian-org/gentian-os/internal/kernel/netpolicy"
 	"github.com/gentian-org/gentian-os/internal/profilebundle"
 )
@@ -264,6 +265,47 @@ func TestTheLiaisonIsHandedTheClientsOfItsTenantsGrantedBridges(t *testing.T) {
 	brought.Annotations = map[string]string{profilebundle.OriginAnnotation: "cluster/shared", profilebundle.Annotation: "bundle"}
 	if got, _ := signInClients(context.Background(), c, brought, liaison, tenant); got != nil {
 		t.Fatalf("a liaison a catalog brought is handed %v", got)
+	}
+}
+
+// A public client people sign in as by device code is handed to the liaison
+// as the bridge names it, under the same rule: once the bridge's own
+// requests are answered, and one client per authorization server.
+func TestTheLiaisonIsHandedThePublicClientsOfItsTenantsGrantedBridges(t *testing.T) {
+	device := func(name, issuer string) *gentianov1alpha1.ComponentProfile {
+		p := signInBridgeProfile(name, issuer)
+		p.Spec.Bridge.Ways[0].Outside.SignIn.OAuth.DeviceClient = "public-" + name
+		return p
+	}
+	tenant := &gentianov1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}
+	liaison := signInComponent("tenant-acme", "liaison", liaisonProfile)
+	c := signInClient(t,
+		liaisonProfileForTest(),
+		device("forge", "https://forge.example/login/oauth"),
+		clientBridgeProfile("zebra", "https://forge.example/login/oauth"),
+		device("waiting", "https://auth.waiting.example"),
+		liaison,
+		signInComponent("tenant-acme", "forge", "forge", "egress/tools"),
+		signInComponent("tenant-acme", "zebra", "zebra", "egress/tools"),
+		signInComponent("tenant-acme", "waiting", "waiting"),
+	)
+	got, err := signInClients(context.Background(), c, liaisonProfileForTest(), liaison, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "forge-tools" || got[0].DeviceID != "public-forge" ||
+		got[0].Issuer != "https://forge.example/login/oauth" || got[0].Credential != "" {
+		t.Fatalf("the liaison is handed %+v, want the public client of the granted bridge first by name", got)
+	}
+	values := apprender.DeviceClientValues(got)
+	clients, _ := values["clients"].(map[string]interface{})
+	entry, _ := clients["forge-tools"].(map[string]interface{})
+	if len(clients) != 1 || entry["issuer"] != "https://forge.example/login/oauth" || entry["id"] != "public-forge" || entry["device"] != true {
+		t.Fatalf("the chart is told %v", values)
+	}
+	// A client registered by hand is no plain value.
+	if values := apprender.DeviceClientValues([]apprender.SignInClient{{Name: "tracker-tools", Issuer: "https://a.example", Credential: "app"}}); values != nil {
+		t.Fatalf("a client with a secret is told as a plain value: %v", values)
 	}
 }
 

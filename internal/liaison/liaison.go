@@ -214,6 +214,15 @@ type pending struct {
 	// back there.
 	desktop bool
 	at      time.Time
+
+	// A sign-in by device code has no verifier and no redirect, and these
+	// in their place: the code the token endpoint is asked with, how long
+	// to wait between two questions, when it was last asked, and when the
+	// code runs out.
+	device   string
+	interval time.Duration
+	asked    time.Time
+	until    time.Time
 }
 
 // pendingFor is how long a person has to come back from the service.
@@ -246,6 +255,10 @@ type Service struct {
 	// reports are what the consumers said of their last round, by connection
 	// and person. Held in memory: a consumer says it again every round.
 	reports map[string][]KindReport
+	// answers are what a person answered for the deletions a consumer
+	// holds, by connection and person, then by kind. Held in memory with
+	// the reports they answer.
+	answers map[string]map[string]HeldAnswer
 }
 
 // NewService returns a Service.
@@ -253,7 +266,7 @@ func NewService(oauth *OAuth, confidant Confidant, clientName string) *Service {
 	return &Service{
 		OAuth: oauth, Confidant: confidant, ClientName: clientName, Now: time.Now,
 		connections: map[string]Connection{}, waiting: map[string]pending{}, renewing: map[string]*sync.Mutex{},
-		reports: map[string][]KindReport{},
+		reports: map[string][]KindReport{}, answers: map[string]map[string]HeldAnswer{},
 	}
 }
 
@@ -331,11 +344,61 @@ type KindReport struct {
 	Detail string `json:"detail,omitempty"`
 	// Items are how many items are kept in step.
 	Items int64 `json:"items"`
+	// Held are the deletions of this kind the consumer holds until the
+	// person decides; nil where it holds none.
+	Held *Held `json:"held,omitempty"`
 }
+
+// Held are deletions a consumer that writes back holds instead of carrying
+// them out at the service, because they are many.
+type Held struct {
+	// Count is how many deletions are held.
+	Count int64 `json:"count"`
+	// Token stands for exactly that set of deletions. It is the consumer's
+	// to say and is told to nobody but that consumer.
+	Token string `json:"token,omitempty"`
+	// Answer is what the person answered for that set, Release or Restore;
+	// empty until they have. It is the liaison's to say.
+	Answer string `json:"answer,omitempty"`
+}
+
+// What a person answers for held deletions.
+const (
+	// Release has the held items moved to the trash at the service.
+	Release = "release"
+	// Restore has the held items brought back into the home.
+	Restore = "restore"
+)
+
+// maxHeldToken is the longest token a consumer may name held deletions by.
+const maxHeldToken = 128
+
+// Valid reports whether h is what a consumer may report: at least one
+// deletion, under a token of a length the liaison keeps.
+func (h *Held) Valid() bool {
+	return h.Count > 0 && h.Token != "" && len(h.Token) <= maxHeldToken
+}
+
+// HeldAnswer is a person's answer for the deletions a consumer holds under
+// Token.
+type HeldAnswer struct {
+	Token  string `json:"token"`
+	Answer string `json:"answer"`
+}
+
+// ErrNothingHeld is returned for an answer where the consumer holds no
+// deletions of that kind for the person.
+var ErrNothingHeld = errors.New("nothing is held there")
+
+// ErrHeldChanged is returned for an answer that names another count than is
+// held now: the person answered for a set the consumer holds no longer.
+var ErrHeldChanged = errors.New("what is held there changed")
 
 // Report keeps what a consumer says of its last round for a person. Only
 // the kinds the connection keeps in step are taken, each once, and a
-// sentence is cut to a length a page shows.
+// sentence is cut to a length a page shows. A person's answer for held
+// deletions is kept only while the consumer names the same token: it is
+// dropped where the kind holds nothing now, or holds another set.
 func (s *Service) Report(connection, person string, kinds []KindReport) {
 	c, ok := s.connection(connection)
 	if !ok || c.Consumer == "" || person == "" {
@@ -350,13 +413,77 @@ func (s *Service) Report(connection, person string, kinds []KindReport) {
 			if len(k.Detail) > 300 {
 				k.Detail = k.Detail[:300]
 			}
+			if k.Held != nil {
+				if !k.Held.Valid() {
+					k.Held = nil
+				} else {
+					k.Held = &Held{Count: k.Held.Count, Token: k.Held.Token}
+				}
+			}
 			kept = append(kept, k)
 			break
 		}
 	}
+	key := connection + "/" + person
 	s.mu.Lock()
-	s.reports[connection+"/"+person] = kept
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	s.reports[key] = kept
+	answered := map[string]HeldAnswer{}
+	for _, k := range kept {
+		if answer, ok := s.answers[key][k.Name]; ok && k.Held != nil && k.Held.Token == answer.Token {
+			answered[k.Name] = answer
+		}
+	}
+	if len(answered) == 0 {
+		delete(s.answers, key)
+		return
+	}
+	s.answers[key] = answered
+}
+
+// Answer keeps what person answers for the deletions of kind the consumer
+// of connection holds for them: Release or Restore, with the token of the
+// set held now. Count is how many deletions the person was shown: an answer
+// is kept only for the set of that many, so that none reaches a set the
+// person has not seen. A later answer for the same set replaces an earlier
+// one.
+func (s *Service) Answer(person, connection, kind, answer string, count int64) error {
+	if answer != Release && answer != Restore {
+		return errors.New("an answer is release or restore")
+	}
+	key := connection + "/" + person
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.reports[key] {
+		if k.Name != kind || k.Held == nil {
+			continue
+		}
+		if k.Held.Count != count {
+			return ErrHeldChanged
+		}
+		if s.answers[key] == nil {
+			s.answers[key] = map[string]HeldAnswer{}
+		}
+		s.answers[key][kind] = HeldAnswer{Token: k.Held.Token, Answer: answer}
+		return nil
+	}
+	return ErrNothingHeld
+}
+
+// HeldOf are person's answers for the deletions the consumer of connection
+// holds, by kind, each with the token it answers. Nil where there is none.
+func (s *Service) HeldOf(connection, person string) map[string]HeldAnswer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	answers := s.answers[connection+"/"+person]
+	if len(answers) == 0 {
+		return nil
+	}
+	held := make(map[string]HeldAnswer, len(answers))
+	for kind, answer := range answers {
+		held[kind] = answer
+	}
+	return held
 }
 
 // Status is a person's connection as their page shows it.
@@ -366,7 +493,8 @@ type Status struct {
 	// now, so they sign in again: for what was added, or to give no more
 	// than is still asked for.
 	Reconnect bool
-	// Rounds are what the consumer said of its last round.
+	// Rounds are what the consumer said of its last round. What it holds
+	// is given without its token and with the person's answer.
 	Rounds []KindReport
 }
 
@@ -398,8 +526,14 @@ func (s *Service) StatusOf(ctx context.Context, person string, connection Connec
 			status.Reconnect = status.Reconnect || !wanted[scope]
 		}
 	}
+	key := connection.Name + "/" + person
 	s.mu.Lock()
-	status.Rounds = append([]KindReport(nil), s.reports[connection.Name+"/"+person]...)
+	for _, k := range s.reports[key] {
+		if k.Held != nil {
+			k.Held = &Held{Count: k.Held.Count, Answer: s.answers[key][k.Name].Answer}
+		}
+		status.Rounds = append(status.Rounds, k)
+	}
 	s.mu.Unlock()
 	return status, nil
 }
@@ -426,6 +560,9 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 		return "", err
 	}
 	client, configured := s.configured(connection.Issuer)
+	if client.Device {
+		return "", errors.New("people sign in at this service by device code, not by being sent there")
+	}
 	if !configured {
 		if client, err = s.OAuth.Register(ctx, server, s.ClientName, redirect); err != nil {
 			return "", err
@@ -433,17 +570,141 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 	}
 	client = client.As(server)
 	state, verifier := random(24), Verifier()
-	now := s.Now()
+	s.wait(state, pending{person: person, connection: connection, server: server, client: client,
+		verifier: verifier, redirect: redirect, desktop: desktop, at: s.Now()})
+	return AuthorizeURL(server, client, redirect, state, verifier, connection.URL, connection.Scopes, connection.Parameters), nil
+}
+
+// wait keeps a sign-in a person started under state, and drops those nobody
+// came back for.
+func (s *Service) wait(state string, p pending) {
 	s.mu.Lock()
-	for old, p := range s.waiting {
-		if now.Sub(p.at) > pendingFor {
+	defer s.mu.Unlock()
+	for old, other := range s.waiting {
+		if p.at.Sub(other.at) > pendingFor {
 			delete(s.waiting, old)
 		}
 	}
-	s.waiting[state] = pending{person: person, connection: connection, server: server, client: client,
-		verifier: verifier, redirect: redirect, desktop: desktop, at: now}
+	s.waiting[state] = p
+}
+
+// ByCode reports whether people sign in at connection by device code: the
+// client configured for its authorization server is a public one made for
+// that.
+func (s *Service) ByCode(name string) bool {
+	connection, ok := s.connection(name)
+	if !ok {
+		return false
+	}
+	client, _ := s.configured(connection.Issuer)
+	return client.Device
+}
+
+// Shown is a sign-in by device code as the person who started it sees it.
+type Shown struct {
+	// State names the sign-in when the liaison is asked whether the person
+	// has confirmed.
+	State string `json:"state"`
+	// Code is what the person enters at the service, and At where.
+	Code string `json:"code"`
+	At   string `json:"at"`
+	// ExpiresIn is how long they have, and Interval how long to wait between
+	// two questions, both in seconds.
+	ExpiresIn int64 `json:"expires_in"`
+	Interval  int64 `json:"interval"`
+}
+
+// BeginByCode starts a sign-in of person at a connection people sign in at
+// by device code (ByCode), and answers the code they confirm at the service.
+// The code is asked for the person who is signed in here and is shown to
+// nobody else.
+func (s *Service) BeginByCode(ctx context.Context, person, name string, desktop bool) (Shown, error) {
+	connection, ok := s.connection(name)
+	if !ok {
+		return Shown{}, fmt.Errorf("no installed bridge is named %s, or it names no sign-in", name)
+	}
+	if connection.Consumer != "" && s.Linker == nil {
+		return Shown{}, errors.New("this liaison cannot link a person to a bridge, so nobody can connect one")
+	}
+	client, _ := s.configured(connection.Issuer)
+	if !client.Device {
+		return Shown{}, errors.New("people do not sign in at this service by device code")
+	}
+	server, err := s.OAuth.Discover(ctx, connection.Issuer)
+	if err != nil {
+		return Shown{}, err
+	}
+	code, err := s.OAuth.AskDeviceCode(ctx, server, client, connection.URL, connection.Scopes)
+	if err != nil {
+		return Shown{}, err
+	}
+	now := s.Now()
+	holds := time.Duration(code.ExpiresIn) * time.Second
+	if holds > pendingFor {
+		holds = pendingFor
+	}
+	state := random(24)
+	s.wait(state, pending{person: person, connection: connection, server: server, client: client, desktop: desktop,
+		at: now, device: code.Device, interval: time.Duration(code.Interval) * time.Second, asked: now, until: now.Add(holds)})
+	return Shown{State: state, Code: code.User, At: code.At, ExpiresIn: int64(holds / time.Second), Interval: code.Interval}, nil
+}
+
+// slowDown is how much longer the liaison waits between two questions once
+// a service asks to be asked less often (RFC 8628 §3.5).
+const slowDown = 5 * time.Second
+
+// Confirm asks whether the person has confirmed the device code of the
+// sign-in state names, and finishes the sign-in where they have. Until
+// then the answer is ErrPending, with how many seconds to wait before
+// asking again: the service is asked no more often than it said, however
+// often the liaison is. ErrDeclined says the person said no at the service.
+func (s *Service) Confirm(ctx context.Context, person, personToken, state string) (name string, desktop bool, wait int64, err error) {
+	now := s.Now()
+	s.mu.Lock()
+	p, ok := s.waiting[state]
+	if !ok || p.device == "" || p.person != person || !now.Before(p.until) {
+		if ok && p.person == person {
+			delete(s.waiting, state)
+		}
+		s.mu.Unlock()
+		return "", ok && p.person == person && p.desktop, 0, errors.New("this sign-in was not started here, or took too long: start it again")
+	}
+	if next := p.asked.Add(p.interval); now.Before(next) {
+		s.mu.Unlock()
+		return "", p.desktop, int64(next.Sub(now)/time.Second) + 1, ErrPending
+	}
+	p.asked = now
+	s.waiting[state] = p
 	s.mu.Unlock()
-	return AuthorizeURL(server, client, redirect, state, verifier, connection.URL, connection.Scopes, connection.Parameters), nil
+
+	grant, err := s.OAuth.Redeem(ctx, p.server.Token, p.client, p.device, p.connection.URL)
+	switch {
+	case errors.Is(err, ErrSlowDown):
+		s.mu.Lock()
+		if still, ok := s.waiting[state]; ok {
+			still.interval += slowDown
+			p = still
+			s.waiting[state] = still
+		}
+		s.mu.Unlock()
+		return "", p.desktop, int64(p.interval / time.Second), ErrPending
+	case errors.Is(err, ErrPending):
+		return "", p.desktop, int64(p.interval / time.Second), ErrPending
+	case errors.Is(err, ErrDeclined), errors.Is(err, ErrGrantRefused):
+		s.take1(state)
+		return "", p.desktop, 0, err
+	case err != nil:
+		// The service could not be asked: the code still holds.
+		return "", p.desktop, int64(p.interval / time.Second), err
+	}
+	// The code is spent: nobody confirms it twice.
+	if _, mine := s.take1(state); !mine {
+		return "", p.desktop, 0, errors.New("this sign-in was finished already")
+	}
+	if err := s.settle(ctx, p, grant, person, personToken); err != nil {
+		return "", p.desktop, 0, err
+	}
+	return p.connection.Name, p.desktop, 0, nil
 }
 
 // Complete finishes the sign-in state names, for the person who came back
@@ -452,7 +713,7 @@ func (s *Service) Begin(ctx context.Context, person, name, redirect string, desk
 // to, and is known whenever the sign-in was started here by this person.
 func (s *Service) Complete(ctx context.Context, person, personToken, state, code string) (name string, desktop bool, err error) {
 	p, ok := s.take1(state)
-	if !ok || s.Now().Sub(p.at) > pendingFor || code == "" {
+	if !ok || p.device != "" || s.Now().Sub(p.at) > pendingFor || code == "" {
 		return "", false, errors.New("this sign-in was not started here, or took too long: start it again")
 	}
 	if p.person != person {
@@ -462,6 +723,14 @@ func (s *Service) Complete(ctx context.Context, person, personToken, state, code
 	if err != nil {
 		return "", p.desktop, err
 	}
+	if err := s.settle(ctx, p, grant, person, personToken); err != nil {
+		return "", p.desktop, err
+	}
+	return p.connection.Name, p.desktop, nil
+}
+
+// settle keeps what the service granted for the sign-in p, as person's.
+func (s *Service) settle(ctx context.Context, p pending, grant Grant, person, personToken string) error {
 	entry := kept{Client: p.client, Token: p.server.Token, Revocation: p.server.Revocation, Resource: p.connection.URL,
 		Asked: p.connection.Scopes}
 	s.take(&entry, grant)
@@ -470,16 +739,13 @@ func (s *Service) Complete(ctx context.Context, person, personToken, state, code
 	// sign-in at the service, before anything is kept for it.
 	if p.connection.Consumer != "" {
 		if s.Linker == nil {
-			return "", p.desktop, errors.New("this liaison cannot link a person to a bridge")
+			return errors.New("this liaison cannot link a person to a bridge")
 		}
 		if err := s.Linker.Link(ctx, p.connection.Profile, personToken); err != nil {
-			return "", p.desktop, err
+			return err
 		}
 	}
-	if err := s.keep(ctx, person, p.connection.Name, entry, personToken); err != nil {
-		return "", p.desktop, err
-	}
-	return p.connection.Name, p.desktop, nil
+	return s.keep(ctx, person, p.connection.Name, entry, personToken)
 }
 
 // Forget drops the sign-in state names, which the service turned down, and
@@ -520,8 +786,10 @@ func issuerKey(issuer string) string { return strings.TrimRight(issuer, "/") }
 // ClientsFrom reads the clients registered by hand from raw: a JSON object
 // of entries, each with the authorization server (issuer), the client's id
 // (client_id) and its secret (client_secret, absent for a public client).
-// The entries' names are for whoever writes them. An entry without an https
-// issuer or an id is an error, as are two for one server.
+// One marked device is a public client people sign in as by device code,
+// and holds no secret. The entries' names are for whoever writes them. An
+// entry without an https issuer or an id is an error, as are two for one
+// server and a device client with a secret.
 func ClientsFrom(raw string) (map[string]Client, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
@@ -530,6 +798,7 @@ func ClientsFrom(raw string) (map[string]Client, error) {
 		Issuer string `json:"issuer"`
 		ID     string `json:"client_id"`
 		Secret string `json:"client_secret"`
+		Device bool   `json:"device"`
 	}
 	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
 		return nil, errors.New("the registered clients are not a JSON object of entries")
@@ -537,7 +806,7 @@ func ClientsFrom(raw string) (map[string]Client, error) {
 	clients := map[string]Client{}
 	for name, e := range entries {
 		// An entry nobody has filled in yet is no client.
-		if e.Issuer == "" && e.ID == "" && e.Secret == "" {
+		if e.Issuer == "" && e.ID == "" && e.Secret == "" && !e.Device {
 			continue
 		}
 		if !secure(e.Issuer) || e.ID == "" {
@@ -547,7 +816,10 @@ func ClientsFrom(raw string) (map[string]Client, error) {
 		if _, twice := clients[key]; twice {
 			return nil, fmt.Errorf("two registered clients name the authorization server %s", e.Issuer)
 		}
-		clients[key] = Client{ID: e.ID, Secret: e.Secret, Configured: true}
+		if e.Device && e.Secret != "" {
+			return nil, fmt.Errorf("the registered client %s is one people sign in as by device code, which holds no secret", name)
+		}
+		clients[key] = Client{ID: e.ID, Secret: e.Secret, Configured: true, Device: e.Device}
 	}
 	return clients, nil
 }
@@ -566,7 +838,7 @@ func (s *Service) own(entry *kept, issuer string) error {
 		return nil
 	}
 	client, ok := s.configured(issuer)
-	if !ok || client.ID != entry.Client.ID {
+	if !ok || client.ID != entry.Client.ID || client.Device != entry.Client.Device {
 		return ErrNotConnected
 	}
 	entry.Client.Secret = client.Secret
@@ -709,6 +981,7 @@ func (s *Service) Disconnect(ctx context.Context, person, name string) error {
 	}
 	s.mu.Lock()
 	delete(s.reports, name+"/"+person)
+	delete(s.answers, name+"/"+person)
 	s.mu.Unlock()
 	return s.Confidant.Delete(ctx, person, name)
 }

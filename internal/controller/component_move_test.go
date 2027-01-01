@@ -498,6 +498,67 @@ func TestTheDeadlineOfAMoveDoesNotRunWhileTheClusterLacksTheBuild(t *testing.T) 
 	}
 }
 
+// The same while an add-on holds the base: a base held for longer than the
+// deadline is not rolled back on the pass that lets it through.
+func TestTheDeadlineOfAMoveDoesNotRunWhileAnAddonHoldsTheBase(t *testing.T) {
+	newer := strings.ReplaceAll(wikiWithData, `version: "1.0.0"`, `version: "2.0.0"`)
+	h, oldDigest, _ := startMove(t, wikiWithData, newer)
+	talk := talkBundle + "      id: talk\n"
+	talkNewer := strings.ReplaceAll(talk, `version: "1.0.0"`, `version: "2.0.0"`)
+	if err := h.c.Create(context.Background(), materialised(t, talkNewer)); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(change func(*gentianov1alpha1.Component)) {
+		t.Helper()
+		comp := &gentianov1alpha1.Component{}
+		if err := h.c.Get(context.Background(), client.ObjectKeyFromObject(h.comp), comp); err != nil {
+			t.Fatal(err)
+		}
+		change(comp)
+		if err := h.c.Update(context.Background(), comp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pinTalk := func(bundle string) {
+		edit(func(comp *gentianov1alpha1.Component) {
+			comp.Spec.Addons = []string{"wiki-talk"}
+			comp.Spec.AddonPins = []gentianov1alpha1.AddonPin{{Name: "wiki-talk", Digest: profilebundle.Digest([]byte(bundle)), Catalogue: "main"}}
+		})
+	}
+	// Pinned to a build of the add-on the cluster does not hold.
+	pinTalk(talk)
+	got := h.reconcile()
+	h.endExport(got.Status.Rollout.Export, gentianov1alpha1.TenantExportPhaseReady)
+	h.reconcile()
+	comp := &gentianov1alpha1.Component{}
+	if err := h.c.Get(context.Background(), client.ObjectKeyFromObject(h.comp), comp); err != nil {
+		t.Fatal(err)
+	}
+	long := metav1.NewTime(time.Now().Add(-moveDeadline - time.Hour))
+	comp.Status.Rollout.StartedAt = &long
+	if err := h.c.Status().Update(context.Background(), comp); err != nil {
+		t.Fatal(err)
+	}
+	got = h.reconcile()
+	if ready := componentReadyCondition(got); ready.Reason != profilebundle.ReasonMismatch || !strings.Contains(ready.Message, "addon wiki-talk") {
+		t.Fatalf("not held for the add-on: %+v", ready)
+	}
+	if ro := got.Status.Rollout; ro.Phase != gentianov1alpha1.RolloutRolling || ro.StartedAt != nil {
+		t.Fatalf("the clock runs while an add-on holds the base: %+v", ro)
+	}
+	// The add-on's pin moves to the build the cluster holds.
+	pinTalk(talkNewer)
+	h.markReleaseNotReady()
+	got = h.reconcile()
+	ro := got.Status.Rollout
+	if ro.Phase != gentianov1alpha1.RolloutRolling || ro.Digest != oldDigest {
+		t.Fatalf("rolled back for the time the add-on held it: %+v", ro)
+	}
+	if ro.StartedAt == nil || time.Since(ro.StartedAt.Time) > time.Minute {
+		t.Fatalf("the clock did not start when the add-on let the base through: %+v", ro.StartedAt)
+	}
+}
+
 // A release reported ready before the app's workloads have rolled out, or
 // with no pod running yet, is the build before: the move waits for the new
 // one instead of verifying in no pod and rolling back.

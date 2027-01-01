@@ -70,7 +70,7 @@ placed by the installer as one of the store's extra services
 | **Platform team** | `gentian-os`: Compositions, XRDs, admission policy, the profiles the chart ships | Defines the install pipeline |
 | **Catalog publisher** | The files a catalog serves | Decides what a bundle says; cannot change which bytes an install pinned |
 | **Cluster administrator** | The Cluster claim: catalogs for every tenant or for one, delegation to a tenant (`can_configure`) | Decides which catalogs exist on the cluster |
-| **Tenant administrator** | `Tenant.spec.apps`, through the director (`can_install_app`); the tenant's own catalogs where delegated | Chooses profiles and builds; cannot edit a `ComponentProfile` |
+| **Tenant administrator** | `Tenant.spec.apps`, through the director (`can_install_app`); the tenant's own catalogs where delegated | Chooses profiles and builds, and among the settings a profile declares; cannot edit a `ComponentProfile` |
 | **Member** | Nothing | Uses installed apps |
 
 **A catalog is not trusted.** What protects a cluster is the digest and the
@@ -160,6 +160,14 @@ spec:
         description: From the provider's dashboard.
         fields:
           - { key: secret_key, format: token, valuePath: "openproject.payments.secretKey" }
+
+  settings:                       # chosen by the tenant's admin in the console
+    - name: guest-access
+      displayName: Guest access
+      description: Lets people without an account read public projects.
+      type: boolean               # boolean | choice | integer | wayDirection
+      default: "false"
+      valuePath: "openproject.guestAccess"
 
   expose:
     - name: web
@@ -278,7 +286,18 @@ spec:
     - profile: openproject-ce
       config:
         replicas: 2
+        settings:               # what the tenant's administrator chose, by setting
+          - name: guest-access
+            value: "true"
 ```
+
+`config.settings` holds a value for a setting the installed profile declares
+(`spec.settings`): the director writes it for the tenant's administrator
+(`PUT /v1/tenants/{t}/apps/{app}/settings`, `can_install_app`), held to what
+the profile declares, and the operator lays it into the chart's values at the
+setting's `valuePath`, over `config.extraValues` and under what the platform
+sets itself. A setting with no entry has its default
+([app-customization.md §2.1](../guides/app-customization.md)).
 
 The manifest is in the deployments repository. Its `apps`, catalogs,
 approvals and policies are written by the director; the full list of fields is

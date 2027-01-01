@@ -1315,6 +1315,12 @@ It keeps a person's sign-ins at services outside the cluster:
   (`internal/controller/outgoing_sign_in_hosts.go`). The client's secret
   stays in the liaison's configuration and is not kept with a person's
   connection.
+- At a service that registers no clients and hands a public client device
+  codes (RFC 8628), people sign in as the client the bridge's profile names
+  by its id (`bridge.ways[].outside.signIn.oauth.deviceClient`). The page
+  shows the person a code to confirm at the service, and the liaison asks
+  the service's token endpoint until they have. No secret takes part, and
+  the tenant's administrator sets nothing.
 - A person manages the same connections in the desktop's account panel,
   under Connections. The desktop's API calls the liaison in-cluster with the
   person's own token, the one the registrar and the usher accept
@@ -1334,7 +1340,8 @@ It keeps a person's sign-ins at services outside the cluster:
   liaison's configuration (`internal/controller/liaison_consumers.go`): the
   hash of the bridge's key, its one connection, named as the bridge's
   install, with the scopes of the ways approved now, each in the direction
-  it is approved to go, the ways among them that go both ways (`both`), and
+  it goes (as approved, unless a setting of the install holds it to one
+  way), the ways among them that go both ways (`both`), and
   the profile it runs. The bridge asks for a short credential with that key,
   and is handed those of its own connection alone; the contract's key opens
   none of them. With the credential it is told the scopes the person gave
@@ -1347,7 +1354,11 @@ It keeps a person's sign-ins at services outside the cluster:
   bridge at the registrar, with the token the front door handed its page,
   and keeps nothing where that fails. The bridge reports how each round
   went, and the liaison shows the last report in the person's list; reports
-  are kept in memory only.
+  are kept in memory only. A bridge that writes back may hold a round's
+  deletions when they are many and report how many it holds: the person
+  answers in their list whether they are moved to the trash at the service
+  or the items are brought back into the home, and the bridge reads the
+  answer with its next credential.
 - It asks for no egress of its own. It reaches the sign-in hosts the
   tenant's bridges name (`signIn.oauth.issuer` and `.endpointHosts`),
   through the outgoing gateway, each once that bridge's own requests are

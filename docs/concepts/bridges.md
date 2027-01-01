@@ -343,6 +343,32 @@ spec:
   An authorization server has one client per tenant: where two bridges
   name one for the same server, the liaison is handed that of the bridge
   first by name.
+
+  Some servers that register no clients hand a public client a device
+  code (RFC 8628; their metadata names a `device_authorization_endpoint`)
+  and ask it for no secret, neither for the first credential nor when it
+  is renewed. Whoever publishes a bridge to such a service registers one
+  client there, once, and the profile names its id:
+
+  ```yaml
+  bridge:
+    ways:
+    - name: tools
+      outside:
+        signIn:
+          oauth: {issuer: https://tools.example, deviceClient: Iv1.0123456789abcdef}
+  ```
+
+  The id is no secret, so the tenant's administrator sets nothing: the
+  liaison is handed it once the bridge's own requests are answered. A
+  person who connects is shown a code on the liaison's page and where to
+  enter it; they confirm it at the service, and the liaison asks the
+  service until they have, no more often than the service says. Nothing
+  comes back by redirect, so the client needs no address of the tenant's.
+  The code is asked for the person signed in at the page and is shown
+  there alone: the desktop sends a person who connects such a service to
+  that page, and they go back to the desktop afterwards. A sign-in names
+  `client` or `deviceClient`, never both.
 - **Callee `partner`.** The bridge names the partner's realm in
   `requires.services.partners.call`, and its token is exchanged for an
   assertion towards the partner.
@@ -509,6 +535,18 @@ spec:
   approval of the way. `twoWay` is refused for a way that names no
   `scopesBothWays`, and an approval recorded as `twoWay` counts as `oneWay`
   while the profile's way names none.
+- **The administrator may hold a way to one way.** A bridge's profile can
+  declare a setting of type `wayDirection` that names one of its ways that
+  can go both ways (`spec.settings`,
+  [app-customization.md §2.1](../guides/app-customization.md)). The
+  tenant's administrator sets it on the installed bridge, in the Admin
+  Console: `oneWay` holds the way to one way although its approval says
+  `twoWay`; `twoWay`, like no value, leaves the way as approved. A way goes
+  both ways only while its approval says `twoWay` and the setting is not
+  `oneWay`, so the setting never widens an approval. The approver's list
+  shows the way as going one way and says that a setting holds it. The
+  liaison then asks for the scopes of one way, and people are asked to
+  connect again as for any change of direction.
 - **What goes both ways.** For a way approved `twoWay` the bridge writes
   back to the person's account at the service what the person creates,
   changes or deletes in the home. What is deleted in the home is moved to
@@ -517,7 +555,7 @@ spec:
   writing it back could send updates to them, and a document the service
   converts on the way into the home. The liaison tells the bridge with every
   credential which of its ways go both ways now (`both`), from the approvals
-  and not from what the credential allows: a way that goes one way again is
+  and the administrator's setting and not from what the credential allows: a way that goes one way again is
   written back for no longer from the bridge's next round.
 - **A change of direction asks people to connect again.** A person who
   connected while the way went one way gave the scopes to read. After the
@@ -561,6 +599,11 @@ spec:
   person has to connect again because the scopes asked for are no longer
   the ones they gave: a way was approved, or its direction changed, after
   they connected.
+- **Many deletions wait for the person.** A bridge may hold a round's
+  deletions instead of writing them back when they are many. The
+  connection's row under Connections then says how many are held, and the
+  person either releases them, which moves the items to the trash at the
+  service, or undoes them, which brings the items back into the home.
 - **Disconnecting.** A person ends the connection under Connections: the
   liaison forgets the credential, and the bridge is told nothing more for
   them. The administrator uninstalls the bridge as any other; what was

@@ -29,6 +29,9 @@
 #     cluster's main address only after printing the director's rule in full
 #     and only with --acknowledge-main-address-rule, which --yes does not say;
 #   - `exposures publish` is not a command and sends nothing;
+#   - `apps settings` lists an installed app's settings as the director
+#     answers them, and sends what --set and --unset name as one request,
+#     a value as a string and an unset as null;
 #   - a move the platform rolled back is retried by `apps install` of the
 #     pinned build and by `apps move-outdated`, which print the director's
 #     answer, and `apps outdated` gives the command that retries it.
@@ -1741,5 +1744,64 @@ gentian alerts unsubscribe ops@k.example
 is "unsubscribe sends the account's id" "$(writes | tr -d ' \n')" 'POST/v1/clusters/c1/actions/unsubscribe-alerts{"person":"u1"}'
 gentian alerts subscribe ops@k.example --severity loud
 refused "a severity that is none of the three is refused"
+
+# An installed app's settings: listed as the director answers them, and set
+# or put back to their default in one request.
+SETTINGS_ROUTE="/v1/tenants/acme/apps/sync/settings"
+SETTINGS='{"settings":[
+  {"name":"sharing","displayName":"Sharing by link","description":"Lets people share a note with anyone who has its link.","type":"boolean","default":"false","value":"true","effective":"true"},
+  {"name":"size","displayName":"Cache size","description":"How much memory the cache takes.","type":"choice","default":"small","options":[{"value":"small","displayName":"Small"},{"value":"large","displayName":"Large"}],"effective":"small"},
+  {"name":"days","displayName":"Days kept","description":"How long a deleted note stays in the trash.","type":"integer","default":"30","minimum":1,"maximum":365,"value":"900","effective":"30"},
+  {"name":"files-direction","displayName":"Files","description":"Whether changes made in the home are written back.","type":"wayDirection","way":"files","value":"oneWay","effective":"oneWay","approved":"twoWay"},
+  {"name":"calendars-direction","displayName":"Calendars","description":"Whether events changed in the home are written back.","type":"wayDirection","way":"calendars","effective":"","approved":""}]}'
+
+fresh; reply GET "${SETTINGS_ROUTE}" 200 "${SETTINGS}"
+gentian apps settings sync --tenant acme
+is "apps settings lists an app's settings" "${RC}" "0"
+is "... with one read and nothing written" "$(cat "${CALLS}")" "GET ${SETTINGS_ROUTE} "
+has "... under a heading" "${OUT}" "SETTING"
+is "... what was set, what applies and the default" "$(grep '^sharing ' <<<"${OUT}" | tr -s ' ')" "sharing true true false - true|false Sharing by link"
+is "... a setting nobody set with a dash" "$(grep '^size ' <<<"${OUT}" | tr -s ' ')" "size - small small - small|large Cache size"
+is "... a value that does not apply beside what does" "$(grep '^days ' <<<"${OUT}" | tr -s ' ')" "days 900 30 30 - 1..365 Days kept"
+is "... a direction with what its approval gives" "$(grep '^files-direction ' <<<"${OUT}" | tr -s ' ')" "files-direction oneWay oneWay - twoWay oneWay|twoWay Files"
+is "... a way that is not approved as such" "$(grep '^calendars-direction ' <<<"${OUT}" | tr -s ' ')" "calendars-direction - - - no oneWay|twoWay Calendars"
+has "... and what each choice implies" "${OUT}" "sharing: Lets people share a note with anyone who has its link."
+
+fresh; reply GET "${SETTINGS_ROUTE}" 200 '{"settings":[]}'
+gentian apps settings sync --tenant acme
+is "an app with no settings is said to have none" "${RC}" "0"
+has "... in words" "${OUT}" "sync has no settings"
+
+fresh; reply PUT "${SETTINGS_ROUTE}" 202 '{"status":"updated","commit":"1234abcd5678"}'
+gentian apps settings sync --tenant acme --set sharing=true --set days=90 --unset size
+is "apps settings --set and --unset succeed" "${RC}" "0"
+is "... as one request, a value a string and an unset null" "$(cat "${CALLS}")" "PUT ${SETTINGS_ROUTE} {\"values\":{\"sharing\":\"true\",\"days\":\"90\",\"size\":null}}"
+has "... and names the commit" "${OUT}" "committed (1234abcd)"
+
+fresh; reply PUT "${SETTINGS_ROUTE}" 200 '{"status":"no_change"}'
+gentian apps settings sync --tenant acme --set files-direction=oneWay
+has "a setting that is already so is said to be" "${OUT}" "already so; nothing was committed"
+
+fresh; reply PUT "${SETTINGS_ROUTE}" 400 '{"error":"\"900\" is no value of setting days of sync: it takes a whole number from 1 to 365. Nothing was changed"}'
+gentian apps settings sync --tenant acme --set days=900
+refused "a value the director refuses is refused"
+has "... in the director's words" "${OUT}" "it takes a whole number from 1 to 365"
+
+fresh
+gentian apps settings sync --tenant acme --set sharing
+refused "--set without a value is refused"
+gentian apps settings sync --tenant acme --set sharing=
+refused "--set with an empty value is refused"
+gentian apps settings sync --tenant acme --set 'Sharing/x=true'
+refused "--set of what is no name is refused"
+gentian apps settings sync --tenant acme --set sharing=true --unset sharing
+refused "one setting given to both --set and --unset is refused"
+gentian apps settings sync --set sharing=true
+refused "apps settings without --tenant is refused"
+gentian apps settings --tenant acme
+refused "apps settings without an app is refused"
+gentian apps settings 'sync/../x' --tenant acme
+refused "an app that is no name is refused"
+is "... and none of them sends anything" "$(cat "${CALLS}" 2>/dev/null)" ""
 
 finish

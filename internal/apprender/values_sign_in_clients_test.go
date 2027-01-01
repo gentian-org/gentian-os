@@ -72,6 +72,8 @@ func TestSignInClientsReachTheReleaseAsOptionalValues(t *testing.T) {
 	in.SignInClients = []SignInClient{
 		{Name: "tracker-tools", Issuer: "https://auth.example/login", Bridge: "tracker", Credential: "app", IDKey: "client_id", SecretKey: "client_secret"},
 		{Name: "unnamed"},
+		// A public client holds no secret: nothing is read from the store.
+		{Name: "forge-tools", Issuer: "https://forge.example", Bridge: "forge", DeviceID: "public-1"},
 		// Nothing a profile writes is carried into the store's template.
 		{Name: "sly", Issuer: "https://auth.example/{{ .secret }}", Bridge: "sly", Credential: "app", IDKey: "client_id", SecretKey: "client_secret"},
 	}

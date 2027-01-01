@@ -628,6 +628,20 @@ spec:
                                           maxLength: 32
                                           pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
                                           type: string
+                                        deviceClient:
+                                          description: |-
+                                            DeviceClient is the id of a public client people sign in as by
+                                            device code (RFC 8628), at a server that registers no clients but
+                                            hands such a client a code without a secret: the component that
+                                            keeps people's connections shows the person a code, the person
+                                            confirms it at the service, and nothing comes back by redirect. The
+                                            id is no secret; whoever publishes the bridge registered the client
+                                            at the service once, for every tenant. The server's metadata has to
+                                            name a device_authorization_endpoint. Absent, people are sent to the
+                                            service to sign in.
+                                          maxLength: 128
+                                          pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                          type: string
                                         endpointHosts:
                                           description: |-
                                             EndpointHosts are the hosts, beside the issuer's own, at which the
@@ -727,6 +741,10 @@ spec:
                                           goes one way'
                                         rule: '!has(self.scopesBothWays) || (has(self.scopes)
                                           && self.scopes.size() > 0)'
+                                      - message: people sign in as a client registered
+                                          by hand (client) or as a public one by device
+                                          code (deviceClient), not both
+                                        rule: '!(has(self.client) && has(self.deviceClient))'
                                   required:
                                   - oauth
                                   type: object
@@ -860,6 +878,20 @@ spec:
                                       maxLength: 32
                                       pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
                                       type: string
+                                    deviceClient:
+                                      description: |-
+                                        DeviceClient is the id of a public client people sign in as by
+                                        device code (RFC 8628), at a server that registers no clients but
+                                        hands such a client a code without a secret: the component that
+                                        keeps people's connections shows the person a code, the person
+                                        confirms it at the service, and nothing comes back by redirect. The
+                                        id is no secret; whoever publishes the bridge registered the client
+                                        at the service once, for every tenant. The server's metadata has to
+                                        name a device_authorization_endpoint. Absent, people are sent to the
+                                        service to sign in.
+                                      maxLength: 128
+                                      pattern: ^[\x21\x23-\x5B\x5D-\x7E]+$
+                                      type: string
                                     endpointHosts:
                                       description: |-
                                         EndpointHosts are the hosts, beside the issuer's own, at which the
@@ -956,6 +988,10 @@ spec:
                                       the scopes it asks for when it goes one way'
                                     rule: '!has(self.scopesBothWays) || (has(self.scopes)
                                       && self.scopes.size() > 0)'
+                                  - message: people sign in as a client registered
+                                      by hand (client) or as a public one by device
+                                      code (deviceClient), not both
+                                    rule: '!(has(self.client) && has(self.deviceClient))'
                               required:
                               - oauth
                               type: object
@@ -6407,6 +6443,172 @@ spec:
                       to the realm once a person is signed in keeps that session for as long
                       as the app itself allows. Unset, the clients keep the realm's limits.
                     type: string
+                  settings:
+                    description: |-
+                      Settings are the choices a tenant's administrator makes for an install
+                      of this profile, in the tenant's Admin Console: each a boolean, one of
+                      a few options, a bounded whole number, or the direction of a way to
+                      the home. What an administrator chose is the install's
+                      (Tenant.spec.apps[].config.settings); a setting nobody set has its
+                      default.
+                    items:
+                      description: |-
+                        ProfileSetting is one choice a tenant's administrator makes for an install
+                        of the profile, in the tenant's Admin Console and without a commit of
+                        their own. The profile declares what may be chosen and what each choice
+                        implies; the install carries the value (Tenant.spec.apps[].config.settings).
+
+                        A boolean, a choice and an integer are laid into the chart's values at
+                        valuePath, typed: over the profile's extraValues and sizes and over the
+                        install's own extraValues, under what the platform sets itself. A setting
+                        nobody set has its default there. A wayDirection reaches no chart: it
+                        holds a way to the home the approver has go both ways to one way, and
+                        never widens an approval of the way one way.
+
+                        A value the declaration does not admit -- of a setting the build no longer
+                        declares, or outside its options or range -- is ignored, and the default
+                        applies.
+                      properties:
+                        default:
+                          description: |-
+                            Default is the value that applies while nobody set one, in the form a
+                            value is set in: true or false, an option's value, a whole number.
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                        description:
+                          description: |-
+                            Description says what the choice implies, for a tenant administrator
+                            who did not write the profile: what each value switches on, and what
+                            it costs or risks.
+                          maxLength: 1024
+                          minLength: 1
+                          type: string
+                        displayName:
+                          description: DisplayName is the label the Admin Console
+                            shows.
+                          maxLength: 80
+                          minLength: 1
+                          type: string
+                        maximum:
+                          description: Maximum is the most an integer may be.
+                          format: int32
+                          type: integer
+                        minimum:
+                          description: Minimum is the least an integer may be.
+                          format: int32
+                          type: integer
+                        name:
+                          description: |-
+                            Name names the setting within the profile, and in the install's
+                            values.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        options:
+                          description: Options are the values of a choice.
+                          items:
+                            description: ProfileSettingOption is one value of a choice.
+                            properties:
+                              description:
+                                description: Description says what choosing the option
+                                  implies.
+                                maxLength: 1024
+                                type: string
+                              displayName:
+                                description: DisplayName is the label the Admin Console
+                                  shows.
+                                maxLength: 80
+                                minLength: 1
+                                type: string
+                              value:
+                                description: Value is what the install carries and
+                                  the chart is told.
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$
+                                type: string
+                            required:
+                            - displayName
+                            - value
+                            type: object
+                          maxItems: 16
+                          minItems: 2
+                          type: array
+                          x-kubernetes-list-map-keys:
+                          - value
+                          x-kubernetes-list-type: map
+                        type:
+                          description: Type is the kind of choice.
+                          enum:
+                          - boolean
+                          - choice
+                          - integer
+                          - wayDirection
+                          type: string
+                        valuePath:
+                          description: |-
+                            ValuePath is the dot-separated Helm values path at which the chart is
+                            told the value: a boolean as true or false, an integer as a number, a
+                            choice as a string. A path the platform sets itself keeps the
+                            platform's value.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]*(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)*$
+                          type: string
+                        way:
+                          description: |-
+                            Way names the way to the home a wayDirection holds: one of the
+                            bridge's ways that can go both ways (signIn.oauth.scopesBothWays).
+                          maxLength: 30
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                      required:
+                      - description
+                      - displayName
+                      - name
+                      - type
+                      type: object
+                      x-kubernetes-validations:
+                      - message: 'options are the choices of a setting of type choice:
+                          present exactly for that type'
+                        rule: (self.type == 'choice') == has(self.options)
+                      - message: 'minimum and maximum bound a setting of type integer:
+                          both present exactly for that type, minimum not above maximum'
+                        rule: 'self.type == ''integer'' ? (has(self.minimum) && has(self.maximum)
+                          && self.minimum <= self.maximum) : (!has(self.minimum) &&
+                          !has(self.maximum))'
+                      - message: 'way names the way a setting of type wayDirection
+                          holds: present exactly for that type'
+                        rule: (self.type == 'wayDirection') == has(self.way)
+                      - message: 'valuePath is where the chart is told a boolean,
+                          a choice or an integer: required for those, and absent for
+                          a wayDirection, which reaches no chart'
+                        rule: (self.type == 'wayDirection') != has(self.valuePath)
+                      - message: 'default is what applies while nobody set a boolean,
+                          a choice or an integer: required for those, and absent for
+                          a wayDirection, which is as approved until set'
+                        rule: (self.type == 'wayDirection') != has(self.default)
+                      - message: the default of a boolean is true or false
+                        rule: self.type != 'boolean' || !has(self.default) || self.default
+                          in ['true', 'false']
+                      - message: the default of a choice is the value of one of its
+                          options
+                        rule: self.type != 'choice' || !has(self.default) || !has(self.options)
+                          || self.options.exists(o, o.value == self.default)
+                      - message: the default of an integer is a whole number between
+                          minimum and maximum
+                        rule: self.type != 'integer' || !has(self.default) || !has(self.minimum)
+                          || !has(self.maximum) || (self.default.matches('^(0|-?[1-9][0-9]{0,8})$')
+                          && int(self.default) >= self.minimum && int(self.default)
+                          <= self.maximum)
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
                   trustTier:
                     description: |-
                       TrustTier is the review level of this entry. "platform" is required
@@ -6920,6 +7122,11 @@ spec:
                   rule: '!has(self.requires) || !has(self.requires.services) || !has(self.requires.services.llm)
                     || !has(self.placement) || (has(self.placement.while) && self.placement.while
                     == ''llm'') || self.trustTier == ''platform'''
+                - message: 'a setting of type wayDirection names a way to the home
+                    that can go both ways: one of bridge.ways whose signIn names scopesBothWays'
+                  rule: '!has(self.settings) || self.settings.all(s, !has(s.way) ||
+                    (has(self.bridge) && self.bridge.ways.exists(w, w.name == s.way
+                    && w.callee == ''home'' && has(w.signIn) && has(w.signIn.oauth.scopesBothWays))))'
             type: object
         required:
         - spec
