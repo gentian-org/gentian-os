@@ -1014,7 +1014,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
 | `spec.upstream[].maintainer` | string | yes | `Maintainer` is who reviews an update of this source: a person or a team of the catalog's repository, as its code owners name them. |
 | `spec.upstream[].name` | string | yes | `Name` is what the source is called in the catalog, such as wordcraft-web or nextcloud-calendar. |
-| `spec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository and chart for helm (oci://... |
+| `spec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository for helm (oci://... |
 | `spec.upstream[].scheme` | string |  | `Scheme` is how the source numbers its releases. |
 | `spec.upstream[].series` | string |  | `Series` limits what is followed to one line of releases: 18.x follows every 18 release and only reports 19; 0.20.x follows patches of 0.20. |
 | `spec.upstream[].source` | string | yes | `Source` is where the releases are published. |
@@ -2033,7 +2033,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.upstream[].key` | string | yes | `Key` is where in that file: a variable of an env file (CRAFT_VERSION), or a dotted path in a YAML file (spec.package.chart.version). |
 | `status.profileSpec.upstream[].maintainer` | string | yes | `Maintainer` is who reviews an update of this source: a person or a team of the catalog's repository, as its code owners name them. |
 | `status.profileSpec.upstream[].name` | string | yes | `Name` is what the source is called in the catalog, such as wordcraft-web or nextcloud-calendar. |
-| `status.profileSpec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository and chart for helm (oci://... |
+| `status.profileSpec.upstream[].repository` | string | yes | `Repository` is where, for that source: owner/name on GitHub, an image repository for oci, a chart repository for helm (oci://... |
 | `status.profileSpec.upstream[].scheme` | string |  | `Scheme` is how the source numbers its releases. |
 | `status.profileSpec.upstream[].series` | string |  | `Series` limits what is followed to one line of releases: 18.x follows every 18 release and only reports 19; 0.20.x follows patches of 0.20. |
 | `status.profileSpec.upstream[].source` | string | yes | `Source` is where the releases are published. |

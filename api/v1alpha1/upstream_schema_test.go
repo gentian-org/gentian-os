@@ -39,6 +39,9 @@ func TestUpstreamRules(t *testing.T) {
 	tag := "    - name: open-webui\n      source: github-tags\n      repository: open-webui/open-webui\n" +
 		"      versionFile: images/open-webui/versions.env\n      key: OPEN_WEBUI_VERSION\n      maintainer: apps-team\n"
 
+	chart := "    - name: openproject-chart\n      source: helm\n      repository: https://charts.openproject.org\n" +
+		"      versionFile: charts/openproject/UPSTREAM\n      key: CHART_VERSION\n      maintainer: apps-team\n"
+
 	for _, c := range []struct{ name, spec, want string }{
 		{"a release with its asset and checksum file", app + release + "      asset: wordcraft-web-{version}.zip\n      checksum: upstream-checksum-file\n      checksumKey: CRAFT_WEB_SHA256\n      scheme: semver-0\n", ""},
 		{"a release verified by the asset's own hash", app + release + "      checksum: sha256-of-asset\n      checksumKey: CRAFT_WEB_SHA256\n", ""},
@@ -46,10 +49,14 @@ func TestUpstreamRules(t *testing.T) {
 		{"an image by digest, following one series", app + image + "      checksum: digest\n      series: 1.7.x\n", ""},
 		{"a tag pinned to its commit", app + tag + "      checksum: commit\n      checksumKey: OPEN_WEBUI_COMMIT\n", ""},
 		{"a signed image", app + image + "      checksum: cosign\n", ""},
+		{"a chart named in its repository, verified by the package's own hash", app + chart + "      asset: openproject\n      checksum: sha256-of-asset\n      checksumKey: CHART_SHA256\n", ""},
+		{"a chart by digest", app + chart + "      checksum: digest\n", ""},
 		{"held, with a reason", app + release + "      checksum: sha256-of-asset\n      checksumKey: CRAFT_WEB_SHA256\n      hold: {reason: 0.21 drops the file API the host relies on}\n", ""},
 
-		{"an asset of an image", app + image + "      asset: x.zip\n      checksum: digest\n", "asset is for source github-releases"},
-		{"a checksum file for a tag", app + tag + "      checksum: upstream-checksum-file\n", "need source github-releases"},
+		{"an asset of an image", app + image + "      asset: x.zip\n      checksum: digest\n", "asset is for source github-releases or helm"},
+		{"a checksum file for a tag", app + tag + "      checksum: upstream-checksum-file\n", "needs source github-releases"},
+		{"a checksum file for a chart", app + chart + "      asset: openproject\n      checksum: upstream-checksum-file\n      checksumKey: CHART_SHA256\n", "needs source github-releases"},
+		{"an asset hash of an image", app + image + "      checksum: sha256-of-asset\n      checksumKey: X_SHA256\n", "needs source github-releases or helm"},
 		{"a digest of a release", app + release + "      checksum: digest\n", "checksum digest is for source oci or helm"},
 		{"a commit of an image", app + image + "      checksum: commit\n", "checksum commit is for source github-releases or github-tags"},
 		{"no checksum", app + release, "checksum: Required value"},

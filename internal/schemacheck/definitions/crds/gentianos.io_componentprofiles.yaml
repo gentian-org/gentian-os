@@ -6576,7 +6576,8 @@ spec:
                       description: |-
                         Asset is the release asset that is fetched, a glob over its file name
                         in which {version} stands for the release's version, such as
-                        wordcraft-web-{version}.zip. Only for github-releases.
+                        wordcraft-web-{version}.zip. For helm it is the chart's name in the
+                        repository. Only for github-releases and helm.
                       maxLength: 128
                       minLength: 1
                       type: string
@@ -6639,8 +6640,8 @@ spec:
                     repository:
                       description: |-
                         Repository is where, for that source: owner/name on GitHub, an image
-                        repository for oci, a chart repository and chart for helm
-                        (oci://... or https://.../<chart>).
+                        repository for oci, a chart repository for helm (oci://... or
+                        https://...), with the chart in it or named by asset.
                       maxLength: 256
                       minLength: 1
                       type: string
@@ -6688,13 +6689,18 @@ spec:
                   - versionFile
                   type: object
                   x-kubernetes-validations:
-                  - message: 'asset is for source github-releases: only a release
-                      has assets'
-                    rule: '!has(self.asset) || self.source == ''github-releases'''
-                  - message: 'checksum sha256-of-asset and upstream-checksum-file
-                      verify a release asset: they need source github-releases'
-                    rule: '!(self.checksum in [''sha256-of-asset'', ''upstream-checksum-file''])
-                      || self.source == ''github-releases'''
+                  - message: 'asset is for source github-releases or helm: a release''s
+                      asset, or the chart''s name in its repository'
+                    rule: '!has(self.asset) || self.source in [''github-releases'',
+                      ''helm'']'
+                  - message: 'checksum sha256-of-asset verifies a release asset or
+                      a packaged chart: it needs source github-releases or helm'
+                    rule: self.checksum != 'sha256-of-asset' || self.source in ['github-releases',
+                      'helm']
+                  - message: 'checksum upstream-checksum-file verifies a release asset:
+                      it needs source github-releases'
+                    rule: self.checksum != 'upstream-checksum-file' || self.source
+                      == 'github-releases'
                   - message: 'checksum digest is for source oci or helm: only an image
                       or a chart has a content digest'
                     rule: self.checksum != 'digest' || self.source in ['oci', 'helm']
