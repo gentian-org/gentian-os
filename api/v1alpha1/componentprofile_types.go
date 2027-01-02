@@ -521,8 +521,9 @@ const (
 type UpstreamChecksum string
 
 const (
-	// UpstreamSHA256OfAsset is the SHA-256 of the release asset, computed
-	// when the update is proposed and pinned beside the version.
+	// UpstreamSHA256OfAsset is the SHA-256 of the release asset, or of the
+	// packaged chart, computed when the update is proposed and pinned beside
+	// the version.
 	UpstreamSHA256OfAsset UpstreamChecksum = "sha256-of-asset"
 	// UpstreamChecksumFile is the release's own checksum file (such as
 	// SHA256SUMS), which the asset must match.
@@ -539,8 +540,9 @@ const (
 
 // UpstreamSource is one source an app is built or packaged from: an
 // application release, an add-on of it, the chart it is installed with.
-// +kubebuilder:validation:XValidation:rule="!has(self.asset) || self.source == 'github-releases'",message="asset is for source github-releases: only a release has assets"
-// +kubebuilder:validation:XValidation:rule="!(self.checksum in ['sha256-of-asset', 'upstream-checksum-file']) || self.source == 'github-releases'",message="checksum sha256-of-asset and upstream-checksum-file verify a release asset: they need source github-releases"
+// +kubebuilder:validation:XValidation:rule="!has(self.asset) || self.source in ['github-releases', 'helm']",message="asset is for source github-releases or helm: a release's asset, or the chart's name in its repository"
+// +kubebuilder:validation:XValidation:rule="self.checksum != 'sha256-of-asset' || self.source in ['github-releases', 'helm']",message="checksum sha256-of-asset verifies a release asset or a packaged chart: it needs source github-releases or helm"
+// +kubebuilder:validation:XValidation:rule="self.checksum != 'upstream-checksum-file' || self.source == 'github-releases'",message="checksum upstream-checksum-file verifies a release asset: it needs source github-releases"
 // +kubebuilder:validation:XValidation:rule="self.checksum != 'digest' || self.source in ['oci', 'helm']",message="checksum digest is for source oci or helm: only an image or a chart has a content digest"
 // +kubebuilder:validation:XValidation:rule="self.checksum != 'commit' || self.source in ['github-releases', 'github-tags']",message="checksum commit is for source github-releases or github-tags: only a tag names a commit"
 // +kubebuilder:validation:XValidation:rule="!(self.checksum in ['sha256-of-asset', 'upstream-checksum-file', 'commit']) || has(self.checksumKey)",message="checksum sha256-of-asset, upstream-checksum-file and commit are pinned beside the version: name where, in checksumKey"
@@ -555,15 +557,16 @@ type UpstreamSource struct {
 	Source UpstreamSourceKind `json:"source"`
 
 	// Repository is where, for that source: owner/name on GitHub, an image
-	// repository for oci, a chart repository and chart for helm
-	// (oci://... or https://.../<chart>).
+	// repository for oci, a chart repository for helm (oci://... or
+	// https://...), with the chart in it or named by asset.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256
 	Repository string `json:"repository"`
 
 	// Asset is the release asset that is fetched, a glob over its file name
 	// in which {version} stands for the release's version, such as
-	// wordcraft-web-{version}.zip. Only for github-releases.
+	// wordcraft-web-{version}.zip. For helm it is the chart's name in the
+	// repository. Only for github-releases and helm.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=128

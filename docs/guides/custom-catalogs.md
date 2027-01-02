@@ -866,7 +866,7 @@ spec:
     - name: notes-web
       source: github-releases            # github-releases | github-tags | oci | helm
       repository: acme/notes
-      asset: notes-web-{version}.zip     # github-releases only
+      asset: notes-web-{version}.zip     # github-releases; for helm, the chart's name
       versionFile: images/notes/versions.env
       key: NOTES_VERSION
       series: 2.x                        # optional: follow 2.x, report 3
