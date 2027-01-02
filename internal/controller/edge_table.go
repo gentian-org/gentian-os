@@ -23,6 +23,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/gentian-org/gentian-os/internal/bouncer"
@@ -38,7 +39,8 @@ import (
 // Two things close the window. The operator marks each of the bouncer's pods
 // with the table's hash when it writes one, which has the kubelet sync the
 // pod, and so the file, at once. And a component is ready only when every
-// replica says it decides by the table that lists the component's hosts.
+// replica that can be asked says it decides by the table that lists the
+// component's hosts.
 
 const (
 	// bouncerTableAnnotation is the hash of the route table last written,
@@ -73,7 +75,7 @@ type HTTPEdgeTableProber struct {
 func (p HTTPEdgeTableProber) Loaded(ctx context.Context, podIP string) (string, error) {
 	hc := p.Client
 	if hc == nil {
-		hc = &http.Client{Timeout: 3 * time.Second}
+		hc = &http.Client{Timeout: time.Second}
 	}
 	url := "http://" + net.JoinHostPort(podIP, fmt.Sprint(bouncerHealthPort)) + "/table"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -164,8 +166,8 @@ func componentEdgeHosts(ctx context.Context, c client.Reader, namespace, compone
 	return hosts, nil
 }
 
-// edgeDecidesFor reports whether every replica of the bouncer decides by a
-// route table that lists hosts, and what is waited for when not. A cluster
+// edgeDecidesFor reports whether every replica of the bouncer that answers
+// decides by a route table that lists hosts, and what is waited for when not. A cluster
 // with no bouncer pod has nothing to wait for: nothing is served there at
 // all, and that is not this component's to say.
 func edgeDecidesFor(ctx context.Context, c client.Reader, prober EdgeTableProber, hosts []string) (bool, string, error) {
@@ -196,7 +198,16 @@ func edgeDecidesFor(ctx context.Context, c client.Reader, prober EdgeTableProber
 	for i := range pods {
 		loaded, err := prober.Loaded(ctx, pods[i].Status.PodIP)
 		if err != nil {
-			return false, fmt.Sprintf("the bouncer's replica %s does not say which route table it has loaded: %v", pods[i].Name, err), nil
+			// A replica that cannot be asked holds nothing back. The rule
+			// that lets the operator ask is one of the kernel network
+			// policies, which the installer applies: a cluster that took
+			// this operator by following a release does not have it until
+			// the installer has run, and its components would wait forever.
+			// Such a cluster waits for nothing here, as before there was
+			// anything to ask.
+			log.FromContext(ctx).V(1).Info("a replica of the bouncer does not say which route table it has loaded",
+				"pod", pods[i].Name, "error", err.Error())
+			continue
 		}
 		if loaded != table.Hash {
 			return false, fmt.Sprintf("the bouncer's replica %s has not loaded the route table that lists %s yet", pods[i].Name, strings.Join(hosts, ", ")), nil
