@@ -99,7 +99,9 @@ func TestEdgeDecidesFor(t *testing.T) {
 		{"no table yet", with(one), tableProber{"10.0.0.1": ""}, hosts, false, "no route table yet"},
 		{"the table does not list the host yet", with(older, one), tableProber{"10.0.0.1": olderHash}, hosts, false, "does not list wiki.acme.k.example"},
 		{"a replica still decides by the table before", with(table, one, two), tableProber{"10.0.0.1": hash, "10.0.0.2": olderHash}, hosts, false, "bouncer-2 has not loaded"},
-		{"a replica that does not answer", with(table, one, two), tableProber{"10.0.0.1": hash}, hosts, false, "bouncer-2 does not say"},
+		{"a replica that cannot be asked holds nothing back", with(table, one, two), tableProber{"10.0.0.1": hash}, hosts, true, ""},
+		{"no replica can be asked: nothing is waited for", with(table, one, two), tableProber{}, hosts, true, ""},
+		{"a replica that cannot be asked beside one on the table before", with(table, one, two), tableProber{"10.0.0.2": olderHash}, hosts, false, "bouncer-2 has not loaded"},
 		{"every replica has it", with(table, one, two), tableProber{"10.0.0.1": hash, "10.0.0.2": hash}, hosts, true, ""},
 		{"a cluster with no bouncer pod has nothing to wait for", with(table), tableProber{}, hosts, true, ""},
 	}

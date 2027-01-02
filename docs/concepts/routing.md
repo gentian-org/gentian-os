@@ -638,8 +638,11 @@ So the operator marks each of the bouncer's pods with the hash of the table
 it wrote (`gentianos.io/route-table`), which has the kubelet sync the file at
 once, and each replica says which table it decides by (`GET /table` on its
 health port, open to the operator alone). A component with a route at the
-edge is `Ready` only when every replica has loaded the table that lists its
-hosts; until then its condition says `EdgePending` and what is waited for.
+edge is `Ready` only when every replica that answers has loaded the table
+that lists its hosts; until then its condition says `EdgePending` and what is
+waited for. A replica that cannot be asked holds nothing back: the rule that
+opens the port is a kernel network policy, which the installer applies, so a
+cluster that follows a release by itself has it only after an installer run.
 
 **A token entry takes a token in place of the session.** A program with no
 browser, such as an AI assistant on a person's computer, cannot hold the
