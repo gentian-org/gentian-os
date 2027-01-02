@@ -653,6 +653,9 @@ spec:
 			"      outside:\n        signIn:\n          oauth: {issuer: \"https://tools.example\", " + client + "}\n" +
 			"        tools:\n        - {name: list, tool: list, version: 1, class: read, description: Lists.}\n"
 	}
+	pushes := func(tool string) string {
+		return "        - {name: push-commit, version: 1, description: Pushes a commit., " + tool + "}\n"
+	}
 	mailbox := func(clientID, accessType, redirect string) string {
 		client := "clientId: " + clientID
 		if accessType != "" {
@@ -674,6 +677,14 @@ spec:
 		{"a sign-in as a public client by device code", signsIn("deviceClient: Iv1.0123456789abcdef") + api, ""},
 		{"a sign-in as both kinds of client", signsIn("client: app, deviceClient: Iv1.0123456789abcdef") + api, "not both"},
 		{"a device client with a space in its id", signsIn("deviceClient: \"a b\"") + api, "deviceClient"},
+
+		// A tool that is a push to the service's git host, not a tool of
+		// its server.
+		{"a tool that pushes a commit", signsIn("deviceClient: Iv1.0123456789abcdef") + pushes("class: change, gitPush: \"https://git.example\"") + api, ""},
+		{"a push that reads", signsIn("deviceClient: Iv1.0123456789abcdef") + pushes("class: read, gitPush: \"https://git.example\"") + api, "it is of class change"},
+		{"a push that names a tool of the server", signsIn("deviceClient: Iv1.0123456789abcdef") + pushes("class: change, tool: push, gitPush: \"https://git.example\"") + api, "names no tool of the server"},
+		{"a push to an address with a path", signsIn("deviceClient: Iv1.0123456789abcdef") + pushes("class: change, gitPush: \"https://git.example/org\"") + api, "gitPush"},
+		{"a push over plain http", signsIn("deviceClient: Iv1.0123456789abcdef") + pushes("class: change, gitPush: \"http://git.example\"") + api, "gitPush"},
 
 		{"an agent bridge to an app reached at a baseUrl", toApp + api, "names the Service of the app it connects"},
 		{"an agent bridge to a partner it does not name", toPartner + chart, "requires.services.partners.call"},

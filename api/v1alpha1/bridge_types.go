@@ -375,6 +375,7 @@ type OutsideToolServer struct {
 type OutsideToolClass string
 
 // OutsideTool is one tool of an outside tool server.
+// +kubebuilder:validation:XValidation:rule="!has(self.gitPush) || (self.class == 'change' && !has(self.tool))",message="gitPush makes the tool a push to a git host: it is of class change and names no tool of the server"
 type OutsideTool struct {
 	// Name is the tool's name on the platform: with the bridge's name and
 	// Version it is what a person allows and what a call names.
@@ -388,6 +389,17 @@ type OutsideTool struct {
 	// +kubebuilder:validation:MaxLength=128
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9_.-]+$`
 	Tool string `json:"tool,omitempty"`
+
+	// GitPush is the https address of a git host. A tool that names one is
+	// no tool of the server: a call pushes one commit to a new branch of a
+	// repository at that host, with the person's credential as any call
+	// carries it, and moves or deletes no branch that is there. The host is
+	// the service's own, where the person's sign-in holds too; the bridge
+	// asks for the way out to it as for the server's.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^https://[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	GitPush string `json:"gitPush,omitempty"`
 
 	// Version is the version of what is written here: raised when the tool
 	// is reviewed again because its inputs or what it does changed.

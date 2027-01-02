@@ -768,6 +768,17 @@ spec:
                                         maxLength: 1024
                                         minLength: 1
                                         type: string
+                                      gitPush:
+                                        description: |-
+                                          GitPush is the https address of a git host. A tool that names one is
+                                          no tool of the server: a call pushes one commit to a new branch of a
+                                          repository at that host, with the person's credential as any call
+                                          carries it, and moves or deletes no branch that is there. The host is
+                                          the service's own, where the person's sign-in holds too; the bridge
+                                          asks for the way out to it as for the server's.
+                                        maxLength: 253
+                                        pattern: ^https://[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                                        type: string
                                       inputSchema:
                                         description: |-
                                           InputSchema is the JSON Schema of the tool's arguments. Absent, the
@@ -800,6 +811,12 @@ spec:
                                     - name
                                     - version
                                     type: object
+                                    x-kubernetes-validations:
+                                    - message: 'gitPush makes the tool a push to a
+                                        git host: it is of class change and names
+                                        no tool of the server'
+                                      rule: '!has(self.gitPush) || (self.class ==
+                                        ''change'' && !has(self.tool))'
                                   maxItems: 64
                                   minItems: 1
                                   type: array
