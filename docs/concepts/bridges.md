@@ -295,12 +295,23 @@ spec:
           class: read               # read or change
           description: Lists the person's recordings.
           inputSchema: {type: object, properties: {limit: {type: integer}}}
+        - name: push-commit
+          gitPush: https://git.example   # a push to the service's git host
+          version: 1
+          class: change
+          description: Pushes one commit to a new branch.
         signIn:
           oauth: {issuer: https://tools.example, scopes: []}
   ```
 
   A tool the way does not name is not called. `version` is raised when a
-  tool is reviewed again. `signIn.oauth` names the authorization server a
+  tool is reviewed again. A tool with `gitPush` is no tool of the server: a
+  call pushes one commit to a new branch of a repository at that git host,
+  with the person's credential as any call carries it, and moves or deletes
+  no branch that is there. It is of class `change` and names no `tool`. The
+  caller that carries the call makes the push, so the program that made the
+  commit never holds the credential. The bridge asks for the way out to the
+  git host under `requires.privileges.egress`, as for the server's. `signIn.oauth` names the authorization server a
   person signs in at (its metadata is read at
   `/.well-known/oauth-authorization-server`, RFC 8414); the liaison, the
   component that keeps people's connections, obtains the credential a call

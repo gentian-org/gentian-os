@@ -383,6 +383,7 @@ ComponentProfile is a catalog entry for a system service, an app or an agent. Th
 | `spec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
 | `spec.bridge.ways[].outside.tools[].class` | string | yes | `Class` is read for a tool that changes nothing at the service, and change for one that does. |
 | `spec.bridge.ways[].outside.tools[].description` | string | yes | `Description` is what a person who builds with the tool reads. |
+| `spec.bridge.ways[].outside.tools[].gitPush` | string |  | `GitPush` is the https address of a git host. |
 | `spec.bridge.ways[].outside.tools[].inputSchema` | object |  | `InputSchema` is the JSON Schema of the tool's arguments. |
 | `spec.bridge.ways[].outside.tools[].name` | string | yes | `Name` is the tool's name on the platform: with the bridge's name and Version it is what a person allows and what a call names. |
 | `spec.bridge.ways[].outside.tools[].tool` | string |  | `Tool` is the name the server knows the tool by. |
@@ -1401,6 +1402,7 @@ ProfileBuild is one build of a profile, as a catalog published it: the bundle at
 | `status.profileSpec.bridge.ways[].outside.tools` | []object | yes | `Tools` are the tools that may be called. |
 | `status.profileSpec.bridge.ways[].outside.tools[].class` | string | yes | `Class` is read for a tool that changes nothing at the service, and change for one that does. |
 | `status.profileSpec.bridge.ways[].outside.tools[].description` | string | yes | `Description` is what a person who builds with the tool reads. |
+| `status.profileSpec.bridge.ways[].outside.tools[].gitPush` | string |  | `GitPush` is the https address of a git host. |
 | `status.profileSpec.bridge.ways[].outside.tools[].inputSchema` | object |  | `InputSchema` is the JSON Schema of the tool's arguments. |
 | `status.profileSpec.bridge.ways[].outside.tools[].name` | string | yes | `Name` is the tool's name on the platform: with the bridge's name and Version it is what a person allows and what a call names. |
 | `status.profileSpec.bridge.ways[].outside.tools[].tool` | string |  | `Tool` is the name the server knows the tool by. |
